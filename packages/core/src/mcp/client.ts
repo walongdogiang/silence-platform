@@ -90,7 +90,7 @@ class Lines {
   }
 }
 
-async function stdioWire(t: Extract<McpTarget, { type: "stdio" }>, dir: string, mask: Masker, on: WireEvents): Promise<Wire> {
+async function stdioWire(t: Extract<McpTarget, { type: "stdio" }>, dir: string, mask: Masker, on: WireEvents, signal?: AbortSignal): Promise<Wire> {
   // Not the core's whole environment: other keys of the user are in there. Not the folder of a chat: `npx` prefers what a repo has in its `node_modules`.
   const env = launcherEnv(process.env);
   if (process.platform !== "win32") for (const k of ["HOME", "USER", "LANG", "TMPDIR"]) if (process.env[k]) env[k] = process.env[k];
@@ -99,6 +99,8 @@ async function stdioWire(t: Extract<McpTarget, { type: "stdio" }>, dir: string, 
   await mkdir(dir, { recursive: true });
   // npm looks in the folders above for a project otherwise.
   await writeFile(path.join(dir, "package.json"), '{"private":true}\n');
+  // Stopped while the program was looked for: it must not run at all.
+  if (signal?.aborted) throw new McpError("cancelled", "the call was stopped");
   let run: ReturnType<typeof startProgram>;
   try {
     run = startProgram(program, t.args, dir, env, Object.fromEntries(t.env.map((v) => [v.name, v.value])));
@@ -272,7 +274,7 @@ export class McpClient {
   static async connect(server: Pick<McpServer, "target">, dir: string, times: Timeouts = TIMEOUTS, signal?: AbortSignal): Promise<McpClient> {
     const c = new McpClient(server.target, times);
     const on: WireEvents = { onMessage: (m) => c.take(m), onEnd: (e) => c.end(e), onDoubt: () => (c.saidChanged = true) };
-    c.wire = server.target.type === "stdio" ? await stdioWire(server.target, dir, c.mask, on) : httpWire(server.target, on);
+    c.wire = server.target.type === "stdio" ? await stdioWire(server.target, dir, c.mask, on, signal) : httpWire(server.target, on);
     try {
       const r = await c.request("initialize", { protocolVersion: VERSIONS[1], capabilities: {}, clientInfo: { name: "5ilence", version: "0.1.0" } }, times.connect, signal);
       const version = isObject(r) ? r.protocolVersion : undefined;

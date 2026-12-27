@@ -7,6 +7,7 @@ export type SettingsSection =
   | "chat"
   | "profile"
   | "accounts"
+  | "tools"
   | "notifications"
   | "phone"
   | "permissions"
@@ -20,6 +21,7 @@ export const SECTIONS: { id: SettingsSection; label: MsgKey }[] = [
   { id: "chat", label: "settings.chat" },
   { id: "profile", label: "settings.profile" },
   { id: "accounts", label: "settings.accounts" },
+  { id: "tools", label: "settings.tools" },
   { id: "notifications", label: "settings.notifications" },
   { id: "phone", label: "settings.phone" },
   { id: "permissions", label: "settings.permissions" },
@@ -84,6 +86,7 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   { id: "profile-main", section: "profile", label: "profile.main", desc: "set.profile.desc", keywords: "profile silence convention" },
   { id: "profile-skills", section: "profile", label: "profile.skills", desc: "set.profile.desc", keywords: "plugin skill claude cli" },
   { id: "accounts", section: "accounts", label: "accounts.saved", desc: "accounts.saved.desc", keywords: "account login sign in switch codex claude agy antigravity quota limit" },
+  { id: "tools", section: "tools", label: "tools.servers", desc: "tools.intro", keywords: "mcp server tool connector plugin secret program always allow revoke" },
   { id: "notif-permission", section: "notifications", label: "notif.permission", desc: "notif.permission.desc", keywords: "notification approve" },
   { id: "notif-done", section: "notifications", label: "notif.done", desc: "notif.done.desc", keywords: "notification done finished" },
   { id: "notif-flash", section: "notifications", label: "notif.flash", desc: "notif.flash.desc", keywords: "taskbar flash" },
@@ -103,6 +106,7 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   { id: "perm-mode", section: "permissions", label: "perms.mode", desc: "perms.mode.desc", keywords: "permission ask manual accept edits auto bypass" },
   { id: "perm-bypass", section: "permissions", label: "perms.bypass", desc: "perms.bypass.desc", keywords: "bypass yolo skip permissions" },
   { id: "perm-rules", section: "permissions", label: "perms.rules", desc: "perms.rules.desc", keywords: "rules allow deny ask" },
+  { id: "perm-shared", section: "permissions", label: "perms.shared", desc: "perms.shared.desc", keywords: "mcp always allow revoke tools" },
   { id: "shortcuts", section: "shortcuts", label: "settings.shortcuts", desc: "set.shortcuts.desc", keywords: "keyboard hotkey" },
   { id: "about", section: "about", label: "settings.about", desc: "set.about.desc", keywords: "version engine" },
 ];

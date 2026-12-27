@@ -54,6 +54,17 @@ const PASS = new Set([
   "sandbox.sign_in",
   "lesson.propose",
   "lesson.apply",
+  // Settings → Tools (T-379.5): the core refuses them to remote clients, and answers with no secret.
+  "mcp.approve",
+  "mcp.check",
+  "mcp.check_cancel",
+  "mcp.list",
+  "mcp.remove",
+  "mcp.reset",
+  "mcp.revoke",
+  "mcp.save",
+  "mcp.set_enabled",
+  "mcp.tools",
   "metrics.summary",
   "models.list",
   "permissions.rules",
@@ -143,6 +154,17 @@ export function coreReviewers(list: unknown[]): unknown[] {
 
 function record(params: unknown): Record<string, unknown> {
   return typeof params === "object" && params !== null ? (params as Record<string, unknown>) : {};
+}
+
+/**
+ * What the renderer is told of a failed call. For `mcp.*` also which refusal it is and the server's own words (`McpErrorCode`,
+ * masked by the core): Settings → Tools does something else for each.
+ */
+export function rpcError(method: string, err: unknown): { error: string; code?: string; detail?: string } {
+  const error = err instanceof Error ? err.message : String(err);
+  if (!method.startsWith("mcp.")) return { error };
+  const { code, detail } = record((err as { data?: unknown } | null | undefined)?.data);
+  return { error, ...(typeof code === "string" ? { code } : {}), ...(typeof detail === "string" ? { detail } : {}) };
 }
 
 export function routeRpc(method: string, params: unknown, coreOn: boolean): Route {

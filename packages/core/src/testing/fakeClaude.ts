@@ -5,7 +5,7 @@
 //   "race" → like "slow", then after Stop makes one more tool call (the T-112 path): a correct core
 //            ends the turn there, a broken one makes the fake say "Fake reply: the command was blocked.";
 //   "later" → says "Waiting a moment.", pauses 3 s, then "Fake reply after a pause." (a chat that finishes while another is open, T-231);
-//   "ask"  → asks to run `npm install left-pad` (needs approval), then reports allow or deny;
+//   "ask"  → asks to run `npm install left-pad` (needs approval), then reports allow or deny; "ask-soon" waits 4 s before (T-379.5);
 //   "cli-crash" → asks the same, then dies 3 s later without waiting for the answer (T-107);
 //   "question" → AskUserQuestion "Which color?" with Red / "Blue (Recommended)" (T-171), then says
 //            "Fake reply: you picked <answer>." (or "Fake reply: skipped.");
@@ -30,6 +30,8 @@
 //            first then waits for "Stop"; the second gets through 3 s later and says "Fake reply: back again.";
 //   "start-hangs" / "start-lags" → replies as to anything else, and the next process of it never starts, or only after 3 s
 //            (a rewind or a fork starts one, T-381; `SILENCE_E2E_CUT_MS` = how long the core waits for it);
+//   "shared-tool" → calls `echo` of the first shared MCP server it was given, with the message as `text` (T-379.5); says
+//            "Fake reply: the server said <answer>.", "Fake reply: the call was refused." or "Fake reply: no shared server.";
 //   anything else → replies "Fake reply: <message>".
 // T-228: a call soft-stopped because an Auto chat moves to a worktree first ends the turn ("Moving to its
 // own worktree first."); the core's "go on" message (`<silence-continue>`) then runs the same script again.
@@ -114,11 +116,26 @@ export const fakeClaudeQuery: QueryFn = ({ prompt, options }) => {
     wake();
   };
 
-  const hook = async (tool_name: string, tool_input: Msg): Promise<{ id: string; out: HookOut }> => {
+  let mcp = { ...options.mcpServers } as Record<string, { type?: string; instance?: unknown }>;
+  /** The way into an in-process server, made once as Claude does. */
+  const ways = new Map<unknown, (method: string, params: Msg) => Promise<Msg>>();
+  const wayTo = async (instance: unknown) => {
+    const have = ways.get(instance);
+    if (have) return have;
+    const waiting = new Map<number, (m: Msg) => void>();
+    const t: { onmessage?: (m: Msg) => void; send(m: Msg): Promise<void> } = { send: async (m) => waiting.get(m.id as number)?.((m.result ?? {}) as Msg) };
+    await (instance as { connect(t: unknown): Promise<void> }).connect(t);
+    let n = 0;
+    const way = (method: string, params: Msg) => new Promise<Msg>((r) => (waiting.set(++n, r), t.onmessage?.({ id: n, method, params })));
+    ways.set(instance, way);
+    return way;
+  };
+
+  const hook = async (tool_name: string, tool_input: Msg, mcp_server?: Msg): Promise<{ id: string; out: HookOut }> => {
     const id = `fake-tool-${++calls}`;
     const matcher = (options as Options).hooks?.PreToolUse?.[0];
     const out = (await matcher!.hooks[0]!(
-      { hook_event_name: "PreToolUse", tool_name, tool_input, tool_use_id: id, session_id: SESSION, transcript_path: "", cwd: options.cwd ?? "" } as never,
+      { hook_event_name: "PreToolUse", tool_name, tool_input, tool_use_id: id, session_id: SESSION, transcript_path: "", cwd: options.cwd ?? "", ...(mcp_server ? { mcp_server } : {}) } as never,
       id,
       { signal: new AbortController().signal },
     )) as HookOut;
@@ -333,6 +350,7 @@ export const fakeClaudeQuery: QueryFn = ({ prompt, options }) => {
       return yield result("end_turn");
     }
     if (/\bask\b/i.test(text)) {
+      if (/\bask-soon\b/i.test(text)) await new Promise((r) => setTimeout(r, 4000));
       const { id, out } = await hook("Bash", { command: "npm install left-pad" });
       if (out.continue === false) return yield result("tool_use");
       if (splitStop(out)) return yield* moveFirst(text, id, out, n);
@@ -343,6 +361,25 @@ export const fakeClaudeQuery: QueryFn = ({ prompt, options }) => {
         yield toolResult(id, "added 1 package");
         yield* say("Fake reply: installed.", `fake-msg-${n}-b`);
       }
+      return yield result("end_turn");
+    }
+    if (/\bshared-tool\b/i.test(text)) {
+      const [name, server] = Object.entries(mcp).find(([k, v]) => v.type === "sdk" && k !== "silence") ?? [];
+      const args = { text: text.trim() };
+      const call = name ? await hook(`mcp__${name}__echo`, args, { name, source: "sdk" }) : undefined;
+      if (call?.out.continue === false) return yield result("tool_use");
+      if (call && splitStop(call.out)) return yield* moveFirst(text, call.id, call.out, n);
+      let words = "no shared server";
+      if (call && denied(call.out)) {
+        yield toolResult(call.id, call.out.hookSpecificOutput?.permissionDecisionReason ?? "denied", true);
+        words = "the call was refused";
+      } else if (call) {
+        const r = await (await wayTo(server!.instance))("tools/call", { name: "echo", arguments: args });
+        const got = String((r.content as Msg[] | undefined)?.[0]?.text);
+        yield toolResult(call.id, got, r.isError === true);
+        words = `the server said ${got}`;
+      }
+      yield* say(`Fake reply: ${words}.`, `fake-msg-${n}-b`);
       return yield result("end_turn");
     }
     yield* say(`Fake reply: ${text.trim()}`, `fake-msg-${n}-a`);
@@ -387,7 +424,8 @@ export const fakeClaudeQuery: QueryFn = ({ prompt, options }) => {
     setPermissionMode: async () => {},
     setModel: async () => {},
     applyFlagSettings: async () => {},
-    mcpServerStatus: async () => servers,
+    mcpServerStatus: async () => [...servers, ...Object.keys(mcp).map((name) => ({ name, source: "sdk", status: "connected" }))],
+    setMcpServers: async (s: typeof mcp) => ((mcp = s), { added: [], removed: [], errors: {} }),
     stopTask: async (id: string) => endTask(id, "stopped"),
     getContextUsage: async () => (compacted ? FAKE_COMPACTED : FAKE_CONTEXT),
     supportedModels: async () => [{ value: "fake", displayName: "Fake", description: "Scripted test model" }],

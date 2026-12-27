@@ -40,14 +40,14 @@ export interface McpServer {
 
 /** Kept here and not as a permission rule: a rule goes by the name, so it would let any other server of this name run too. */
 export interface McpGrant {
-  /** Folder of the project, as `McpServers.grant` writes it. */
+  /** Folder of the project, as the chat has it. */
   dir: string;
   tool: string;
 }
 
 // Same shapes as in packages/protocol → "Shared MCP servers".
-/** A server as Studio sees it: a secret has no `value`, an address only its `origin` (its path can be a key). `tools`: how many are approved; `changed`: it was turned off because it offered others than those. */
-export type McpServerView = { id: string; name: string; revision: number; enabled: boolean; approved: boolean; changed?: true; tools: number; vars: Array<{ name: string; secret: boolean; value?: string }> } & (
+/** A server as Studio sees it: a secret has no `value`, an address only its `origin` (its path can be a key). `tools`: how many are approved; `changed`: it was turned off because it offered others than those; `allowed`: what the user said "Always allow" to. */
+export type McpServerView = { id: string; name: string; revision: number; enabled: boolean; approved: boolean; changed?: true; tools: number; allowed: McpGrant[]; vars: Array<{ name: string; secret: boolean; value?: string }> } & (
   | { type: "stdio"; command: string; args: string[] }
   | { type: "http"; origin: string }
 );
@@ -55,8 +55,10 @@ export type McpServerView = { id: string; name: string; revision: number; enable
 export type McpServersResult = { state: "ok" | "no_key" | "locked"; servers: McpServerView[] };
 /** `mcp.save`: `id` = change that one. A `value` (or `url`) left out is kept, but not together with another command or address (`secrets_needed`). */
 export type McpServerInput = { id?: string; name: string; vars: Array<{ name: string; secret: boolean; value?: string }> } & ({ type: "stdio"; command: string; args: string[] } | { type: "http"; url?: string });
-/** `mcp.check` starts the server and lists its tools; `mcp.approve { id, revision, hash }` agrees to exactly these. `skipped`: tools no AI can be given. */
+/** `mcp.check { id, revision }` starts the server as the user sees it (`stale`: it is another one by now) and lists its tools; `mcp.check_cancel { id }` stops that. `mcp.approve { id, revision, hash }` agrees to exactly these. `skipped`: tools no AI can be given. */
 export type McpCheckResult = { revision: number; hash: string; approved: boolean; skipped: number; tools: Array<{ name: string; title?: string; description?: string; inputSchema: Record<string, unknown>; annotations?: Record<string, unknown> }> };
+/** `mcp.tools { id }`: the approved tools; starts nothing. */
+export type McpToolsResult = { tools: McpCheckResult["tools"] };
 
 export type McpErrorCode =
   | "no_key" | "locked" | "invalid" | "not_found" | "secrets_needed" | "stale" | "not_approved" | "tools_changed"

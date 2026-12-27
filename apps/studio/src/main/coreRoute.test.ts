@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CORE_DOWN, routeRpc, toCoreModel } from "./coreRoute";
+import { CORE_DOWN, routeRpc, rpcError, toCoreModel } from "./coreRoute";
 
 describe("routeRpc (T-034: core only)", () => {
   it("answers core.status in main and fails clearly while the core is down", () => {
@@ -35,6 +35,16 @@ describe("routeRpc (T-034: core only)", () => {
   it("lets the page install the sandbox and sign in there (T-286)", () => {
     for (const m of ["sandbox.setup", "sandbox.check", "sandbox.install", "sandbox.sign_in", "sandbox.cancel"]) expect(routeRpc(m, { cli: "agy" }, true)).toEqual({ to: "core", method: m, params: { cli: "agy" } });
     expect(routeRpc("sandbox.uninstall", {}, true).to).toBe("error");
+  });
+
+  it("lets the page keep the shared MCP servers, and tells it which refusal it was (T-379.5)", () => {
+    for (const m of ["list", "save", "check", "check_cancel", "approve", "tools", "set_enabled", "revoke", "remove", "reset"]) expect(routeRpc(`mcp.${m}`, { id: "a" }, true)).toEqual({ to: "core", method: `mcp.${m}`, params: { id: "a" } });
+    expect(routeRpc("mcp.call", {}, true).to).toBe("error");
+    const refused = Object.assign(new Error("it ended"), { data: { code: "ended", detail: "no such file", more: 1 } });
+    expect(rpcError("mcp.check", refused)).toEqual({ error: "it ended", code: "ended", detail: "no such file" });
+    expect(rpcError("mcp.check", new Error("x"))).toEqual({ error: "x" });
+    expect(rpcError("mcp.check", undefined)).toEqual({ error: "undefined" });
+    expect(rpcError("job.start", refused)).toEqual({ error: "it ended" });
   });
 
   it("job.start: the picked model mapped, none for Claude's default (T-280.9)", () => {

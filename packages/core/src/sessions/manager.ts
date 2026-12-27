@@ -3951,6 +3951,7 @@ export class SessionManager {
       tainted: s.tainted,
       mode: this.modeOf(s),
       ...(always ? { allow_rule: always } : {}),
+      ...(call.mcp?.shared !== undefined ? { shared_mcp: true as const } : {}),
       ...(denyRule ? { deny_rule: denyRule } : {}),
       ...(askRule ? { rule: { text: askRule.text, behavior: askRule.written ?? askRule.behavior, source: askRule.source, ...(askRule.unsure ? { unsure: true } : {}) } } : {}),
       ...(countdownSec ? { countdown_s: countdownSec } : {}),
@@ -3988,7 +3989,7 @@ export class SessionManager {
       try {
         await asked.grant(this.localDir(s));
       } catch (e) {
-        this.emit(s, { type: "trace", event: "rule_save_failed", detail: { behavior: "allow", rule: always, reason: e instanceof McpError ? e.code : "write_failed" } });
+        this.emit(s, { type: "trace", event: "rule_save_failed", detail: { behavior: "allow", rule: always, shared_mcp: true, reason: e instanceof McpError ? e.code : "write_failed" } });
         return checked("allow_once");
       }
       return checked(answer);

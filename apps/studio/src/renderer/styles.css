@@ -4093,6 +4093,70 @@ mark.find-cur { background: color-mix(in srgb, var(--warning) 36%, transparent);
 .accounts .set-notice { padding: 10px 0; margin: 0; }
 .acct-in-use { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; padding: 1px 8px 1px 6px; border-radius: 999px; background: color-mix(in srgb, var(--success) 14%, transparent); color: var(--success); font-size: var(--font-size-xs); font-weight: var(--font-weight-medium); vertical-align: 1px; }
 .accounts-error { color: var(--error); }
+
+/* Settings → Tools (T-379.5): the shared MCP servers; a list, a page for each, and the form. */
+.tools { padding-bottom: 24px; }
+.tools .mono, .tools code { font-family: var(--mono); font-size: 12px; }
+.tool-open { padding: 0; border: 0; background: none; color: var(--text-primary); font: inherit; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.tool-open:hover { text-decoration: underline; }
+.tool-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.tool-row .set-row-text { flex: 1; }
+.tool-where { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); }
+.tool-back { width: auto; max-width: 100%; gap: 4px; margin: 0 0 8px -8px; padding: 0 10px 0 6px; white-space: nowrap; }
+.tool-title { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.tool-title h3, .tool-form h3 { margin: 0 0 2px; font-size: var(--font-size-base); font-weight: var(--font-weight-semibold); overflow-wrap: anywhere; }
+.tool-note { margin: 10px 0; padding: 10px 12px; border-radius: 8px; background: var(--surface-2); color: var(--text-secondary); font-size: var(--font-size-sm); line-height: var(--line-height-base); }
+.tool-part { margin-top: 18px; }
+.tool-part h4 { margin: 0; font-size: var(--font-size-sm); font-weight: var(--font-weight-semibold); color: var(--text-primary); }
+.tool-part .set-row-desc { margin: 10px 0 0; }
+.tool-what { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 8px 12px; margin: 12px 0; font-size: var(--font-size-sm); }
+.tool-what dt { color: var(--text-muted); }
+.tool-what dd { margin: 0; min-width: 0; }
+.tool-what small { color: var(--text-muted); font-size: var(--font-size-sm); }
+.tool-what ol, .tool-what ul { display: flex; flex-direction: column; gap: 4px; list-style: none; margin: 0; padding: 0; }
+.tool-what code { color: var(--text-primary); white-space: pre-wrap; overflow-wrap: anywhere; }
+.tool-what code { padding: 1px 6px; border-radius: 5px; background: var(--surface-2); }
+.tool-check { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 12px; border: 1px solid var(--border-subtle); border-radius: 8px; }
+.tool-check p { margin: 0; color: var(--text-secondary); font-size: var(--font-size-sm); line-height: var(--line-height-base); }
+.tool-check button { flex: none; }
+.tool-list { list-style: none; margin: 0; padding: 0; }
+.tool-list li { border-bottom: 1px solid var(--border-subtle); }
+.tool-list summary { display: flex; align-items: baseline; gap: 10px; padding: 9px 4px; border-radius: 6px; cursor: pointer; list-style: none; }
+.tool-list summary::-webkit-details-marker { display: none; }
+.tool-list summary::before { content: "›"; flex: none; width: 8px; color: var(--text-muted); transition: transform 0.12s; }
+.tool-list details[open] summary::before { transform: rotate(90deg); }
+.tool-list summary:hover { background: var(--surface-hover); }
+.tool-list summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.tool-list summary code { flex: none; max-width: 45%; color: var(--text-primary); overflow-wrap: anywhere; }
+.tool-brief { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); font-size: var(--font-size-sm); }
+.tool-list details[open] .tool-brief { visibility: hidden; }
+.tool-words { margin: 0 0 10px; padding: 10px 12px; border-radius: 8px; background: var(--surface-2); color: var(--text-secondary); font-size: var(--font-size-sm); line-height: var(--line-height-base); white-space: pre-wrap; overflow-wrap: anywhere; }
+.tool-list .tool-words { margin-left: 22px; }
+.tool-allowed { list-style: none; margin: 0; padding: 0; }
+.tool-allowed li { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--border-subtle); }
+.tool-allowed code { flex: none; max-width: 45%; color: var(--text-primary); overflow-wrap: anywhere; }
+.tool-allowed span { flex: 1; min-width: 0; color: var(--text-muted); font-size: var(--font-size-sm); overflow-wrap: anywhere; }
+.tool-end { display: flex; justify-content: flex-end; gap: 8px; margin-top: 24px; }
+.tool-ask { margin-top: 24px; padding: 14px; border: 1px solid var(--border-ui); border-radius: 10px; }
+.tool-form { display: flex; flex-direction: column; gap: 18px; }
+.tool-field { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; font-size: var(--font-size-base); color: var(--text-primary); }
+.tool-field small { color: var(--text-muted); font-size: var(--font-size-sm); }
+.tool-field .set-input.wide { width: 100%; }
+.tool-field textarea.set-input { height: auto; min-height: var(--control-h, 32px); padding: 7px 10px; line-height: 1.4; resize: vertical; }
+.tool-field .tool-note { margin: 0; }
+.tool-args { field-sizing: content; max-height: 220px; }
+.tool-vars { list-style: none; width: 100%; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.tool-var { display: flex; align-items: flex-start; gap: 8px; }
+.tool-var input.set-input { flex: 0 1 200px; min-width: 0; font-family: var(--mono); }
+.tool-var textarea.tool-value { flex: 1; width: auto; min-width: 0; field-sizing: content; max-height: 120px; resize: none; font-family: var(--mono); line-height: 16px; }
+.tool-value.masked { -webkit-text-security: disc; }
+.tool-secret { display: flex; align-items: center; gap: 6px; height: var(--control-h, 32px); color: var(--text-secondary); font-size: var(--font-size-sm); }
+/* Stays in sight: the form is longer than the dialog. */
+.tool-foot { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-bottom: -24px; padding: 12px 0 16px; border-top: 1px solid var(--border-subtle); background: var(--surface-1); }
+.tool-foot .accounts-error { flex-basis: 100%; }
+.tool-foot > .set-row-desc:not(.accounts-error) { flex: 1; min-width: 200px; }
+.tool-foot .set-row-desc { margin: 0; }
+.tool-foot .acct-actions { flex: none; margin: 0; }
 /* Settings → Tools (MCP). */
 .icon-btn.danger { color: var(--error); }
 .set-row .perm-modes { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); margin: 0; }

@@ -776,7 +776,10 @@ class CodexSession implements SessionHandle {
   }
 
   async connectors(): Promise<Connector[]> {
-    return [...this.servers].map(([name, status]) => ({ name: this.shared?.of(name)?.name ?? name, status }));
+    return [...this.servers].map(([name, status]) => {
+      const shared = this.shared?.of(name);
+      return shared ? { name: shared.name, status, shared: true as const } : { name, status };
+    });
   }
 
   async stopBackground(id: string): Promise<void> {

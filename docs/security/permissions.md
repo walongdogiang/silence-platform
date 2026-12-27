@@ -467,6 +467,9 @@ Máy chủ user khai một lần trong 5ilence ([shared-mcp.md](../adapters/shar
 - **Cho phép một lần = chạy một lần:** lõi chỉ chạy đúng máy chủ, công cụ và tham số đã xét, kể cả ở Bypass.
 - **Luật allow trong file không mở được nó**, dù ghi `mcp__<tên>`: luật đi theo tên, mà tên đó có thể từng là máy chủ khác. Luật deny và ask vẫn có hiệu lực.
 - **"Always allow"** trên thẻ của nó không ghi ra file luật, mà vào mục của máy chủ trong kho niêm: đúng công cụ đó, đúng dự án đó (worktree tính là checkout chính), cho mọi AI được đưa máy chủ. Mất khi máy chủ mất duyệt: đổi lệnh, địa chỉ, tên, biến không phải khoá, hay danh sách công cụ. Nhờ vậy nó không mở máy chủ cùng tên của repo hay của `claude` trong terminal. "Always deny" vẫn ghi file.
+- **Xem và thu hồi "Always allow"** (T-379.5): Settings → Tools → máy chủ đó → Always allowed. Thu hồi có hiệu lực từ lời gọi kế, kể cả ở chat đang mở. Thẻ ghi rõ quyền này được giữ ở đâu (`risk.shared_mcp`).
+- **Check tools chạy chương trình ngoài `decide`** (T-379.5, user duyệt 2026-12-28): không có thẻ quyền, vì chính user bấm sau khi thấy đúng chương trình, từng tham số và tên biến. Máy chủ đã đổi so với lúc user nhìn thì không chạy. AI và điện thoại không gọi được `mcp.*`.
+- **Phím trên thẻ:** đang mở hộp thoại (Settings…) thì thẻ quyền và thẻ câu hỏi không nhận focus hay phím nào; đóng hộp thoại mới nhận (`renderer/cardFocus.ts`).
 - **Từ chối không hỏi:** chat không người trông, AI phụ do lõi mở, máy chủ vừa bị tắt hay sửa (kể cả trong lúc thẻ chờ).
 - **Claude, trùng tên:** máy chủ của user hay của repo có tên trùng máy chủ dùng chung của chat (không phân biệt hoa thường, `-` và `_`) thì bị từ chối kèm lý do, vì thẻ không cho thấy hai cái khác nhau.
 

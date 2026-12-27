@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = "0.1.60";
+export const PROTOCOL_VERSION = "0.1.61";
 
 /** Schema version of one line in a session `events.jsonl`. */
 export const EVENT_LOG_VERSION = 1;
@@ -335,6 +335,8 @@ export type PermissionRisk = {
   mode?: CorePermissionMode;
   /** Absent when "Always allow" would change nothing: red calls, `never_remember` codes, a `rule` below. */
   allow_rule?: string;
+  /** A call to a shared MCP server (0.1.60, T-379.5): "Always allow" is kept with that server, in no rules file; `mcp.revoke` takes it back. */
+  shared_mcp?: true;
   deny_rule?: string;
   /** Only when a rule asks. With `unsure`, `level` is at least `caution`, whatever `tier` says. */
   rule?: PermissionRule;
@@ -489,7 +491,7 @@ export type SessionPendingResult = {
 export type CutOffResult = { chats: Array<{ session_id: string; at: string; cli: string; text: string; answers: string[] }> };
 
 /**
- * `session.sync { since, known, session_id? }` (0.1.60, T-381, Studio only): the chats written since `since` (ms), or only
+ * `session.sync { since, known, session_id? }` (0.1.61, T-381, Studio only): the chats written since `since` (ms), or only
  * `session_id`, for the page to put right what it shows: it was loaded again in the middle of a rewind, or 5ilence went away before
  * the page's store was on the disk. Answers after a rewind or a fork under way. `records`: `user`, `assistant`, `turn_end` and
  * `rewind` (of the conversation: everything sent before its `ts`, past the messages above it, is gone). `opened`: only of a chat
@@ -549,7 +551,7 @@ export type SessionRewindParams = {
   files?: string[];
 };
 /**
- * `ok`; with `code`: files `restored` / `removed`, and `skipped` = preview paths left as they are. `ai_lost` (0.1.60, T-381): the
+ * `ok`; with `code`: files `restored` / `removed`, and `skipped` = preview paths left as they are. `ai_lost` (0.1.61, T-381): the
  * chat is cut, but its AI failed or did not answer in time (the reason): the next message starts a new session of it, with the
  * turns that stay. An error: nothing was cut.
  */
@@ -758,7 +760,12 @@ export type ChatEnvironment = { folder: string; name: string; branch?: string; c
  */
 export type ChatOutput = { path: string; view?: true };
 /** An outside tool server (MCP), as the chat's CLI reports it. None: it has none, does not say, or does not run. */
-export type ChatConnector = { name: string; status: "connected" | "connecting" | "needs_auth" | "failed" };
+export type ChatConnector = {
+  name: string;
+  status: "connected" | "connecting" | "needs_auth" | "failed";
+  /** One of the user's shared servers (0.1.60, T-379.5): `connected` is then the way to the core, which reaches the server only for a call. */
+  shared?: true;
+};
 
 /**
  * What the chat's AI started and did not wait for. `running`: known only while its CLI runs. The numbers count what ended since the
@@ -769,7 +776,7 @@ export type ChatBackground = { running: BackgroundTask[]; finished: number; fail
 /** `title`: the AI's own words for it, else the command. `command`: the command line. `since`: when it started, ms. */
 export type BackgroundTask = { id: string; kind: "command" | "agent" | "other"; title: string; command?: string; since: number };
 
-/** `session.fork` (0.1.16): new live session with the source's history cut like rewind; `chat.jsonl` is copied up to the cut (T-103.11). Result `{ session_id, ai_lost? }`; `ai_lost` (0.1.60): as for `session.rewind`. */
+/** `session.fork` (0.1.16): new live session with the source's history cut like rewind; `chat.jsonl` is copied up to the cut (T-103.11). Result `{ session_id, ai_lost? }`; `ai_lost` (0.1.61): as for `session.rewind`. */
 export type SessionForkParams = { session_id: string; keep_user_turns?: number; text?: string };
 
 /** `records` omit `messages_replaced`. Pending permissions and staged diffs are not restored. */
@@ -860,10 +867,13 @@ export type AccountsLoginEvent = { cli: BuiltInCli; login_id: string } & ({ stat
 /** Error `data.code` of a refused `accounts.*` call. */
 export type AccountsErrorCode = "unavailable" | "unsupported" | "busy" | "switching" | "login_running" | "not_found" | "not_logged_in";
 
-// ---- Shared MCP servers (T-379.1, 0.1.57): local clients only; no call or event carries a secret ----
+// ---- Shared MCP servers (T-379.1, 0.1.57; 0.1.60, T-379.5: `allowed`, `mcp.tools`, `mcp.check_cancel`, `mcp.revoke`, and `mcp.check` takes a `revision`): local clients only; no call or event carries a secret ----
 
-/** A server as Studio sees it: a secret has no `value`, an address only its `origin` (its path can be a key). `tools`: how many are approved; `changed`: it was turned off because it offered others than those. */
-export type McpServerView = { id: string; name: string; revision: number; enabled: boolean; approved: boolean; changed?: true; tools: number; vars: Array<{ name: string; secret: boolean; value?: string }> } & (
+/** An "Always allow": this tool, in the project of this folder. `mcp.revoke { id, dir, tool }` takes one back, `mcp.revoke { id }` all of a server; both answer with the `McpServerView`. */
+export type McpGrant = { dir: string; tool: string };
+
+/** A server as Studio sees it: a secret has no `value`, an address only its `origin` (its path can be a key). `tools`: how many are approved; `changed`: it was turned off because it offered others than those; `allowed`: what the user said "Always allow" to. */
+export type McpServerView = { id: string; name: string; revision: number; enabled: boolean; approved: boolean; changed?: true; tools: number; allowed: McpGrant[]; vars: Array<{ name: string; secret: boolean; value?: string }> } & (
   | { type: "stdio"; command: string; args: string[] }
   | { type: "http"; origin: string }
 );
@@ -871,8 +881,10 @@ export type McpServerView = { id: string; name: string; revision: number; enable
 export type McpServersResult = { state: "ok" | "no_key" | "locked"; servers: McpServerView[] };
 /** `mcp.save`: `id` = change that one. A `value` (or `url`) left out is kept, but not together with another command or address (`secrets_needed`). */
 export type McpServerInput = { id?: string; name: string; vars: Array<{ name: string; secret: boolean; value?: string }> } & ({ type: "stdio"; command: string; args: string[] } | { type: "http"; url?: string });
-/** `mcp.check` starts the server and lists its tools; `mcp.approve { id, revision, hash }` agrees to exactly these. `skipped`: tools no AI can be given. */
+/** `mcp.check { id, revision }` starts the server as the user sees it (`stale`: it is another one by now) and lists its tools; `mcp.check_cancel { id }` stops that. `mcp.approve { id, revision, hash }` agrees to exactly these. `skipped`: tools no AI can be given. */
 export type McpCheckResult = { revision: number; hash: string; approved: boolean; skipped: number; tools: Array<{ name: string; title?: string; description?: string; inputSchema: Record<string, unknown>; annotations?: Record<string, unknown> }> };
+/** `mcp.tools { id }`: the approved tools; starts nothing. */
+export type McpToolsResult = { tools: McpCheckResult["tools"] };
 /** Error `data.code` of a refused `mcp.*` call; `data.detail`: the server's own words, secrets masked. */
 export type McpErrorCode =
   | "no_key" | "locked" | "invalid" | "not_found" | "secrets_needed" | "stale" | "not_approved" | "tools_changed"

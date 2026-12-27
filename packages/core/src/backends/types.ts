@@ -313,6 +313,8 @@ export interface BackendModel {
 export interface Connector {
   name: string;
   status: "connected" | "connecting" | "needs_auth" | "failed";
+  /** One of the user's shared servers (T-379.5): the status is that of the way to the core, which reaches the server only for a call. */
+  shared?: true;
 }
 
 /** Something the AI started and did not wait for: a dev server, a long test run, another agent (T-351.3); same shape as `BackgroundTask` in packages/protocol. */
