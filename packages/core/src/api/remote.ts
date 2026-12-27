@@ -49,6 +49,7 @@ export const REMOTE_LISTEN_AGAIN_MS = 30_000;
 export const REMOTE_ALLOW: ReadonlySet<string> = new Set([
   "core.ping",
   "core.info",
+  "ai.list",
   "session.list",
   "session.states",
   "session.create",

@@ -9,6 +9,7 @@ import { memoryPair } from "../api/transport.js";
 import type { Backend, BackendHooks, Decision, ToolCall } from "../backends/types.js";
 import { createCoreWithSessions } from "../core.js";
 import type { ClientEvent } from "./manager.js";
+import { fakeInfo } from "../testing/fakeInfo.js";
 
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
 type Lists = { allow?: string[]; ask?: string[]; deny?: string[] };
@@ -20,7 +21,7 @@ async function setup(o: { repo?: Lists; local?: Lists; user?: Lists; permission?
   let sent!: () => void;
   const started = new Promise<void>((r) => (sent = r));
   const backend: Backend = {
-    info: { id: "claude", version: "0", capabilities: {} as never },
+    info: fakeInfo("claude"),
     start: async (_o, h) => {
       hooks = h;
       return {

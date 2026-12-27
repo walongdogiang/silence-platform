@@ -20,7 +20,7 @@ const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
 
 /** A CLI whose turn runs until it is closed; closing it reports a crash and an ended turn, as agy's does. */
 class StuckBackend implements Backend {
-  readonly info = { id: "claude", version: "0", capabilities: CLAUDE_CAPABILITIES };
+  readonly info = { id: "claude", name: "Claude", version: "0", capabilities: CLAUDE_CAPABILITIES };
   readonly chats: Array<{ start: StartOptions; hooks: BackendHooks; sent: boolean; closed: boolean; quit?: boolean | undefined }> = [];
   /** The next `start` waits for this (a chat still being created). */
   hold: Promise<void> | undefined;

@@ -10,6 +10,8 @@ import type { Backend, StartOptions, StopReason } from "../backends/types.js";
 import { createCoreWithSessions } from "../core.js";
 import { ChatLog } from "../store/chatLog.js";
 import type { ClientEvent } from "./manager.js";
+import { claudeCatalog, FALLBACK_MODELS } from "../backends/claude/models.js";
+import { fakeInfo } from "../testing/fakeInfo.js";
 
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
 
@@ -26,7 +28,7 @@ function fakeCli(id: string, o: { fail?: () => boolean; stop?: () => StopReason 
   const started: Started[] = [];
   let answers = 0;
   const backend: Backend = {
-    info: { id, version: "0", capabilities: {} as never },
+    info: fakeInfo(id),
     start: async (opts, hooks) => {
       if (o.fail?.()) throw new Error(`${id} CLI not found`);
       const st: Started = { opts, sent: [], closed: false, picks: [] };
@@ -330,6 +332,7 @@ describe("model and effort per chat turn (T-132)", () => {
 describe("models.list per CLI (T-132)", () => {
   it("Codex / agy: the backend's own list, asked once per run; a CLI that cannot list gives an empty list", async () => {
     const claude = fakeCli("claude");
+    Object.assign(claude.backend, { fallbackModels: FALLBACK_MODELS, catalog: claudeCatalog });
     const codex = fakeCli("codex");
     let asked = 0;
     codex.backend.listModels = async () => {

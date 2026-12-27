@@ -12,6 +12,7 @@ import { takeSnapshot } from "../git/snapshot.js";
 import { ChatLog, type ChatBody, type ChatRecord } from "../store/chatLog.js";
 import { type ChatEnvironment, type ChatOutput, environmentOf, MAX_OUTPUTS, outputsOf } from "./overview.js";
 import { turnFiles } from "./turnFiles.js";
+import { fakeInfo } from "../testing/fakeInfo.js";
 
 const tmp = (p: string) => realpathSync.native(mkdtempSync(path.join(os.tmpdir(), p)));
 const sh = (cwd: string, args: string[], env: Record<string, string> = {}) => execFileSync("git", args, { cwd, encoding: "utf8", env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "ignore"] }).trim();
@@ -173,7 +174,7 @@ describe("session.overview", { timeout: 120_000 }, () => {
     let hooks!: BackendHooks;
     let closed = 0;
     const backend: Backend = {
-      info: { id: "claude", version: "0", capabilities: { decide: "callback" } as never },
+      info: fakeInfo("claude", { decide: "callback" }),
       start: async (_o, h) => {
         hooks = h;
         return { send: async () => {}, interrupt: o.interrupt ?? (async () => {}), close: async () => void closed++, ...(o.connectors ? { connectors: o.connectors } : {}), ...(o.stopBackground ? { stopBackground: o.stopBackground } : {}) };

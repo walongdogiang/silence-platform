@@ -390,7 +390,7 @@ export const fakeClaudeQuery: QueryFn = ({ prompt, options }) => {
 
 /** A second AI for chats that change AI (T-343): "Fake Codex reply." to everything, and a total for its context as Codex gives it. */
 const fakeCodex: Backend = {
-  info: { id: "codex", version: "fake", capabilities: { interrupt: true, resume: true, fork: false, setMode: true, setModel: true, partialText: true, cost: "none", quotaEvents: false, decide: "callback", images: false, externalSessions: false, planTool: false } },
+  info: { id: "codex", name: "Codex", version: "fake", capabilities: { interrupt: true, resume: true, fork: false, setMode: true, setModel: true, partialText: true, cost: "none", quotaEvents: false, decide: "callback", images: false, externalSessions: false, planTool: false } },
   start: async (start, hooks) => {
     hooks.emit({ type: "ready", backendSessionId: start.resume?.backendSessionId ?? "fake-codex", model: "fake-codex", tools: [], backendVersion: "fake", auth: { source: "codex" } });
     return {

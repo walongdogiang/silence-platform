@@ -7,10 +7,11 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { RpcClient } from "../api/jsonrpc.js";
 import { memoryPair } from "../api/transport.js";
-import { CliNotFoundError, type Backend, type BackendHooks, type StartOptions } from "../backends/types.js";
+import { CliNotFoundError, LoginNeeded, type Backend, type BackendHooks, type StartOptions } from "../backends/types.js";
 import { createCoreWithSessions } from "../core.js";
 import type { ClientEvent } from "../sessions/manager.js";
 import { ChatLog } from "../store/chatLog.js";
+import { fakeInfo } from "../testing/fakeInfo.js";
 
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
 
@@ -40,10 +41,10 @@ type Act = (st: Started, text: string, n: number) => Promise<void> | void;
 /** A backend whose chat session (it has core tools) runs `writer`, and whose side sessions run `reviewer`. */
 function fake(cli: string, all: Started[], writer: Act, reviewer: Act, failStart: boolean | "missing" | "agy-login" = false): Backend {
   return {
-    info: { id: cli, version: "0", capabilities: {} as never },
+    info: fakeInfo(cli),
     start: async (opts, hooks) => {
       if (failStart === "missing" && !opts.coreTools) throw new CliNotFoundError(`${cli} not found: install it`);
-      if (failStart === "agy-login" && !opts.coreTools) throw new Error("Authentication required");
+      if (failStart === "agy-login" && !opts.coreTools) throw new LoginNeeded("Authentication required", "agy login required: run `agy` once and log in");
       if (failStart && !opts.coreTools) throw new Error(`${cli} is not logged in`);
       const st: Started = { cli, opts, hooks, sent: [], interrupts: 0 };
       all.push(st);

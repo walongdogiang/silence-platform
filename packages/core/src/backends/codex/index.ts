@@ -7,6 +7,7 @@ import { realpathSync } from "node:fs";
 import path from "node:path";
 import type { Backend, BackendErrorCode, BackendEvent, BackendHooks, BackendModel, Capabilities, Connector, CoreTool, CoreToolImage, CoreToolResult, Decision, Effort, HistoryItem, Mode, SessionHandle, StartOptions, ToolCall, UserMessage } from "../types.js";
 import { cannotRead, CliNotFoundError } from "../types.js";
+import { onPath } from "../shared/onPath.js";
 import { METHOD_NOT_FOUND, RpcError, RpcPeer, type RpcProcess } from "../shared/jsonRpc.js";
 import { agentsMd } from "./agentsMd.js";
 import { toCodexHistory } from "./history.js";
@@ -42,6 +43,8 @@ export const CODEX_CAPABILITIES: Capabilities = {
   externalSessions: false,
   // `submit_plan` through `dynamicTools`; Codex keeps it across `thread/resume` (checked live on 0.173.0, T-113).
   planTool: true,
+  searchUnasked: true,
+  historyTellsEnd: true,
 };
 
 /** Codex version the request/notification names were checked against (ADR 0007 → Đã kiểm). */
@@ -53,10 +56,12 @@ const NOT_FOUND_HINT = "Codex CLI not found: install it (`npm i -g @openai/codex
 const CONNECTOR_STATUS: Partial<Record<string, Connector["status"]>> = { starting: "connecting", ready: "connected", failed: "failed" };
 const RESERVED_NAME_REASON = "refused by 5ilence: this MCP server's name gives tool names reserved for 5ilence's own tools; rename the server in the Codex config";
 
+const WIN = process.platform === "win32";
+const PROGRAM = WIN ? "codex.cmd" : "codex";
+
 export function defaultSpawn(env: NodeJS.ProcessEnv): RpcProcess {
-  const win = process.platform === "win32";
   // On Windows `codex` is an npm `.cmd` shim, which needs a shell; the arguments are fixed, nothing from the user.
-  return spawn(win ? "codex.cmd" : "codex", ["app-server"], { stdio: ["pipe", "pipe", "pipe"], shell: win, windowsHide: true, env });
+  return spawn(PROGRAM, ["app-server"], { stdio: ["pipe", "pipe", "pipe"], shell: WIN, windowsHide: true, env });
 }
 
 const EFFORTS: readonly Effort[] = ["low", "medium", "high", "xhigh", "max"];
@@ -84,9 +89,13 @@ export async function listCodexModels(rpc: RpcPeer, hidden = false): Promise<Bac
 }
 
 export class CodexBackend implements Backend {
-  readonly info = { id: "codex", version: CHECKED_VERSION, capabilities: CODEX_CAPABILITIES };
+  readonly info = { id: "codex", name: "Codex", about: "OpenAI Codex", version: CHECKED_VERSION, capabilities: CODEX_CAPABILITIES };
 
   constructor(private readonly opts: CodexBackendOptions = {}) {}
+
+  installed(): Promise<boolean> {
+    return onPath(PROGRAM, this.opts.env);
+  }
 
   /** Models without a chat (T-132): a short app-server, `initialize` → `model/list`. */
   async listModels(): Promise<BackendModel[]> {

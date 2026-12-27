@@ -15,6 +15,7 @@ import { createCoreWithSessions } from "../core.js";
 import type { LoginSpawn } from "./login.js";
 import { AgySlot, agyEmail } from "./slots.js";
 import { Vault } from "./vault.js";
+import { fakeInfo } from "../testing/fakeInfo.js";
 
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
 /** The shape of a real agy 1.6.0 token file. */
@@ -40,7 +41,7 @@ function setup() {
     }, 2);
     return p as never;
   };
-  const agy: Backend = { info: { id: "agy", version: "0", capabilities: {} as never }, start: async () => Promise.reject(new Error("not used")) };
+  const agy: Backend = { info: fakeInfo("agy"), start: async () => Promise.reject(new Error("not used")) };
   const core = createCoreWithSessions({
     host: "test", dataDir, home: tmp("agyacc-home-"), vault,
     accounts: { slots: { agy: slot }, gate: { graceMs: 100, settleMs: 0 }, killTree: async () => {}, loginSpawn },

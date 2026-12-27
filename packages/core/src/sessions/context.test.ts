@@ -7,6 +7,7 @@ import { RpcClient } from "../api/jsonrpc.js";
 import { memoryPair } from "../api/transport.js";
 import type { Backend, BackendHooks, ContextSnapshot, StartOptions } from "../backends/types.js";
 import { createCoreWithSessions } from "../core.js";
+import { fakeInfo } from "../testing/fakeInfo.js";
 
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
 const SNAP: ContextSnapshot = {
@@ -33,7 +34,7 @@ function run(contextUsage: () => Promise<ContextSnapshot> = async () => SNAP, di
   const opened: Opened[] = [];
   let n = 0;
   const fake = (cli: string): Backend => ({
-    info: { id: cli, version: "0", capabilities: { decide: "callback" } as never },
+    info: fakeInfo(cli, { decide: "callback" }),
     start: async (start, hooks) => {
       const o: Opened = { cli, start, hooks, sent: [] };
       opened.push(o);

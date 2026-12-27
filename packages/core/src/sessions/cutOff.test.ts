@@ -3,8 +3,10 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { AiList } from "../ais/list.js";
 import type { Backend, HistoryItem } from "../backends/types.js";
 import { ChatLog } from "../store/chatLog.js";
+import { fakeInfo } from "../testing/fakeInfo.js";
 import { CutOffs } from "./cutOff.js";
 
 const HALF: HistoryItem[] = [{ kind: "user", text: "go" }, { kind: "assistant", text: "Looking.", ref: "m1" }, { kind: "tool", name: "shell", args: { command: "npm test" }, ok: true, ref: "m1" }, { kind: "assistant", text: "Now the fix.", ref: "m2" }];
@@ -17,7 +19,7 @@ async function setup(cli: string, history?: () => Promise<HistoryItem[]>) {
   await chats.append("c", { type: "user", turn: 1, text: "go" });
   await chats.append("c", { type: "assistant", turn: 1, cli, text: "Looking.", ref: "m1" });
   const read = vi.fn(history ?? (async () => HALF));
-  const cuts = new CutOffs({ chats, backends: { [cli]: { history: read } as unknown as Backend }, list: async () => [{ id: "c", cwd: "D:/x" }] });
+  const cuts = new CutOffs({ chats, ais: new AiList({ [cli]: { info: fakeInfo(cli), history: read } as unknown as Backend }), list: async () => [{ id: "c", cwd: "D:/x" }] });
   const file = () => readFileSync(chats.file("c"), "utf8");
   const ended = async () => cuts.ended("c", await chats.state("c"));
   return { chats, cuts, read, file, ended, list: () => cuts.list(() => false) };
@@ -101,7 +103,7 @@ describe("chats cut off (T-359)", () => {
     const told = await t.cuts.news(await t.list()); // not sent yet: still news
     await told!();
     expect(await t.cuts.news(await t.list())).toBeNull();
-    const next = new CutOffs({ chats: t.chats, backends: {}, list: async () => [{ id: "c", cwd: "D:/x" }] });
+    const next = new CutOffs({ chats: t.chats, ais: new AiList({}), list: async () => [{ id: "c", cwd: "D:/x" }] });
     expect(await next.news(await next.list(() => false))).toBeNull();
     expect(await next.news([{ session_id: "c", turn: 2 }])).not.toBeNull();
     expect(await next.news([])).toBeNull();

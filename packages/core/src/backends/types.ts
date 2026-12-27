@@ -1,6 +1,8 @@
 // Backend interface (docs/adapters/protocol.md). An adapter drives one AI coding app
 // (Claude Code via the Agent SDK first). The core decides every tool call; adapters never allow on their own.
 
+import type { CatalogModel } from "../models/catalog.js";
+
 export type Mode = "agent" | "plan" | "ask";
 export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
 
@@ -20,6 +22,13 @@ export interface Capabilities {
   /** Has a tool to hand in a plan (Claude `ExitPlanMode` → `submit_plan`). Without one, the core takes
    *  the last answer of a Plan turn as the plan (T-103.9). */
   planTool: boolean;
+  // Below: what lets an AI do more than others, or tells what the core cannot count on. Missing = no, so an AI nobody checked gets nothing.
+  /** In Plan it writes its plan to a file of its own in `<claudeDir>/plans/` before it hands it in (Claude, T-115): that write needs no card. */
+  planFiles?: true;
+  /** Searches the web without asking the core (Codex, T-334): the core puts each search in the audit itself. */
+  searchUnasked?: true;
+  /** `Backend.history` says why the last answer stopped, and reading it runs nothing of the repo (T-359). */
+  historyTellsEnd?: true;
 }
 
 export interface StartOptions {
@@ -153,6 +162,17 @@ export class CannotResume extends Error {}
 /** Thrown by `Backend.start` when the CLI is not installed (T-173), so callers tell it from other failures. */
 export class CliNotFoundError extends Error {
   readonly code = "backend_not_found";
+}
+
+/** Thrown by `Backend.start` when the CLI refuses to open a session because nobody is signed in; `hint` = what the user can do about it. */
+export class LoginNeeded extends Error {
+  readonly code = "auth_required";
+  constructor(
+    message: string,
+    readonly hint: string,
+  ) {
+    super(message);
+  }
 }
 
 /** Thrown by `Backend.start` when the AI's account is out of quota (T-347); `resetsAt` in ms, when the CLI says. */
@@ -314,7 +334,8 @@ export type HistoryItem =
   | { kind: "tool"; name: string; args: Record<string, unknown>; ok: boolean; ref: string; /** Its output came from outside, as `tool.end` says (T-334). */ untrusted?: true };
 
 export interface Backend {
-  readonly info: { id: string; version: string; capabilities: Capabilities };
+  /** `name`: what the user sees. `about`: whose AI it is, for another AI that may pick it (`delegate`). */
+  readonly info: { id: string; name: string; about?: string; version: string; capabilities: Capabilities };
   start(opts: StartOptions, hooks: BackendHooks): Promise<SessionHandle>;
   /**
    * Read the CLI's own history of a session (T-103.12): the core fills in `chat.jsonl` after it died
@@ -326,4 +347,10 @@ export interface Backend {
    * `session/new`. Optional: without it the core asks a live session (`SessionHandle.models`).
    */
   listModels?(): Promise<BackendModel[]>;
+  /** What the picker shows until a session told its models (Claude's aliases). */
+  readonly fallbackModels?: readonly BackendModel[];
+  /** The picker's rows for these models, when they are not simply the CLI's own (Claude keeps ids that Studio saved long ago). */
+  catalog?(models: readonly BackendModel[]): CatalogModel[];
+  /** Is its program on this PC? Starts nothing, so it does not tell whether it is signed in. Missing = yes. */
+  installed?(): Promise<boolean>;
 }

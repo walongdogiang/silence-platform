@@ -9,6 +9,7 @@ import type { Backend, BackendHooks, Decision, StartOptions, ToolCall } from "..
 import { createCoreWithSessions } from "../core.js";
 import { STEPS_TOOL } from "../steps/steps.js";
 import type { ClientEvent } from "./manager.js";
+import { fakeInfo } from "../testing/fakeInfo.js";
 
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
 
@@ -16,7 +17,7 @@ async function setup(mode: "agent" | "ask" = "agent") {
   let cli!: { opts: StartOptions; hooks: BackendHooks };
   let sent: () => void = () => undefined;
   const backend: Backend = {
-    info: { id: "claude", version: "0", capabilities: { decide: "callback" } as never },
+    info: fakeInfo("claude", { decide: "callback" }),
     start: async (opts, hooks) => {
       cli = { opts, hooks };
       return {

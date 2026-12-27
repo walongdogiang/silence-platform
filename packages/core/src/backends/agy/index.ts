@@ -15,7 +15,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { coreDataDir } from "../../sessions/personal.js";
 import type { Backend, BackendErrorCode, BackendEvent, BackendHooks, BackendModel, Capabilities, Decision, Effort, HistoryItem, Mode, SessionHandle, StartOptions, StopReason, ToolCall, UserMessage } from "../types.js";
-import { CannotResume, CliNotFoundError, OutOfQuota } from "../types.js";
+import { CannotResume, CliNotFoundError, LoginNeeded, OutOfQuota } from "../types.js";
+import { onPath } from "../shared/onPath.js";
 import { METHOD_NOT_FOUND, RpcError, RpcPeer, type RpcProcess } from "../shared/jsonRpc.js";
 import { agyAccountEnv, agyLoginHint } from "./account.js";
 import { addUsage, CANCELLED, initializeParams, selectOption, stopOf, type AcpPermissionOption, type AcpToolCall, type Usage } from "./acp.js";
@@ -84,6 +85,7 @@ export const AGY_CAPABILITIES: Capabilities = {
   images: true,
   externalSessions: false,
   planTool: false,
+  // Not `historyTellsEnd`: its history does not say why it stopped, and reading it starts agy in a folder whose config the user may not have approved.
 };
 
 /** agy version the payloads were checked against (ADR 0007 → Đã kiểm; docs/adapters/agy-acp.md). */
@@ -206,11 +208,15 @@ const takesImages = (init: Record<string, unknown> | undefined): boolean =>
   (init?.agentCapabilities as { promptCapabilities?: { image?: unknown } } | undefined)?.promptCapabilities?.image === true;
 
 export class AgyBackend implements Backend {
-  readonly info = { id: "agy", version: CHECKED_VERSION, capabilities: AGY_CAPABILITIES };
+  readonly info = { id: "agy", name: "agy", about: "Google Antigravity", version: CHECKED_VERSION, capabilities: AGY_CAPABILITIES };
   /** Set when agy ran a call without asking: agy stays off until the core restarts. */
   private blockedReason: string | undefined;
 
   constructor(private readonly opts: AgyBackendOptions = {}) {}
+
+  installed(): Promise<boolean> {
+    return onPath(process.platform === "win32" ? "agy.exe" : "agy", this.opts.env);
+  }
 
   get blocked(): string | undefined {
     return this.blockedReason;
@@ -537,7 +543,10 @@ class AgySession implements SessionHandle {
     } catch (e) {
       this.pipe?.close();
       this.rpc.close();
-      throw e instanceof Error ? e : new Error(String(e));
+      // Signed out, agy refuses to open a session (ACP's own words, seen on 1.6.0): no turn to report it in.
+      const msg = errMsg(e);
+      if (!this.backend.away && /\bauthentication required\b/i.test(msg)) throw new LoginNeeded(msg, agyLoginHint(this.dir));
+      throw e instanceof Error ? e : new Error(msg);
     }
     this.emit({ type: "ready", backendSessionId: this.sessionId, model: this.model, tools: (s.coreTools ?? []).map((t) => t.name), backendVersion: version, auth: { source: "agy" } });
   }

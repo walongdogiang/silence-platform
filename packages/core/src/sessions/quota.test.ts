@@ -10,6 +10,7 @@ import type { Backend, BackendHooks } from "../backends/types.js";
 import { createCoreWithSessions } from "../core.js";
 import { ChatLog } from "../store/chatLog.js";
 import type { ClientEvent } from "./manager.js";
+import { fakeInfo } from "../testing/fakeInfo.js";
 
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
 
@@ -19,7 +20,7 @@ type Turn = (h: BackendHooks, n: number) => void;
 function fakeCli(id: string, turns: Turn[]) {
   const sent: string[] = [];
   const backend: Backend = {
-    info: { id, version: "0", capabilities: {} as never },
+    info: fakeInfo(id),
     start: async (_opts, hooks) => ({
       send: async (m) => {
         const n = sent.push(m.text) - 1;

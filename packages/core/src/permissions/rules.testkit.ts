@@ -9,6 +9,7 @@ import { toToolCall } from "../backends/claude/toolMap.js";
 import { commandCall, fileChangeCalls } from "../backends/codex/toolMap.js";
 import type { Backend, BackendHooks, ToolCall } from "../backends/types.js";
 import { createCoreWithSessions } from "../core.js";
+import { fakeInfo } from "../testing/fakeInfo.js";
 
 export const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
 export const at = (ws: string, rel: string) => path.join(ws, ...rel.split("/"));
@@ -50,7 +51,7 @@ export async function chat(permission: string, rules = "", create: Record<string
   writeFileSync(path.join(home, "permissions.yaml"), rules);
   let hooks!: BackendHooks;
   const fake: Backend = {
-    info: { id: "fake", version: "0", capabilities: {} as never },
+    info: fakeInfo("claude"),
     start: async (_o, h) => ((hooks = h), { send: async () => {}, interrupt: async () => {}, close: async () => {} }),
   };
   const core = createCoreWithSessions({ host: "test", dataDir: tmp("rules-data-"), home, sessions: { backends: { claude: fake }, listExternal: async () => [], snapshot: async () => null } });

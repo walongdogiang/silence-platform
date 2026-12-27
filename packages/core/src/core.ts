@@ -298,9 +298,35 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     return ctx.origin === "remote" ? phoneStates(res) : res;
   });
   // What Studio's picker / Settings show for a chat, for turns that send none (the phone). Studio only.
-  server.register("session.turn_defaults", (p, ctx) => {
+  server.register("session.turn_defaults", async (p, ctx) => {
     if (ctx.origin === "remote") throw new RpcFailure(ErrorCodes.NotAllowedRemotely, "local clients only");
-    return sessions.whenSettled(p, () => sessions.turnDefaults(p));
+    const done = await sessions.whenSettled(p, () => sessions.turnDefaults(p));
+    void tellAis().catch(() => undefined); // the AI of a new chat is part of the list
+    return done;
+  });
+  // The AIs there are (T-367.2). A program that was installed or removed is noticed when somebody asks. The phone asks again itself.
+  const aiWatchers = new Set<(method: string, params?: unknown) => void>();
+  let aisTold = "";
+  async function tellAis(asking?: (method: string, params?: unknown) => void) {
+    const list = await sessions.aiList();
+    const now = JSON.stringify(list);
+    if (now !== aisTold) {
+      aisTold = now;
+      for (const w of aiWatchers) {
+        if (w === asking) continue; // it has the answer
+        try {
+          w("ai.changed", list);
+        } catch {
+          aiWatchers.delete(w);
+        }
+      }
+    }
+    return list;
+  }
+  server.register("ai.list", (_p, ctx) => {
+    if (ctx.origin === "remote") return tellAis();
+    aiWatchers.add(ctx.notify);
+    return tellAis(ctx.notify);
   });
   server.register("session.set_mode", (p) => sessions.whenSettled(p, () => sessions.setMode(p)));
   server.register("session.set_permission", (p) => sessions.whenSettled(p, () => sessions.setPermission(p)));

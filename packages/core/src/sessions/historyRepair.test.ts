@@ -9,6 +9,7 @@ import { memoryPair } from "../api/transport.js";
 import type { Backend, StartOptions } from "../backends/types.js";
 import { createCoreWithSessions } from "../core.js";
 import type { ClientEvent } from "./manager.js";
+import { fakeInfo } from "../testing/fakeInfo.js";
 
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
 
@@ -16,7 +17,7 @@ const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
 function fakeClaude() {
   const started: Array<{ opts: StartOptions; sent: string[]; closed: boolean }> = [];
   const backend: Backend = {
-    info: { id: "claude", version: "0", capabilities: {} as never },
+    info: fakeInfo("claude"),
     start: async (opts, hooks) => {
       const st = { opts, sent: [] as string[], closed: false };
       started.push(st);

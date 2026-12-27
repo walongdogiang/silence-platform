@@ -12,6 +12,7 @@ import type { Backend, BackendHooks, Decision, StartOptions, ToolCall } from "..
 import { createCoreWithSessions } from "../core.js";
 import { EventLog } from "../store/eventLog.js";
 import { createWorktree } from "../worktrees/worktrees.js";
+import { fakeInfo } from "../testing/fakeInfo.js";
 
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
 const sh = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
@@ -33,7 +34,7 @@ function setup() {
   const started: StartOptions[] = [];
   const hooks: BackendHooks[] = [];
   const fake: Backend = {
-    info: { id: "fake", version: "0", capabilities: {} as never },
+    info: fakeInfo("claude"),
     start: async (o, h) => {
       started.push(o);
       hooks.push(h);

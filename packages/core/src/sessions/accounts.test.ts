@@ -13,6 +13,7 @@ import { createCoreWithSessions } from "../core.js";
 import { Vault } from "../accounts/vault.js";
 import { CodexSlot } from "../accounts/slots.js";
 import type { ClientEvent } from "./manager.js";
+import { fakeInfo } from "../testing/fakeInfo.js";
 
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
 const jwt = (claims: Record<string, unknown>) => `h.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.sig`;
@@ -30,7 +31,7 @@ function fakeCodex(o: { slow?: boolean } = {}) {
   const release: Array<() => void> = [];
   let n = 0;
   const backend: Backend = {
-    info: { id: "codex", version: "0", capabilities: {} as never },
+    info: fakeInfo("codex"),
     start: async (opts, hooks) => {
       if (ctl.failStarts > 0) {
         ctl.failStarts--;

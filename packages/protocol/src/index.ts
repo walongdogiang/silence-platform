@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = "0.1.54";
+export const PROTOCOL_VERSION = "0.1.55";
 
 /** Schema version of one line in a session `events.jsonl`. */
 export const EVENT_LOG_VERSION = 1;
@@ -14,7 +14,17 @@ export type SessionMode = "agent" | "plan" | "ask" | "debug" | "review" | "multi
  * `cli` (T-103.5): the AI that takes this turn; missing = the chat's current one. Another CLI than the
  * last turn's gets the turns it has not seen (ADR 0007 Decision 3) and stays the chat's CLI after.
  */
-export type CliId = "claude" | "codex" | "agy";
+export type CliId = string;
+/** The AIs that 5ilence brings an adapter of its own for: the only ones that take away jobs or have saved accounts. */
+export type BuiltInCli = "claude" | "codex" | "agy";
+/**
+ * One AI of `ai.list` (0.1.55, T-367.2), also for the phone. `id` = what `cli` takes elsewhere. `installed`: its program is on this PC;
+ * whether it is signed in shows only once it is used. `features` hold what it can do in a chat; missing = it cannot.
+ */
+export type AiInfo = { id: CliId; name: string; installed: boolean; features: AiFeatures };
+export type AiFeatures = { /** Takes pictures with a message. */ images?: true; /** The model of a turn can be picked. */ model?: true };
+/** `default`: the AI a new chat gets when nobody picks one. `ai.changed` brings the same to a local client that asked for the list, whenever it changes. */
+export type AiListResult = { ais: AiInfo[]; default: CliId };
 /**
  * `auto_review` (T-103.8): when to review this turn after its checks (large changes / every edit); missing = "off".
  * `reviewers` (T-133): who reviews, the chat's own list of 0–3 AIs, each with a concrete model; empty or
@@ -765,27 +775,27 @@ export type AutoSlot = "small" | "strong" | "frontier";
 /** One saved account; `active` = the CLI's login file holds it now. `broken`: the saved copy cannot be opened (log in again). */
 export type AccountView = { id: string; label: string; email?: string; active: boolean; broken?: boolean };
 /** A CLI's accounts. `supported: false` → `reason`; `busy` = chats using it now (a switch waits for 0); `unsaved` = logged in with an account not saved yet; `shared` = the CLI can also use the login it shares with the terminal (`accounts.switch` with id `"shared"`). */
-export type CliAccounts = { cli: CliId; supported: boolean; reason?: string; accounts: AccountView[]; unsaved?: { email?: string }; shared?: { active: boolean; email?: string; signedOut?: boolean }; busy: number; login?: { login_id: string; url?: string } };
+export type CliAccounts = { cli: BuiltInCli; supported: boolean; reason?: string; accounts: AccountView[]; unsaved?: { email?: string }; shared?: { active: boolean; email?: string; signedOut?: boolean }; busy: number; login?: { login_id: string; url?: string } };
 /** `accounts.list`: `available: false` when the core has no key (outside Studio, safeStorage unavailable). */
 export type AccountsListResult = { available: boolean; clis: CliAccounts[] };
-export type AccountsSwitchParams = { cli: CliId; id: string };
+export type AccountsSwitchParams = { cli: BuiltInCli; id: string };
 export type AccountsSwitchResult = { ok: true; account: AccountView };
-export type AccountsRenameParams = { cli: CliId; id: string; label: string };
+export type AccountsRenameParams = { cli: BuiltInCli; id: string; label: string };
 /** Forgets Studio's copy only; the CLI's own login is not touched. */
-export type AccountsRemoveParams = { cli: CliId; id: string };
+export type AccountsRemoveParams = { cli: BuiltInCli; id: string };
 /** Starts the CLI's login in an empty temp folder; progress comes as `accounts.login` events. */
-export type AccountsAddParams = { cli: CliId };
+export type AccountsAddParams = { cli: BuiltInCli };
 export type AccountsAddResult = { login_id: string };
-export type AccountsAddCancelParams = { cli: CliId };
+export type AccountsAddCancelParams = { cli: BuiltInCli };
 /** `accounts.login` notification (Studio main forwards it to the renderer as `{ accounts_login }`). */
-export type AccountsLoginEvent = { cli: CliId; login_id: string } & ({ status: "url"; url: string } | { status: "done"; account: AccountView } | { status: "failed"; reason: string; /** The CLI's own words, secrets masked. */ detail?: string });
+export type AccountsLoginEvent = { cli: BuiltInCli; login_id: string } & ({ status: "url"; url: string } | { status: "done"; account: AccountView } | { status: "failed"; reason: string; /** The CLI's own words, secrets masked. */ detail?: string });
 /** Error `data.code` of a refused `accounts.*` call. */
 export type AccountsErrorCode = "unavailable" | "unsupported" | "busy" | "switching" | "login_running" | "not_found" | "not_logged_in";
 
 // ---- Away jobs (T-280.3): local clients; what the phone gets is further down. One job at a time; the AI works in the Windows sandbox, the core runs the checks ----
 
 /** The AI of an away job (0.1.37; before that always Claude; `agy`: 0.1.38). */
-export type JobCli = "claude" | "codex" | "agy";
+export type JobCli = BuiltInCli;
 /** `needs_you`, `stopped`, `failed` and `interrupted` may still have a result, marked unfinished. */
 export type JobState = "running" | "done" | "needs_you" | "stopped" | "failed" | "interrupted";
 /** `waiting`: for the AI (`JobRecord.wait` says why); the job still runs. */

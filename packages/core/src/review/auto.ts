@@ -93,10 +93,9 @@ export function parseReviewers(v: unknown): Reviewer[] {
   return out;
 }
 
-/** "Codex · gpt-5.5". */
-export function reviewerLabel(r: { cli: string; model: string }): string {
-  const name = r.cli === "codex" ? "Codex" : r.cli === "agy" ? "agy" : r.cli === "claude" ? "Claude" : r.cli;
-  return `${name} · ${r.model}`;
+/** "Codex · gpt-5.5". `nameOf`: `AiList.name`. */
+export function reviewerLabel(r: { cli: string; model: string }, nameOf: (cli: string) => string): string {
+  return `${nameOf(r.cli)} · ${r.model}`;
 }
 
 /** System text of the reviewer session. */
@@ -204,11 +203,11 @@ export function forUser(findings: Finding[]): Finding[] {
 }
 
 /** Message to the writer: the findings as data (each with its reviewer), what to do with each, and the answer format. */
-export function writerPrompt(id: string, findings: Finding[]): string {
-  const who = [...new Set(findings.map((f) => (f.by ? reviewerLabel(f.by) : "another AI")))];
+export function writerPrompt(id: string, findings: Finding[], nameOf: (cli: string) => string): string {
+  const who = [...new Set(findings.map((f) => (f.by ? reviewerLabel(f.by, nameOf) : "another AI")))];
   const list = findings
     .map((f, i) => {
-      const head = `${i + 1}. [${f.level}] ${f.file}${f.line ? `:${f.line}` : ""}: ${f.scenario}${f.by ? ` (by ${reviewerLabel(f.by)})` : ""}`;
+      const head = `${i + 1}. [${f.level}] ${f.file}${f.line ? `:${f.line}` : ""}: ${f.scenario}${f.by ? ` (by ${reviewerLabel(f.by, nameOf)})` : ""}`;
       return f.test ? `${head}\n   Test for ${f.test.file} (run: \`${f.test.command}\`):\n\`\`\`\n${f.test.code}\n\`\`\`` : head;
     })
     .join("\n");

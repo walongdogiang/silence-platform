@@ -8,6 +8,7 @@ import { memoryPair } from "../api/transport.js";
 import type { Backend } from "../backends/types.js";
 import { createCoreWithSessions } from "../core.js";
 import type { Pty, PtyOptions } from "./terminals.js";
+import { fakeInfo } from "../testing/fakeInfo.js";
 
 const tmp = (p: string) => realpathSync(mkdtempSync(path.join(os.tmpdir(), p)));
 
@@ -17,7 +18,7 @@ function setup() {
   const dataDir = tmp("rpc-data-");
   const ptys: Array<{ opts: PtyOptions; written: string[]; sizes: number[][]; killed: boolean; emit: (d: string) => void }> = [];
   const fake: Backend = {
-    info: { id: "fake", version: "0", capabilities: {} as never },
+    info: fakeInfo("claude"),
     start: async () => ({ send: async () => {}, interrupt: async () => {}, close: async () => {} }),
   };
   const core = createCoreWithSessions({

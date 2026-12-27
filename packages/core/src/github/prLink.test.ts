@@ -11,6 +11,7 @@ import type { Backend, BackendHooks } from "../backends/types.js";
 import { createCoreWithSessions } from "../core.js";
 import type { ClientEvent } from "../sessions/manager.js";
 import type { PrInfo } from "./prs.js";
+import { fakeInfo } from "../testing/fakeInfo.js";
 
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
 const URL = "https://github.com/acme/app/pull/7";
@@ -19,7 +20,7 @@ function setup() {
   let hooks: BackendHooks | null = null;
   let sent: () => void = () => {};
   const backend: Backend = {
-    info: { id: "claude", version: "0", capabilities: {} as never },
+    info: fakeInfo("claude"),
     start: async (_o, h) => {
       hooks = h;
       return {

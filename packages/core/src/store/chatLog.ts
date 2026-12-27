@@ -12,6 +12,15 @@ import { type ChatEnded, CUT_OFF_MS, outcomeOf } from "./chatEnd.js";
 
 export const CHAT_VERSION = 1;
 
+/** Records from before 5ilence had more than one AI name none. Not the AI of new chats: that is `AiList.pick`. */
+export const OLD_RECORD_CLI = "claude";
+
+/** The AI a chat started with: whose turns those without `cli` are. */
+export function startCliOf(records: readonly ChatRecord[]): string {
+  const start = records.find((r) => r.type === "chat.start");
+  return start?.type === "chat.start" ? start.backend : OLD_RECORD_CLI;
+}
+
 export type ChatBody =
   | { type: "chat.start"; cwd: string; backend: string; mode: string; model?: string }
   /**

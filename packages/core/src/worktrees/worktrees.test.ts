@@ -9,6 +9,7 @@ import type { Backend, BackendHooks, StartOptions, UserMessage } from "../backen
 import { createCoreWithSessions } from "../core.js";
 import { takeSnapshot } from "../git/snapshot.js";
 import { createWorktree, discardWorktree, isDirty, isIncluded, mergeWorktree, newFileLines, parseInclude, repoRoot, worktreeChanges, worktreeName } from "./worktrees.js";
+import { fakeInfo } from "../testing/fakeInfo.js";
 
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
 const sh = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
@@ -189,7 +190,7 @@ describe("parallel sessions", () => {
     const hooks: BackendHooks[] = [];
     const sent: Array<{ i: number; m: UserMessage }> = [];
     const fake: Backend = {
-      info: { id: "fake", version: "0", capabilities: {} as never },
+      info: fakeInfo("claude"),
       start: async (o, h) => {
         const i = started.length;
         started.push(o);

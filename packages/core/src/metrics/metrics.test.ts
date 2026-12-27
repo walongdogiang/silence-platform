@@ -4,7 +4,9 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { RpcClient } from "../api/jsonrpc.js";
 import { memoryPair } from "../api/transport.js";
+import type { Backend } from "../backends/types.js";
 import { createCoreWithSessions } from "../core.js";
+import { fakeInfo } from "../testing/fakeInfo.js";
 import { AuditLog } from "../store/audit.js";
 import { EventLog, type LogRecord } from "../store/eventLog.js";
 import { appendJsonl } from "../store/jsonl.js";
@@ -145,7 +147,7 @@ describe("metrics RPC", () => {
       dataDir,
       home,
       sessions: {
-        backends: {},
+        backends: { claude: { info: fakeInfo("claude") } as Backend },
         listExternal: async () => [
           { sessionId: "b-own", summary: "started by 5ilence", lastModified: modified, cwd: "D:/w/shop" },
           { sessionId: "lesson-call", summary: "lesson", lastModified: modified, cwd: home },
@@ -183,7 +185,7 @@ describe("metrics RPC", () => {
       dataDir: tmp("m-data-"),
       home: tmp("m-home-"),
       sessions: {
-        backends: {},
+        backends: { claude: { info: fakeInfo("claude") } as Backend },
         listExternal: async () => ids.map((id) => ({ sessionId: id, summary: id, lastModified: modified, cwd: "D:/w/shop" })),
         externalMessages: async (id) => {
           running++;

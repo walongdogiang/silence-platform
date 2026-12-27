@@ -10,6 +10,7 @@ import type { Backend, BackendHooks, UserMessage } from "../backends/types.js";
 import { createCoreWithSessions } from "../core.js";
 import { STOP_ALL_MS, stopAll } from "../stopAll.js";
 import type { ShownWaiting } from "./waiting.js";
+import { fakeInfo } from "../testing/fakeInfo.js";
 
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
 const wait = (ms = 30) => new Promise((r) => setTimeout(r, ms));
@@ -25,7 +26,7 @@ function run(o: { dataDir?: string; max?: number; send?: (text: string) => Promi
   const pictures: number[] = [];
   const ctl = new Map<string, Ctl>();
   const backend: Backend = {
-    info: { id: "claude", version: "0", capabilities: {} as never },
+    info: fakeInfo("claude"),
     start: async (opts, hooks) => {
       const c: Ctl = { hooks, interrupted: 0 };
       ctl.set(path.basename(opts.cwd), c);

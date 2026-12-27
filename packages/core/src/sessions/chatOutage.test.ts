@@ -15,6 +15,7 @@ import type { Backend } from "../backends/types.js";
 import { createCoreWithSessions } from "../core.js";
 import { ChatLog } from "../store/chatLog.js";
 import type { ClientEvent } from "./manager.js";
+import { fakeInfo } from "../testing/fakeInfo.js";
 
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
 
@@ -50,7 +51,7 @@ function claude(cwd: string): QueryFn {
 
 /** A reviewer that finds nothing. */
 const codex: Backend = {
-  info: { id: "codex", version: "0", capabilities: {} as never },
+  info: fakeInfo("codex"),
   start: async (_o, hooks) => ({
     send: async () => {
       setTimeout(() => {

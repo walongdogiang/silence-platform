@@ -9,6 +9,7 @@ import { memoryPair } from "../api/transport.js";
 import { createCoreWithSessions } from "../core.js";
 import { REPO_CONFIG_REVIEW } from "../sessions/manager.js";
 import { hashItems, RepoApprovals, scanRepoConfig, type RepoReview } from "./review.js";
+import { fakeInfo } from "../testing/fakeInfo.js";
 
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
 
@@ -209,7 +210,7 @@ describe("repo config gate in sessions", () => {
   function setup(dataDir = tmp("core-data-")) {
     const started: StartOptions[] = [];
     const fake: Backend = {
-      info: { id: "fake", version: "0", capabilities: {} as never },
+      info: fakeInfo("claude"),
       start: async (o, h) => {
         started.push(o);
         if (o.resume && o.projectConfig === false) throw new CannotResume("it began with the config");

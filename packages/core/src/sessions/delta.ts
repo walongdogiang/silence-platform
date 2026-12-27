@@ -3,7 +3,7 @@
 // its author, wrapped as data (not the user's instructions), with the path of the whole chat.
 // Summarized turns (T-103.13) are sent as their summary, which is always kept within the budget.
 import { CUT_OFF_MS } from "../store/chatEnd.js";
-import type { ChatRecord } from "../store/chatLog.js";
+import { startCliOf, type ChatRecord } from "../store/chatLog.js";
 
 /** ~8k tokens at ~4 characters a token. */
 export const DELTA_MAX_CHARS = 32_000;
@@ -40,8 +40,7 @@ export function activeSummaries(records: ChatRecord[]): Summary[] {
 
 /** Turns, in order, as text blocks; turns a summary covers become one block with its text. */
 function blocksOf(records: ChatRecord[], take: (turn: number) => boolean): Block[] {
-  const start = records.find((r) => r.type === "chat.start");
-  const startCli = start?.type === "chat.start" ? start.backend : "claude";
+  const startCli = startCliOf(records);
   const sums = activeSummaries(records);
   const coveredBy = (n: number) => sums.find((s) => n >= s.from_turn && n <= s.to_turn);
 
@@ -92,8 +91,7 @@ function rangeTaken(s: Summary, take: (turn: number) => boolean): boolean {
  * there are none: a chat with one CLI sends nothing more. `file` = path of `chat.jsonl`.
  */
 export function buildDelta(records: ChatRecord[], cli: string, file: string, opts: { fresh?: boolean; max?: number } = {}): string {
-  const start = records.find((r) => r.type === "chat.start");
-  const startCli = start?.type === "chat.start" ? start.backend : "claude";
+  const startCli = startCliOf(records);
   let after = 0;
   if (!opts.fresh) for (const r of records) if (r.type === "user" && !r.undelivered && (r.cli ?? startCli) === cli && r.turn > after) after = r.turn;
   const blocks = blocksOf(records, (n) => n > after);
@@ -134,8 +132,7 @@ const workLine = (d: Dispatch) => `delegated to ${d.cli} (${d.permission}): ${d.
  * so it survives another restart. Not for a fresh session: `buildDelta` gives that one the whole chat.
  */
 export function lostWorkNote(records: ChatRecord[], cli: string): string {
-  const start = records.find((r) => r.type === "chat.start");
-  const startCli = start?.type === "chat.start" ? start.backend : "claude";
+  const startCli = startCliOf(records);
   const dispatches = new Map<string, { turn: number; who: string; d: Dispatch }>();
   let lost: string[] = [];
   let turn = 0;

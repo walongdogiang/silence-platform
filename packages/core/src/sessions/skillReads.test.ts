@@ -13,6 +13,7 @@ import type { Backend, BackendHooks, Decision, ToolCall } from "../backends/type
 import { createCoreWithSessions } from "../core.js";
 import { AuditLog } from "../store/audit.js";
 import type { ClientEvent } from "./manager.js";
+import { fakeInfo } from "../testing/fakeInfo.js";
 
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
 const put = (file: string, text = "x") => (mkdirSync(path.dirname(file), { recursive: true }), writeFileSync(file, text), file);
@@ -41,7 +42,7 @@ async function run(cli: string, calls: (at: Record<string, string>) => ToolCall[
   );
   const got: Record<string, string[]> = {};
   const backend = (id: string): Backend => ({
-    info: { id, version: "0", capabilities: {} as never },
+    info: fakeInfo(id),
     start: async (start, hooks: BackendHooks) => ({
       send: async () => {
         hooks.emit({ type: "ready", backendSessionId: `b-${id}`, model: "m", tools: [], backendVersion: "0", auth: { source: "none" } });
@@ -112,7 +113,7 @@ describe("opening a skill (T-333)", () => {
     const skill = { codex: put(path.join(codexHome, "skills", "one", "SKILL.md")), claude: put(path.join(claudeDir, "skills", "one", "SKILL.md")) };
     const hooks: Record<string, BackendHooks> = {};
     const backend = (id: string): Backend => ({
-      info: { id, version: "0", capabilities: {} as never },
+      info: fakeInfo(id),
       start: async (_o, h) => {
         hooks[id] = h;
         return {

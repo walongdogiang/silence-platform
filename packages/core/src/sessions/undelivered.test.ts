@@ -7,16 +7,17 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { RpcClient } from "../api/jsonrpc.js";
 import { memoryPair } from "../api/transport.js";
-import { CliNotFoundError, type Backend, type BackendHooks, type StartOptions } from "../backends/types.js";
+import { CliNotFoundError, LoginNeeded, type Backend, type BackendHooks, type StartOptions } from "../backends/types.js";
 import { createCoreWithSessions } from "../core.js";
 import type { TranscriptMessage } from "../metrics/metrics.js";
 import { ChatLog, type ChatRecord } from "../store/chatLog.js";
 import { redactBroad } from "../store/redact.js";
 import type { ClientEvent } from "./manager.js";
+import { fakeInfo } from "../testing/fakeInfo.js";
 
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
 const notFound = () => new CliNotFoundError("CLI not found: install it");
-const signedOut = () => new Error("Authentication required");
+const signedOut = () => new LoginNeeded("Authentication required", "agy login required: run `agy` once and log in");
 
 /** A CLI that keeps its sessions (what it was sent), cut on resume like Claude's; `startError` makes `start` throw. */
 function fakeCli(id: string) {
@@ -29,7 +30,7 @@ function fakeCli(id: string) {
   let closed = 0;
   let n = 0;
   const backend: Backend = {
-    info: { id, version: "0", capabilities: {} as never },
+    info: fakeInfo(id),
     start: async (opts, h) => {
       await ctl.gate;
       if (ctl.startError) throw ctl.startError();
