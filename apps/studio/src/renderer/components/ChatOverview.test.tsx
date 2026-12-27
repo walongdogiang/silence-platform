@@ -52,9 +52,16 @@ describe("ChatOverview (T-351.2)", () => {
     expect(folded).not.toContain("docs");
     expect(render(o({ connectors: [list[3]!] }))).toContain("Connecting…");
     expect(render(o({ connectors: [list[2]!] }))).toContain("0 connected");
+    // A shared server is only reached for a call: not one of those that are connected.
+    const shared = { name: "docs", status: "connected", shared: true } as const;
+    expect(render(o({ connectors: [list[0]!, shared] }))).toContain("1 connected");
+    expect(render(o({ connectors: [shared] }))).toContain("1 shared by 5ilence");
 
     vi.stubGlobal("localStorage", { getItem: (k: string) => (k === "silence.shell.connectorsOpen" ? "1" : null), setItem: noop });
     const open = render(o({ connectors: list }));
+    const two = render(o({ connectors: [shared, { ...shared, name: "b", status: "failed" }] }));
+    expect(two).toContain("Shared by 5ilence");
+    expect(two).toContain("Failed");
     for (const s of ["docs", "&lt;b&gt;mail&lt;/b&gt;", "Connected", "Needs sign-in", "Failed", "Connecting…"]) expect(open).toContain(s);
   });
 

@@ -1,5 +1,5 @@
 ---
-description: Máy chủ MCP dùng chung (T-379) — kho niêm cả danh sách, client MCP của lõi, che khoá, duyệt danh sách công cụ, RPC `mcp.*`, đưa cho Claude và Codex bằng vé dùng một lần, giới hạn.
+description: Máy chủ MCP dùng chung (T-379) — kho niêm, client MCP của lõi, che khoá, duyệt danh sách công cụ, RPC `mcp.*`, đưa cho Claude và Codex bằng vé dùng một lần, màn Settings → Tools, giới hạn.
 type: spec
 code:
   - packages/core/src/mcp/servers.ts
@@ -15,7 +15,7 @@ code:
 ---
 # Máy chủ MCP dùng chung
 
-TL;DR: user khai một máy chủ MCP một lần trong Studio; chỉ lõi giữ khoá và nối tới máy chủ, AI không được đưa khoá. Thiết kế chung và lý do: [T-379](../../todo/tasks/T-379-shared-mcp/README.md). **Đã có:** kho, client, RPC (T-379.1), chat Claude và Codex gọi được (T-379.3). **Chưa có:** agy (T-379.4), AI thêm qua ACP (T-379.6), màn Settings (T-379.5): tới lúc đó chưa ai khai được máy chủ từ app.
+TL;DR: user khai một máy chủ MCP một lần trong Studio; chỉ lõi giữ khoá và nối tới máy chủ, AI không được đưa khoá. Thiết kế chung và lý do: [T-379](../../todo/tasks/T-379-shared-mcp/README.md). **Đã có:** kho, client, RPC (T-379.1), chat Claude và Codex gọi được (T-379.3), màn Settings → Tools (T-379.5). **Chưa có:** agy (T-379.4), AI thêm qua ACP (T-379.6).
 
 ## Kho
 
@@ -37,7 +37,7 @@ TL;DR: user khai một máy chủ MCP một lần trong Studio; chỉ lõi giữ
 ## Duyệt
 
 1. `mcp.save`: chỉ lưu, không chạy gì.
-2. `mcp.check` (user bấm): chạy chương trình hoặc nối, trả danh sách công cụ và mã băm. Đây là chạy chương trình **ngoài `decide`**, nên Studio phải cho xem đúng lệnh trước.
+2. `mcp.check { id, revision }` (user bấm): chạy chương trình hoặc nối, trả danh sách công cụ và mã băm. Đây là chạy chương trình **ngoài `decide`**, nên Studio cho xem đúng lệnh trước, và `revision` là bản user đang xem: đã khác thì `stale`, không chạy gì. `mcp.check_cancel { id }` dừng nó; huỷ trước khi chương trình khởi động thì chương trình không chạy.
 3. `mcp.approve { id, revision, hash }`: chỉ nhận đúng cái `check` vừa cho xem.
 
 - Đổi lệnh, địa chỉ, tên, tên biến, giá trị không bí mật → mất duyệt. Chỉ đổi khoá thì không, nếu tên biến cho biết đó là khoá (`NODE_OPTIONS` đánh dấu bí mật vẫn mất duyệt). Duyệt danh sách công cụ mới → số bản tăng, lời gọi đã cho phép trước đó không chạy.
@@ -71,19 +71,32 @@ AI tới máy chủ bằng đường riêng của nó, và đường đó tự n
 | | Claude (`claude/sharedMcp.ts`) | Codex (`codex/sharedMcp.ts`) |
 | --- | --- | --- |
 | Đường đi | Máy chủ trong tiến trình lõi (`type: "sdk"`), tự viết để giữ nguyên JSON Schema | Cầu `bridge/agy-mcp-bridge.mjs`, một tiến trình mỗi máy chủ, nối về lõi qua named pipe; mỗi máy chủ một token |
-| Tên với AI | Tên thật | `<tên>-5i<8 chữ hex>`, riêng từng chat: Codex trộn khai báo trùng tên với `config.toml` của user. Thẻ, luật, nhật ký, lịch sử ghi tên thật |
+| Tên với AI | Tên thật | `<tên>-5i<12 chữ hex>`, riêng từng chat: Codex trộn khai báo trùng tên với `config.toml` của user. Thẻ, luật, nhật ký, lịch sử ghi tên thật. 4 chữ cuối kiểm phần trước, nên máy chủ của user có tên trông giống vậy vẫn giữ tên trong lịch sử (`withoutAlias`) |
 | Trùng tên với máy chủ của user hay repo | Claude nạp cả hai; lời gọi tới cái không phải của lõi bị từ chối kèm lý do | Không đụng nhau |
 | Danh sách đổi khi chat đang mở | Trước tin kế: `setMcpServers`; cùng tên mà đổi công cụ thì `tools/list_changed`. Không mở lại, việc chạy nền còn nguyên | Mở lại hội thoại trước tin kế (`outdated`), nhưng chờ khi còn lệnh chạy nền |
 
+## "Always allow"
+
+`McpServerView.allowed` liệt kê từng quyền: công cụ và thư mục dự án. `mcp.revoke { id, dir, tool }` thu một quyền, `mcp.revoke { id }` thu hết của máy chủ; chỉ gửi một trong hai trường `dir`, `tool` thì bị từ chối. Có hiệu lực từ lời gọi kế ở mọi chat đang mở. Số bản không đổi: máy chủ vẫn là máy chủ đó.
+
+## Màn Settings → Tools (T-379.5)
+
+Cách dùng và từng trạng thái: [layout.md](../frontend/layout.md) → Settings → Tools. Về khoá:
+
+- Ô giá trị là ô của trang, React không giữ giá trị. Studio đọc một lần lúc bấm Save; lưu xong hay rời màn thì ô mất. Không vào `localStorage`, log, sự kiện.
+- Ô bí mật che chữ, không chép ra được. Đã lưu thì chỉ thấy "Saved"; địa chỉ chỉ thấy `origin`.
+- Lỗi của `mcp.*` tới trang kèm `code` và `detail` (`window.silence.rpcResult`, chỉ nhận `mcp.*`); các lệnh khác vẫn chỉ có câu lỗi.
+
 ## RPC
 
-`mcp.list`, `mcp.save`, `mcp.check`, `mcp.approve`, `mcp.set_enabled`, `mcp.remove`, `mcp.reset`; kiểu ở `packages/protocol` → Shared MCP servers. Chỉ client cục bộ, điện thoại bị từ chối ở cả danh sách cho phép lẫn từng lệnh. Studio chưa gọi được: thêm vào `PASS` của `coreRoute.ts` khi làm màn Settings (T-379.5). Audit (`mcp_add`, `mcp_change`, `mcp_approve`, `mcp_changed`…) chỉ có mã máy chủ, loại, số bản; không có tên, vì user có thể dán nhầm khoá vào đó.
+`mcp.list`, `mcp.save`, `mcp.check`, `mcp.check_cancel`, `mcp.approve`, `mcp.tools` (công cụ đã duyệt, không chạy gì), `mcp.set_enabled`, `mcp.revoke`, `mcp.remove`, `mcp.reset`; kiểu ở `packages/protocol` → Shared MCP servers. Chỉ client cục bộ, điện thoại bị từ chối ở cả danh sách cho phép lẫn từng lệnh. Audit (`mcp_add`, `mcp_change`, `mcp_approve`, `mcp_changed`, `mcp_grant`, `mcp_revoke`…) có mã máy chủ, loại, số bản, và công cụ cùng thư mục khi cho hay thu quyền; không có tên, vì user có thể dán nhầm khoá vào đó.
 
 ## Giới hạn
 
 - Không chống được chương trình độc chạy dưới cùng user Windows: nó mở được kho, và đọc được biến môi trường của máy chủ chạy bằng lệnh.
 - Chép lại bản niêm **cũ** lúc 5ilence đang tắt thì vẫn mở được (máy chủ đã xoá sống lại).
 - Ghim phiên bản không ghim các gói mà gói đó kéo theo.
+- Chương trình gốc tự thoát trước chương trình con của nó thì lõi không tìm ra con để tắt. `taskkill` hỏng thì lõi thôi chờ sau 2 giây, không báo.
 - Lõi chết đột ngột: máy chủ chạy bằng lệnh chỉ tự thoát khi thấy stdin đóng.
 - Lệnh shell của AI đọc được token của cầu (cùng user Windows): nó chỉ cướp được đúng lời gọi user vừa cho phép, chat vẫn bị taint và có audit.
 - Hai lời gọi giống hệt cùng lúc, một bị từ chối: cái kia có thể bị từ chối theo.

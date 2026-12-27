@@ -583,8 +583,12 @@ class ClaudeSession implements SessionHandle {
   }
 
   async connectors(): Promise<Connector[]> {
-    // Only the core's own server is in-process (`sdk`), whatever name another one took.
-    return (await this.q.mcpServerStatus()).flatMap((m) => (m.source === "sdk" || m.status === "disabled" ? [] : [{ name: m.name, status: CONNECTOR_STATUS[m.status] ?? "failed" }]));
+    // In-process (`sdk`) are the core's own server, which nobody needs to see, and the shared ones, whatever name another one took.
+    return (await this.q.mcpServerStatus()).flatMap((m) => {
+      const shared = m.source === "sdk" && this.shared.has(m.name);
+      if (m.status === "disabled" || (m.source === "sdk" && !shared)) return [];
+      return [{ name: m.name, status: CONNECTOR_STATUS[m.status] ?? "failed", ...(shared ? { shared: true as const } : {}) }];
+    });
   }
 
   async stopBackground(id: string): Promise<void> {

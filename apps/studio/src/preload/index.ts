@@ -6,6 +6,11 @@ contextBridge.exposeInMainWorld("silence", {
     if (r.error !== undefined) throw new Error(r.error);
     return r.result;
   },
+  /** An `mcp.*` call with what `rpc` drops of a refusal: its code and the server's words (T-379.5). */
+  rpcResult: async (method: string, params?: unknown) => {
+    if (!method.startsWith("mcp.")) throw new Error(`${method} is not available here`);
+    return (await ipcRenderer.invoke("silence-rpc", method, params)) as unknown;
+  },
   pickFolder: (from?: string) => ipcRenderer.invoke("silence-pick-folder", from) as Promise<string | null>,
   openExternal: (url: string) => ipcRenderer.invoke("silence-open-external", url) as Promise<boolean>,
   copyImage: (png: Uint8Array) => ipcRenderer.invoke("silence-copy-image", png) as Promise<boolean>,

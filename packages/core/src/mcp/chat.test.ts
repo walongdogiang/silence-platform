@@ -24,7 +24,7 @@ let runs: string[];
 let input: Parameters<McpServers["save"]>[0];
 
 const approve = async () => {
-  const c = await all.check(id);
+  const c = await all.check(id, (await all.list()).servers.find((s) => s.id === id)!.revision);
   await all.approve(id, c.revision, c.hash);
 };
 beforeEach(async () => {

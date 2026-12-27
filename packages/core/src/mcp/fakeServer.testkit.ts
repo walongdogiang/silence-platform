@@ -1,7 +1,7 @@
 // Scripted MCP servers for the tests of `mcp/`: one over stdio (a Node script), one over HTTP. Keys are made up.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
+import { connect, type AddressInfo } from "node:net";
 import path from "node:path";
 
 export const TOOLS = [
@@ -12,16 +12,23 @@ export const TOOLS = [
 /**
  * Answers to `initialize`, `tools/list`, `tools/call`. Tools: `echo` (its arguments), `leak` (its environment and folder, on stderr and in
  * an error too), `slow` (never answers), `quit`. The file `tools.json` beside the script replaces the list; `calls` gets each call.
+ * `starts` gets a pipe of each process, open for as long as it runs: a process id is no proof, Windows gives it to another program at once.
  */
 const SCRIPT = `
-const fs = require("fs"), path = require("path"), rl = require("readline").createInterface({ input: process.stdin });
+const fs = require("fs"), path = require("path"), id = "mcp-" + require("crypto").randomBytes(8).toString("hex");
 const say = (m) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...m }) + "\\n");
 const file = path.join(__dirname, "tools.json");
-fs.appendFileSync(path.join(__dirname, "starts"), process.pid + "\\n");
 console.log("chatter of a launcher");
 console.error("starting with " + process.env.API_KEY);
 if (process.env.DIE) process.exit(3);
-rl.on("line", (l) => {
+const pipe = process.platform === "win32" ? "\\\\\\\\.\\\\pipe\\\\" + id : path.join(__dirname, id);
+// Nothing is read before the pipe is there and written down: else a process could run that the test does not know of.
+const alive = require("net").createServer((c) => c.on("error", () => {}).unref().resume()).listen(pipe, () => {
+  fs.appendFileSync(path.join(__dirname, "starts"), pipe + "\\n");
+  require("readline").createInterface({ input: process.stdin }).on("line", take);
+});
+alive.unref();
+function take(l) {
   if (process.env.HANG) return;
   const m = JSON.parse(l);
   if (m.method === "notifications/cancelled") fs.writeFileSync(path.join(__dirname, "cancelled"), String(m.params.requestId));
@@ -42,8 +49,23 @@ rl.on("line", (l) => {
   if (name === "changed") { say({ method: "notifications/tools/list_changed" }); return say({ id: m.id, result: { content: [] } }); }
   if (name === "later") return setTimeout(() => say({ id: m.id, result: { content: [{ type: "text", text: "done" }] } }), 600);
   if (name !== "slow") say({ id: m.id, result: { content: [{ type: "text", text: "ran " + name }] } });
-});
+}
 `;
+
+/** The process that wrote this line of `starts` still runs. */
+export function running(pipe: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const c = connect(pipe, () => (c.destroy(), resolve(true)));
+    c.on("error", (e: NodeJS.ErrnoException) => resolve(e.code !== "ENOENT" && e.code !== "ECONNREFUSED"));
+  });
+}
+
+/** Of the processes started in `dir`, those that still run. */
+export async function left(dir: string): Promise<string[]> {
+  const all = readFileSync(path.join(dir, "starts"), "utf8").trim().split("\n");
+  const on = await Promise.all(all.map(running));
+  return all.filter((_, i) => on[i]);
+}
 
 export function stdioServer(dir: string, tools: unknown[] = TOOLS): { command: string; args: string[]; setTools(t: unknown[]): void; calls(): Array<{ name: string; args: unknown }>; cancelled(): boolean } {
   const setTools = (t: unknown[]) => writeFileSync(path.join(dir, "tools.json"), JSON.stringify(t));

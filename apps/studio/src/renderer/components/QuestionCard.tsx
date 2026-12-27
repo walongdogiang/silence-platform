@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { MessageCircleQuestion } from "lucide-react";
+import { focusWhenFree } from "../cardFocus";
 import { useT } from "../i18n";
 import type { Question } from "../types";
 
@@ -52,7 +53,7 @@ export function QuestionCard(props: { req: QuestionReq; /** Name of the AI that 
   useEffect(() => {
     setPicks(questions.map(() => ({ labels: [], other: "" })));
     setNudge(false);
-    box.current?.focus();
+    return focusWhenFree(() => box.current?.focus());
   }, [props.req.request_id]);
 
   const choose = (qi: number, label: string) =>
@@ -84,6 +85,7 @@ export function QuestionCard(props: { req: QuestionReq; /** Name of the AI that 
       role="dialog"
       aria-label={t("question.cardLabel", { ai: props.ai })}
       onKeyDown={(e) => {
+        if (e.repeat && (e.key === "Escape" || e.key === "Enter")) return; // held down since it closed a dialog
         if (e.key === "Escape") {
           e.preventDefault();
           if (!props.busy) props.onSkip();

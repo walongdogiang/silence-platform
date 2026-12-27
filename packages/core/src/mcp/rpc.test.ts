@@ -34,8 +34,16 @@ it("adds, checks and approves a server; the key is in no answer, error or file; 
     const { command, args } = stdioServer(root);
     const server = { type: "stdio", name: "files", command, args, vars: [{ name: "API_KEY", value: KEY }] };
     const { id } = await call<McpServerView>("mcp.save", server);
-    const c = await call<McpCheckResult>("mcp.check", { id });
+    const c = await call<McpCheckResult>("mcp.check", { id, revision: 1 });
     expect(await call("mcp.approve", { id, revision: c.revision, hash: c.hash })).toMatchObject({ enabled: true, tools: 2 });
+    expect(await call("mcp.check", { id })).toMatchObject({ data: { code: "stale" } });
+    expect(await call("mcp.tools", { id })).toMatchObject({ tools: [{ name: "echo" }, { name: "leak" }] });
+    await core.mcp.grant(id, c.revision + 1, "echo", root);
+    // Half of a pair must not mean all of them.
+    for (const half of [{ dir: root }, { tool: "echo" }, { dir: root, tool: "" }]) expect(await call("mcp.revoke", { id, ...half })).toMatchObject({ error: expect.stringContaining("is required") });
+    expect(await call("mcp.revoke", { id, dir: root, tool: "leak" })).toMatchObject({ allowed: [{ dir: root, tool: "echo" }] });
+    expect(await call("mcp.revoke", { id })).toMatchObject({ allowed: [] });
+    expect(await call("mcp.check_cancel", { id })).toEqual({ ok: true });
     // Typed into a field that is shown: the user sees it there, but it is on no disk.
     for (const seen of [{ ...server, name: KEY }, { ...server, name: "b", command: KEY }]) await studio.call("mcp.remove", { id: (await studio.call<McpServerView>("mcp.save", seen)).id });
     for (const bad of [{ ...server, name: "c", args: ["--key", KEY, `--token=${KEY}`] }, { ...server, name: "d", vars: [{ name: `${KEY}!`, value: KEY }] }, { ...server, name: "e", vars: KEY }, { ...server, name: "f", type: KEY }, { ...server, name: "g", type: "http", url: `ftp://${KEY}` }])
@@ -43,12 +51,12 @@ it("adds, checks and approves a server; the key is in no answer, error or file; 
     expect(await call("mcp.set_enabled", { id, enabled: false })).toMatchObject({ enabled: false });
     expect((await call<McpServersResult>("mcp.list")).servers[0]).toMatchObject({ name: "files", approved: true, vars: [{ name: "API_KEY", secret: true }] });
     await call("mcp.remove", { id });
-    expect(await call("mcp.check", { id })).toMatchObject({ data: { code: "not_found" } });
+    expect(await call("mcp.check", { id, revision: 1 })).toMatchObject({ data: { code: "not_found" } });
 
     const [p, q] = memoryPair();
     core.server.attach(p, { origin: "remote", allow: REMOTE_ALLOW });
     const phone = new RpcClient(q);
-    for (const m of ["list", "save", "remove", "set_enabled", "check", "approve", "reset"]) await expect(phone.call(`mcp.${m}`, { id }), m).rejects.toThrow();
+    for (const m of ["list", "save", "remove", "set_enabled", "check", "check_cancel", "tools", "revoke", "approve", "reset"]) await expect(phone.call(`mcp.${m}`, { id }), m).rejects.toThrow();
     // Were one let through by the list one day, it refuses by itself.
     const [r, s] = memoryPair();
     core.server.attach(r, { origin: "remote", allow: new Set(["mcp.list"]) });

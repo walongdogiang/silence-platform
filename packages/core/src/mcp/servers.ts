@@ -6,7 +6,7 @@ import type { Vault } from "../accounts/vault.js";
 import { McpClient, TIMEOUTS, type CallResult, type Timeouts } from "./client.js";
 import { McpStore } from "./store.js";
 import { canonical, snapshot } from "./tools.js";
-import { McpError, type McpCheckResult, type McpServer, type McpServerInput, type McpServersResult, type McpServerView, type McpTarget, type McpTool, type McpVar } from "./types.js";
+import { McpError, type McpCheckResult, type McpGrant, type McpServer, type McpServerInput, type McpServersResult, type McpServerView, type McpTarget, type McpTool, type McpToolsResult, type McpVar } from "./types.js";
 import { checkName, checkTarget } from "./validate.js";
 
 /** Where the target points, without the values given to it. */
@@ -15,6 +15,7 @@ const place = (t: McpTarget) => canonical(t.type === "stdio" ? [t.type, t.comman
 const isKey = (name: string) => /key|token|secret|pass|pwd|auth|credential|bearer|cookie/i.test(name);
 /** The same folder in the same words. */
 const folderKey = (dir: string) => (process.platform === "win32" ? path.resolve(dir).toLowerCase() : path.resolve(dir));
+const sameGrant = (g: McpGrant, dir: string, tool: string) => g.tool === tool && folderKey(g.dir) === folderKey(dir);
 const varsOf = (t: McpTarget) => (t.type === "stdio" ? t.env : t.headers);
 
 /** For Studio: no secret value, and of an address only the server, since a path can be a key too. */
@@ -28,6 +29,7 @@ function view(s: McpServer): McpServerView {
     approved: s.approved !== undefined,
     ...(s.changed ? { changed: true } : {}),
     tools: s.approved?.tools.length ?? 0,
+    allowed: s.allow ?? [],
     ...(s.target.type === "stdio" ? { type: "stdio", command: s.target.command, args: s.target.args, vars } : { type: "http", origin: new URL(s.target.url).origin, vars }),
   };
 }
@@ -182,12 +184,14 @@ export class McpServers {
     return view(s);
   }
 
-  /** Starts the program or connects, and says which tools there are. Only on the user's click: it runs outside of `decide`. */
-  async check(id: string): Promise<McpCheckResult> {
-    const s = McpServers.of(await this.store.list(), id);
-    if (this.closed) throw new McpError("ended", "5ilence is closing");
+  /**
+   * Starts the program or connects, and says which tools there are. Only on the user's click, and only what stood there when they
+   * clicked (`revision`): it runs outside of `decide`.
+   */
+  async check(id: string, revision: number): Promise<McpCheckResult> {
     const stop = new AbortController();
-    const run = this.look(s, stop.signal);
+    const run = this.look(id, revision, stop.signal);
+    // Before the list is read: a `cancelCheck` right after this has to find it.
     const mine = { id, stop, done: run };
     this.checking.add(mine);
     try {
@@ -197,7 +201,10 @@ export class McpServers {
     }
   }
 
-  private async look(s: McpServer, signal: AbortSignal): Promise<McpCheckResult> {
+  private async look(id: string, revision: number, signal: AbortSignal): Promise<McpCheckResult> {
+    const s = McpServers.of(await this.store.list(), id);
+    if (this.closed) throw new McpError("ended", "5ilence is closing");
+    if (s.revision !== revision) throw new McpError("stale", "the MCP server is another one than you looked at; look again");
     const client = await McpClient.connect(s, this.folder(s.id), this.times, signal);
     try {
       const { tools, hash, skipped } = snapshot(await client.listTools(signal));
@@ -206,6 +213,16 @@ export class McpServers {
     } finally {
       await client.close();
     }
+  }
+
+  /** Done once nothing of it runs any more. */
+  cancelCheck(id: string): Promise<void> {
+    return this.stopChecks(id);
+  }
+
+  /** The approved tools, as they were shown when the user agreed. Starts nothing. */
+  async tools(id: string): Promise<McpToolsResult> {
+    return { tools: McpServers.of(await this.store.list(), id).approved?.tools ?? [] };
   }
 
   private async stopChecks(id?: string): Promise<void> {
@@ -263,19 +280,31 @@ export class McpServers {
 
   /** The user said "Always allow" for this tool in the project of `dir`, on a card about this `revision`. */
   async grant(id: string, revision: number, tool: string, dir: string): Promise<void> {
-    const g = { dir: folderKey(dir), tool };
+    const g = { dir: path.resolve(dir), tool };
     const s = await this.store.change((servers) => {
       const x = McpServers.of(servers, id);
       if (x.revision !== revision || !x.approved) throw new McpError("stale", "the MCP server was changed since this call was asked about");
-      if (!x.allow?.some((o) => o.dir === g.dir && o.tool === g.tool)) x.allow = [...(x.allow ?? []), g];
+      if (!x.allow?.some((o) => sameGrant(o, dir, tool))) x.allow = [...(x.allow ?? []), g];
       return x;
     });
     this.audit("mcp_grant", s, { ...g });
   }
 
   granted(id: string, tool: string, dir: string): boolean {
-    const at = folderKey(dir);
-    return this.store.now().find((s) => s.id === id)?.allow?.some((g) => g.dir === at && g.tool === tool) === true;
+    return this.store.now().find((s) => s.id === id)?.allow?.some((g) => sameGrant(g, dir, tool)) === true;
+  }
+
+  /** Takes back one "Always allow", or all of the server. Counts for the next call in every open chat: `granted` reads what is in memory. */
+  async revoke(id: string, only?: McpGrant): Promise<McpServerView> {
+    const s = await this.store.change((servers) => {
+      const x = McpServers.of(servers, id);
+      const rest = only ? (x.allow ?? []).filter((g) => !sameGrant(g, only.dir, only.tool)) : [];
+      if (rest.length) x.allow = rest;
+      else delete x.allow;
+      return x;
+    });
+    this.audit("mcp_revoke", s, only ? { dir: only.dir, tool: only.tool } : { all: true });
+    return view(s);
   }
 
   /** Runs a call that was allowed for this `revision`. The caller has asked `decide`; what comes back is outside content, an error too. */

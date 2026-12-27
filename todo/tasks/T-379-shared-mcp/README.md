@@ -70,7 +70,7 @@ User khai một máy chủ MCP trong Settings một lần; chat nào, tài kho�
 - [x] T-379.2 Mã rủi ro `SECRET_ARG` cho tham số giống khoá: mọi MCP, công cụ lạ, tải trang · [chi tiết](T-379.2-mcp-secret-arg.md)
 - [x] T-379.3 Cầu và vé, đưa cho Claude và Codex · [chi tiết](T-379.3-mcp-claude-codex.md)
 - [ ] T-379.4 agy (đã có cầu)
-- [ ] T-379.5 Settings → Tools; ADR 0007 Decision 9; tên dòng cũ ở `docs/security/accounts.md` (T-378); xem và thu hồi \"Always allow\"; Connectors của Claude
+- [x] T-379.5 Settings → Tools; xem và thu hồi "Always allow"; Connectors của Claude; ADR 0007 Decision 9 · [chi tiết](T-379.5-mcp-settings.md)
 - [ ] T-379.6 AI thêm qua ACP · blocked-by: T-367.9
 
 ## Tiêu chí chung (mỗi việc con chia lại)

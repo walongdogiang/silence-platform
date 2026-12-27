@@ -70,7 +70,7 @@ function bridge(e: Entry) {
 describe("Codex and the shared MCP servers", () => {
   it.each([undefined, "old"])("gives each a bridge under a name of this chat, which asks before each call (resume: %s)", async (resume) => {
     const { config } = await open([server("files", "id-1"), server("web")], resume ? { resume } : {});
-    expect(FILES).toMatch(/^files-5i[0-9a-f]{8}$/);
+    expect(FILES).toMatch(/^files-5i[0-9a-f]{12}$/);
     const mine = Object.keys(config).filter((k) => /^mcp_servers\.[^.]+$/.test(k));
     expect(mine).toEqual([`mcp_servers.${FILES}`, `mcp_servers.${aliasOf("s1", { id: "web", name: "web" })}`]);
     const [a, b] = mine.map((k) => config[k] as Entry) as [Entry, Entry];
@@ -158,7 +158,7 @@ describe("Codex and the shared MCP servers", () => {
     expect(t.events.filter((e) => e.type === "tool.start" || e.type === "tool.end" || e.type === "error")).toMatchObject([{ type: "tool.start", name: "mcp__files__echo" }, { type: "tool.end", ok: true, output: "hi", untrusted: true }]);
     t.srv.notify("mcpServer/startupStatus/updated", { name: FILES, status: "ready" });
     t.srv.notify("mcpServer/startupStatus/updated", { name: "files", status: "failed" });
-    await vi.waitFor(async () => expect(await t.h.connectors!()).toEqual([{ name: "files", status: "connected" }, { name: "files", status: "failed" }]));
+    await vi.waitFor(async () => expect(await t.h.connectors!()).toEqual([{ name: "files", status: "connected", shared: true }, { name: "files", status: "failed" }]));
     expect(JSON.stringify([t.events, t.seen])).not.toContain("-5i");
   });
 
@@ -204,6 +204,12 @@ describe("Codex and the shared MCP servers", () => {
     const away = await open([server("files", "id-1")], { away: true });
     expect(Object.keys(away.config).filter((k) => k.includes("-5i"))).toEqual([]);
     expect(away.h.outdated!()).toBe(false);
+  });
+
+  it("history leaves the names of the user's own servers alone, whatever they look like", () => {
+    const names = ["files-5i01234567", "files-5i0123456789ab", `${FILES.slice(0, -1)}${FILES.endsWith("0") ? "1" : "0"}`, "docs"];
+    const items = toCodexHistory([{ status: "completed", items: names.map((server, i) => ({ type: "mcpToolCall", id: `${i}`, server, tool: "echo", status: "completed", arguments: {} })) }]);
+    for (const n of names) expect(JSON.stringify(items), n).toContain(`mcp__${n}__echo`);
   });
 
   it("history read from Codex has the real name", () => {

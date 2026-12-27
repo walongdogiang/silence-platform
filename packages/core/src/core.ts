@@ -811,7 +811,14 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   server.register("mcp.save", (p, ctx) => mcpCall(ctx, async () => mcp.save(mcpInput(params(p)))));
   server.register("mcp.remove", (p, ctx) => mcpCall(ctx, async () => (await mcp.remove(text(params(p).id, "id")), { ok: true })));
   server.register("mcp.set_enabled", (p, ctx) => mcpCall(ctx, async () => mcp.setEnabled(text(params(p).id, "id"), params(p).enabled === true)));
-  server.register("mcp.check", (p, ctx) => mcpCall(ctx, async () => mcp.check(text(params(p).id, "id"))));
+  server.register("mcp.check", (p, ctx) => mcpCall(ctx, async () => mcp.check(text(params(p).id, "id"), Number(params(p).revision))));
+  server.register("mcp.check_cancel", (p, ctx) => mcpCall(ctx, async () => (await mcp.cancelCheck(text(params(p).id, "id")), { ok: true })));
+  server.register("mcp.tools", (p, ctx) => mcpCall(ctx, async () => mcp.tools(text(params(p).id, "id"))));
+  server.register("mcp.revoke", (p, ctx) => mcpCall(ctx, async () => {
+    const { id, dir, tool } = params(p);
+    // One of the two alone would be read as "all of it".
+    return mcp.revoke(text(id, "id"), dir === undefined && tool === undefined ? undefined : { dir: text(dir, "dir"), tool: text(tool, "tool") });
+  }));
   server.register("mcp.approve", (p, ctx) => mcpCall(ctx, async () => mcp.approve(text(params(p).id, "id"), Number(params(p).revision), text(params(p).hash, "hash"))));
   server.register("mcp.reset", (_p, ctx) => mcpCall(ctx, () => mcp.reset()));
 

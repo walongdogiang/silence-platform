@@ -110,7 +110,9 @@ Luật ở mọi chế độ:
 
 ### 9. Tài nguyên chung (sau)
 
-Một nguồn, nhiều bản chiếu: hồ sơ, skill, `mcp.json`, `team.yaml` ở `~/.silence`; `AGENTS.md` là nguồn của project. Lõi tạo/nối file gốc của từng CLI và báo lệch. Không chia sẻ đăng nhập; chat không bao giờ vào `~/.silence`.
+Một nguồn, nhiều bản chiếu: hồ sơ, skill, `team.yaml` ở `~/.silence`; `AGENTS.md` là nguồn của project. Lõi tạo/nối file gốc của từng CLI và báo lệch. Không chia sẻ đăng nhập; chat không bao giờ vào `~/.silence`.
+
+**MCP thì không chiếu file (T-379, user duyệt 2026-12-27).** Bỏ `mcp.json` ở `~/.silence`: chiếu ra file của từng CLI là đưa khoá cho mọi AI và mọi chương trình đọc được file đó, và lời gọi không qua lõi. Thay vào đó user khai một lần ở Settings → Tools; danh sách niêm trong thư mục dữ liệu của lõi, chỉ lõi giữ khoá và nối máy chủ, AI gọi qua lõi và qua cổng quyền ([shared-mcp.md](../adapters/shared-mcp.md)). MCP user tự khai trong cấu hình riêng của từng CLI vẫn chạy như trước.
 
 ### 10. Thứ tự làm
 
