@@ -6,7 +6,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Vault } from "../accounts/vault.js";
 import { REMOTE_ALLOW } from "../api/remote.js";
-import { httpServer, stdioServer, TOOLS, type HttpServer } from "./fakeServer.testkit.js";
+import { httpServer, left, stdioServer, TOOLS, type HttpServer } from "./fakeServer.testkit.js";
 import { masker, secretsOf } from "./mask.js";
 import { McpServers } from "./servers.js";
 import { snapshot } from "./tools.js";
@@ -43,21 +43,16 @@ const stdio = (tools?: unknown[]) => {
   return { ...s, input: { type: "stdio", name: "files", command: s.command, args: s.args, vars: [secret("API_KEY", KEY)] } satisfies McpServerInput };
 };
 const web = (h: HttpServer, more: Partial<McpServerInput> = {}) => ({ type: "http", name: "web", url: h.url, vars: [secret("Authorization", `Bearer ${KEY}`)], ...more }) as McpServerInput;
+/** As the user sees it now. */
+const check = async (m: McpServers, id: string) => m.check(id, (await m.list()).servers.find((s) => s.id === id)?.revision ?? 0);
 async function approved(m: McpServers, input: McpServerInput) {
   const { id } = await m.save(input);
-  const c = await m.check(id);
+  const c = await check(m, id);
   return m.approve(id, c.revision, c.hash);
 }
 const code = (p: Promise<unknown>) => p.then(() => "no error", (e: { code?: string }) => e.code);
 const file = () => path.join(data, "mcp", "servers.bin");
-const running = (pid: number) => {
-  try {
-    return process.kill(pid, 0);
-  } catch {
-    return false;
-  }
-};
-const pids = () => readFileSync(path.join(dir, "starts"), "utf8").trim().split("\n").map(Number);
+const starts = () => readFileSync(path.join(dir, "starts"), "utf8").trim().split("\n").length;
 
 describe("the saved list", () => {
   it("holds nothing readable on the disk, and Studio gets no secret and no path of an address", async () => {
@@ -140,13 +135,13 @@ describe("approving", () => {
     expect(existsSync(path.join(dir, "starts"))).toBe(false);
     expect(await code(m.setEnabled(id, true))).toBe("not_approved");
     expect(await code(m.approve(id, 1, "x"))).toBe("stale");
-    const c = await m.check(id);
+    const c = await check(m, id);
     expect(c.tools).toEqual(TOOLS);
     expect(await code(m.call(id, 1, "echo", {}))).toBe("not_approved");
     expect(await code(m.approve(id, 1, "x"))).toBe("stale");
     await m.save({ ...input, id, vars: [secret("API_KEY", `${KEY}2`)] });
     expect(await code(m.approve(id, c.revision, c.hash))).toBe("stale");
-    const d = await m.check(id);
+    const d = await check(m, id);
     await m.approve(id, d.revision, d.hash);
     expect(await m.usable()).toMatchObject([{ name: "files", revision: 3, tools: [{ name: "echo", inputSchema: TOOLS[0]!.inputSchema }, { name: "leak" }] }]);
     const args = { n: 1.5, deep: { list: [1, { a: null }] } };
@@ -163,11 +158,11 @@ describe("approving", () => {
     const { id } = await approved(m, input);
     expect(await m.save({ ...input, id, vars: [secret("API_KEY", `${KEY}2`)] })).toMatchObject({ approved: true, enabled: true, revision: 3 });
     expect(await m.save({ ...input, id, name: "other", vars: [secret("API_KEY")] })).toMatchObject({ approved: false, enabled: false, revision: 4 });
-    const c = await m.check(id);
+    const c = await check(m, id);
     await m.approve(id, c.revision, c.hash);
     const options = (value: string) => ({ ...input, id, name: "other", vars: [secret("API_KEY"), secret("NODE_OPTIONS", value)] });
     expect(await m.save(options("--no-warnings"))).toMatchObject({ approved: false, enabled: false });
-    const d = await m.check(id);
+    const d = await check(m, id);
     await m.approve(id, d.revision, d.hash);
     // Kept as a secret, but no key: it decides what the program does.
     expect(await m.save(options("--no-deprecation"))).toMatchObject({ approved: false, enabled: false });
@@ -182,7 +177,7 @@ describe("approving", () => {
     expect((await m.list()).servers[0]).toMatchObject({ enabled: false, approved: false, changed: true });
     expect(await m.usable()).toEqual([]);
     expect(await code(m.call(id, revision, "echo", {}))).toBe("not_approved");
-    const c = await m.check(id);
+    const c = await check(m, id);
     expect(c.approved).toBe(false);
     expect(await m.approve(id, c.revision, c.hash)).toMatchObject({ enabled: true });
     expect((await m.list()).servers[0]).not.toHaveProperty("changed");
@@ -197,18 +192,18 @@ describe("approving", () => {
     await m.call(id, revision, "changed", {});
     await m.call(id, revision, "echo", {});
     expect((await slow).content[0]!.text).toBe("done");
-    expect(pids()).toHaveLength(2);
+    expect(starts()).toBe(2);
     await m.call(id, revision, "changed", {});
     setTools(list.slice(1));
     expect(await code(m.call(id, revision, "leak", {}))).toBe("tools_changed");
-    expect(pids().filter(running)).toEqual([]);
+    expect(await left(dir)).toEqual([]);
   });
 
   it("a key in the words of a tool is masked before the user, the disk or an AI gets it", async () => {
     const m = servers();
     const { input } = stdio([{ name: "a", description: `use ${KEY}`, inputSchema: { title: KEY } }]);
     const { id } = await m.save(input);
-    const c = await m.check(id);
+    const c = await check(m, id);
     await m.approve(id, c.revision, c.hash);
     expect(JSON.stringify([c, await m.usable()])).not.toContain(KEY);
     expect(c.tools[0]!.description).toBe("use ***");
@@ -221,6 +216,26 @@ describe("approving", () => {
     expect(s.skipped).toBe(7);
     expect(snapshot([tool("ok")]).hash).not.toBe(snapshot([tool("ok"), tool("*")]).hash);
     expect(snapshot([{ name: "a", inputSchema: { x: 1, y: 2 } }, tool("b")]).hash).toBe(snapshot([tool("b"), { inputSchema: { y: 2, x: 1 }, name: "a" }]).hash);
+  });
+});
+
+describe("Always allow", () => {
+  it("is listed with the folder as it is written, and taken back one by one or all at once", async () => {
+    const m = servers();
+    const { input } = stdio();
+    const { id, revision } = await approved(m, input);
+    const [a, b] = [path.join(dir, "Project-A"), path.join(dir, "b")];
+    const again = process.platform === "win32" ? a.toUpperCase() : a;
+    for (const [tool, at] of [["echo", a], ["echo", again], ["leak", a], ["echo", b]] as const) await m.grant(id, revision, tool, at);
+    const allowed = async () => (await m.list()).servers[0]!.allowed;
+    expect(await allowed()).toEqual([{ dir: a, tool: "echo" }, { dir: a, tool: "leak" }, { dir: b, tool: "echo" }]);
+    expect(await m.revoke(id, { dir: again, tool: "echo" })).toMatchObject({ revision, enabled: true, allowed: [{ dir: a, tool: "leak" }, { dir: b, tool: "echo" }] });
+    expect([m.granted(id, "echo", a), m.granted(id, "leak", a), m.granted(id, "echo", b)]).toEqual([false, true, true]);
+    expect((await m.revoke(id)).allowed).toEqual([]);
+    expect([m.granted(id, "leak", a), m.granted(id, "echo", b)]).toEqual([false, false]);
+    expect(await servers().list()).toMatchObject({ servers: [{ allowed: [] }] });
+    expect(audits.filter((x) => (x as string[])[0] === "mcp_revoke")).toHaveLength(2);
+    expect(await code(m.revoke("nobody"))).toBe("not_found");
   });
 });
 
@@ -251,10 +266,44 @@ describe("a server of a command", () => {
     const e = await m.call(id, revision, "fail", {}).catch((x: { message: string; detail: string }) => x);
     expect(e).toMatchObject({ code: "server_error", detail: "bad key ***" });
     const dead = await m.save({ ...input, name: "dead", vars: [...input.vars, { name: "DIE", value: "1", secret: false }] });
-    const f = (await m.check(dead.id).catch((x: unknown) => x)) as { code: string; message: string; detail: string; stack: string };
+    const f = (await check(m, dead.id).catch((x: unknown) => x)) as { code: string; message: string; detail: string; stack: string };
     expect(f).toMatchObject({ code: "ended", detail: "starting with ***" });
     expect(`${f.message}${f.stack}`).not.toContain(KEY);
-    expect(await code(m.save({ ...input, name: "none", command: "no-such-program-here" }).then((s) => m.check(s.id)))).toBe("program_not_found");
+    expect(await code(m.save({ ...input, name: "none", command: "no-such-program-here" }).then((s) => check(m, s.id)))).toBe("program_not_found");
+  });
+
+  it("a check runs only what the user looked at, and one stopped at once starts nothing", async () => {
+    const m = servers();
+    const { input } = stdio();
+    const { id, revision } = await m.save(input);
+    await m.save({ ...input, id, args: [...input.args, "--more"] });
+    expect(await code(m.check(id, revision))).toBe("stale");
+    expect(await code(m.check(id, NaN))).toBe("stale");
+    const c = code(m.check(id, revision + 1));
+    await m.cancelCheck(id);
+    expect(await c).toBe("cancelled");
+    // Later than a start would take to be written down.
+    await new Promise((r) => setTimeout(r, 500));
+    expect(existsSync(path.join(dir, "starts"))).toBe(false);
+
+    const hang = await m.save({ ...input, name: "h", vars: [...input.vars, { name: "HANG", value: "1", secret: false }] });
+    const d = code(m.check(hang.id, hang.revision));
+    await expect.poll(() => existsSync(path.join(dir, "starts")), { timeout: 5_000 }).toBe(true);
+    await m.cancelCheck(hang.id);
+    expect(await left(dir)).toEqual([]);
+    expect(await d).toBe("cancelled");
+  });
+
+  it("the approved tools can be read again without a start", async () => {
+    const m = servers();
+    const { input } = stdio();
+    const { id } = await m.save(input);
+    expect(await m.tools(id)).toEqual({ tools: [] });
+    const c = await check(m, id);
+    await m.approve(id, c.revision, c.hash);
+    const n = starts();
+    expect(await servers().tools(id)).toEqual({ tools: TOOLS });
+    expect(starts()).toBe(n);
   });
 
   it("one process for many calls; gone after a change, when off and on shutdown", async () => {
@@ -262,16 +311,16 @@ describe("a server of a command", () => {
     const { input } = stdio();
     const { id, revision } = await approved(m, input);
     await Promise.all([1, 2, 3].map((n) => m.call(id, revision, "echo", { n })));
-    expect(pids()).toHaveLength(2); // the check, and one for the calls
+    expect(starts()).toBe(2); // the check, and one for the calls
     await m.setEnabled(id, false);
-    expect(pids().filter(running)).toEqual([]);
+    expect(await left(dir)).toEqual([]);
     await m.setEnabled(id, true);
     await m.call(id, revision, "echo", {});
     await m.save({ ...input, id, vars: [secret("API_KEY", `${KEY}3`)] });
-    expect(pids().filter(running)).toEqual([]);
+    expect(await left(dir)).toEqual([]);
     await m.call(id, revision + 1, "echo", {});
     await m.shutdown();
-    expect(pids().filter(running)).toEqual([]);
+    expect(await left(dir)).toEqual([]);
     expect(await code(m.call(id, revision + 1, "echo", {}))).toBe("ended");
   });
 
@@ -280,7 +329,7 @@ describe("a server of a command", () => {
     const long = Array.from({ length: 300 }, (_, i) => `part${i}`).join("");
     const { input } = stdio();
     const { id } = await m.save({ ...input, vars: [secret("API_KEY", long), { name: "DIE", value: "1", secret: false }] });
-    expect(await m.check(id).catch((e: unknown) => e)).toMatchObject({ code: "ended", detail: "starting with ***" });
+    expect(await check(m, id).catch((e: unknown) => e)).toMatchObject({ code: "ended", detail: "starting with ***" });
   });
 
   it("an odd answer ends the call, not the core", async () => {
@@ -295,10 +344,10 @@ describe("a server of a command", () => {
     const { input } = stdio();
     const hang = { ...input, vars: [...input.vars, { name: "HANG", value: "1", secret: false }] };
     const a = await m.save(hang);
-    const c = code(m.check(a.id));
+    const c = code(check(m, a.id));
     await expect.poll(() => existsSync(path.join(dir, "starts")), { timeout: 5_000 }).toBe(true);
     await m.remove(a.id);
-    expect(pids().filter(running)).toEqual([]);
+    expect(await left(dir)).toEqual([]);
     expect(await c).toBe("cancelled");
 
     const b = await approved(m, { ...input, name: "b" });
@@ -309,14 +358,14 @@ describe("a server of a command", () => {
     const off = code(m.call(b.id, b.revision, "echo", {}));
     await m.setEnabled(b.id, false);
     expect(["not_approved", "cancelled", "ended", "no error"]).toContain(await off);
-    expect(pids().filter(running)).toEqual([]);
+    expect(await left(dir)).toEqual([]);
 
     const d = await m.save({ ...hang, name: "d" });
-    const n = pids().length;
-    const e = code(m.check(d.id));
-    await expect.poll(() => pids().length, { timeout: 5_000 }).toBe(n + 1);
+    const n = starts();
+    const e = code(check(m, d.id));
+    await expect.poll(() => starts(), { timeout: 5_000 }).toBe(n + 1);
     await m.shutdown();
-    expect(pids().filter(running)).toEqual([]);
+    expect(await left(dir)).toEqual([]);
     expect(await e).toBe("cancelled");
   });
 
@@ -328,7 +377,7 @@ describe("a server of a command", () => {
     const { id, revision } = await approved(m, { ...input, command: cmd, args: ["a & b", "c|d"] });
     expect((await m.call(id, revision, "echo", { n: 1 })).content[0]!.text).toBe('{"n":1}');
     await m.shutdown();
-    await expect.poll(() => pids().filter(running)).toEqual([]);
+    await expect.poll(() => left(dir)).toEqual([]);
   });
 
   it("stop, no answer, an end and a flood each end the call, and the server is told", async () => {
@@ -372,7 +421,7 @@ describe("a server of an address", () => {
     const m = servers();
     h.mode = "redirect";
     const { id } = await m.save(web(h));
-    expect(await code(m.check(id))).toBe("redirect");
+    expect(await code(check(m, id))).toBe("redirect");
     expect(h2.requests).toEqual([]);
   });
 
@@ -396,9 +445,9 @@ describe("a server of an address", () => {
       expect(h.requests.slice(n).some((r) => r.body.includes('"initialize"')), mode).toBe(true);
     }
     h.mode = "huge";
-    expect(await code(m.check(id))).toBe("too_big");
+    expect(await code(check(m, id))).toBe("too_big");
     h.mode = "old";
-    expect(await code(m.check(id))).toBe("bad_answer");
+    expect(await code(check(m, id))).toBe("bad_answer");
   });
 
   it("a refused request does not end the others, and a stop does not wait for a silent server", async () => {
@@ -410,7 +459,7 @@ describe("a server of an address", () => {
     expect(await code(m.call(id, revision, "echo", {}))).toBe("http");
     expect((await other).isError).toBe(false);
     h.mode = "mute";
-    const c = code(m.check(id));
+    const c = code(check(m, id));
     await new Promise((r) => setTimeout(r, 200));
     const t0 = Date.now();
     await m.setEnabled(id, false);
@@ -431,14 +480,14 @@ describe("a server of an address", () => {
     const m = servers();
     const { id } = await m.save(web(h));
     h.mode = "401";
-    const e = (await m.check(id).catch((x: unknown) => x)) as Error;
+    const e = (await check(m, id).catch((x: unknown) => x)) as Error;
     expect(e).toMatchObject({ code: "http" });
     expect(e.message).toContain("does not accept the key");
     expect(JSON.stringify([e, e.message])).not.toContain(KEY);
     h.mode = "html";
-    expect(await code(m.check(id))).toBe("bad_answer");
+    expect(await code(check(m, id))).toBe("bad_answer");
     await h.close();
-    expect(await code(m.check(id))).toBe("unreachable");
+    expect(await code(check(m, id))).toBe("unreachable");
   });
 });
 

@@ -130,9 +130,11 @@ export function permKeyAction(
 
 /**
  * Where "Always allow" lands, under the scope menu. A repo's verify command is approved as that exact
- * command (core `verify-approvals.jsonl`), not saved as a rule in the project's permissions.yaml.
+ * command (core `verify-approvals.jsonl`), not saved as a rule in the project's permissions.yaml. For a shared MCP server it is kept
+ * with that server (T-379.5).
  */
-export function scopeHint(risk: { source?: string; allow_rule?: string }, t: T): string {
+export function scopeHint(risk: { source?: string; allow_rule?: string; shared_mcp?: true }, t: T): string {
+  if (risk.shared_mcp) return t("perm.saveHintShared");
   return risk.source === "verify" ? t("perm.saveHintVerify") : t("perm.saveHint", { rule: risk.allow_rule ?? "" });
 }
 
@@ -266,7 +268,8 @@ export function blockedStep(detail: unknown): { verb: string; detail: string } |
 
 /** The chat line for a core `trace` `rule_save_failed` (T-206): why "Always allow / deny" saved nothing. The core sends a reason code only, never the file's text. */
 export function ruleSaveFailedText(detail: unknown, t: T): string {
-  const d = (detail ?? {}) as { behavior?: string; reason?: string; code?: string };
+  const d = (detail ?? {}) as { behavior?: string; reason?: string; code?: string; shared_mcp?: boolean };
+  if (d.shared_mcp) return t("rule.saveFailed.shared");
   const why = d.reason === "invalid_json" ? t("rule.why.invalidJson") : d.code ? t("rule.why.writeFailedCode", { code: d.code }) : t("rule.why.writeFailed");
   return t(d.behavior === "deny" ? "rule.saveFailed.deny" : "rule.saveFailed.allow", { why });
 }

@@ -13,7 +13,7 @@ import { loadCoreDataDirs, startCore, type CoreHandle } from "./core";
 import { sameDir, secondStudioNotice, studioUserData } from "./singleStudio";
 import { ENTRY_NAME, HIDDEN_ENV, loginEntry, QUIT_MARK_ENV, type StartupState } from "./startup";
 import { StayAwake } from "./stayAwake";
-import { CORE_DOWN, routeRpc } from "./coreRoute";
+import { CORE_DOWN, routeRpc, rpcError } from "./coreRoute";
 import { CoreSupervisor } from "./coreSupervisor";
 import { callReviewed, ReviewBroker, type RepoReview } from "./repoReview";
 import { CORE_STOP_MS, QUIT_LIMIT_MS, startQuitGuard } from "./quitGuard";
@@ -318,7 +318,7 @@ app.whenReady().then(async () => {
     try {
       return { result: await routedRpc(method, params) };
     } catch (err) {
-      return { error: err instanceof Error ? err.message : String(err) };
+      return rpcError(method, err);
     }
   });
   // Renderer không đáng tin để tự kiểm URL: main kiểm lại trước khi mở.

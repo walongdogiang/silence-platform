@@ -7,12 +7,20 @@ import type { SharedMcp, SharedMcpServer } from "../types.js";
 
 type Item = Record<string, unknown>;
 
+const hex = (text: string, n: number) => createHash("sha256").update(text).digest("hex").slice(0, n);
+/** Tells a name made here from one a user gave to a server of their own. */
+const sign = (name: string) => hex(`silence-codex-mcp-name:${name}`, 4);
+
 /** The same each time the chat is opened, so that the conversation goes on with the names it knows. */
-export const aliasOf = (sessionId: string, s: { id: string; name: string }): string => `${s.name}-5i${createHash("sha256").update(`silence-codex-mcp:${sessionId}:${s.id}`).digest("hex").slice(0, 8)}`;
+export function aliasOf(sessionId: string, s: { id: string; name: string }): string {
+  const name = `${s.name}-5i${hex(`silence-codex-mcp:${sessionId}:${s.id}`, 8)}`;
+  return name + sign(name);
+}
 
 /** For what is only shown, of a thread read from outside of its chat. Whose call it is goes by `SharedServers.of`. */
 export function withoutAlias(item: Item): Item {
-  return item.type === "mcpToolCall" && typeof item.server === "string" ? { ...item, server: item.server.replace(/-5i[0-9a-f]{8}$/, "") } : item;
+  const m = item.type === "mcpToolCall" && typeof item.server === "string" ? /^((.+)-5i[0-9a-f]{8})([0-9a-f]{4})$/.exec(item.server) : null;
+  return m && sign(m[1]!) === m[3] ? { ...item, server: m[2] } : item;
 }
 
 /** The core gives a call 300 s, after up to 150 s to reach the server and look at its tools. */

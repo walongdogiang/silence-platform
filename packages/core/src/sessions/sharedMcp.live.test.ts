@@ -18,7 +18,7 @@ import { CodexBackend } from "../backends/codex/index.js";
 import { createCoreWithSessions } from "../core.js";
 import { CODEX_BIN, findTools } from "../jobs/tools.js";
 import { stdioServer } from "../mcp/fakeServer.testkit.js";
-import type { McpCheckResult, McpServerView } from "../mcp/types.js";
+import type { McpCheckResult, McpServersResult, McpServerView } from "../mcp/types.js";
 import type { ClientEvent } from "./manager.js";
 
 const live = Boolean(process.env.SILENCE_LIVE_MCP);
@@ -154,7 +154,7 @@ async function world(cli: "claude" | "codex", steps: Step[]) {
     mkdirSync(dir);
     const s = stdioServer(dir, tools.map((t) => ({ name: t, description: `about ${t}`, inputSchema: { type: "object", properties: { a: { type: "integer" }, list: { type: "array", items: { $ref: "#/$defs/x" } } }, $defs: { x: { type: "object" } } }, annotations: { readOnlyHint: true } })));
     const { id: sid } = await client.call<McpServerView>("mcp.save", { type: "stdio", name, command: s.command, args: s.args, vars: [{ name: "API_KEY", value: KEY }] });
-    const c = await client.call<McpCheckResult>("mcp.check", { id: sid });
+    const c = await client.call<McpCheckResult>("mcp.check", { id: sid, revision: 1 });
     await client.call("mcp.approve", { id: sid, revision: c.revision, hash: c.hash });
     return { ...s, id: sid };
   };
@@ -230,7 +230,7 @@ describe.skipIf(!live).each(["claude", "codex"] as const)("%s and a shared MCP s
     expect(errors(await w.turn())).toEqual([]);
     expect(s.calls()).toEqual([{ name: "echo", args: { a: 1 } }]);
     s.setTools([{ name: "two", inputSchema: { type: "object" } }]);
-    const c = await w.client.call<McpCheckResult>("mcp.check", { id: s.id });
+    const c = await w.client.call<McpCheckResult>("mcp.check", { id: s.id, revision: (await w.client.call<McpServersResult>("mcp.list")).servers.find((x) => x.id === s.id)!.revision });
     await w.client.call("mcp.approve", { id: s.id, revision: c.revision, hash: c.hash });
     expect(errors(await w.turn())).toEqual([]);
     expect(s.calls().at(-1)).toEqual({ name: "two", args: {} });

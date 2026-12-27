@@ -19,6 +19,8 @@ declare global {
   interface Window {
     silence: {
       rpc: (method: string, params?: unknown) => Promise<unknown>;
+      /** Only `mcp.*`: a refusal comes back as a value, with its code and the server's words. */
+      rpcResult: (method: string, params?: unknown) => Promise<unknown>;
       /** Hộp chọn thư mục; `from` = workspace đang mở, hộp mở ở thư mục cha của nó. */
       pickFolder: (from?: string) => Promise<string | null>;
       /** Mở http(s) bằng trình duyệt ngoài; main từ chối scheme khác. */

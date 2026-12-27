@@ -48,7 +48,7 @@ TL;DR: Studio cất bản sao file đăng nhập của từng CLI, mã hoá bằ
 
 ## agy (T-227.4)
 
-- Đăng nhập agy của terminal và app Antigravity nằm ở Windows Credential Manager. Studio **không đọc, không sửa** nó; đó là hàng "Same sign-in as agy in the terminal", mặc định.
+- Đăng nhập agy của terminal và app Antigravity nằm ở Windows Credential Manager. Studio **không đọc, không sửa** nó; đó là hàng đầu của Antigravity trong Settings → Accounts, mang email của nó (chưa biết email thì "Terminal account"), mặc định.
 - Chọn tài khoản đã cất → lõi ghi token vào thư mục agy riêng của lõi và chạy `agy acp` với `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=true` (agy bỏ qua Credential Manager). Terminal và app Antigravity không đổi theo.
 - Chế độ xét theo `silence-account.json`, không theo token: Google thu hồi đăng nhập thì agy báo cần đăng nhập, không lặng lẽ chạy bằng tài khoản của terminal.
 - Thêm tài khoản: `agy login` với `USERPROFILE` / `HOME` trỏ vào thư mục tạm; email lấy từ `agy login --status`. Xoá tài khoản đang dùng → về đăng nhập chung trước.

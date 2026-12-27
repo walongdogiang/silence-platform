@@ -11,7 +11,7 @@ import { memoryPair } from "../api/transport.js";
 import type { Backend, BackendHooks, Decision, StartOptions, ToolCall } from "../backends/types.js";
 import { createCoreWithSessions } from "../core.js";
 import { stdioServer } from "../mcp/fakeServer.testkit.js";
-import type { McpCheckResult, McpServerView } from "../mcp/types.js";
+import type { McpCheckResult, McpServersResult, McpServerView } from "../mcp/types.js";
 import { fakeInfo } from "../testing/fakeInfo.js";
 import type { ClientEvent } from "./manager.js";
 
@@ -64,7 +64,7 @@ async function setup(o: { settings?: object; takes?: boolean; key?: boolean } = 
   let id = "";
   if (o.key !== false) {
     ({ id } = await client.call<McpServerView>("mcp.save", { type: "stdio", name: "files", command: mcp.command, args: mcp.args, vars: [{ name: "API_KEY", value: KEY }] }));
-    const c = await client.call<McpCheckResult>("mcp.check", { id });
+    const c = await client.call<McpCheckResult>("mcp.check", { id, revision: 1 });
     await client.call("mcp.approve", { id, revision: c.revision, hash: c.hash });
   }
   const chat = async (p: Record<string, unknown> = {}) => {
@@ -102,7 +102,7 @@ describe("a call to a shared MCP server", () => {
     const c = await t.chat();
     expect(c.ai.start.mcp!.servers()).toMatchObject([{ name: "files", tools: [{ name: "echo" }, { name: "leak" }] }]);
     expect(await c.use("echo", { n: 1 })).toMatchObject({ asked: true, d: { action: "allow" }, got: '{"n":1}' });
-    expect(t.cards[0]).toMatchObject({ name: "mcp__files__echo", input: { n: 1 }, risk: { allow_rule: "mcp__files__echo" } });
+    expect(t.cards[0]).toMatchObject({ name: "mcp__files__echo", input: { n: 1 }, risk: { allow_rule: "mcp__files__echo", shared_mcp: true } });
     expect((await c.use("leak")).got).toContain("***");
     expect(t.mcp.calls()).toEqual([{ name: "echo", args: { n: 1 } }, { name: "leak", args: {} }]);
     expect(t.audit().filter((e) => e.kind === "mcp_call")).toMatchObject([{ tool: "mcp__files__echo", detail: { cli: "claude", id: t.id, callId: "c1" } }, { tool: "mcp__files__leak" }]);
@@ -151,11 +151,19 @@ describe("a call to a shared MCP server", () => {
     expect(existsSync(path.join(t.ws, ".claude", "settings.local.json"))).toBe(false);
     expect(await (await t.chat({ cli: "codex" })).use("echo")).toMatchObject({ asked: false });
     expect(await (await t.chat({ workspace: t.other })).use("echo")).toMatchObject({ asked: true });
+    // Taken back in Settings: the chat that is open asks again, for this tool only.
+    await c.use("leak", {}, "allow_always");
+    const { servers: [has] } = await t.client.call<McpServersResult>("mcp.list");
+    expect(has!.allowed).toEqual([{ dir: t.ws, tool: "echo" }, { dir: t.ws, tool: "leak" }]);
+    await t.client.call("mcp.revoke", { id: t.id, dir: t.ws, tool: "echo" });
+    expect(await c.use("echo", { a: 3 })).toMatchObject({ asked: true });
+    expect(await c.use("leak")).toMatchObject({ asked: false });
     // Another server that takes the name gets nothing of it.
     const foreign: ToolCall = { callId: "f", kind: "mcp", name: "mcp__files__echo", args: {}, raw: { tool: "mcp__files__echo", input: {} }, cwd: t.ws, mcp: { server: "files", tool: "echo", readOnly: false } };
     const had = t.cards.length;
     await c.ai.hooks.decide(foreign);
     expect(t.cards.length).toBe(had + 1);
+    expect((t.cards.at(-1) as { risk: object }).risk).not.toHaveProperty("shared_mcp");
   });
 
   it("\"Always deny\" is a rule like any other", async () => {

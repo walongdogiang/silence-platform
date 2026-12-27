@@ -11,7 +11,7 @@ const html = (_unused: null, opts: { mode?: UiPermMode; coreOn?: boolean; bypass
       onMode={() => {}}
       coreOn={opts.coreOn ?? true}
       bypassEnabled={opts.bypass ?? false}
-      onBypassEnabled={() => {}}
+      onTools={() => {}} onBypassEnabled={() => {}}
     />,
   );
 

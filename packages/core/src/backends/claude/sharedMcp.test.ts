@@ -7,6 +7,8 @@ import { ClaudeBackend } from "./index.js";
 const SCHEMA = { type: "object", properties: { a: { $ref: "#/$defs/x" } }, $defs: { x: { type: "integer", minimum: 2 } }, additionalProperties: false };
 const server = (name: string, id = name, hash = "1", tools = ["echo"]): SharedMcpServer => ({ id, name, hash, tools: tools.map((t) => ({ name: t, description: `about ${t}`, inputSchema: SCHEMA })) });
 
+const STATUS = [["files", "sdk", "connected"], ["silence", "sdk", "connected"], ["files", "user", "connected"], ["gone", "sdk", "connected"], ["db", "project", "needs-auth"]].map(([name, source, status]) => ({ name, source, status }));
+
 type Msg = { id?: unknown; method?: string; params?: Record<string, unknown>; result?: Record<string, unknown>; error?: unknown };
 /** Claude's end of the way into a server. */
 async function talk(instance: unknown, o: { dead?: boolean } = {}) {
@@ -29,7 +31,7 @@ async function open(servers: SharedMcpServer[], call: SharedMcp["call"] = async 
   let options!: Options;
   const sets: Array<NonNullable<Options["mcpServers"]>> = [];
   const set = vi.fn(async (s: NonNullable<Options["mcpServers"]>) => (sets.push(s), { added: [], removed: [], errors: {} as Record<string, string> }));
-  const queryFn = ((p: { options: Options }) => ((options = p.options), Object.assign((async function* () { await new Promise(() => {}); })(), { setMcpServers: set, close: () => {}, interrupt: async () => {} }) as unknown as Query)) as never;
+  const queryFn = ((p: { options: Options }) => ((options = p.options), Object.assign((async function* () { await new Promise(() => {}); })(), { setMcpServers: set, mcpServerStatus: async () => STATUS, close: () => {}, interrupt: async () => {} }) as unknown as Query)) as never;
   const h = await new ClaudeBackend({ queryFn, env: {} }).start(
     { sessionId: "c", cwd: "D:/ws", mode: "agent", mcp: { servers: () => now.servers, call }, coreTools: [{ name: "delegate", description: "d", params: {}, run: async () => ({ text: "" }) }] },
     { decide: async (c): Promise<Decision> => (seen.push(c), { action: "allow" }), emit: () => {} },
@@ -68,6 +70,11 @@ describe("Claude and the shared MCP servers", () => {
     ] as const) expect(await c.hook(tool, from), `${tool} ${from?.source}`).toMatch(/has the name of one the user shares|not available now/);
     expect(await c.hook("mcp__files__echo", { name: "files", source: "user" })).toBe("allowed");
     expect(await c.hook("mcp__silence__delegate", { name: "silence", source: "sdk" })).toBe("allowed");
+  });
+
+  it("are told among its connectors, apart from one of the user's own by the same name", async () => {
+    const c = await open([server("files", "id-1")]);
+    expect(await c.h.connectors!()).toEqual([{ name: "files", status: "connected", shared: true }, { name: "files", status: "connected" }, { name: "db", status: "needs_auth" }]);
   });
 
   it("Stop: the call is taken back, and an answer that comes too late harms nobody", async () => {

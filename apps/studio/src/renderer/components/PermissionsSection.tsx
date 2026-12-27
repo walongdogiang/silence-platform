@@ -133,6 +133,8 @@ export function PermissionsSection(props: {
   coreOn: boolean;
   bypassEnabled: boolean;
   onBypassEnabled: (on: boolean) => void;
+  /** To Settings → Tools, where "Always allow" of a shared MCP server is kept (T-379.5). */
+  onTools: () => void;
 }) {
   const t = useT();
   return (
@@ -145,6 +147,9 @@ export function PermissionsSection(props: {
       </SettingRow>
       <SettingRow id="perm-rules" label={t("perms.rules")} desc={t("perms.rules.desc")} wide>
         <RulesList workspace={props.workspace} />
+      </SettingRow>
+      <SettingRow id="perm-shared" label={t("perms.shared")} desc={t("perms.shared.desc")}>
+        <button type="button" className="btn-light" onClick={props.onTools}>{t("perms.shared.open")}</button>
       </SettingRow>
     </>
   );

@@ -118,6 +118,11 @@ export class SharedServers {
     return Object.fromEntries([...of.keys()].map((name) => [name, { type: "sdk" as const, name, instance: this.objects.get(name) as unknown as McpSdkServerConfigWithInstance["instance"] }]));
   }
 
+  /** Claude was given a shared server under this name. For one from inside the core (`sdk`) only: another can have the name too. */
+  has(name: string): boolean {
+    return this.given.has(name);
+  }
+
   /** Tells Claude what changed, one after the other. `set` puts these servers in place of the ones before; when it fails, the next message tries again. */
   sync(set: (servers: Record<string, McpSdkServerConfigWithInstance>) => Promise<void>): Promise<void> {
     const run = this.queue.then(async () => {

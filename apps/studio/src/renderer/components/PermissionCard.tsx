@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, FileCode2, FilePen, FilePlus2, Globe, Info, KeyRound, MessageSquare, Plug, ShieldQuestion, SquareTerminal, Wrench, type LucideIcon } from "lucide-react";
 import type { ReactNode, RefObject } from "react";
+import { dialogOpen, focusWhenFree } from "../cardFocus";
 import { countRows, diffRows, hunksOf } from "../diffSummary";
 import { useRiskText, useT, type T } from "../i18n";
 import type { Perm } from "../models";
@@ -84,9 +85,10 @@ function useCardFocus(cardRef: RefObject<HTMLDivElement>, id: string, busy: bool
   const busyRef = useRef(busy);
   busyRef.current = busy;
   useEffect(() => {
-    cardRef.current?.focus({ preventScroll: true });
+    const giveUp = focusWhenFree(() => cardRef.current?.focus({ preventScroll: true }));
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented || busyRef.current) return;
+      // `repeat`: held down since it closed a dialog, not meant for the card that has the focus now.
+      if (e.key !== "Escape" || e.defaultPrevented || e.repeat || busyRef.current || dialogOpen()) return;
       const at = document.activeElement;
       if (at && at !== document.body && !cardRef.current?.contains(at)) return;
       // Nobody denies a card they cannot see (the pane fills the window, T-372.1).
@@ -95,7 +97,10 @@ function useCardFocus(cardRef: RefObject<HTMLDivElement>, id: string, busy: bool
       esc.current();
     };
     document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
+    return () => {
+      giveUp();
+      document.removeEventListener("keydown", onKey);
+    };
   }, [id, cardRef]);
 }
 
@@ -378,7 +383,7 @@ export function PermissionCard(props: {
   useCardFocus(cardRef, props.perm.request_id, props.busy, () => props.onAnswer("deny"));
 
   const onKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === "Escape") return; // useCardFocus denies
+    if (e.key === "Escape" || e.repeat) return; // useCardFocus denies
     const a = permKeyAction(e.key, { level, hasRule: Boolean(risk.allow_rule), busy: props.busy, ...keyTarget(e) });
     if (!a) return;
     e.preventDefault();

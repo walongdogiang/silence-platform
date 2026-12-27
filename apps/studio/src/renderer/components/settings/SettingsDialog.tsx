@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Bell, Database, Info, Keyboard, KeyRound, MessageSquare, Palette, Search, Settings2, ShieldCheck, Smartphone, UserRound, X } from "lucide-react";
+import { Bell, Database, Info, Keyboard, KeyRound, MessageSquare, Palette, Search, Settings2, ShieldCheck, Smartphone, UserRound, Wrench, X } from "lucide-react";
 import { withKeys } from "../../appMenu";
 import { useT } from "../../i18n";
 import type { Appearance } from "../../theme/appearance";
@@ -25,6 +25,7 @@ import { PhoneSection } from "./PhoneSection";
 import { ProfileSection } from "./ProfileSection";
 import { GeneralSection } from "./GeneralSection";
 import { ShortcutsSection } from "./ShortcutsSection";
+import { ToolsSection, type InnerPages } from "./ToolsSection";
 
 const ICONS: Record<SettingsSection, typeof Settings2> = {
   general: Settings2,
@@ -32,6 +33,7 @@ const ICONS: Record<SettingsSection, typeof Settings2> = {
   chat: MessageSquare,
   profile: UserRound,
   accounts: KeyRound,
+  tools: Wrench,
   notifications: Bell,
   phone: Smartphone,
   permissions: ShieldCheck,
@@ -75,6 +77,9 @@ export function SettingsDialog(props: {
   const dialogRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
+  /** A section with pages of its own (Tools): Esc goes back there first, and what is typed there is not lost by a click elsewhere. */
+  const inner = useRef<InnerPages | null>(null);
+  const leave = (go: () => void) => (inner.current ? inner.current.leave(go) : go());
 
   function setSection(s: SettingsSection) {
     setSectionState(s);
@@ -87,11 +92,16 @@ export function SettingsDialog(props: {
   }, [props.open.n, props.open.section]);
 
   useEffect(() => {
+    // Back to where the user was, such as a card that answers to keys.
+    const opener = document.activeElement as HTMLElement | null;
     searchRef.current?.focus({ preventScroll: true });
+    return () => {
+      if (opener && opener !== document.body && document.contains(opener)) opener.focus({ preventScroll: true });
+    };
   }, []);
 
   function close() {
-    props.onClose();
+    leave(props.onClose);
   }
 
   function openEntry(e: SettingEntry) {
@@ -116,13 +126,13 @@ export function SettingsDialog(props: {
     if (e.key === "Escape") {
       e.preventDefault();
       if (query) setQuery("");
-      else close();
+      else if (!inner.current?.back()) close();
       return;
     }
     if (e.key !== "Tab" || !dialogRef.current) return;
     const items = Array.from(
       dialogRef.current.querySelectorAll<HTMLElement>(
-        'button:not(:disabled), input:not(:disabled), select:not(:disabled), [tabindex]:not([tabindex="-1"])',
+        'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, [tabindex]:not([tabindex="-1"])',
       ),
     ).filter((x) => x.offsetParent !== null);
     if (items.length === 0) return;
@@ -149,10 +159,12 @@ export function SettingsDialog(props: {
         type="button"
         className={`set-nav-item${on ? " on" : ""}`}
         aria-current={on ? "page" : undefined}
-        onClick={() => {
-          setQuery("");
-          setSection(s);
-        }}
+        onClick={() =>
+          leave(() => {
+            setQuery("");
+            setSection(s);
+          })
+        }
       >
         <Icon size={16} aria-hidden="true" />
         {sectionLabel(s)}
@@ -184,7 +196,14 @@ export function SettingsDialog(props: {
                 ref={searchRef}
                 type="search"
                 value={query}
-                onChange={(e) => setQuery(e.target.value)}
+                onChange={(e) => {
+                  const text = e.target.value;
+                  // The results take the place of the section.
+                  leave(() => {
+                    setQuery(text);
+                    searchRef.current?.focus();
+                  });
+                }}
                 placeholder={t("settings.search")}
                 aria-label={t("settings.search")}
               />
@@ -236,6 +255,7 @@ export function SettingsDialog(props: {
                 {section === "chat" ? <ChatSection prefs={props.prefs} onPrefs={props.onPrefs} /> : null}
                 {section === "profile" ? <ProfileSection workspace={props.workspace} /> : null}
                 {section === "accounts" ? <AccountsSection onSwitched={props.onAccountSwitched} /> : null}
+                {section === "tools" ? <ToolsSection inner={inner} /> : null}
                 {section === "notifications" ? (
                   <NotificationsSection prefs={props.prefs} onPrefs={props.onPrefs} />
                 ) : null}
@@ -248,6 +268,7 @@ export function SettingsDialog(props: {
                     coreOn={props.coreOn}
                     bypassEnabled={props.bypassEnabled}
                     onBypassEnabled={props.onBypassEnabled}
+                    onTools={() => setSection("tools")}
                   />
                 ) : null}
                 {section === "data" ? (

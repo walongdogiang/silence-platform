@@ -59,18 +59,20 @@ function Environment({ env }: { env: ChatEnvironment }) {
 
 function Connectors({ list }: { list: ChatConnector[] }) {
   const tr = useT();
-  const on = list.filter((c) => c.status === "connected").length;
-  const brief = on || !list.some((c) => c.status === "connecting") ? tr("connectors.count", { count: on }) : tr("connectors.connecting");
+  // The AI has only the way to the core, which reaches a shared server when it is called: "Connected" would promise more.
+  const own = list.filter((c) => !c.shared);
+  const on = own.filter((c) => c.status === "connected").length;
+  const brief = !own.length ? tr("connectors.sharedCount", { count: list.length }) : on || !own.some((c) => c.status === "connecting") ? tr("connectors.count", { count: on }) : tr("connectors.connecting");
   return (
     <OverviewSection storageKey="silence.shell.connectorsOpen" title={tr("connectors.title")} folded brief={<span>{brief}</span>}>
       <ul>
         {list.map((c) => {
           const s = CONNECTOR[c.status];
           return (
-            <li key={c.name} className="overview-row">
-              <span className={`chat-pr-dot${s.dot}`} aria-hidden="true" />
+            <li key={`${c.shared ? "shared" : "own"}:${c.name}`} className="overview-row">
+              <span className={`chat-pr-dot${c.shared && c.status === "connected" ? " off" : s.dot}`} aria-hidden="true" />
               <span className="overview-name" title={c.name}>{c.name}</span>
-              <span className="overview-dim keep">{tr(s.label)}</span>
+              <span className="overview-dim keep">{tr(c.shared && c.status === "connected" ? "connectors.shared" : s.label)}</span>
             </li>
           );
         })}
