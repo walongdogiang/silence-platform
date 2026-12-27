@@ -9,7 +9,7 @@ model: opus
 effort: high
 depends: []
 created: 2026-12-25
-updated: 2026-12-27
+updated: 2026-12-28
 ---
 
 ## Ý bạn
@@ -38,5 +38,11 @@ Khi bàn giao diện, AI đưa bản mẫu bấm thử được ngay cạnh chat
 
 ## Bối cảnh
 
-- [`docs/adapters/desktop-parity.md`](../../docs/adapters/desktop-parity.md) dòng Artifact: "Trang HTML cục bộ mở trong Xem trước", chưa làm. Phần chọn phần tử dùng chung với T-175; làm chung hoặc trước sau là câu hỏi của pha design.
+- [`docs/adapters/desktop-parity.md`](../../docs/adapters/desktop-parity.md) dòng Artifact: "Trang HTML cục bộ mở trong Xem trước", chưa làm. Phần chọn phần tử dùng chung với T-175 (đã gộp vào đây).
 - Bản mẫu do AI viết là nội dung không tin cậy: chạy trong khung cách ly, không mạng, không với tới `window.silence`.
+
+## Phần gộp từ T-175: xem trang AI đang lái, chọn phần tử
+
+User chọn gộp 2026-12-28. Phần chọn phần tử dùng chung với khung bản mẫu; khi bắt đầu thì là một việc con riêng.
+
+Tab Browser cho user xem trang agent đang lái và giành lái, chọn một phần tử trên trang để chỉ cho agent ("sửa nút này"); giữ tường chỉ localhost của T-152 (ý tưởng từ ShanFlow, 2026-12-09)
