@@ -9,7 +9,7 @@ export function GoneAiBar(props: { cli: CliId; onSwitch: (cli: CliId) => void })
   const { ais } = useAis();
   return (
     <div className="quota-bar" role="status">
-      <Unplug size={14} strokeWidth={1.75} aria-hidden />
+      <Unplug size={14} aria-hidden />
       <span className="quota-bar-text">{t("cli.gone", { cli: aiName(props.cli) })}</span>
       <span className="quota-bar-actions">
         {ais.map((a) => (

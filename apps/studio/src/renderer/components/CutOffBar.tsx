@@ -8,7 +8,7 @@ export function CutOffBar(props: { cli: CliId; onContinue: () => void }) {
   const t = useT();
   return (
     <div className="quota-bar cut-off-bar" role="status">
-      <Plug size={14} strokeWidth={1.75} aria-hidden />
+      <Plug size={14} aria-hidden />
       <span className="quota-bar-text">{t("cut.text", { cli: aiName(props.cli) })}</span>
       <span className="quota-bar-actions">
         <button type="button" className="perm-btn perm-allow sm" title={t("cut.tip")} onClick={props.onContinue}>

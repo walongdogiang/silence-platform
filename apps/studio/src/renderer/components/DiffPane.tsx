@@ -1,6 +1,7 @@
 import { FileCode2, Search, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { countRows, diffRows, splitLines, type DiffRow } from "../diffSummary";
+import { shortcutLabel, withKeys } from "../appMenu";
 import { useT, type MsgKey } from "../i18n";
 import type { Diff } from "../models";
 import { tooLargeForColours } from "../syntax";
@@ -108,7 +109,7 @@ export function DiffPane(props: {
                 {sum && <DiffStat added={sum.added} removed={sum.removed} />}
                 <span className="diff-filehead-actions">
                   {!empty && (
-                    <button type="button" className="icon-btn" title={t("code.find.open")} aria-label={t("code.find")} onClick={() => viewer.current?.openFind()}>
+                    <button type="button" className="icon-btn" title={withKeys(t("code.find.open"), "find")} aria-label={t("code.find")} onClick={() => viewer.current?.openFind()}>
                       <Search size={14} aria-hidden />
                     </button>
                   )}
@@ -145,7 +146,7 @@ export function DiffPane(props: {
         <PlaceholderView title={t("review.tests")} detail={t("review.testsStub")} />
       )}
       {sub === "logs" && (
-        <PlaceholderView title={t("review.logs")} detail={t("review.logsStub")} />
+        <PlaceholderView title={t("review.logs")} detail={t("review.logsStub", { key: shortcutLabel("togglePanel") ?? "" })} />
       )}
     </div>
   );

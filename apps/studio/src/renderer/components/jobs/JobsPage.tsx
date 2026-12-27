@@ -54,7 +54,7 @@ export function JobsPage(props: {
       <header className="metrics-head">
         <Moon size={16} aria-hidden />
         <h2>{t("jobs.title")}</h2>
-        <button type="button" className="icon-btn" aria-label={t("common.close")} title={t("common.close")} onClick={props.onClose}>
+        <button type="button" className="icon-btn" title={t("common.close")} aria-label={t("common.close")} onClick={props.onClose}>
           <X size={16} />
         </button>
       </header>
@@ -106,7 +106,7 @@ export function JobsPage(props: {
             {notice ? (
               <p className="job-note warn jobs-notice" role="status">
                 <span>{notice}</span>
-                <button type="button" className="icon-btn" aria-label={t("common.close")} onClick={() => setNotice("")}>
+                <button type="button" className="icon-btn" title={t("common.close")} aria-label={t("common.close")} onClick={() => setNotice("")}>
                   <X size={13} aria-hidden />
                 </button>
               </p>

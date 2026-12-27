@@ -24,7 +24,7 @@ export function WaitingMessages(props: { messages: WaitingMessage[]; running: bo
     <section className="phone-waiting" aria-label={t("waiting.title")}>
       {props.messages.map((m) => (
         <div key={m.id} className="quota-bar">
-          <Smartphone size={14} strokeWidth={1.75} aria-hidden />
+          <Smartphone size={14} aria-hidden />
           <span className="quota-bar-text">
             <span className="phone-waiting-said">
               {m.text} {m.images ? t("remote.promptImages", { n: m.images }) : ""}

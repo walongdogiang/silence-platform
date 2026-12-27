@@ -4,7 +4,7 @@ import { expect, test } from "./fixtures";
 // accent the user picks; text drawn in the accent switches to a darker shade in the light theme. Theme and
 // accent are changed the way a user does it (Settings → Appearance), and every combination is screenshotted
 // into the test output folder for a look by eye.
-const ACCENTS = ["Copper", "Blue", "Teal", "Green", "Violet", "Rose"];
+const ACCENTS = ["Orange", "Sky blue", "Pink"];
 
 const rgb = (hex: string) => {
   const h = hex.trim().replace("#", "");
@@ -37,14 +37,14 @@ test("waiting keeps its own colour under every accent, accent text follows the t
 
       const vars = await win.evaluate(() => {
         const s = getComputedStyle(document.documentElement);
-        return { accent: s.getPropertyValue("--accent"), text: s.getPropertyValue("--accent-text"), theme: document.documentElement.dataset.theme };
+        return { accent: s.getPropertyValue("--accent"), btn: s.getPropertyValue("--btn"), text: s.getPropertyValue("--accent-text"), theme: document.documentElement.dataset.theme };
       });
       expect(vars.theme).toBe(theme.toLowerCase());
       const colour = await shape.evaluate((el) => getComputedStyle(el).fill);
       expect(colour, `${theme}/${accent}: waiting is not the accent`).not.toBe(rgb(vars.accent));
       waitingColours.add(colour);
-      // The question card is neutral: only Send carries the accent; the "Recommended" tag does not.
-      expect(await send.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(rgb(vars.accent));
+      // Buttons are grey under every accent (T-372.2); the "Recommended" tag is not drawn in it either.
+      expect(await send.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(rgb(vars.btn));
       expect(await badge.evaluate((el) => getComputedStyle(el).color)).not.toBe(rgb(vars.text));
       // Accent-coloured text uses --accent-text: the accent in dark, darker in light.
       if (theme === "Dark") expect(vars.text.trim().toLowerCase()).toBe(vars.accent.trim().toLowerCase());

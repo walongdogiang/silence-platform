@@ -14,7 +14,7 @@ import { chatFolder, inRoots, readRoot } from "./chatFolder";
 import { useChatOverview } from "./chatOverview";
 import { showsInApp } from "./outputs";
 import { languageFor } from "./syntax";
-import { CHAT_MIN, CHATS, clampColumn, DETAILS, fitDetails, fitPaneWidth, LEGACY_COLUMN_KEYS, leftColumns, loadColumn, loadPaneWidth, PANE_MIN } from "./paneLayout";
+import { CHAT_MIN, CHATS, clampColumn, DETAILS, fitDetails, fitPaneWidth, LEGACY_COLUMN_KEYS, leftColumns, loadColumn, loadPaneWidth, PANE_MIN, roomForDetails } from "./paneLayout";
 import { LEGACY_PANE_KEYS, loadPaneByChat, PANE_BY_CHAT_KEY, paneFor, savePaneByChat, setPaneFor, type PaneState } from "./paneByChat";
 import { TerminalBuffers } from "./terminalBuffers";
 import { splitTerminalNote, type TerminalStartResult } from "./terminalFollow";
@@ -113,7 +113,7 @@ import { threadReviewers } from "./reviewers";
 import { mergeReview } from "./reviewView";
 import { pinnedSessionIds, pruneThreads } from "./retention";
 import { activityAt } from "./threadActivity";
-import { attentionOf, chatAttention, type AttentionInput, type PendingPerm } from "./attention";
+import { attentionOf, chatAttention, chatDots, type AttentionInput, type PendingPerm } from "./attention";
 import { buildMenus, nextNeedingYou, shortcutFor, stepTab, type MenuCmd } from "./appMenu";
 import { vscodeAvailable } from "./components/VsCodeButton";
 import { vscodeTarget } from "./vscodeTarget";
@@ -141,10 +141,10 @@ function terminalTheme() {
   const css = getComputedStyle(document.documentElement);
   const v = (name: string, fallback: string) => css.getPropertyValue(name).trim() || fallback;
   return {
-    background: v("--workspace", "#191a1c"),
-    foreground: v("--text-primary", "#f0efec"),
+    background: v("--workspace", "#191919"),
+    foreground: v("--text-primary", "#efefef"),
     cursor: v("--accent", "#e5a05b"),
-    selectionBackground: v("--surface-hover", "#303134"),
+    selectionBackground: v("--surface-active", "#333333"),
   };
 }
 
@@ -3039,6 +3039,7 @@ export function App() {
   const prsById = useMemo(() => prsByThread(threads, prs), [threads, prs]);
   const attentionInput: AttentionInput = { threads, workspace, activeId: activeThreadId, runs, perms, questions, plans, cuts, now: attentionNow };
   const attention = chatAttention(attentionInput);
+  const dots = chatDots(attentionInput, prsById);
   useAutoArchive({
     on: coreOn,
     threads,
@@ -3288,16 +3289,16 @@ export function App() {
   /** The pane takes the place of the details: closing it brings them back. */
   const detailsShown = hasDetails && detailsOn && !panelOpen ? fitDetails(detailsWidth, winWidth, left) : 0;
   const showDetails = detailsShown > 0;
+  /** Asked for by hand, the details may close other columns; null: not even that makes room (a page zoomed far in). */
+  const detailsRoom = showDetails ? null : roomForDetails({ window: winWidth, files: explorerOpen ? explorerWidth : 0, chats: historyHidden ? 0 : chatsWidth, details: detailsWidth });
+  const canToggleDetails = hasDetails && (showDetails || detailsRoom !== null);
   function toggleDetails() {
-    if (!hasDetails) return;
-    if (showDetails) return setDetailsOn(false);
+    if (!canToggleDetails) return;
+    if (!detailsRoom) return setDetailsOn(false);
     setDetailsOn(true);
     setPanelOpen(false);
-    // Asked for by hand: without the pane (the chat list is back then), does it fit? Else the file tree gives way, then
-    // a chat list made wide.
-    if (fitDetails(detailsWidth, winWidth, leftWith({ pane: false }))) return;
-    setExplorerOpen(false);
-    if (!fitDetails(detailsWidth, winWidth, leftWith({ pane: false, files: false }))) setChatsWidth(CHATS.start);
+    if (!detailsRoom.files) setExplorerOpen(false);
+    if (detailsRoom.chats) setChatsWidth(detailsRoom.chats);
   }
   /** Dragging a left column stops where the column right of the chat would have to go: nothing folds under the pointer. */
   const roomBeside = (other: number) => winWidth - other - CHAT_MIN - (showDetails ? DETAILS.min : panelOpen ? PANE_MIN : 0);
@@ -3307,11 +3308,12 @@ export function App() {
   // A column went away with the focus in it: with the focus on nothing, Esc would deny a waiting approval card.
   const columnsBefore = useRef<boolean[]>([]);
   useEffect(() => {
-    const now = [!historyOff, showDetails, explorerOpen];
+    const now = [!historyOff, showDetails, explorerOpen, panelOpen];
     const gone = columnsBefore.current.some((was, i) => was && !now[i]);
     columnsBefore.current = now;
-    if (gone && document.activeElement === document.body) focusComposer();
-  }, [historyOff, showDetails, explorerOpen]);
+    // The pane is hidden, not taken away: what had the focus in it keeps it for a moment more.
+    if (gone && (document.activeElement === document.body || !document.activeElement?.checkVisibility())) focusComposer();
+  }, [historyOff, showDetails, explorerOpen, panelOpen]);
 
   function togglePage(which: "metrics" | "jobs") {
     setExternalView(null);
@@ -3421,6 +3423,7 @@ export function App() {
       <TitleBar
         wsName={wsName}
         attention={attention}
+        dots={dots}
         onOpenChat={selectThread}
         chatHidden={chatHidden}
         panelOpen={panelOpen}
@@ -3428,7 +3431,7 @@ export function App() {
         onToggleChats={toggleHistory}
         explorerOpen={explorerOpen}
         onToggleExplorer={() => setExplorerOpen((v) => !v)}
-        details={{ open: showDetails, disabled: !hasDetails, onToggle: toggleDetails }}
+        details={{ open: showDetails, disabled: !canToggleDetails, onToggle: toggleDetails }}
         canBack={threadIdx >= 0 && threadIdx < openTabs.length - 1}
         canForward={threadIdx > 0}
         onBack={() => {
@@ -3492,6 +3495,7 @@ export function App() {
           threads={threads}
           activeId={activeThreadId}
           attention={attention.byId}
+          dots={dots}
           onNewChat={() => void newChat()}
           onSelect={selectThread}
           searchMessages={

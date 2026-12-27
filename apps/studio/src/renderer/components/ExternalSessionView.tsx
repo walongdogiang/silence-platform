@@ -54,7 +54,7 @@ export function ExternalSessionView(props: { item: ExternalItem; onClose: () => 
         <button type="button" className="btn-solid" disabled={!props.canContinue || !lines} title={props.canContinue ? t("external.continueTip") : t("external.needsWorkspace")} onClick={() => lines && props.onContinue(props.item, lines)}>
           <Play size={14} /> {t("external.continue")}
         </button>
-        <button type="button" className="icon-btn" aria-label={t("common.close")} onClick={props.onClose}>
+        <button type="button" className="icon-btn" title={t("common.close")} aria-label={t("common.close")} onClick={props.onClose}>
           <X size={16} />
         </button>
       </header>

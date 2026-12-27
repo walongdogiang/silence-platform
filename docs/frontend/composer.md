@@ -26,7 +26,7 @@ Bám Cursor chat input. File: `components/Composer.tsx`.
 
 ## Mode
 
-Hai menu riêng, chọn độc lập: **cách làm việc** (mode, nút cam) và **mức quyền** (chế độ quyền, ngay sau).
+Hai menu riêng, chọn độc lập: **cách làm việc** (mode) và **mức quyền** (chế độ quyền, ngay sau).
 
 Thứ tự menu mode: **Ask → Agent → Plan**. Icon: MessageCircle, Infinity, List. Màn chào của chat trống có đúng ba thẻ này, cùng mô tả (`mode.*Desc`). Mode chưa làm không hiện (T-222 gỡ Debug / Review mờ; "Review" còn trùng dòng Review người duyệt trong menu model). Không còn MultiTask.
 
@@ -34,7 +34,7 @@ Thứ tự menu mode: **Ask → Agent → Plan**. Icon: MessageCircle, Infinity,
 
 **Worktree** (`WorktreeMenu` trong `components/Worktree.tsx`, chỉ khi lõi TS chạy và có workspace), sau menu chế độ quyền. Nút ghi đủ tên (icon nhánh + **Worktree: auto** / **always** / **never**, T-222: chữ "Auto" trơn trùng chip quyền ngay bên cạnh); cửa sổ hẹp thì nút này co trước, cắt "…" (`.mode-dd.wt-dd`), nút AI · model · effort vẫn giữ 5rem và vòng context không bị đẩy. Mô tả ở tooltip và menu: **Worktree: auto** (mặc định, T-228: đọc ở checkout chính; lần đầu AI sửa gì thì chat chuyển sang worktree riêng ngay trong lượt đó) · **always** (tách lúc tạo chat) · **never**. Chỉ hiện khi chat chưa có tin nào và không đang chạy (đổi thì Studio tạo lại session còn trống); gửi tin đầu tiên xong thì nút biến mất (T-139), chat chạy trong worktree thì dòng `WorktreeBanner` ở đầu chat ghi nhánh và lý do. Với Auto, banner hiện **giữa chat**, lúc lõi báo `worktree_split` ("because the AI started changing files"); cây file, xem file, merge card và terminal của chat chuyển theo worktree cùng lúc (T-229): terminal chưa ai gõ lệnh thì lõi mở lại shell ở worktree; đã chạy lệnh (vd dev server) thì giữ nguyên ở thư mục cũ và hiện một dòng mờ "This terminal is still in the old folder; to follow it, run: cd '…'".
 
-Nút trigger mode: pill 22px, `border-radius: 999px`, nền `--accent`, chữ/icon `--on-accent` (đen trên copper). Nút AI · model · effort ở cuối phải hàng cài đặt, **không viền**.
+Các nút của hàng cài đặt (mode, quyền, worktree, AI · model · effort) là chữ trơn cao 28px, không viền, rê chuột mới có nền (T-372.2). Riêng Bypass permissions giữ nền đỏ nhạt, chữ đỏ.
 
 Mỗi mode gửi đúng `mode` cho lõi (`packages/core/src/sessions/manager.ts`; Ask chỉ đọc: `permissions/modes.ts::askModeAllows`). Hover mục menu hiện mô tả.
 

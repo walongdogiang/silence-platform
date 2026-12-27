@@ -43,7 +43,7 @@ export function QuotaBar(props: {
   const name = aiName(props.cli);
   return (
     <div className="quota-bar" role="status">
-      <Gauge size={14} strokeWidth={1.75} aria-hidden />
+      <Gauge size={14} aria-hidden />
       <span className="quota-bar-text">
         {out.resetsAt !== undefined ? t("quota.outReset", { cli: name, time: resetLabel(out.resetsAt, props.now) }) : t("quota.out", { cli: name })}
         {props.switching ? <span className="muted"> · {t("quota.switching")}</span> : props.error ? <span role="alert"> · {props.error}</span> : null}
@@ -67,7 +67,7 @@ export function QuotaBar(props: {
             );
           })}
         <button type="button" className="ghost icon" aria-label={t("quota.dismiss")} title={t("quota.dismiss")} onClick={props.onDismiss}>
-          <X size={12} strokeWidth={1.75} />
+          <X size={12} />
         </button>
       </span>
     </div>

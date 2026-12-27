@@ -58,12 +58,12 @@ export function ChatChanges(props: ChatChangesProps) {
       fn();
     };
     const out: MenuItem[] = [
-      { id: "open", label: tr("changes.openOnGitHub"), icon: <ExternalLink size={14} />, run: done(() => props.onOpen(p.url)) },
-      { id: "files", label: tr("changes.viewOnGitHub"), icon: <FileDiff size={14} />, run: done(() => props.onOpen(`${p.url}/files`)) },
+      { id: "open", label: tr("changes.openOnGitHub"), icon: <ExternalLink size={18} />, run: done(() => props.onOpen(p.url)) },
+      { id: "files", label: tr("changes.viewOnGitHub"), icon: <FileDiff size={18} />, run: done(() => props.onOpen(`${p.url}/files`)) },
       {
         id: "copy",
         label: tr("changes.copyLink"),
-        icon: <Link size={14} />,
+        icon: <Link size={18} />,
         run: done(() => void navigator.clipboard?.writeText(p.url).then(() => setNote({ url: p.url, kind: "copied" })).catch(() => undefined)),
       },
     ];
@@ -72,7 +72,7 @@ export function ChatChanges(props: ChatChangesProps) {
       out.push({
         id: "refresh",
         label: tr("changes.refresh"),
-        icon: <RefreshCw size={14} />,
+        icon: <RefreshCw size={18} />,
         disabled: note?.kind === "checking",
         run: done(() => {
           setNote({ url: p.url, kind: "checking" });
@@ -85,7 +85,7 @@ export function ChatChanges(props: ChatChangesProps) {
         id: "auto-archive",
         label: tr("changes.autoArchive"),
         ...(auto.pinned ? { detail: tr("changes.autoArchivePinned") } : {}),
-        icon: <Archive size={14} />,
+        icon: <Archive size={18} />,
         checked: auto.on,
         // The menu stays: the check mark is the answer to the click.
         run: () => auto.onChange(!auto.on),
@@ -94,7 +94,7 @@ export function ChatChanges(props: ChatChangesProps) {
       out.push("divider", {
         id: "detach",
         label: tr("changes.detach"),
-        icon: <Unlink size={14} />,
+        icon: <Unlink size={18} />,
         run: () => {
           closeMenu(false);
           head.current?.focus();
@@ -113,7 +113,7 @@ export function ChatChanges(props: ChatChangesProps) {
     return (
       <li key={p.url} className={`chat-pr${menu?.url === p.url ? " menu-open" : ""}`}>
         <span className={`chat-pr-icon tone-${PR_TONE[kind]}${p.checked_at === undefined ? " unread-pr" : ""}`}>
-          <PrIcon kind={kind} size={14} />
+          <PrIcon kind={kind} size={18} />
         </span>
         <button
           type="button"
@@ -136,7 +136,7 @@ export function ChatChanges(props: ChatChangesProps) {
           }}
           onClick={(e) => (menu?.url === p.url ? closeMenu(false) : setMenu({ url: p.url, anchor: e.currentTarget.getBoundingClientRect(), trigger: e.currentTarget }))}
         >
-          <MoreHorizontal size={14} />
+          <MoreHorizontal size={18} />
         </button>
         <span className="chat-pr-sub">
           <span>#{p.number}</span>

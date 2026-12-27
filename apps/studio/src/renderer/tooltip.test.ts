@@ -1,4 +1,7 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { withKeys } from "./appMenu";
 import { translator } from "./i18n";
 import { parseKeys, parseTip, placeTip } from "./tooltip";
 
@@ -22,7 +25,7 @@ describe("parseTip", () => {
 
   it("pulls a trailing shortcut out of the label", () => {
     expect(parseTip("Toggle Panel (Ctrl+J)", notes)).toEqual({ label: "Toggle Panel", keys: ["Ctrl", "J"] });
-    expect(parseTip(translator("en")("shell.togglePanelKey"), notes)).toEqual({
+    expect(parseTip(withKeys(translator("en")("shell.togglePanel"), "togglePanel"), notes)).toEqual({
       label: "Toggle Panel",
       keys: ["Ctrl", "J"],
     });
@@ -47,21 +50,30 @@ describe("parseTip", () => {
   });
 });
 
+describe("keys in tooltips", () => {
+  it("come from the shortcut tables, never typed into a string (T-372.2)", () => {
+    const src = readFileSync(join(__dirname, "i18n.ts"), "utf8");
+    const strings = [...src.matchAll(/^\s*"([\w.-]+)":\s*"((?:[^"\\]|\\.)*)"/gm)];
+    expect(strings.length).toBeGreaterThan(500);
+    expect(strings.filter((m) => parseTip(m[2]!).keys).map((m) => m[1])).toEqual([]);
+  });
+  it("withKeys adds the first combo, or nothing for a command without one", () => {
+    expect(withKeys("Hide chats", "toggleAgents")).toBe("Hide chats (Ctrl+B)");
+    expect(withKeys("Close", "close")).toBe("Close (Esc)");
+    expect(withKeys("Metrics", "toggleMetrics")).toBe("Metrics");
+  });
+});
+
 describe("placeTip", () => {
   const vp = { width: 1000, height: 800 };
   const tip = { width: 100, height: 24 };
 
-  it("centers below the anchor by default", () => {
+  it("centers above the anchor", () => {
+    expect(placeTip({ left: 450, top: 300, width: 100, height: 30 }, tip, vp)).toEqual({ x: 450, y: 270, side: "above" });
+  });
+
+  it("goes below when there is no room above (the title bar)", () => {
     expect(placeTip({ left: 450, top: 10, width: 100, height: 30 }, tip, vp)).toEqual({ x: 450, y: 46, side: "below" });
-  });
-
-  it("flips above when there is no room below", () => {
-    expect(placeTip({ left: 450, top: 760, width: 100, height: 30 }, tip, vp)).toEqual({ x: 450, y: 730, side: "above" });
-  });
-
-  it("prefer above: above when it fits, below when it does not", () => {
-    expect(placeTip({ left: 450, top: 300, width: 100, height: 30 }, tip, vp, 6, 8, "above").side).toBe("above");
-    expect(placeTip({ left: 450, top: 10, width: 100, height: 30 }, tip, vp, 6, 8, "above").side).toBe("below");
   });
 
   it("clamps to the viewport edges", () => {

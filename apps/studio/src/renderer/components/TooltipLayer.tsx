@@ -53,7 +53,8 @@ function adoptTitle(el: Element) {
   if (!owned && (el.hasAttribute("aria-label") || el.hasAttribute("aria-labelledby"))) return;
   const iconOnly = !(el.textContent ?? "").trim();
   const attr = owned ?? (iconOnly ? "aria-label" : "aria-description");
-  el.setAttribute(attr, text);
+  // The key is for the tip: a control is called "Settings", not "Settings (Ctrl+,)".
+  el.setAttribute(attr, attr === "aria-label" ? parseTip(text).label : text);
   ownedA11y.set(el, attr);
 }
 
@@ -219,9 +220,6 @@ export function TooltipLayer() {
         { left: r.left, top: r.top, width: r.width, height: r.height },
         { width: tip.width, height: tip.height },
         { width: window.innerWidth, height: window.innerHeight },
-        6,
-        8,
-        shown.el.getAttribute("data-tip-side") === "above" ? "above" : "below",
       ),
     );
   }, [shown]);

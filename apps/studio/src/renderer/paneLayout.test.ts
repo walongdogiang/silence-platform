@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CHAT_MIN, CHATS, clampColumn, DETAILS, fitDetails, fitPaneWidth, leftColumns, loadColumn, PANE_MIN } from "./paneLayout";
+import { CHAT_MIN, CHATS, clampColumn, DETAILS, fitDetails, fitPaneWidth, leftColumns, loadColumn, PANE_MIN, roomForDetails } from "./paneLayout";
 
 const chats = CHATS.start;
 const files = 240;
@@ -57,5 +57,27 @@ describe("fitPaneWidth", () => {
     // 1100 − 220 − 420 = 460: the saved 520 shows as 460.
     expect(fitPaneWidth(520, { window: 1100, explorer: 0, history: chats })).toBe(460);
     expect(fitPaneWidth(520, { window: 1100, explorer: files, history: chats })).toBe(PANE_MIN);
+  });
+});
+
+describe("roomForDetails (T-372.2): what closes when the details are asked for", () => {
+  const ask = (window: number, over: Partial<{ files: number; chats: number; details: number }> = {}) => roomForDetails({ window, files: 0, chats, details: 280, ...over });
+  it("only what has to: nothing, the file tree, then the width of the chat list", () => {
+    expect(ask(1366, { files })).toEqual({ files, chats });
+    expect(ask(1100, { files })).toEqual({ files: 0, chats });
+    expect(ask(1000, { chats: 420 })).toEqual({ files: 0, chats: CHATS.start });
+    expect(ask(840)).toEqual({ files: 0, chats: CHATS.min });
+  });
+  it("null when nothing helps, so nothing closes for it", () => {
+    expect(ask(785, { files })).toBeNull();
+    // A chat list hidden by the user is room as well.
+    expect(ask(785, { chats: 0 })).toEqual({ files: 0, chats: 0 });
+  });
+  it("what it gives always fits", () => {
+    for (let window = 600; window <= 1600; window += 10)
+      for (const f of [0, 180, 480]) for (const c of [0, 180, 420]) {
+        const r = ask(window, { files: f, chats: c });
+        if (r) expect(fitDetails(280, window, leftColumns({ window, ...r, pane: false }))).toBeGreaterThanOrEqual(DETAILS.min);
+      }
   });
 });

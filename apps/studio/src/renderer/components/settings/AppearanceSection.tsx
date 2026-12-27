@@ -17,7 +17,7 @@ import { Segmented, SettingGroup, SettingRow, Switch } from "./SettingRow";
 
 /** Palette names are theme names (not translated). */
 const PALETTES: { id: PaletteId; label: string; swatch: string }[] = [
-  { id: "espresso", label: "Espresso", swatch: "#1e1f21" },
+  { id: "espresso", label: "Espresso", swatch: "#1f1f1f" },
   { id: "graphite", label: "Graphite", swatch: "#232426" },
   { id: "forest", label: "Forest", swatch: "#6bb57a" },
   { id: "ocean", label: "Ocean", swatch: "#5fb8a8" },

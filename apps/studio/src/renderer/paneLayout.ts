@@ -58,6 +58,16 @@ export function fitDetails(details: number, window: number, left: { files: numbe
 }
 
 /**
+ * What gives way when the details are asked for by hand: the pane always, then the file tree, then a chat list made wide.
+ * The widths to keep (0 = closed), or null when nothing helps: then nothing may close for it (T-372.2).
+ */
+export function roomForDetails(w: { window: number; files: number; chats: number; details: number }): { files: number; chats: number } | null {
+  for (const [files, chats] of [[w.files, w.chats], [0, w.chats], [0, Math.min(w.chats, CHATS.start)], [0, Math.min(w.chats, CHATS.min)]] as const)
+    if (fitDetails(w.details, w.window, leftColumns({ window: w.window, files, chats, pane: false }))) return { files, chats };
+  return null;
+}
+
+/**
  * Pane width actually shown: the saved width, narrowed so the chat keeps `CHAT_MIN` next to the columns that are
  * shown (T-220), never below `PANE_MIN`. Wider than that needs the pane's maximize button.
  */
