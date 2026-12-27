@@ -3397,7 +3397,7 @@ export function App() {
     chatShown: !chatHidden,
     agentsShown: !historyOff,
     detailsShown: showDetails,
-    hasDetails,
+    canToggleDetails,
     panelOpen,
     previewOpen: panelOpen && panelTab === "preview",
     ...(coreOn ? { jobs: { open: page === "jobs" && !chatHidden }, metrics: { open: page === "metrics" && !chatHidden } } : {}),

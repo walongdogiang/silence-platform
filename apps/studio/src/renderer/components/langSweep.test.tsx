@@ -118,7 +118,7 @@ const titleBar = (
       chatShown: true,
       agentsShown: true,
       detailsShown: true,
-      hasDetails: true,
+      canToggleDetails: true,
       panelOpen: false,
       previewOpen: false,
       needingYou: false,
