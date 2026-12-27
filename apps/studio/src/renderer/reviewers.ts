@@ -1,18 +1,18 @@
 // The reviewers of one chat (T-133): 0–3 AIs, each with one of its own models (never "Default") and an
 // optional effort. A chat keeps its list on its `ChatThread`; a new chat copies Settings →
 // "Reviewers for new chats" (empty by default: no review). Sent as `reviewers` on every `session.prompt`.
-import { isCli } from "./chatPick";
+import { isAiId } from "./ais";
 import { isEffort } from "./effort";
 import type { ReviewerPick } from "./types";
 
 export const MAX_REVIEWERS = 3;
 
-/** A stored list with bad rows dropped: unknown AI, no model or "auto", the same AI + model twice; at most 3. */
+/** A stored list with bad rows dropped: no AI, no model or "auto", the same AI + model twice; at most 3. An AI that is gone stays. */
 export function normalizeReviewers(raw: unknown): ReviewerPick[] {
   if (!Array.isArray(raw)) return [];
   const out: ReviewerPick[] = [];
   for (const r of raw as Array<Record<string, unknown>>) {
-    if (!r || typeof r !== "object" || !isCli(r.cli)) continue;
+    if (!r || typeof r !== "object" || !isAiId(r.cli)) continue;
     const model = typeof r.model === "string" ? r.model.trim() : "";
     if (!model || model === "auto" || out.some((x) => x.cli === r.cli && x.model === model)) continue;
     out.push({ cli: r.cli, model, ...(isEffort(r.effort) && r.effort !== "auto" ? { effort: r.effort } : {}) });

@@ -1,7 +1,8 @@
 import { CircleAlert, CircleCheck, CircleSlash, LoaderCircle, ThumbsDown, ThumbsUp } from "lucide-react";
 import { useState } from "react";
+import { aiName } from "../ais";
 import { useT } from "../i18n";
-import { cliName, reviewerLines, reviewerName, reviewReason, reviewTitle, type ReviewLine } from "../reviewView";
+import { reviewerLines, reviewerName, reviewReason, reviewTitle, type ReviewLine } from "../reviewView";
 import type { ReviewItem } from "../types";
 
 /**
@@ -34,7 +35,7 @@ export function ReviewCard(props: { line: ReviewLine; sessionId: string }) {
           ))}
         </ul>
       ) : null}
-      {l.fallback && l.reviewer ? <p className="review-note">{t("review.sameCli", { who: cliName(l.reviewer), why: t(`review.fallback.${l.fallback}` as never) })}</p> : null}
+      {l.fallback && l.reviewer ? <p className="review-note">{t("review.sameCli", { who: aiName(l.reviewer), why: t(`review.fallback.${l.fallback}` as never) })}</p> : null}
       {l.findings?.length ? (
         <ul className="review-findings">
           {l.findings.map((f) => (

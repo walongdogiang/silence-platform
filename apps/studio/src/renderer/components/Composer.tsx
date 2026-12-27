@@ -34,6 +34,7 @@ import { ContextPanel } from "./ContextPanel";
 import { IMAGE_TYPES, dragHasImage, imageFilesFrom, imagesFromFiles } from "../pastedImages";
 import { ImageLightbox, type LightboxState } from "./ImageLightbox";
 import { AUTO_SLOTS, fmtUsd, type SlotSpend } from "../autoConfig";
+import { aiCan, aiName, useAis, whyNotSend } from "../ais";
 import { useT, type T } from "../i18n";
 import {
   effortOptions,
@@ -58,12 +59,9 @@ export function shortModelName(name: string) {
 
 const modeLabel = (mode: SessionMode) => MODES.find((m) => m.mode === mode)?.id ?? "Agent";
 
-/** Hover card of a model row; "auto" describes the default of the chat's AI (`cli` name, Claude when absent). */
-export function modelTip(id: string, models: ModelInfo[], t: T, cli?: string) {
-  if (id === "auto") {
-    if (cli) return { body: t("cli.defaultTip", { cli }), kicker: cli, name: t("cli.defaultModel", { cli }) };
-    return { body: t("model.defaultTip"), kicker: "Claude", name: t("model.default") };
-  }
+/** Hover card of a model row; "auto" describes the default of the chat's AI (`cli`: its name). */
+export function modelTip(id: string, models: ModelInfo[], t: T, cli: string) {
+  if (id === "auto") return { body: t("cli.defaultTip", { cli }), kicker: cli, name: t("model.default") };
   const m = models.find((x) => x.id === id);
   if (!m) return null;
   const bits = [t("model.tipContext", { n: fmtTok(m.context_window) })];
@@ -96,13 +94,6 @@ function UsageRing(props: { pct: number; size?: number }) {
     </svg>
   );
 }
-
-/** AIs the chat can hand a turn to, in menu order (product names, not translated). */
-export const CLIS: Array<{ id: CliId; name: string }> = [
-  { id: "claude", name: "Claude" },
-  { id: "codex", name: "Codex" },
-  { id: "agy", name: "agy" },
-];
 
 export function Composer(props: {
   prompt: string;
@@ -154,9 +145,10 @@ export function Composer(props: {
   const t = useT();
   const [modeOpen, setModeOpen] = useState(false);
   const [modelOpen, setModelOpen] = useState(false);
-  const cliName = props.cli && props.onCli ? (CLIS.find((c) => c.id === props.cli)?.name ?? props.cli) : null;
-  /** Another AI than Claude (its "Default" row names it). */
-  const otherCli = props.cli && props.cli !== "claude" ? CLIS.find((c) => c.id === props.cli) : undefined;
+  const list = useAis();
+  /** The AI the next message goes to, which may not have had a turn yet. */
+  const cli = props.cli ?? list.default;
+  const cliName = props.cli && props.onCli ? aiName(props.cli) : null;
   const [modelQ, setModelQ] = useState("");
   /** Open submenu of the model menu (Effort, Review). */
   const [sub, setSub] = useState<null | "effort" | "review">(null);
@@ -218,7 +210,6 @@ export function Composer(props: {
     return { showAuto: hit(t("model.default")) || hit("default"), rows, dupes };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [modelQ, props.models, props.model]);
-  const defaultLabel = otherCli ? t("cli.defaultModel", { cli: otherCli.name }) : t("model.default");
   const effort = props.effort ?? "auto";
   const effortLevels = effortOptions(props.model, props.models);
   const effortRec = recommendedEffort(props.model, props.models);
@@ -226,7 +217,7 @@ export function Composer(props: {
   const effortShown: Effort | null = effort === "auto" ? effortRec : effort;
   const showEffort = Boolean(props.onEffort) && effortLevels.length > 0;
   const reviewers = props.onReviewers ? (props.reviewers ?? []) : [];
-  const hoverTip = hoverModel && !sub ? modelTip(hoverModel, props.models, t, otherCli?.name) : null;
+  const hoverTip = hoverModel && !sub ? modelTip(hoverModel, props.models, t, aiName(cli)) : null;
 
   useEffect(() => {
     setPicked(modeLabel(props.mode));
@@ -283,15 +274,19 @@ export function Composer(props: {
   const images = props.images ?? [];
   const hasText = Boolean(props.prompt.trim());
   const hasInput = hasText || images.length > 0;
-  // Model mặc định của Codex / agy nằm trong danh sách của nó (T-332); mặc định của Claude thì không, và luôn đọc được ảnh.
-  const defaultModel = otherCli ? props.models.find((m) => m.is_default) : undefined;
+  // Model mặc định nằm trong danh sách của AI (T-332); AI không nói (Claude) thì coi như đọc được ảnh.
+  const defaultModel = props.models.find((m) => m.is_default);
   const blind = images.length > 0 ? (selected ?? (props.model === "auto" ? defaultModel : undefined)) : undefined;
   const noVision = blind?.vision === false;
-  const canSend = !props.busy && !props.disabled && hasInput && !noVision;
+  const takesImages = aiCan(cli, "images");
+  // A note answers a card and always goes out; what stops a message is said here, or by the bar above for an AI that is gone.
+  const blocked = noVision || (!props.note && whyNotSend(cli, images.length) !== null);
+  const canSend = !props.busy && !props.disabled && hasInput && !blocked;
 
   /** Thêm ảnh từ dán / kéo-thả / chọn file: thu nhỏ, kiểm giới hạn, cộng vào danh sách. */
   function addFiles(files: File[]) {
     if (!props.onImages || files.length === 0) return;
+    if (!takesImages) return setPasteError(t("composer.noImages", { ai: aiName(cli) }));
     void imagesFromFiles(files, imagesRef.current.length, t).then((r) => {
       setPasteError(r.error ?? null);
       if (r.images.length) props.onImages?.([...imagesRef.current, ...r.images]);
@@ -325,11 +320,9 @@ export function Composer(props: {
 
   useEffect(() => {
     if (images.length === 0) setPasteError(null);
-  }, [images.length]);
-  // The AI the next message goes to, which may not have had a turn yet.
-  const ctxCli = props.cli ?? "claude";
-  const ctxName = CLIS.find((c) => c.id === ctxCli)?.name ?? ctxCli;
-  const ctx = props.context?.find((c) => c.cli === ctxCli);
+  }, [images.length, cli]);
+  const ctxName = aiName(cli);
+  const ctx = props.context?.find((c) => c.cli === cli);
 
   return (
     <div className="composer-stack">
@@ -342,7 +335,7 @@ export function Composer(props: {
               <Minus size={14} />
             </button>
           </div>
-          <ContextPanel key={ctxCli} ais={props.context ?? []} cli={ctxCli} clis={CLIS} busy={props.busy} compacting={props.compacting} onCompact={props.onCompact} />
+          <ContextPanel key={cli} ais={props.context ?? []} cli={cli} busy={props.busy} compacting={props.compacting} onCompact={props.onCompact} />
           {props.spend && props.spend.usd > 0 ? (
             <div className="ctx-spend">
               <p className="ctx-report-note">
@@ -373,7 +366,7 @@ export function Composer(props: {
       onDrop={onDrop}
       onSubmit={(e) => {
         e.preventDefault();
-        if (!noVision) props.onSend();
+        if (!blocked) props.onSend();
       }}
     >
       {props.note ? (
@@ -426,6 +419,10 @@ export function Composer(props: {
             </button>
           ) : null}
         </div>
+      ) : images.length > 0 && !takesImages ? (
+        <div className="composer-hint" role="status">
+          <span>{t("composer.noImagesHave", { ai: aiName(cli) })}</span>
+        </div>
       ) : pasteError ? (
         <div className="composer-hint" role="status">
           <span>{pasteError}</span>
@@ -454,7 +451,7 @@ export function Composer(props: {
             props.note.onCancel();
           } else if (e.key === "Enter" && !e.shiftKey) {
             e.preventDefault();
-            if (!noVision) props.onSend();
+            if (!blocked) props.onSend();
           }
         }}
       />
@@ -462,7 +459,7 @@ export function Composer(props: {
         <span className="composer-spacer" />
         <div className="composer-tools">
           {props.onImages ? (
-            <button type="button" className="composer-tool" title={t("composer.files")} aria-label={t("composer.files")} onClick={() => pickRef.current?.click()}>
+            <button type="button" className="composer-tool" title={takesImages ? t("composer.files") : t("composer.noImages", { ai: aiName(cli) })} aria-label={t("composer.files")} disabled={!takesImages} onClick={() => pickRef.current?.click()}>
               <Paperclip size={15} />
             </button>
           ) : null}
@@ -539,7 +536,7 @@ export function Composer(props: {
             {/* One trigger for AI · model · effort (T-139); short model name without the vendor prefix. */}
             <span className="model-trigger-name">
               {cliName ? `${cliName} · ` : ""}
-              {props.model === "auto" ? defaultLabel : shortModelName(selectedName ?? props.model)}
+              {props.model === "auto" ? t("model.default") : shortModelName(selectedName ?? props.model)}
               {showEffort && effortShown ? ` · ${t(`effort.${effortShown}`)}` : ""}
               {reviewers.length ? ` · ${t("reviewers.short", { n: reviewers.length })}` : ""}
             </span>
@@ -554,12 +551,13 @@ export function Composer(props: {
               {props.cli && props.onCli ? (
                 <>
                   <div className="model-cli" role="group" aria-label={t("cli.pick")} title={t("cli.tip")}>
-                    {CLIS.map((c) => (
+                    {list.ais.map((c) => (
                       <button
                         key={c.id}
                         type="button"
                         role="menuitemradio"
                         aria-checked={props.cli === c.id}
+                        title={c.name}
                         className={`model-cli-item${props.cli === c.id ? " active" : ""}`}
                         onMouseEnter={() => setHoverModel(null)}
                         onClick={() => {
@@ -617,7 +615,7 @@ export function Composer(props: {
                     <span className="model-auto-label">
                       <span className="model-auto-name">
                         <Sparkles size={13} className="model-auto-icon" aria-hidden="true" />
-                        {defaultLabel}
+                        {t("model.default")}
                       </span>
                     </span>
                     {props.model === "auto" ? <Check size={14} className="mode-check" /> : <span />}

@@ -2250,9 +2250,10 @@ pre { white-space: pre-wrap; margin: 0; font: var(--font-size-base)/var(--line-h
 }
 /* AI picker (T-103.5): rows have no icon, so the name takes the first column. */
 /* AI switch at the top of the model menu (T-139): segmented, stays open so a model can be picked next. */
-.model-cli { display: flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--surface-1); }
+.model-cli { display: flex; flex-wrap: wrap; gap: 2px; padding: 2px; border-radius: 8px; background: var(--surface-1); }
 .model-cli-item {
-  flex: 1; height: 24px; border: 0; border-radius: 6px; background: transparent;
+  flex: 1 1 30%; max-width: 100%; padding: 0 6px; height: 24px; border: 0; border-radius: 6px; background: transparent;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   color: var(--text-secondary); font-size: var(--font-size-sm); cursor: pointer;
 }
 .model-cli-item:hover { color: var(--text-primary); }
@@ -4437,7 +4438,8 @@ mark.find-cur { background: color-mix(in srgb, var(--warning) 36%, transparent);
 }
 .reviewers-add:hover:not(:disabled) { color: var(--text-primary); background: var(--surface-hover); }
 .reviewers-add:disabled { opacity: 0.5; cursor: default; }
-.field.new-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.new-pick .set-seg { flex-wrap: wrap; }
+.field.new-pick { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px; }
 
 /* Away jobs page (T-280.9, docs/frontend/jobs.md): list on the left, a new job or one job on the right. */
 .chrome-jobs { position: relative; }

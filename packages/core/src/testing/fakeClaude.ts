@@ -409,10 +409,30 @@ const fakeCodex: Backend = {
   },
 };
 
-/** Core overrides for SILENCE_E2E_FAKE_AI=1: fake Claude and Codex, and no reads or writes of real Claude sessions. */
+/** An AI with a name no code knows (T-367.3): what it declares is all that Studio can go by. No pictures; a model to pick. */
+const fakeDemo: Backend = {
+  info: { id: "acp-demo", name: "Demo AI", version: "fake", capabilities: { ...fakeCodex.info.capabilities } },
+  start: async (_start, hooks) => {
+    hooks.emit({ type: "ready", backendSessionId: "fake-demo", model: "demo-1", tools: [], backendVersion: "fake", auth: { source: "none" } });
+    return {
+      send: async () => {
+        hooks.emit({ type: "text.delta", text: "Demo reply." });
+        hooks.emit({ type: "message", role: "assistant", content: [{ type: "text", text: "Demo reply." }], messageId: "m" });
+        hooks.emit({ type: "turn.end", stop: "completed", durationMs: 1 });
+      },
+      interrupt: async () => {},
+      setMode: async () => {},
+      setModel: async () => {},
+      models: async () => [{ id: "demo-1", label: "Demo One" }],
+      close: async () => {},
+    };
+  },
+};
+
+/** Core overrides for SILENCE_E2E_FAKE_AI=1 (SILENCE_E2E_NO_DEMO=1: the third AI was removed): fake AIs, and no reads or writes of real Claude sessions. */
 export function fakeAiSessions(): NonNullable<CoreOptions["sessions"]> {
   return {
-    backends: { claude: new ClaudeBackend({ queryFn: fakeClaudeQuery }), codex: fakeCodex },
+    backends: { claude: new ClaudeBackend({ queryFn: fakeClaudeQuery }), codex: fakeCodex, ...(process.env.SILENCE_E2E_NO_DEMO === "1" ? {} : { "acp-demo": fakeDemo }) },
     listExternal: async () => [],
     sessionInfo: async () => undefined,
     renameBackend: async () => {},

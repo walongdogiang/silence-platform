@@ -1,6 +1,7 @@
 // One chat on the phone (T-015.2, drawn anew in T-327.2): what was said, what the AI does now, what it waits for, and a box to write.
 import { ArrowUp, ChevronRight, Square } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { aiCan, aiName, useAis, whyNotSend } from "../renderer/ais";
 import { Add, Thumbs } from "./Add";
 import { applyEvent, blocks, type ChatItem, type ChatView, EMPTY_VIEW, fromHistory, type History, type Line, modeName, nextLabel, runLine, toolNow } from "./chatState";
 import { TurnEdits } from "./Changes";
@@ -59,6 +60,20 @@ export function Chat({ client, conn, chat, unsent, mayWrite, mayApprove }: { cli
     }
   }, [client, id]);
 
+  useAis();
+  /** Who gets the next message (T-367.3): nothing goes to an AI that is gone, and no picture to one that takes none. */
+  const ai = view.next?.cli;
+  const why = ai === undefined ? null : whyNotSend(ai, images.length);
+  const gone = why === "gone";
+  const noImages = ai !== undefined && !gone && !aiCan(ai, "images") ? t("img.noAi", { ai: aiName(ai) }) : undefined;
+  // Such a chat is not open on the computer, so nobody tells this page when it goes on there with another AI: ask.
+  const [asks, setAsks] = useState(0);
+  useEffect(() => {
+    if (!gone || conn !== "open") return;
+    const timer = setInterval(() => document.visibilityState === "visible" && setAsks((n) => n + 1), 5000);
+    return () => clearInterval(timer);
+  }, [gone, conn]);
+
   // Attach (and attach again after a reconnect), then draw from the history.
   useEffect(() => {
     if (conn !== "open") return;
@@ -81,7 +96,7 @@ export function Chat({ client, conn, chat, unsent, mayWrite, mayApprove }: { cli
       gone = true;
       document.removeEventListener("visibilitychange", wake);
     };
-  }, [client, conn, id, refresh]);
+  }, [client, conn, id, refresh, asks]);
 
   useEffect(
     () =>
@@ -134,7 +149,7 @@ export function Chat({ client, conn, chat, unsent, mayWrite, mayApprove }: { cli
   const off = conn !== "open" || busy !== "" || tried !== null || reading;
   const sendBox = () => {
     const msg = text.trim();
-    if ((!msg && !images.length) || off) return;
+    if ((!msg && !images.length) || off || why) return;
     order({ text: msg, images, request_id: newRequestId() });
     setText("");
     setImages([]);
@@ -206,7 +221,7 @@ export function Chat({ client, conn, chat, unsent, mayWrite, mayApprove }: { cli
             <Dot kind="stopped" />
             <p>{t("chat.cut")}</p>
             {mayWrite && (
-              <button className="primary" disabled={off} onClick={() => order({ text: t("chat.cutSay"), images: [], request_id: newRequestId() })}>
+              <button className="primary" disabled={off || gone} onClick={() => order({ text: t("chat.cutSay"), images: [], request_id: newRequestId() })}>
                 {t("chat.cutGo")}
               </button>
             )}
@@ -239,8 +254,10 @@ export function Chat({ client, conn, chat, unsent, mayWrite, mayApprove }: { cli
         {error && <p className="err">{error}</p>}
         {shut && <p className="next-turn">{shut}</p>}
         {!mayWrite && !shut && <p className="next-turn">{t("chat.off")}</p>}
-        {view.opensAs && mayWrite && !shut && <p className="next-turn">{t("chat.opensAs", { mode: modeName(view.opensAs) })}</p>}
-        {view.next && !view.running && mayWrite && !shut && <p className="next-turn">{t("chat.next", { what: nextLabel(view.next) })}</p>}
+        {view.opensAs && !gone && mayWrite && !shut && <p className="next-turn">{t("chat.opensAs", { mode: modeName(view.opensAs) })}</p>}
+        {gone && mayWrite && !shut && <p className="next-turn">{t("chat.aiGone", { ai: aiName(ai) })}</p>}
+        {why === "images" && mayWrite && !shut && <p className="err">{noImages}</p>}
+        {view.next && !gone && !view.running && mayWrite && !shut && <p className="next-turn">{t("chat.next", { what: nextLabel(view.next) })}</p>}
         {!shut && mayWrite && <Thumbs images={images} onRemove={reading ? undefined : (at) => setImages(images.filter((_, i) => i !== at))} />}
         {!shut && (mayWrite || view.running) && (
           <div className="composer" ref={box}>
@@ -253,7 +270,8 @@ export function Chat({ client, conn, chat, unsent, mayWrite, mayApprove }: { cli
                 onAsk={(x) => order({ text: x, images: [], request_id: newRequestId() })}
                 onCommand={() => type(text.startsWith("/") ? text : `/${text}`)}
                 onReading={setReading}
-                disabled={off}
+                noImages={noImages}
+                disabled={off || gone}
               />
             )}
             {mayWrite ? <GrowingText value={text} onChange={setText} placeholder={t("chat.message")} disabled={conn !== "open"} /> : <span className="grow" />}
@@ -264,7 +282,7 @@ export function Chat({ client, conn, chat, unsent, mayWrite, mayApprove }: { cli
             )}
             {/* Beside Stop, never in its place: a tap meant to send must not end the turn. */}
             {mayWrite && (!view.running || text.trim() !== "" || images.length > 0) && (
-              <button className="round" onClick={sendBox} disabled={off || (!text.trim() && !images.length)} aria-label={t("chat.send")}>
+              <button className="round" onClick={sendBox} disabled={off || why !== null || (!text.trim() && !images.length)} aria-label={t("chat.send")}>
                 <ArrowUp size={20} aria-hidden />
               </button>
             )}

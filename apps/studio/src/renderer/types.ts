@@ -135,7 +135,7 @@ export type ReviewItem = {
 export type ReviewerState = { cli: string; model: string; phase: "running" | "done" | "skipped" | "failed"; reason?: string; findings?: number; raw?: string };
 
 /** A reviewer the chat picked (copy of `@silence/protocol` `ReviewerPick`, T-133). */
-export type ReviewerPick = { cli: "claude" | "codex" | "agy"; model: string; effort?: "auto" | "low" | "medium" | "high" | "xhigh" | "max" };
+export type ReviewerPick = { cli: CliId; model: string; effort?: "auto" | "low" | "medium" | "high" | "xhigh" | "max" };
 
 /** `review.stats` (copy of `@silence/protocol` `ReviewStats`). */
 export type ReviewStats = {
@@ -195,8 +195,13 @@ export type ContextUsage = {
   can_compact?: false;
 };
 
-/** The AI that takes a turn (`session.prompt` `cli`, T-103.5; copy of `@silence/protocol` `CliId`). */
-export type CliId = "claude" | "codex" | "agy";
+/** The AI that takes a turn (`session.prompt` `cli`, T-103.5; copy of `@silence/protocol` `CliId`): one of `ai.list`, or one that is gone. */
+export type CliId = string;
+/** The AIs with saved accounts and away jobs (copy of `@silence/protocol` `BuiltInCli`). */
+export type BuiltInCli = "claude" | "codex" | "agy";
+/** Copies of `AiInfo` and `AiFeatures` (0.1.55, T-367.2): answer of `ai.list`, event `ai.changed`. Read them through `ais.ts`. */
+export type AiInfo = { id: CliId; name: string; installed: boolean; features: AiFeatures };
+export type AiFeatures = { images?: true; model?: true };
 
 export type ModelInfo = {
   id: string;
@@ -255,7 +260,7 @@ export type PrAttachResult = { ok: true; pr: PrInfo; already?: true } | { ok: fa
 /** Copies of the saved-account types (`packages/protocol`, T-227): `accounts.list` and the `accounts.login` event. */
 export type AccountView = { id: string; label: string; email?: string; active: boolean; broken?: boolean };
 export type CliAccounts = {
-  cli: CliId;
+  cli: BuiltInCli;
   supported: boolean;
   reason?: string;
   accounts: AccountView[];
@@ -266,7 +271,7 @@ export type CliAccounts = {
   login?: { login_id: string; url?: string };
 };
 export type AccountsListResult = { available: boolean; clis: CliAccounts[] };
-export type AccountsLoginEvent = { cli: CliId; login_id: string } & (
+export type AccountsLoginEvent = { cli: BuiltInCli; login_id: string } & (
   | { status: "url"; url: string }
   | { status: "done"; account: AccountView }
   | { status: "failed"; reason: string; detail?: string }
@@ -291,7 +296,7 @@ export type JobRecord = {
   reason?: JobReason; detail?: string; summary?: string; checks?: JobChecks; result?: JobResult; in_sandbox?: boolean; wait?: JobWait; paused?: true; refused: number;
 };
 /** The AIs an away job can be given to (T-280.5). */
-export type JobCli = "claude" | "codex" | "agy";
+export type JobCli = BuiltInCli;
 export type JobSummary = Omit<JobRecord, "goal" | "summary" | "checks" | "result"> & { checks?: JobChecks["state"]; result?: { ref: string; commit: string; finished: boolean; files: number }; rescuing?: boolean; expires_at?: string };
 export type JobEvent = { ts: string; kind: "step" | "message" | "say" | "tool" | "refused" | "check" | "problem"; text: string };
 export type JobProblem = { code: string; message: string; fix?: "install" | "finish" | "repair" | "sign_in" };

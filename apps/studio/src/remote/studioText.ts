@@ -31,7 +31,7 @@ export const STUDIO_VI: Record<StudioKey, string> = {
   "effort.max": "Tối đa",
   "run.workingDots": "Đang làm…",
   "run.retry.network": "Mất mạng. Đang thử lại (lần {n})",
-  "run.retry.overloaded": "Claude đang quá tải. Đang thử lại (lần {n})",
+  "run.retry.overloaded": "AI đang quá tải. Đang thử lại (lần {n})",
   "chat.justNow": "vừa xong",
   "common.close": "Đóng",
   "common.cancel": "Huỷ",

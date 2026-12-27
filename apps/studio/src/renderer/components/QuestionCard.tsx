@@ -25,7 +25,7 @@ export function questionAnswers(questions: Question[], picks: Pick[]): Record<st
   return Object.keys(out).length ? out : null;
 }
 
-/** Options as shown: the recommended one first, the rest in Claude's order. */
+/** Options as shown: the recommended one first, the rest in the AI's order. */
 export function shownOptions<T extends { recommended?: boolean }>(options: T[]): T[] {
   return [...options.filter((o) => o.recommended), ...options.filter((o) => !o.recommended)];
 }
@@ -43,7 +43,7 @@ export function questionsComplete(questions: Question[], picks: Pick[]): boolean
  * looks like the main button; pressed before every question has an answer it says so and moves focus
  * to the first unanswered question instead of sending.
  */
-export function QuestionCard(props: { req: QuestionReq; busy: boolean; error: boolean; onSend: (answers: Record<string, string>) => void; onSkip: () => void }) {
+export function QuestionCard(props: { req: QuestionReq; /** Name of the AI that asks. */ ai: string; busy: boolean; error: boolean; onSend: (answers: Record<string, string>) => void; onSkip: () => void }) {
   const t = useT();
   const { questions } = props.req;
   const [picks, setPicks] = useState<Pick[]>(() => questions.map(() => ({ labels: [], other: "" })));
@@ -82,7 +82,7 @@ export function QuestionCard(props: { req: QuestionReq; busy: boolean; error: bo
       tabIndex={-1}
       className="perm-card q-card"
       role="dialog"
-      aria-label={t("question.cardLabel")}
+      aria-label={t("question.cardLabel", { ai: props.ai })}
       onKeyDown={(e) => {
         if (e.key === "Escape") {
           e.preventDefault();
@@ -95,7 +95,7 @@ export function QuestionCard(props: { req: QuestionReq; busy: boolean; error: bo
     >
       <header className="perm-head">
         <MessageCircleQuestion size={15} className="perm-icon" aria-hidden />
-        <h4>{questions.length > 1 ? t("question.titleMany", { n: questions.length }) : t("question.title")}</h4>
+        <h4>{questions.length > 1 ? t("question.titleMany", { ai: props.ai, n: questions.length }) : t("question.title", { ai: props.ai })}</h4>
       </header>
       <div className="perm-main q-main">
         {questions.map((q, qi) => {

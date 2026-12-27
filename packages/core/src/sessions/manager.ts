@@ -777,14 +777,18 @@ export class SessionManager {
       if (!reopen && own.onlyReopen) throw chatGone();
       if (reopen) {
         cwd = reopen.cwd;
-        if (this.ais.get(reopen.cli)) backendId = reopen.cli;
+        backendId = reopen.cli;
       }
     }
+    // The AI of an old chat is no longer there (T-367.3): none is started in its place, the next message says which one goes on.
+    const gone = !this.ais.get(backendId);
     const id = reopen?.id ?? own.id ?? (this.o.newId ?? randomUUID)();
     // The old read-only `ask` permission mode is the Ask work mode now.
     const mode = p.permission === "ask" ? "ask" : toMode(p.mode);
-    const model = str(p.model);
-    const effort = str(p.effort) as Effort | undefined;
+    // `cli`: whose model and effort these are. Another AI knows neither (T-367.3).
+    const theirs = str(p.cli) !== undefined && str(p.cli) !== backendId;
+    const model = theirs ? undefined : str(p.model);
+    const effort = theirs ? undefined : (str(p.effort) as Effort | undefined);
     // Read fresh each session: a skill added to ~/.silence is linked into ~/.claude before the next chat.
     await this.linkCli();
     const personal = await loadPersonal(this.o.home, cwd, this.cliDir());
@@ -901,7 +905,10 @@ export class SessionManager {
     }
     try {
       const at = str(p.at_message_id);
-      s.handle = await this.startHandle(s, resume ? { backendSessionId: resume, fork: p.fork === true, ...(at ? { atMessageId: at } : {}) } : undefined);
+      if (gone) {
+        s.handle = closedHandle;
+        s.reopen = true;
+      } else s.handle = await this.startHandle(s, resume ? { backendSessionId: resume, fork: p.fork === true, ...(at ? { atMessageId: at } : {}) } : undefined);
     } catch (e) {
       // A chat of an earlier run stays open when its AI is missing or signed out (T-253): its next message
       // shows the card for it, or goes to another AI.
@@ -1450,6 +1457,7 @@ export class SessionManager {
     const s = this.get(p.session_id);
     if (s.running || s.starting || s.queued || s.rewinding) throw new RpcFailure(ErrorCodes.InvalidRequest, "a turn is running");
     if (str(p.cli) !== s.backend) throw new RpcFailure(ErrorCodes.InvalidRequest, `this chat is with ${s.backend} now`);
+    this.known(s.backend);
     const nothing = () => new RpcFailure(ErrorCodes.InvalidRequest, "there is nothing to compact yet");
     if (s.fresh) throw nothing();
     s.starting = true;
@@ -2011,6 +2019,7 @@ export class SessionManager {
     let delta = "";
     let notes = "";
     try {
+      if (images.length && !this.ais.can(cli, "images")) throw new RpcFailure(ErrorCodes.InvalidRequest, `${this.ais.name(cli)} takes no pictures`, { code: "no_images" });
       if (cli !== s.backend) await this.switchCli(s, cli, pick ?? {});
       else {
         if (this.stale(s) || s.handle.outdated?.()) await this.reopenStale(s);
@@ -4807,7 +4816,7 @@ export class SessionManager {
         const pick = wanted === undefined || wanted === cli ? picked : {}; // a model belongs to its own AI
         // One whose message never went out may have been put in another mode in Studio meanwhile.
         const kept = lastModes(recs)?.permission;
-        await this.open({ workspace: o.workspace, backend: cli, mode: "agent", permission: kept ? phoneMode(kept) : "auto", ...pick, ...(there ? { reopen_session_id: id } : {}) }, ctx, there ? { onlyReopen: true } : { id });
+        await this.open({ workspace: o.workspace, backend: cli, cli, mode: "agent", permission: kept ? phoneMode(kept) : "auto", ...pick, ...(there ? { reopen_session_id: id } : {}) }, ctx, there ? { onlyReopen: true } : { id });
         const s = this.get(id);
         s.defaults = { ...reviewOf(this.newChat), cli, pick };
         this.tellPage(s, promptText(m.text, m.images.length));

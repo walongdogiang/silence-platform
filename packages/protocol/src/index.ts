@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = "0.1.55";
+export const PROTOCOL_VERSION = "0.1.56";
 
 /** Schema version of one line in a session `events.jsonl`. */
 export const EVENT_LOG_VERSION = 1;
@@ -177,6 +177,8 @@ export type ResponseStyle = "default" | "concise" | "explanatory";
 export type SessionCreateParams = {
   workspace: string;
   model?: string;
+  /** The AI that `model` and `effort` belong to (0.1.56, T-367.3): a chat that opens on another one gets neither. It does not pick the AI. */
+  cli?: CliId;
   mode?: SessionMode;
   permission?: PermissionMode;
   /** `auto` (default) or one of low | medium | high | xhigh | max. */

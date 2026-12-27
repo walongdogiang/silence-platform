@@ -1,7 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { CliId, ContextUsage } from "../types";
-import { CLIS } from "./Composer";
 import { ContextPanel } from "./ContextPanel";
 
 const claude: ContextUsage = {
@@ -18,7 +17,7 @@ const codex: ContextUsage = {
   cli: "codex", current: false, turn: 2, used: 15_400, window: 258_400, model: "gpt", measured: true,
   rows: [{ id: "base", kind: "used", tokens: 11_000, approx: true }, { id: "messages", kind: "used", tokens: 4_400, approx: true }, { id: "free_space", kind: "free", tokens: 243_000 }],
 };
-const text = (ais: ContextUsage[], cli: CliId = "claude") => renderToStaticMarkup(<ContextPanel ais={ais} cli={cli} clis={CLIS} />).replace(/<[^>]+>/g, "|").replace(/\|+/g, "|");
+const text = (ais: ContextUsage[], cli: CliId = "claude") => renderToStaticMarkup(<ContextPanel ais={ais} cli={cli} />).replace(/<[^>]+>/g, "|").replace(/\|+/g, "|");
 
 describe("ContextPanel", () => {
   it("shows each AI by itself, the picked one open, and no sum", () => {
@@ -33,7 +32,7 @@ describe("ContextPanel", () => {
   });
 
   it("offers Compact only for the AI that holds the chat, and says why it cannot be used now (T-344)", () => {
-    const show = (ais: ContextUsage[], cli: CliId, more: object = {}) => renderToStaticMarkup(<ContextPanel ais={ais} cli={cli} clis={CLIS} onCompact={async () => undefined} {...more} />);
+    const show = (ais: ContextUsage[], cli: CliId, more: object = {}) => renderToStaticMarkup(<ContextPanel ais={ais} cli={cli} onCompact={async () => undefined} {...more} />);
     expect(show([claude, codex], "claude")).toMatch(/<button type="button" class="btn-light">Compact</);
     expect(show([claude, codex], "codex")).not.toContain("Compact");
     expect(show([claude], "claude", { busy: true })).toMatch(/disabled="">Compact<[\s\S]*Wait until Claude has answered/);
@@ -50,7 +49,7 @@ describe("ContextPanel", () => {
 
   it("an AI without a number says so instead of 0%, beside the ones that have one", () => {
     const out = text([claude], "agy");
-    expect(out).toContain("|agy|No number yet|agy tells how full it is with its next answer.|");
+    expect(out).toContain("|Antigravity|No number yet|Antigravity tells how full it is with its next answer.|");
     expect(out).not.toMatch(/\|0%\|/);
     expect(out).toContain("|Claude|62%|");
     expect(text([], "claude")).toContain("|Claude|No number yet|");

@@ -1,5 +1,6 @@
 import { CircleCheck, CircleDashed, CircleSlash, CircleX, ExternalLink, FileWarning, GitBranch, Hourglass, Package, Upload } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { OLD_CHAT_AI } from "../../ais";
 import { useT, type MsgKey } from "../../i18n";
 import { checksShown, GOAL_MAX, jobAi, jobDay, jobHeadline, jobTime, longTime, readEvents, waitText } from "../../jobs";
 import type { JobCriterion, JobEvent, JobRecord, JobSummary, JobWatchFile } from "../../types";
@@ -98,7 +99,7 @@ export function JobDetail(props: { summary: JobSummary; state: JobsState; worksp
   };
 
   const { sandbox } = state;
-  const cli = s.cli ?? "claude";
+  const cli = s.cli ?? OLD_CHAT_AI;
   const signedOut = s.paused === true && s.reason === "auth";
   /** Signed in again since the job stopped for it. */
   const signedIn = signedOut && sandbox.last?.kind === "sign_in" && sandbox.last.ok && sandbox.last.cli === cli && Date.parse(sandbox.last.at) > Date.parse(s.ended_at ?? s.created_at);

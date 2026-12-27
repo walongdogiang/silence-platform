@@ -693,6 +693,8 @@ export function ChatPane(props: {
   question?: QuestionReq | null;
   questionBusy?: boolean;
   questionError?: boolean;
+  /** Name of the AI that takes the turn: who is asking. */
+  turnAi?: string;
   onAnswerQuestion?: (answers: Record<string, string> | null) => void;
   /** Tự chủ đang chạy như Cân bằng vì sandbox không Ready (dòng giải thích, `null` = không có gì). */
   sandboxNote?: string | null;
@@ -1290,6 +1292,7 @@ export function ChatPane(props: {
             req={props.question}
             busy={Boolean(props.questionBusy)}
             error={Boolean(props.questionError)}
+            ai={props.turnAi ?? ""}
             onSend={(a) => props.onAnswerQuestion?.(a)}
             onSkip={() => props.onAnswerQuestion?.(null)}
           />

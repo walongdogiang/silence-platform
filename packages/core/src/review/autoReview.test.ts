@@ -220,8 +220,8 @@ describe("automatic review in a chat (T-103.8, T-133)", () => {
     // Each reviewer has its own side session.
     expect(new Set(sides(t.all).map((s) => s.opts.sessionId)).size).toBe(2);
     const writer = t.all.find((s) => s.opts.coreTools)!;
-    expect(writer.sent[1]).toContain("by Codex · gpt-5.5, agy · gemini-3");
-    expect(writer.sent[1]).toContain("2. [risk] b.ts: b is never read (by agy · gemini-3)");
+    expect(writer.sent[1]).toContain("by Codex · gpt-5.5, Antigravity · gemini-3");
+    expect(writer.sent[1]).toContain("2. [risk] b.ts: b is never read (by Antigravity · gemini-3)");
     expect(t.reviews().map((r) => r.phase)).toEqual(["running", "running", "fixing", "done"]);
     const done = t.reviews().at(-1)!;
     expect(done.reviewers).toEqual([

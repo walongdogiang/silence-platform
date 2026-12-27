@@ -1,7 +1,7 @@
 // What the screens say about an away job (T-280.9). Pure, no React and no Studio window: the phone app shows the same
 // sentences (T-280.10).
+import { aiName, BUILT_IN_AIS, OLD_CHAT_AI } from "./ais";
 import type { MsgKey, T } from "./i18n";
-import { cliName } from "./reviewView";
 import type { JobChecks, JobCli, JobEvent, JobReason, JobRecord, JobState, JobSummary, JobWait } from "./types";
 
 export type JobTone = "running" | "ok" | "you" | "bad" | "quiet";
@@ -15,9 +15,9 @@ const TONE: Record<JobState, JobTone> = { running: "running", done: "ok", needs_
 export const jobTone = (j: { state: JobState }): JobTone => TONE[j.state];
 
 /** The AIs a job can be given to; the first one unless the user picks. */
-export const JOB_CLIS: readonly JobCli[] = ["claude", "codex", "agy"];
+export const JOB_CLIS: readonly JobCli[] = BUILT_IN_AIS;
 /** "Claude": the AI of a job. */
-export const jobAi = (j: { cli?: JobCli }): string => cliName(j.cli ?? "claude");
+export const jobAi = (j: { cli?: JobCli }): string => aiName(j.cli ?? OLD_CHAT_AI);
 
 /** A few words for a list: the step while it runs, else how it ended. */
 export function jobStatus(j: Pick<JobSummary, "state" | "step" | "rescuing" | "wait"> & { cli?: JobCli }, t: T): string {

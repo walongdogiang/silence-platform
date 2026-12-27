@@ -11,6 +11,8 @@ const PROBLEM = { unreadable: "img.unreadable", tooMany: "img.tooMany", tooBig: 
 export interface AddProps {
   images: string[];
   onImages: (images: string[]) => void;
+  /** Why no picture can be added: the AI takes none. */
+  noImages?: string;
   /** What went wrong with a picture; "" when they all fit. */
   onProblem: (text: string) => void;
   /** Puts it into the box, for the user to send. */
@@ -32,9 +34,10 @@ export function Add(props: AddProps) {
   /** What it is when a picture is ready, not when it was picked: the user may write meanwhile. */
   const latest = useRef(props);
   latest.current = props;
-  const row = (icon: ReactNode, text: string, go: () => void) => (
+  const row = (icon: ReactNode, text: string, go: () => void, off = false) => (
     <button
       className="sheet-row"
+      disabled={off}
       onClick={() => {
         flushSync(() => setOpen(false)); // while the panel is open nothing behind it takes the cursor
         go();
@@ -73,7 +76,7 @@ export function Add(props: AddProps) {
       />
       {open && (
         <Sheet title={t("add.title")} onClose={() => setOpen(false)}>
-          {row(<Picture className="c-run" size={20} aria-hidden />, t("add.photo"), () => picker.current?.click())}
+          {row(<Picture className="c-run" size={20} aria-hidden />, props.noImages ?? t("add.photo"), () => picker.current?.click(), props.noImages !== undefined)}
           {row(<Slash size={20} aria-hidden />, t("add.command"), onCommand)}
           {row(<FlaskConical size={20} aria-hidden />, t("add.tests"), () => ask(t("ask.tests")))}
           {row(<GitPullRequest className="c-ok" size={20} aria-hidden />, t("add.pr"), () => onWrite(t("ask.pr")))}

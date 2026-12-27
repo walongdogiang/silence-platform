@@ -1,11 +1,10 @@
 import { useEffect, useState } from "react";
 import { normalizeEffort, effortOptions, type Effort } from "../../effort";
-import type { ChatPick } from "../../chatPick";
+import { aiName, useAis } from "../../ais";
+import { usualPick, type ChatPick } from "../../chatPick";
 import { useT } from "../../i18n";
 import { AUTO_REVIEWS, RESPONSE_STYLES, TRANSCRIPT_VIEWS, type Prefs } from "../../prefs";
-import { cliName } from "../../reviewView";
 import type { CliId, ModelInfo, ReviewStats } from "../../types";
-import { CLIS } from "../Composer";
 import { ReviewersEditor } from "../ReviewersEditor";
 import { Segmented, SettingRow } from "./SettingRow";
 
@@ -70,7 +69,7 @@ function ReviewStatsView() {
       <ul>
         {Object.entries(s.by_direction).map(([dir, d]) => {
           const [writer, reviewer] = dir.split("→");
-          return <li key={dir}>{t("chat.review.stats.line", { writer: cliName(writer), reviewer: cliName(reviewer), reviews: d.reviews, findings: d.findings, accepted: d.accepted, wrong: d.marked_wrong })}</li>;
+          return <li key={dir}>{t("chat.review.stats.line", { writer: aiName(writer), reviewer: aiName(reviewer), reviews: d.reviews, findings: d.findings, accepted: d.accepted, wrong: d.marked_wrong })}</li>;
         })}
       </ul>
     </div>
@@ -83,7 +82,8 @@ function ReviewStatsView() {
  */
 export function NewChatPick(props: { value: ChatPick; onChange: (next: ChatPick) => void; models?: ModelInfo[] }) {
   const t = useT();
-  const v = props.value;
+  const { ais } = useAis();
+  const v = usualPick(props.value);
   const [loaded, setLoaded] = useState<ModelInfo[]>([]);
   useEffect(() => {
     if (props.models) return;
@@ -98,7 +98,6 @@ export function NewChatPick(props: { value: ChatPick; onChange: (next: ChatPick)
     };
   }, [v.cli, props.models]);
   const models = props.models ?? loaded;
-  const aiName = CLIS.find((c) => c.id === v.cli)?.name ?? v.cli;
   const options = effortOptions(v.model, models);
   const efforts = v.effort === "auto" || options.includes(v.effort) ? options : [...options, v.effort];
   // A saved model the list does not have yet (still loading, or dropped) stays selectable.
@@ -109,10 +108,10 @@ export function NewChatPick(props: { value: ChatPick; onChange: (next: ChatPick)
         label={t("chat.newPick.ai")}
         value={v.cli}
         onChange={(cli: CliId) => props.onChange(cli === v.cli ? v : { cli, model: "auto", effort: "auto" })}
-        options={CLIS.map((c) => ({ id: c.id, label: c.name }))}
+        options={ais.map((c) => ({ id: c.id, label: c.name }))}
       />
       <select aria-label={t("chat.newPick.model")} value={v.model} onChange={(e) => props.onChange({ ...v, model: e.target.value, effort: normalizeEffort(v.effort, e.target.value, models) })}>
-        <option value="auto">{v.cli === "claude" ? t("model.default") : t("cli.defaultModel", { cli: aiName })}</option>
+        <option value="auto">{t("model.default")}</option>
         {rows.map((m) => (
           <option key={m.id} value={m.id}>
             {m.label || m.id}

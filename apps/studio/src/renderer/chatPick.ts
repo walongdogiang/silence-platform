@@ -1,25 +1,28 @@
 // The AI, model and effort of one chat (T-132). Each chat keeps its own pick on its `ChatThread`;
 // a new chat starts on Settings → "Default for new chats"; switching the AI of a chat starts that AI on
 // its default (user choice 2026-12-06: no per-AI memory inside a chat).
+import { getAis, isAiId, isGone, OLD_CHAT_AI } from "./ais";
 import { isEffort, type Effort } from "./effort";
 import type { CliId } from "./types";
 
 export type ChatPick = { cli: CliId; model: string; effort: Effort };
 
-const CLI_IDS: CliId[] = ["claude", "codex", "agy"];
-
-/** Settings default before the user changes it: Claude · Opus · Medium. */
+/** Settings default before the user changes it: Claude · Opus · Medium (user choice, T-132). `usualPick` takes another AI when Claude is not there. */
 export const DEFAULT_CHAT_PICK: ChatPick = { cli: "claude", model: "claude-opus@cli", effort: "medium" };
 
-export function isCli(v: unknown): v is CliId {
-  return CLI_IDS.includes(v as CliId);
+/**
+ * What a new chat starts on: the pick of Settings, or the AI the core offers when that one is gone (T-367.3). Worked out where it is used
+ * and never saved, so the pick is back when its AI is.
+ */
+export function usualPick(saved: ChatPick): ChatPick {
+  return isGone(saved.cli) ? { cli: getAis().default, model: "auto", effort: "auto" } : saved;
 }
 
-/** A stored pick with bad fields replaced: the CLI from `fallback`, model `auto`, effort `auto`. */
+/** A stored pick with bad fields replaced: the CLI (any AI, also one that is gone) from `fallback`, model `auto`, effort `auto`. */
 export function normalizePick(raw: unknown, fallback: ChatPick = DEFAULT_CHAT_PICK): ChatPick {
   const p = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : null;
   if (!p) return { ...fallback };
-  const cli = isCli(p.cli) ? p.cli : fallback.cli;
+  const cli = isAiId(p.cli) ? p.cli : fallback.cli;
   return {
     cli,
     model: typeof p.model === "string" && p.model ? p.model : "auto",
@@ -38,7 +41,7 @@ export function startPick(cli: CliId, def: ChatPick): ChatPick {
  */
 export function threadPick(t: { cli?: CliId; model?: string; effort?: Effort } | undefined, def: ChatPick): ChatPick {
   if (!t) return { ...def };
-  const cli = t.cli ?? "claude";
+  const cli = t.cli ?? OLD_CHAT_AI;
   if (t.model === undefined && t.effort === undefined) return startPick(cli, def);
   return { cli, model: t.model || "auto", effort: t.effort && isEffort(t.effort) ? t.effort : "auto" };
 }

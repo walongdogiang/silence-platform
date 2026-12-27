@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_CHAT_PICK, forkPick, needsModelList, normalizePick, promptPick, threadPick, withCli, type ChatPick } from "./chatPick";
+import { setAis } from "./ais";
+import { DEFAULT_CHAT_PICK, forkPick, needsModelList, normalizePick, promptPick, threadPick, usualPick, withCli, type ChatPick } from "./chatPick";
 
 const def = DEFAULT_CHAT_PICK;
 
@@ -38,8 +39,22 @@ describe("chat pick (T-132)", () => {
 
   it("bad stored values fall back", () => {
     expect(normalizePick(null)).toEqual(def);
-    expect(normalizePick({ cli: "x", model: 3, effort: "huge" })).toEqual({ cli: "claude", model: "auto", effort: "auto" });
+    expect(normalizePick({ cli: "../x", model: 3, effort: "huge" })).toEqual({ cli: "claude", model: "auto", effort: "auto" });
     expect(normalizePick({ cli: "agy", model: "gemini-4-hydrogen", effort: "xhigh" })).toEqual({ cli: "agy", model: "gemini-4-hydrogen", effort: "xhigh" });
+  });
+});
+
+describe("usualPick (T-367.3)", () => {
+  it("the pick of Settings while its AI is there or nobody knows yet; else the AI the core offers, on its own model", () => {
+    const nova: ChatPick = { cli: "acp-nova", model: "n1", effort: "high" };
+    const ai = (id: string) => ({ id, name: id, installed: true, features: {} });
+    expect(normalizePick(nova)).toEqual(nova);
+    expect(usualPick(nova)).toBe(nova);
+    setAis({ ais: [ai("codex"), ai("acp-nova")], default: "codex" });
+    expect(usualPick(nova)).toBe(nova);
+    expect(usualPick(def)).toEqual({ cli: "codex", model: "auto", effort: "auto" });
+    // A chat keeps the AI it is with, also one that is gone: the user picks the next one.
+    expect(threadPick({ cli: "claude", model: "opus" }, usualPick(def)).cli).toBe("claude");
   });
 });
 
