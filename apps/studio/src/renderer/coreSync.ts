@@ -68,6 +68,8 @@ function sameMessage(r: ChatRecordLite, shown: string): boolean {
   // No RegExp made of the text: V8 throws at a long one (a pasted log).
   const parts = bare(r.text ?? "").split(MASK);
   const said = bare(shown);
+  // All of it is masked: a key, not just any message.
+  if (parts.length > 1 && parts.every((part) => !part)) return !/\s/.test(shown.trim()) || /-----BEGIN /.test(shown);
   const first = parts.shift()!;
   if (!said.startsWith(first)) return false;
   const last = parts.pop();
@@ -104,36 +106,47 @@ interface Turn {
   records: ChatRecordLite[];
 }
 
+/** How badly a block of the page goes with a turn of the same text; Infinity: not at all. */
+function misfit({ lines }: Block, turn: Turn): number {
+  const has = (kind: ChatLine["kind"]) => lines.some((l) => l.kind === kind);
+  const stop = turn.records.find((r) => r.type === "turn_end")?.stop;
+  if (!has("error")) return has("worked") && (stop === "error" || stop === "quota") ? 1 : 0;
+  // It was refused as it was sent. The core has no answer to that one, at most the message, as one that failed.
+  if (!has("worked") && !has("token")) return stop === "completed" ? Infinity : !stop || stop === "error" ? 0 : 1;
+  // An error may stand below an answered turn too, but then the answer is there as well.
+  return stop === "completed" && !has("token") ? 1 : 0;
+}
+
 /**
  * How many of `blocks` stand for the first `n` of `turns`; null when they are not the same messages. One that ended in an error may
- * never have reached the core, and may have been sent again with the same text. So a failed one is no turn that ended well, and it
- * is taken for one the core does not have when what follows fits only then. The clock does not help: a fork writes its turns down anew.
+ * never have reached the core, and may have been sent again with the same text: of all the ways to put the two side by side, the
+ * one that fits best. The clock does not help, as a fork writes its turns down anew.
  */
 function match(blocks: Block[], turns: Turn[], n: number): { blocks: number; turns: number } | null {
-  /** Where a failed message was taken for a turn: from there it goes on without it when the rest does not fit. */
-  const others: Array<{ b: number; t: number }> = [];
-  const tried = new Set<string>();
-  let at: { b: number; t: number } | undefined = { b: 0, t: 0 };
-  while (at) {
-    const { b, t }: { b: number; t: number } = at;
-    if (t <= n && (b === blocks.length || t === n)) return { blocks: b, turns: t };
-    at = undefined;
-    const key = `${b} ${t}`;
-    if (t < n && !tried.has(key)) {
-      tried.add(key);
-      const { lines, turns: many } = blocks[b]!;
-      const first = lines[0]!;
-      const failed = lines.some((l) => l.kind === "error");
-      const well = turns[t]!.records.some((r) => r.type === "turn_end" && r.stop === "completed");
-      if (first.kind !== "user") at = { b: b + 1, t: t + many };
-      else if (!(failed && well) && sameMessage(turns[t]!.user, first.text)) {
-        if (failed) others.push({ b: b + 1, t });
-        at = { b: b + 1, t: t + 1 };
-      } else if (failed) at = { b: b + 1, t };
+  let best: { blocks: number; turns: number; cost: number } | null = null;
+  /** Turns used up by the blocks so far -> how badly it fits. */
+  let ways = new Map([[0, 0]]);
+  for (let b = 0; ways.size; b++) {
+    const next = new Map<number, number>();
+    const add = (t: number, cost: number) => void (t <= n && cost < (next.get(t) ?? Infinity) && next.set(t, cost));
+    for (const [t, cost] of ways) {
+      if (b === blocks.length || t === n) {
+        if (!best || cost < best.cost || (cost === best.cost && t > best.turns)) best = { blocks: b, turns: t, cost };
+        continue;
+      }
+      const block = blocks[b]!;
+      const first = block.lines[0]!;
+      if (first.kind !== "user") {
+        add(t + block.turns, cost);
+        continue;
+      }
+      if (sameMessage(turns[t]!.user, first.text)) add(t + 1, cost + misfit(block, turns[t]!));
+      // Taken for one the core never got; hardly when the AI worked on it.
+      if (block.lines.some((l) => l.kind === "error")) add(t, cost + (block.lines.some((l) => l.kind === "worked") ? 2 : 1));
     }
-    at ??= others.pop();
+    ways = next;
   }
-  return null;
+  return best && { blocks: best.blocks, turns: best.turns };
 }
 
 const CLOSED: ReadonlySet<ChatLine["kind"]> = new Set(["worked", "error"]);
