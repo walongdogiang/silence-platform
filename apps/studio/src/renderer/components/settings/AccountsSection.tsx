@@ -1,25 +1,12 @@
-import { Check, Pencil, Plus, Terminal, Trash2 } from "lucide-react";
+import { Check, Pencil, Plus, Trash2, User } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { aiName, BUILT_IN_AIS } from "../../ais";
 import { useT, type T } from "../../i18n";
 import type { AccountsListResult, AccountsLoginEvent, AccountView, CliAccounts, CliId } from "../../types";
-import { SettingRow, Segmented } from "./SettingRow";
+import { SettingRow } from "./SettingRow";
 
-const TABS: readonly CliId[] = BUILT_IN_AIS;
 /** While chats use the CLI, look again this often so Use comes back by itself. */
 const BUSY_POLL_MS = 3000;
-
-const TAB_KEY = "silence.accounts.tab";
-
-/** The tab used last. */
-function loadTab(): CliId {
-  try {
-    const v = localStorage.getItem(TAB_KEY);
-    return TABS.find((x) => x === v) ?? "codex";
-  } catch {
-    return "codex";
-  }
-}
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -60,11 +47,11 @@ function AccountLine(props: { id: string; mark: ReactNode; label: string; desc?:
 function AccountRow(props: {
   account: AccountView;
   busy: number;
-  /** Removing it now also moves Studio to the terminal's sign-in (agy). */
-  leaves?: boolean;
+  /** What Studio runs on once this one, in use now, is removed (Claude, agy). */
+  back?: string;
   /** Claude: its sign-in lives in a folder that goes with the account. */
   ownFolder?: boolean;
-  /** An action of this tab is running; `switching`: it is the switch to this account. */
+  /** An action of this page is running; `switching`: it is the switch to this account. */
   working: boolean;
   switching: boolean;
   onUse: () => void;
@@ -148,7 +135,7 @@ function AccountRow(props: {
         <span className="acct-mark" aria-hidden="true">{mark}</span>
         <div className="set-row-text">
           <div className="set-row-label">{t("accounts.remove.ask", { label: a.label })}</div>
-          <div className="set-row-desc">{t(props.ownFolder ? (props.leaves ? "accounts.remove.whyActive.claude" : "accounts.remove.why.claude") : props.leaves ? "accounts.remove.whyActive" : "accounts.remove.why")}</div>
+          <div className="set-row-desc">{[t(props.ownFolder ? "accounts.remove.why.claude" : "accounts.remove.why"), props.back ?? ""].filter(Boolean).join(" ")}</div>
           <div className="acct-actions">
             <button type="button" className="btn-light" autoFocus onClick={stay}>{t("common.cancel")}</button>
             <button
@@ -208,9 +195,11 @@ function AccountRow(props: {
   );
 }
 
-/** One CLI's tab, drawn from `accounts.list`. */
+/**
+ * One AI on the page: its name and its accounts, the one in use marked. How a sign-in is kept is not told;
+ * a text shows only when there is something to know before a click, or to do (T-378).
+ */
 export function AccountsView(props: {
-  available: boolean;
   state: CliAccounts;
   working: boolean;
   /** Id being switched to (`"shared"` = the terminal's sign-in). */
@@ -229,26 +218,49 @@ export function AccountsView(props: {
   const { state: s } = props;
   const cli = aiName(s.cli);
   const claude = s.cli === "claude";
-  if (!s.supported) return <p className="set-empty">{t("accounts.unsupported", { cli, reason: s.reason ?? "" })}</p>;
-  if (!props.available) return <p className="set-empty">{t("accounts.unavailable")}</p>;
+  const head = `accounts-${s.cli}`;
+  // The terminal's own sign-in is an account like the others: this row is the way back to it (Claude's cannot be added a second time).
+  // Signed out it has a row only while Studio runs on it (as in the quota bar, `otherAccounts`).
+  const main = s.shared && (s.shared.active || !s.shared.signedOut) ? s.shared : undefined;
+  const mainEmail = main?.email;
+  const mainLabel = main?.signedOut ? t("accounts.signedOut") : (mainEmail ?? t("accounts.terminal"));
+  const twice = mainEmail !== undefined && s.accounts.some((a) => a.email?.toLowerCase() === mainEmail.toLowerCase());
+  const mainDesc = main?.signedOut ? t(claude ? "accounts.signedOut.claude" : "accounts.signedOut.agy") : twice ? t("accounts.terminal.same") : "";
+  const canSwitch = s.accounts.some((a) => !a.active) || main?.active === false;
+  if (!s.supported)
+    return (
+      <section className="acct-group" aria-labelledby={head}>
+        <div className="acct-head"><h3 id={head}>{cli}</h3></div>
+        <p className="set-empty">{t("accounts.unsupported", { cli, reason: s.reason ?? "" })}</p>
+      </section>
+    );
   return (
-    <>
-      {s.shared ? (
-        <AccountLine id="account-shared" mark={<Terminal size={15} />} label={t("accounts.sharedRow", { cli })} desc={s.shared.email ? t("accounts.sharedRow.who", { email: s.shared.email }) : t(s.shared.signedOut ? (claude ? "accounts.sharedRow.out.claude" : "accounts.sharedRow.out") : "accounts.sharedRow.desc", { cli })} active={s.shared.active}>
-          {s.shared.active ? null : (
-            <button type="button" className="btn-strong" aria-label={t("accounts.use.label", { label: t("accounts.sharedRow", { cli }) })} disabled={props.working || s.busy > 0} onClick={() => props.onUse("shared")}>
+    <section className="acct-group" aria-labelledby={head}>
+      <div className="acct-head">
+        <h3 id={head}>{cli}</h3>
+        {s.login ? null : (
+          <button type="button" className="btn-light" aria-label={t("accounts.add.label", { cli })} disabled={props.working} onClick={props.onAdd}>
+            <Plus size={15} aria-hidden="true" />
+            {t("accounts.add.button")}
+          </button>
+        )}
+      </div>
+      {main ? (
+        <AccountLine id={`account-shared-${s.cli}`} mark={mainEmail ? mainEmail[0]!.toUpperCase() : <User size={15} />} label={mainLabel} desc={mainDesc} active={main.active && !main.signedOut}>
+          {main.active ? null : (
+            <button type="button" className="btn-strong" aria-label={t("accounts.use.label", { label: twice ? `${mainLabel} (${t("accounts.terminal.same")})` : mainLabel })} disabled={props.working || s.busy > 0} onClick={() => props.onUse("shared")}>
               {t(props.switchingTo === "shared" ? "accounts.using" : "accounts.use")}
             </button>
           )}
         </AccountLine>
       ) : null}
-      {s.accounts.length === 0 && !s.unsaved && !s.shared ? <p className="set-empty">{t("accounts.empty", { cli })}</p> : null}
+      {s.accounts.length === 0 && !s.unsaved && !main ? <p className="set-empty">{t("accounts.empty", { cli })}</p> : null}
       {s.accounts.map((a) => (
         <AccountRow
           key={a.id}
           account={a}
           busy={s.busy}
-          leaves={Boolean(s.shared) && a.active}
+          back={s.shared && a.active ? (s.shared.signedOut ? t("accounts.remove.backOut", { cli }) : t("accounts.remove.back", { label: s.shared.email ?? t("accounts.terminal") })) : undefined}
           ownFolder={claude}
           working={props.working}
           switching={props.switchingTo === a.id}
@@ -258,12 +270,14 @@ export function AccountsView(props: {
         />
       ))}
       {s.unsaved ? (
-        <AccountLine id="account-unsaved" mark={(s.unsaved.email?.[0] ?? "?").toUpperCase()} label={s.unsaved.email ?? t("accounts.unsaved")} desc={t("accounts.unsaved.desc")} active />
+        <AccountLine id={`account-unsaved-${s.cli}`} mark={(s.unsaved.email?.[0] ?? "?").toUpperCase()} label={s.unsaved.email ?? t("accounts.unsaved")} active />
       ) : null}
-      {s.busy > 0 && (s.accounts.some((a) => !a.active) || s.shared?.active === false) ? <p className="set-row-desc">{t("accounts.busy", { n: s.busy, cli })}</p> : null}
+      {s.accounts.length > 0 && !s.unsaved && !main?.active && !s.accounts.some((a) => a.active) ? <p className="set-row-desc">{t("accounts.none")}</p> : null}
+      {canSwitch && s.busy > 0 ? <p className="set-row-desc">{t("accounts.busy", { n: s.busy, cli })}</p> : null}
+      {canSwitch && !s.shared ? <p className="set-row-desc">{t("accounts.shared", { cli })}</p> : null}
       {props.notice}
       {s.login ? (
-        <SettingRow id="accounts-add" wide label={t("accounts.login.title", { cli })} desc={t("accounts.login.desc")}>
+        <SettingRow id={`accounts-add-${s.cli}`} wide label={t("accounts.login.title", { cli })} desc={[t("accounts.login.desc"), claude ? t("accounts.login.desc.claude") : ""].filter(Boolean).join(" ")}>
           <div className="phone-code">
             {s.login.url ? <code className="phone-link">{s.login.url}</code> : <p className="set-row-desc">{t("accounts.login.starting")}</p>}
             <div className="acct-actions">
@@ -276,44 +290,74 @@ export function AccountsView(props: {
             </div>
           </div>
         </SettingRow>
-      ) : (
-        <SettingRow id="accounts-add" label={t("accounts.add")} desc={t(claude ? "accounts.add.desc.claude" : "accounts.add.desc", { cli })}>
-          <button type="button" className="btn-light" disabled={props.working} onClick={props.onAdd}>
-            <Plus size={15} aria-hidden="true" />
-            {t("accounts.add.button")}
-          </button>
-        </SettingRow>
-      )}
-      <p className="set-row-desc">{t(claude ? "accounts.own.claude" : s.shared ? "accounts.own" : "accounts.shared", { cli })}</p>
-    </>
+      ) : null}
+    </section>
   );
 }
 
-/** Settings → Accounts (T-227.2): the saved logins of each CLI, in three tabs. Tokens never reach here. */
+type Notice = { text: string; bad: boolean };
+
+/** Every AI in its place. What is going on is kept with its AI: ids such as `"shared"` are not of one AI only. */
+export function AccountsPage(props: {
+  list: AccountsListResult;
+  working: boolean;
+  switchingTo: { cli: CliId; id: string } | null;
+  copied: CliId | null;
+  notices: Partial<Record<CliId, Notice>>;
+  onSwitched: (cli: CliId) => void;
+  onCopy: (cli: CliId, url: string) => void;
+  act: (cli: CliId, method: string, params: Record<string, unknown>, after?: () => void) => void;
+}) {
+  const t = useT();
+  const { list, act } = props;
+  if (!list.available && list.clis.some((c) => c.supported)) return <p className="set-empty">{t("accounts.unavailable")}</p>;
+  return BUILT_IN_AIS.map((cli) => {
+    const state = list.clis.find((c) => c.cli === cli);
+    if (!state) return null;
+    const notice = props.notices[cli];
+    return (
+      <AccountsView
+        key={cli}
+        state={state}
+        working={props.working}
+        copied={props.copied === cli}
+        switchingTo={props.switchingTo?.cli === cli ? props.switchingTo.id : null}
+        notice={notice ? <p className={`set-row-desc set-notice${notice.bad ? " accounts-error" : ""}`} role={notice.bad ? "alert" : "status"}>{notice.text}</p> : null}
+        onUse={(id) => act(cli, "accounts.switch", { id }, () => props.onSwitched(cli))}
+        onRename={(id, label) => act(cli, "accounts.rename", { id, label })}
+        onRemove={(id) => {
+          const leaves = Boolean(state.shared) && state.accounts.some((a) => a.id === id && a.active);
+          act(cli, "accounts.remove", { id }, () => leaves && props.onSwitched(cli));
+        }}
+        onAdd={() => act(cli, "accounts.add", {})}
+        onCancelAdd={() => act(cli, "accounts.add_cancel", {})}
+        onCopy={(url) => props.onCopy(cli, url)}
+      />
+    );
+  });
+}
+
+/** Settings → Accounts (T-227.2, T-378): every AI on one page, and the account it runs on. Tokens never reach here. */
 export function AccountsSection(props: { onSwitched: (cli: CliId) => void }) {
   const t = useT();
-  const [cli, setCliState] = useState<CliId>(loadTab);
-  const setCli = (v: CliId) => {
-    setCliState(v);
-    try {
-      localStorage.setItem(TAB_KEY, v);
-    } catch {
-      /* storage blocked: opens on Codex next time */
-    }
-  };
-  const [switchingTo, setSwitchingTo] = useState<string | null>(null);
+  const [switchingTo, setSwitchingTo] = useState<{ cli: CliId; id: string } | null>(null);
   const [list, setList] = useState<AccountsListResult | null>(null);
   const [loadError, setLoadError] = useState("");
-  /** Last result per tab, so one CLI's message never shows under another. */
-  const [msg, setMsg] = useState<{ cli: CliId; text: string; bad: boolean } | null>(null);
-  const [working, setWorking] = useState(false);
-  const [copied, setCopied] = useState(false);
+  /** The last result of each AI. */
+  const [notices, setNotices] = useState<Partial<Record<CliId, Notice>>>({});
+  /** Actions running: a sign-in of one AI can be cancelled while another AI switches. */
+  const [running, setRunning] = useState(0);
+  const working = running > 0;
+  /** The AI whose sign-in link was copied. */
+  const [copied, setCopied] = useState<CliId | null>(null);
   const live = useRef(true);
   /** Newest list request or login event: an older answer that arrives late is dropped. */
   const seq = useRef(0);
   // `useT` gives a new function on each render: a ref keeps the event listener subscribed once.
   const tRef = useRef(t);
   tRef.current = t;
+
+  const note = useCallback((cli: CliId, n?: Notice) => setNotices((all) => ({ ...all, [cli]: n })), []);
 
   const load = useCallback(async () => {
     const n = ++seq.current;
@@ -336,9 +380,9 @@ export function AccountsSection(props: { onSwitched: (cli: CliId) => void }) {
       if (!ev) return;
       const t = tRef.current;
       seq.current++;
-      setCopied(false);
-      if (ev.status === "done") setMsg({ cli: ev.cli, text: t("accounts.login.done", { label: ev.account.label }), bad: false });
-      if (ev.status === "failed") setMsg({ cli: ev.cli, text: loginFailedText(ev.reason, aiName(ev.cli), t, ev.detail), bad: ev.reason !== "cancelled" });
+      setCopied((c) => (c === ev.cli ? null : c));
+      if (ev.status === "done") note(ev.cli, { text: t("accounts.login.done", { label: ev.account.label }), bad: false });
+      if (ev.status === "failed") note(ev.cli, { text: loginFailedText(ev.reason, aiName(ev.cli), t, ev.detail), bad: ev.reason !== "cancelled" });
       // The event is the truth about this login: the core may still list it for a moment after it ended.
       setList((l) =>
         l && {
@@ -356,7 +400,7 @@ export function AccountsSection(props: { onSwitched: (cli: CliId) => void }) {
       live.current = false;
       off?.();
     };
-  }, [load]);
+  }, [load, note]);
 
   // A button that goes away or locks once pressed drops the focus out of the dialog, and Esc / Tab with it.
   const rootRef = useRef<HTMLDivElement>(null);
@@ -365,63 +409,46 @@ export function AccountsSection(props: { onSwitched: (cli: CliId) => void }) {
     if (!el || el === document.body || el.matches(":disabled")) rootRef.current?.focus({ preventScroll: true });
   });
 
-  const state = list?.clis.find((c) => c.cli === cli);
-  const busy = state?.busy ?? 0;
+  const busy = list?.clis.some((c) => c.busy > 0) ?? false;
   useEffect(() => {
-    if (busy === 0) return;
+    // An answer from before a switch would show the old account once more.
+    if (!busy || working) return;
     const id = window.setInterval(() => void load(), BUSY_POLL_MS);
     return () => window.clearInterval(id);
-  }, [busy, load]);
+  }, [busy, working, load]);
 
-  async function act(method: string, params: Record<string, unknown>, after?: () => void) {
-    setWorking(true);
-    setMsg(null);
+  async function act(cli: CliId, method: string, params: Record<string, unknown>, after?: () => void) {
+    const mine = method === "accounts.switch" ? { cli, id: String(params.id) } : null;
+    setRunning((n) => n + 1);
+    if (mine) setSwitchingTo(mine);
+    note(cli);
     try {
       await window.silence.rpc(method, { cli, ...params });
       after?.();
     } catch (e) {
-      setMsg({ cli, text: errText(e), bad: true });
+      note(cli, { text: errText(e), bad: true });
     }
     await load();
-    setWorking(false);
-    setSwitchingTo(null);
+    setRunning((n) => n - 1);
+    if (mine) setSwitchingTo((now) => (now === mine ? null : now));
   }
 
   return (
     <div ref={rootRef} className="accounts" tabIndex={-1}>
-      <SettingRow id="accounts" label={t("accounts.saved")} desc={t("accounts.saved.desc")}>
-        <Segmented
-          value={cli}
-          label={t("accounts.saved")}
-          options={TABS.map((id) => ({ id, label: aiName(id) }))}
-          onChange={setCli}
-        />
-      </SettingRow>
-      {state && list ? (
-        <AccountsView
-          key={cli}
-          available={list.available}
-          state={state}
+      <p className="set-row-desc" data-setting="accounts">{t("accounts.saved.desc")}</p>
+      {list ? (
+        <AccountsPage
+          list={list}
           working={working}
-          copied={copied}
           switchingTo={switchingTo}
-          notice={msg?.cli === cli ? <p className={`set-row-desc set-notice${msg.bad ? " accounts-error" : ""}`} role={msg.bad ? "alert" : "status"}>{msg.text}</p> : null}
-          onUse={(id) => {
-            setSwitchingTo(id);
-            void act("accounts.switch", { id }, () => props.onSwitched(cli));
-          }}
-          onRename={(id, label) => void act("accounts.rename", { id, label })}
-          onRemove={(id) => {
-            const leaves = Boolean(state.shared) && state.accounts.some((a) => a.id === id && a.active);
-            void act("accounts.remove", { id }, () => leaves && props.onSwitched(cli));
-          }}
-          onAdd={() => void act("accounts.add", {})}
-          onCancelAdd={() => void act("accounts.add_cancel", {})}
-          onCopy={(url) => void navigator.clipboard.writeText(url).then(() => setCopied(true)).catch(() => setCopied(false))}
+          copied={copied}
+          notices={notices}
+          onSwitched={props.onSwitched}
+          onCopy={(cli, url) => void navigator.clipboard.writeText(url).then(() => setCopied(cli)).catch(() => setCopied(null))}
+          act={(...a) => void act(...a)}
         />
-      ) : loadError ? null : (
-        <p className="set-empty">{t("accounts.loading")}</p>
-      )}
+      ) : null}
+      {!list && !loadError ? <p className="set-empty">{t("accounts.loading")}</p> : null}
       {loadError ? <p className="set-row-desc accounts-error" role="alert">{loadError}</p> : null}
     </div>
   );

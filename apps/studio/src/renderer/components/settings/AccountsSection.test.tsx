@@ -2,14 +2,13 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { LangContext, translator } from "../../i18n";
 import type { CliAccounts } from "../../types";
-import { AccountsView, loginFailedText } from "./AccountsSection";
+import { AccountsPage, AccountsView, loginFailedText } from "./AccountsSection";
 
 const noop = () => {};
-const html = (state: Partial<CliAccounts>, available = true) =>
+const html = (state: Partial<CliAccounts>) =>
   renderToStaticMarkup(
     <LangContext.Provider value="en">
       <AccountsView
-        available={available}
         state={{ cli: "codex", supported: true, accounts: [], busy: 0, ...state }}
         working={false}
         onUse={noop}
@@ -32,7 +31,8 @@ describe("AccountsView (T-227.2)", () => {
     expect(out).toContain("In use");
     expect(useButton(out, "Work")).toBeUndefined();
     expect(useButton(out, "Home")).not.toContain("disabled");
-    expect(out).toContain("Codex in a terminal or VS Code uses the same login");
+    expect(out).toContain("also changes Codex in a terminal");
+    expect(html({ accounts: [A] })).not.toContain("also changes Codex");
   });
 
   it("locks Use while chats run on the CLI, and says why", () => {
@@ -50,8 +50,9 @@ describe("AccountsView (T-227.2)", () => {
   it("shows a login Studio has not saved yet", () => {
     const out = html({ unsaved: { email: "c@example.invalid" } });
     expect(out).toContain("c@example.invalid");
-    expect(out).toContain("Not saved in Studio yet");
-    expect(out).not.toContain("No saved Codex accounts");
+    expect(out).toContain("In use");
+    expect(out).not.toContain("No Codex account yet");
+    expect(html({})).toContain("No Codex account yet");
   });
 
   it("while signing in: the link, Copy link and Cancel instead of Add account", () => {
@@ -64,40 +65,58 @@ describe("AccountsView (T-227.2)", () => {
     expect(html({ login: { login_id: "l" } })).toContain("Waiting for the sign-in link");
   });
 
-  it("a CLI that cannot switch, or no secure storage: a reason and no buttons", () => {
+  it("a CLI that cannot switch: a reason and no buttons", () => {
     const no = html({ cli: "claude", supported: false, reason: "not supported yet" });
     expect(no).toContain("Switching Claude accounts is not available: not supported yet.");
     expect(no).not.toContain("<button");
-    const off = html({ accounts: [A] }, false);
-    expect(off).toContain("Saved accounts are off");
-    expect(off).not.toContain("<button");
   });
 
-  it("agy: the terminal's sign-in is a row of its own, and Use goes back to it", () => {
-    const on = html({ cli: "agy", shared: { active: true }, accounts: [{ ...B }] });
-    expect(on).toContain("Same sign-in as Antigravity in the terminal");
-    expect(useButton(on, "Same sign-in as Antigravity in the terminal")).toBeUndefined();
-    expect(on).toContain("Switching here changes Studio only");
-    expect(on).not.toContain("uses the same login. Close it");
-    const off = html({ cli: "agy", shared: { active: false }, accounts: [{ ...B, active: true }] });
-    expect(useButton(off, "Same sign-in as Antigravity in the terminal")).not.toContain("disabled");
-    expect(useButton(html({ cli: "agy", shared: { active: false }, busy: 1 }), "Same sign-in as Antigravity in the terminal")).toContain("disabled");
+  it("the terminal's sign-in is an account like the others, named by its email (T-378)", () => {
+    for (const cli of ["claude", "agy"] as const) {
+      const on = html({ cli, shared: { active: true, email: "t@example.invalid" }, accounts: [B] });
+      expect(on).toContain("t@example.invalid");
+      expect(on.match(/In use/g)).toHaveLength(1);
+      expect(on).not.toMatch(/terminal|sign-in/i);
+      expect(useButton(on, "t@example.invalid")).toBeUndefined();
+      const off = html({ cli, shared: { active: false, email: "t@example.invalid" }, accounts: [{ ...B, active: true }] });
+      expect(useButton(off, "t@example.invalid")).not.toContain("disabled");
+      expect(off.match(/In use/g)).toHaveLength(1);
+      expect(useButton(html({ cli, shared: { active: false, email: "t@example.invalid" }, busy: 1 }), "t@example.invalid")).toContain("disabled");
+    }
   });
 
-  it("Claude: says what is shared, that history goes along, and that removing deletes the sign-in (T-227.3)", () => {
-    const out = html({ cli: "claude", shared: { active: false, email: "t@example.invalid" }, accounts: [{ ...B, active: true }] });
-    expect(useButton(out, "Same sign-in as Claude in the terminal")).not.toContain("disabled");
-    expect(out).toContain("its history is sent with that account");
-    expect(out).toContain("connectors");
-    expect(out).not.toContain("Antigravity");
-    expect(html({ cli: "claude", shared: { active: true, signedOut: true } })).toContain("claude auth login");
-    expect(loginFailedText("same_account", "Claude", translator("en"))).toContain("already uses in the terminal");
+  it("signed out in the terminal: says how to sign in while Studio runs on it, else no row", () => {
+    const out = html({ cli: "claude", shared: { active: true, signedOut: true } });
+    expect(out).toContain("Not signed in");
+    expect(out).toContain("claude auth login");
+    expect(out).not.toContain("In use");
+    expect(html({ cli: "agy", shared: { active: true, signedOut: true } })).toContain("agy login");
+    const away = html({ cli: "claude", shared: { active: false, signedOut: true }, accounts: [{ ...B, active: true }] });
+    expect(away).not.toContain("Not signed in");
+    expect(away.match(/In use/g)).toHaveLength(1);
   });
 
-  it("agy: names the account the terminal is signed in to", () => {
-    expect(html({ cli: "agy", shared: { active: true, email: "t@example.invalid" } })).toContain("Now: t@example.invalid");
-    expect(html({ cli: "agy", shared: { active: true, signedOut: true } })).toContain("Antigravity is not signed in in the terminal");
-    expect(html({ cli: "agy", shared: { active: true } })).toContain("whichever account Antigravity is signed in to");
+  it("tells two rows of one email apart, and names a sign-in whose email is not known", () => {
+    const twice = html({ cli: "claude", shared: { active: false, email: "B@example.invalid" }, accounts: [{ ...B, active: true }] });
+    expect(twice).toContain("Signed in in the terminal");
+    expect(twice).toContain('aria-label="Use B@example.invalid (Signed in in the terminal)"');
+    expect(html({ cli: "agy", shared: { active: true } })).toContain("Terminal account");
+  });
+
+  it("Claude: what changes with another account is told while adding it (T-227.3)", () => {
+    const adding = html({ cli: "claude", shared: { active: true, email: "t@example.invalid" }, login: { login_id: "l" } });
+    expect(adding).toContain("their history is sent with it");
+    expect(adding).toContain("MCP servers");
+    expect(html({ login: { login_id: "l" } })).not.toContain("their history");
+    expect(loginFailedText("same_account", "Claude", translator("en"))).toContain("already in the list");
+  });
+
+  it("says so when no account is in use", () => {
+    expect(html({ accounts: [B] })).toContain("No account in use");
+    expect(html({ accounts: [A, B] })).not.toContain("No account in use");
+    expect(html({ accounts: [B], unsaved: {} })).not.toContain("No account in use");
+    expect(html({ cli: "agy", shared: { active: false }, accounts: [B] })).toContain("No account in use");
+    expect(html({ cli: "agy", shared: { active: true }, accounts: [B] })).not.toContain("No account in use");
   });
 
   it("rename sits right after the name", () => {
@@ -112,5 +131,47 @@ describe("AccountsView (T-227.2)", () => {
     expect(new Set(texts).size).toBe(4);
     expect(loginFailedText("anything else", "Codex", t)).toBe(texts[3]);
     expect(loginFailedText("failed", "Antigravity", t, "Error: access denied")).toContain("Antigravity said: Error: access denied");
+  });
+});
+
+describe("AccountsPage (T-378)", () => {
+  const cli = (id: CliAccounts["cli"], more: Partial<CliAccounts> = {}): CliAccounts => ({ cli: id, supported: true, accounts: [], busy: 0, ...more });
+  const page = (more: Partial<Parameters<typeof AccountsPage>[0]> = {}) =>
+    renderToStaticMarkup(
+      <LangContext.Provider value="en">
+        <AccountsPage
+          list={{ available: true, clis: [cli("codex", { accounts: [A] }), cli("agy", { shared: { active: false, email: "g@example.invalid" }, accounts: [A] }), cli("claude", { shared: { active: false, email: "c@example.invalid" }, accounts: [A] })] }}
+          working={false}
+          switchingTo={null}
+          copied={null}
+          notices={{}}
+          onSwitched={noop}
+          onCopy={noop}
+          act={noop}
+          {...more}
+        />
+      </LangContext.Provider>,
+    );
+  /** The part of the page of each AI. */
+  const parts = (out: string) => Object.fromEntries(out.split("<section").slice(1).map((s) => [/<h3[^>]*>([^<]+)/.exec(s)![1]!, s]));
+
+  it("shows every AI, each with one account in use", () => {
+    const p = parts(page());
+    expect(Object.keys(p)).toEqual(["Claude", "Codex", "Antigravity"]);
+    for (const s of Object.values(p)) expect(s.match(/In use/g)).toHaveLength(1);
+  });
+
+  it("keeps a switch and a result with their own AI, though both have the id \"shared\"", () => {
+    const p = parts(page({ switchingTo: { cli: "claude", id: "shared" }, notices: { claude: { text: "It broke", bad: true } } }));
+    expect(p.Claude).toContain("Switching…");
+    expect(p.Claude).toContain("It broke");
+    expect(p.Antigravity).not.toContain("Switching…");
+    expect(p.Antigravity).not.toContain("It broke");
+  });
+
+  it("no secure storage: one reason for the page, and no buttons", () => {
+    const out = page({ list: { available: false, clis: [cli("claude"), cli("codex"), cli("agy")] } });
+    expect(out.match(/Saved accounts are off/g)).toHaveLength(1);
+    expect(out).not.toContain("<button");
   });
 });
