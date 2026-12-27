@@ -539,6 +539,7 @@ export function ChatHistoryPanel(props: {
     revealed.current = props.reveal.n;
     const over = foldsOver({ ...input, by: list.by, archived: false }, props.reveal.id);
     setShow("active");
+    setQ("");
     if (over.some((k) => list.folded.includes(k))) saveList({ ...list, folded: list.folded.filter((k) => !over.includes(k)) });
     setScrollTo(props.reveal.id);
     // eslint-disable-next-line react-hooks/exhaustive-deps

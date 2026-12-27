@@ -458,6 +458,12 @@ test("a name typed in the list: a click elsewhere ends it and keeps the focus th
 test("Retry and Rewind: no other chat can be opened while the core cuts, so nothing lands in the wrong one", async ({ studio }) => {
   test.setTimeout(200_000);
   const { win, app, repo } = studio;
+  // A cut the core refuses is said in a dialog; Playwright would close it unseen. The fake AI can only cut at a chat's first message.
+  const alerts: string[] = [];
+  win.on("dialog", (d) => {
+    alerts.push(d.message());
+    void d.accept();
+  });
   await say(win, "alpha");
   await newChat(win);
   await say(win, "bravo");
@@ -533,7 +539,6 @@ test("Retry and Rewind: no other chat can be opened while the core cuts, so noth
   await open(win, "Alpha");
 
   // Nor by Undo of the notice, which lies above everything else.
-  await say(win, "charlie");
   await newChat(win);
   await say(win, "delta");
   await row(win, "Delta").hover();
@@ -542,14 +547,14 @@ test("Retry and Rewind: no other chat can be opened while the core cuts, so noth
   await expect(undo).toBeVisible();
   await open(win, "Alpha");
   await win.mouse.move(700, 400);
-  await expect(win.getByText("Fake reply: charlie", { exact: true })).toBeVisible();
+  await expect(win.getByText("Fake reply: alpha", { exact: true })).toBeVisible();
   const at = (await undo.boundingBox())!;
-  await win.getByRole("main").getByText("charlie", { exact: true }).hover();
+  await win.getByRole("main").getByText("alpha", { exact: true }).hover();
   await win.getByRole("main").getByRole("button", { name: "Retry" }).click();
   await expect(veil).toHaveCount(1);
   await win.mouse.click(at.x + 10, at.y + 10);
   await expect(veil).toHaveCount(0);
-  await expect(win.getByText("Fake reply: charlie", { exact: true })).toBeVisible();
+  await expect(win.getByText("Fake reply: alpha", { exact: true })).toBeVisible();
   await expect(win.getByText("Fake reply: delta", { exact: true })).toHaveCount(0);
 
   // A new chat that was still on its way does not come in between.
@@ -564,17 +569,16 @@ test("Retry and Rewind: no other chat can be opened while the core cuts, so noth
   await expect(win.getByRole("button", { name: "Send", exact: true })).toBeVisible();
   // It does when the Rewind is not confirmed.
   await newChatButton(win).click();
-  await win.getByRole("main").getByText("charlie", { exact: true }).click({ button: "right" });
+  await win.getByRole("main").getByText("alpha", { exact: true }).click({ button: "right" });
   await win.getByRole("menuitem", { name: /^Rewind to here/ }).click();
   await win.getByRole("button", { name: "Cancel", exact: true }).click();
   await blank(win);
   await open(win, "Alpha");
   await newChatButton(win).click();
-  await win.getByRole("main").getByText("charlie", { exact: true }).hover();
+  await win.getByRole("main").getByText("alpha", { exact: true }).hover();
   await win.getByRole("main").getByRole("button", { name: "Retry" }).click();
   await expect(veil).toHaveCount(1);
   await expect(veil).toHaveCount(0);
-  await expect(win.getByText("Fake reply: charlie", { exact: true })).toBeVisible();
   await expect(win.getByText("Fake reply: alpha", { exact: true })).toBeVisible();
 
   // An AI that never answers does not lock the window for good.
@@ -583,13 +587,14 @@ test("Retry and Rewind: no other chat can be opened while the core cuts, so noth
     const rpc = handlers.get("silence-rpc")!;
     // Held by a timer: Electron answers for a promise that nothing holds any more.
     handlers.set("silence-rpc", async (e, method, params) => {
+      const answer = await rpc(e, method, params);
       if (method === "session.rewind") await new Promise((r) => setTimeout(r, 90_000));
-      return rpc(e, method, params);
+      return answer;
     });
   });
   await win.waitForTimeout(1000); // the message sent again is a turn of its own
   await expect(win.getByRole("button", { name: "Send", exact: true })).toBeVisible();
-  await win.getByRole("main").getByText("charlie", { exact: true }).hover();
+  await win.getByRole("main").getByText("alpha", { exact: true }).hover();
   await win.getByRole("main").getByRole("button", { name: "Retry" }).click();
   await expect(veil.getByRole("button", { name: "Reload the window" })).toBeFocused();
   // Really loaded again: nothing that waited goes on later.
@@ -598,8 +603,10 @@ test("Retry and Rewind: no other chat can be opened while the core cuts, so noth
   await expect.poll(() => win.evaluate(() => (window as unknown as { __old?: boolean }).__old ?? false).catch(() => true)).toBe(false);
   await expect(row(win, "Alpha")).toHaveCount(1);
   await expect(veil).toHaveCount(0);
-  await open(win, "Alpha");
-  await expect(win.getByText("Fake reply: charlie", { exact: true })).toBeVisible();
+  // The core had cut the turn by then: it is gone here too, and its message is back in the box.
+  await expect(box(win)).toHaveValue("alpha");
+  await expect(win.getByText("Fake reply: alpha", { exact: true })).toHaveCount(0);
+  expect(alerts).toEqual([]);
 });
 
 test("by status, and the search looks past the filter in every project", async ({ studio }) => {
@@ -632,6 +639,7 @@ test("by status, and the search looks past the filter in every project", async (
   await open(win, "Alpha");
   await project(win, "Needs you").getByRole("button", { name: "Needs you", exact: true }).click();
   await listArchived(win);
+  await list(win).getByPlaceholder("Search").fill("alpha");
   await box(win).focus();
   await win.keyboard.press("F8");
   await expect(project(win, "Needs you").locator(".history-item")).toHaveCount(1);
