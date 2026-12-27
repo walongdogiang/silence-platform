@@ -37,7 +37,7 @@ describe.runIf(ais.length)("real AIs over ACP", () => {
           log({ ai: ai.name, asked: call, d });
           return d;
         },
-        unasked: async (calls, how) => {
+        unasked: (calls, how) => {
           const worst = calls.map((call) => {
             const v = classify(call.name, call.args, { workspace: ws, tainted: false, mcpReadOnly: false });
             const did = judgeUnasked(call, v, { rules: [], errors: [] }, how);
