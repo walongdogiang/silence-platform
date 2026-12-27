@@ -313,7 +313,13 @@ class AcpChat extends AcpSession {
       this.forget(id);
     } else if (u.sessionUpdate === "tool_call" && this.isOld(id)) this.forget(id); // it never ended, and was allowed for something else
     const before = this.ended.has(id);
+    const old = this.calls.get(id);
     const t = this.take(u);
+    // An ended call is told once more: with other parameters, or it ran after all, it is not the one that was judged.
+    if (before && old) {
+      if (sinceAllowed(old, t) === "changed") this.unasked(t, "changed");
+      else if (old.status === "failed" && t.status === "completed") this.unasked(t, this.refused.has(id) ? "refused" : "unasked");
+    }
     // Its arguments may still come.
     const known = isReadable(toolCalls(t, this.of)) && Object.keys(t.rawInput ?? {}).length > 0;
     if (!this.started.has(id) && !this.asked.has(id) && !["in_progress", "completed", "failed"].includes(str(t.status)) && !known) return;
@@ -361,7 +367,9 @@ class AcpChat extends AcpSession {
     } catch {
       /* as if there were no core to ask */
     }
-    return { action: how !== "late" && calls.some(canChange) ? "off" : "go_on" };
+    if (how === "changed") return { action: "stop", why: "it is not what was allowed" };
+    if (how !== "late" && calls.some(canChange)) return { action: "off" };
+    return how === "refused" ? { action: "stop", why: "after it was refused" } : { action: "go_on" };
   }
 
   // ---- a turn ----------------------------------------------------------------------------------

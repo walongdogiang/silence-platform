@@ -223,6 +223,8 @@ function search(t: AcpToolCall, cwd: string): Shape[] {
 }
 
 function shapes(t: AcpToolCall, cwd: string): Shape[] {
+  // ACP allows any JSON there. A text or a list has no names that say what it is: nothing else of the call may speak for it.
+  if (!isEmpty(t.rawInput) && !isObject(t.rawInput)) return unreadable(t);
   const input = inputOf(t);
   const mcp = mcpOf(t);
   const command = has(input, COMMAND);
@@ -297,8 +299,8 @@ const canonical = (v: unknown): unknown => (Array.isArray(v) ? v.map(canonical) 
  * 2026-12-27). `late`: the request had no input, so there is nothing to hold the call to.
  */
 export function sinceAllowed(request: AcpToolCall, t: AcpToolCall): "same" | "late" | "changed" {
-  if (request.kind && t.kind && request.kind !== t.kind) return "changed";
-  const [before, now] = [inputOf(request), inputOf(t)].map((i) => JSON.stringify(canonical(i)));
+  if ((request.kind && t.kind && request.kind !== t.kind) || (request.name && t.name && request.name !== t.name)) return "changed";
+  const [before, now] = [request, t].map((x) => (isEmpty(x.rawInput) ? "" : JSON.stringify(canonical(x.rawInput))));
   if (before !== now) return isEmpty(request.rawInput) ? "late" : "changed";
   return !request.kind && t.kind && t.kind !== "other" ? "late" : "same";
 }

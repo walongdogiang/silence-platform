@@ -166,8 +166,11 @@ describe("a chat with an AI added by its command (T-367.5)", () => {
     const ai = t.made[0]!;
     await t.say(one, "hi");
     for (const [id, command] of [["a", "sed -n 1,20p a.ts"], ["b", "git push"]] as const) ai.update({ sessionUpdate: "tool_call", ...run(id, command), status: "completed" });
+    ai.say("all good");
+    ai.end("end_turn"); // at once: the verdict comes before the end of the turn
     expect(await t.done(one)).toBe("error");
     expect(t.of(one, "error")).toMatchObject([{ message: expect.stringContaining("without asking: git push") }]);
+    await t.until(() => t.audit("unasked_call").length === 2, "audit");
     expect(t.audit("unasked_call").map((e) => [e.detail.command, e.detail.action, e.detail.cli])).toEqual([["sed -n 1,20p a.ts", "go_on", "acp-foo"], ["git push", "off", "acp-foo"]]);
     await t.client.call("session.prompt", { session_id: two, text: "hi" });
     expect(await t.done(two)).toBe("error");

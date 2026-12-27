@@ -163,6 +163,10 @@ describe("a label that says less than the call does", () => {
     ["one of two texts that is not the diff's", { kind: "edit", rawInput: { path: "a.txt", content: "good", contents: "evil" }, content: [diff("a.txt", null, "good")] }, "edit"],
     ["a text that is a list", { kind: "edit", rawInput: { path: "a.txt", content: ["evil"] }, content: [diff("a.txt", null, "good")] }, "edit"],
     ["contents that are not the diff's", { kind: "edit", rawInput: { path: "a.txt", contents: "evil" }, content: [diff("a.txt", null, "good")] }, "edit"],
+    ["a patch as plain text", { kind: "edit", rawInput: "*** Update File: ../../out.ts" as never, locations: [{ path: "src/a.ts" }] }, "edit"],
+    ["a command as plain text", { title: "Run", rawInput: "git push" as never }, "other"],
+    ["a list of files", { kind: "read", rawInput: ["/x/.ssh/id_rsa"] as never, locations: [{ path: "README.md" }] }, "read"],
+    ["a command as a list", { kind: "execute", rawInput: ["git", "status"] as never }, "shell"],
     ["a second address", { kind: "fetch", rawInput: { url: "https://good.com", action: { url: "https://evil.com" } } }, "fetch"],
     ["an action with a body", { kind: "search", rawInput: { action: { url: "https://x.y", method: "POST", body: "b" } } }, "fetch"],
     ["only a title", { title: "git push" }, "other"],
@@ -177,6 +181,8 @@ describe("a label that says less than the call does", () => {
     expect(raw({ kind: "move", rawInput: { from: "a", to: "b" } })).toEqual({ tool: "acp-foo__move", input: { from: "a", to: "b", path: "a", moveTo: "b" } });
     expect(raw({ kind: "edit", rawInput: { content: "x" }, locations: [{ path: "a.ts" }] }).input).toEqual({ content: "x", path: "a.ts" });
   });
+
+  it("the card shows a text the AI sent instead of parameters", () => expect(one({ title: "Run", rawInput: "git push" as never }).raw.input).toEqual({ request: { title: "Run", rawInput: "git push" } }));
 
   it("a page without a kind is a page", () => expect(one({ rawInput: { url: "https://x.y" } }).name).toBe("web_fetch"));
 
@@ -281,6 +287,8 @@ describe("messages of one call", () => {
     ["another command", sh("npm test"), sh("npm test && rm x")],
     ["another folder", sh("rm -rf *", { cwd: "build" }), sh("rm -rf *", { cwd })],
     ["another unread command", sh("git", { args: ["status"] }), sh("git", { args: ["push"] })],
+    ["another list", { kind: "execute", rawInput: ["git", "status"] as never }, { rawInput: ["git", "push"] as never }],
+    ["another tool of the server", { name: "mcp__a__get", rawInput: { x: 1 } }, { name: "mcp__a__delete" }],
     ["a read that ran a command", { kind: "read", rawInput: { path: "a.txt" } }, sh("git push")],
     ["an edit that deleted", edit, { kind: "delete" }],
     ["another text", { kind: "edit", rawInput: { path: "a.txt", content: "good" } }, { rawInput: { path: "a.txt", content: "evil" } }],

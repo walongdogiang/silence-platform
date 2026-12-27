@@ -3397,7 +3397,8 @@ export class SessionManager {
       const did = judgeUnasked(call, v, s.rules, how);
       if (did.action === "off" || worst.action === "go_on") worst = did;
       const p = typeof call.args.path === "string" ? call.args.path : undefined;
-      await this.o.audit.append({ session: s.id, kind: "unasked_call", tool: call.name, ...(p ? { path: p } : {}), detail: { cli, codes: v.codes, action: did.action, how, mode: this.modeOf(s), callId: call.callId, ...(typeof call.args.command === "string" ? { command: call.args.command } : call.name === UNREADABLE ? { request: call.raw.input } : {}) } });
+      // Not awaited: the verdict has to be there before the AI goes on.
+      this.track(this.o.audit.append({ session: s.id, kind: "unasked_call", tool: call.name, ...(p ? { path: p } : {}), detail: { cli, codes: v.codes, action: did.action, how, mode: this.modeOf(s), callId: call.callId, ...(typeof call.args.command === "string" ? { command: call.args.command } : call.name === UNREADABLE ? { request: call.raw.input } : {}) } }));
     }
     return worst;
   }

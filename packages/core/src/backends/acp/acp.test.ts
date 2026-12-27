@@ -283,6 +283,28 @@ describe("the same id again, and answers out of order", () => {
     expect([t.ran, t.of("tool.end").length]).toEqual([[], 1]);
   });
 
+  it("an ended call that is told again with another command, or that ran after all, is judged", async () => {
+    const t = await open();
+    await t.chat.send({ text: "hi" });
+    await t.ai.ask(RUN);
+    t.ai.update(over("c1"));
+    t.ai.update(over("c1"));
+    t.ai.update(over("c1", { rawInput: { command: "git push" } }));
+    t.ai.update({ sessionUpdate: "tool_call", toolCallId: "f", kind: "execute", status: "failed", rawInput: { command: "rm x" } });
+    t.ai.update(over("f"));
+    await tick();
+    expect(t.ran.map((c, i) => [c[0]!.args.command, t.hows[i]])).toEqual([["git push", "changed"], ["rm x", "unasked"]]);
+  });
+
+  it("without an answer of the core, a refused call of any kind ends the turn", async () => {
+    const t = await open({ decide: () => ({ action: "deny", reason: "no" }), unasked: () => Promise.reject(new Error("disk full")) });
+    await t.chat.send({ text: "hi" });
+    await t.ai.ask({ toolCallId: "m", kind: "other", name: "mcp__a__b" });
+    t.ai.update(over("m"));
+    await tick();
+    expect([t.of("turn.end").map((e) => e.stop), t.backend.blocked]).toEqual([["error"], undefined]);
+  });
+
   it("a request without an id is refused; so is all else once the AI is off", async () => {
     const t = await open();
     await t.chat.send({ text: "hi" });
