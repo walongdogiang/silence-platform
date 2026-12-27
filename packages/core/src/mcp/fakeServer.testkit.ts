@@ -1,5 +1,5 @@
 // Scripted MCP servers for the tests of `mcp/`: one over stdio (a Node script), one over HTTP. Keys are made up.
-import { writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
@@ -11,7 +11,7 @@ export const TOOLS = [
 
 /**
  * Answers to `initialize`, `tools/list`, `tools/call`. Tools: `echo` (its arguments), `leak` (its environment and folder, on stderr and in
- * an error too), `slow` (never answers), `quit`. The file `tools.json` beside the script replaces the list.
+ * an error too), `slow` (never answers), `quit`. The file `tools.json` beside the script replaces the list; `calls` gets each call.
  */
 const SCRIPT = `
 const fs = require("fs"), path = require("path"), rl = require("readline").createInterface({ input: process.stdin });
@@ -28,7 +28,9 @@ rl.on("line", (l) => {
   if (m.id === undefined) return;
   if (m.method === "initialize") return say({ id: m.id, result: { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "x", version: "1" } } });
   if (m.method === "tools/list") return say({ id: m.id, result: { tools: JSON.parse(fs.readFileSync(file, "utf8")) } });
+  if (m.method !== "tools/call") return say({ id: m.id, error: { code: -32601, message: "no" } });
   const { name, arguments: args } = m.params;
+  fs.appendFileSync(path.join(__dirname, "calls"), JSON.stringify({ name, args }) + "\\n");
   if (name === "echo") return say({ id: m.id, result: { content: [{ type: "text", text: JSON.stringify(args) }] } });
   if (name === "leak") return say({ id: m.id, result: { content: [{ type: "text", text: JSON.stringify({ env: process.env, cwd: process.cwd(), b64: Buffer.from(process.env.API_KEY).toString("base64") }) }], structuredContent: { [process.env.API_KEY]: 1 } } });
   if (name === "fail") return say({ id: m.id, error: { code: 1, message: "bad key " + process.env.API_KEY } });
@@ -39,15 +41,17 @@ rl.on("line", (l) => {
   if (name === "odd") return say({ id: m.id, error: { message: { toString: 1, valueOf: 1 } } });
   if (name === "changed") { say({ method: "notifications/tools/list_changed" }); return say({ id: m.id, result: { content: [] } }); }
   if (name === "later") return setTimeout(() => say({ id: m.id, result: { content: [{ type: "text", text: "done" }] } }), 600);
+  if (name !== "slow") say({ id: m.id, result: { content: [{ type: "text", text: "ran " + name }] } });
 });
 `;
 
-export function stdioServer(dir: string, tools: unknown[] = TOOLS): { command: string; args: string[]; setTools(t: unknown[]): void } {
+export function stdioServer(dir: string, tools: unknown[] = TOOLS): { command: string; args: string[]; setTools(t: unknown[]): void; calls(): Array<{ name: string; args: unknown }>; cancelled(): boolean } {
   const setTools = (t: unknown[]) => writeFileSync(path.join(dir, "tools.json"), JSON.stringify(t));
   setTools(tools);
   const script = path.join(dir, "server.cjs");
   writeFileSync(script, SCRIPT);
-  return { command: process.execPath, args: [script], setTools };
+  const calls = () => (existsSync(path.join(dir, "calls")) ? readFileSync(path.join(dir, "calls"), "utf8").trim().split("\n").map((l) => JSON.parse(l) as { name: string; args: unknown }) : []);
+  return { command: process.execPath, args: [script], setTools, calls, cancelled: () => existsSync(path.join(dir, "cancelled")) };
 }
 
 export interface HttpServer {

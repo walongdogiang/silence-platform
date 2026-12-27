@@ -148,6 +148,8 @@ Hook dạng lệnh trong `.claude/settings.json` và server trong `.mcp.json` ch
 | `McpTaskCheck` (từ 2.1.358; hỏi máy chủ MCP về một việc chạy nền) | internal | `proc_logs`; kết quả do máy chủ MCP viết nên lượt bị taint |
 | `mcp__silence__<tool>`, `<tool>` là công cụ lõi đã đưa cho phiên và hook báo `mcp_server.source` = `sdk` (hoặc không báo) | agent | `<tool>` (`delegate`, `browser_open`…) |
 | `mcp__silence__…` khác (máy chủ của user hay repo tên `silence`, `silence__x`) | — | từ chối luôn, không hỏi, không qua `decide` (`toolMap.ts::reservedNameReason`, T-267) |
+| `mcp__<tên>__<tool>` của máy chủ dùng chung (T-379.3): hook báo `source` = `sdk` và tên nằm trong danh sách | mcp, có `mcp.shared` | giữ nguyên |
+| cùng tên đó nhưng nguồn khác, hoặc không báo nguồn | — | từ chối kèm lý do (`claude/sharedMcp.ts::takenName`) |
 | `mcp__<server>__<tool>` | mcp | giữ nguyên |
 | tên khác | other | Risk Engine coi là `ask` |
 

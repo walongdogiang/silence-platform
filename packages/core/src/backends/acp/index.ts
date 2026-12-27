@@ -4,6 +4,7 @@
 // ACP leaves it to the AI whether it asks before it acts. So it runs in the one mode that was checked (T-367.6) and is stopped when it
 // leaves it, every request goes to `hooks.decide`, and what it did without asking goes to `hooks.unasked`, which may turn it off.
 import { secretArgs } from "../../risk/secretArgs.js";
+import { UNREADABLE } from "../../permissions/rules.js";
 import type { Unasked, UnaskedHow } from "../../permissions/unasked.js";
 import { type AcpPermissionOption, type AcpPermissionOutcome, type AcpToolCall, CANCELLED, configIdOf, configOption, errorCode, initializeParams, ACP_PROTOCOL_VERSION, selectOption, takesImages, valuesOf } from "../shared/acp/protocol.js";
 import { AcpSession, type AcpUpdate, errMsg } from "../shared/acp/session.js";
@@ -350,10 +351,10 @@ class AcpChat extends AcpSession {
     const { name } = this.backend.ai;
     void this.verdictOn(calls, how).then((v) => {
       if (v.action === "go_on") return;
-      // Files stay on this machine, and a command is judged by its own codes.
-      const sendsKey = (c: ToolCall) => !["shell", "write", "edit", "read", "search"].includes(c.kind) && secretArgs([c.raw.input, c.args]).length > 0;
+      // Files stay on this machine, and a command is judged by its own codes. Of a call nobody can read, not even the kind is sure.
+      const sendsKey = (c: ToolCall) => (c.name === UNREADABLE || !["shell", "write", "edit", "read", "search"].includes(c.kind)) && secretArgs([c.raw.input, c.args]).length > 0;
       const key = calls.some(sendsKey) ? " It may have sent out a key, token or password: if so, change that key." : "";
-      const did = calls.map((c) => (sendsKey(c) ? c.name : str(c.args.command)) || (c.name === "unreadable" && str(t.title)) || [c.name, str(c.args.path) || str(c.args.url)].filter(Boolean).join(" ")).join(", ").slice(0, 200);
+      const did = calls.map((c) => (sendsKey(c) ? (c.name === UNREADABLE ? "a call 5ilence cannot read" : c.name) : str(c.args.command)) || (c.name === UNREADABLE && str(t.title)) || [c.name, str(c.args.path) || str(c.args.url)].filter(Boolean).join(" ")).join(", ").slice(0, 200);
       if (v.action === "stop") {
         if (!this.closed) this.broken(`${name} did this, and ${v.why}: ${did}. The turn was stopped; send a message to go on.${key}`);
         return;

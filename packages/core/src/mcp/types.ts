@@ -34,6 +34,15 @@ export interface McpServer {
   approved?: McpApproval;
   /** The server offered other tools than the approved ones: off until the user looks again. */
   changed?: true;
+  /** "Always allow" on a card (T-379.3), for one tool in one project. Gone with every change that takes the approval away. */
+  allow?: McpGrant[];
+}
+
+/** Kept here and not as a permission rule: a rule goes by the name, so it would let any other server of this name run too. */
+export interface McpGrant {
+  /** Folder of the project, as `McpServers.grant` writes it. */
+  dir: string;
+  tool: string;
 }
 
 // Same shapes as in packages/protocol → "Shared MCP servers".

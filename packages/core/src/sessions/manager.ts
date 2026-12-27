@@ -33,6 +33,9 @@ import { appKey, classify, localOrigin, shellPattern, type Verdict } from "../ri
 import { skillDirs } from "../risk/skills.js";
 import { unwrapShell } from "../risk/unwrap.js";
 import { applyEdit } from "../permissions/applyEdit.js";
+import { type AskedMcp, ChatMcp } from "../mcp/chat.js";
+import type { McpServers } from "../mcp/servers.js";
+import { McpError } from "../mcp/types.js";
 import { phoneApproval, type PhoneApproval, unseen } from "../permissions/approval.js";
 import { phoneChange } from "../permissions/phoneChange.js";
 import { askModeAllows, ASK_MODE_REASON, movedReason, PLAN_MODE_REASON, PLAN_SUBMITTED_REASON, SPLIT_STOP_REASON, impactOf, levelOf, modeAction, normalizeMode, PERM_MODES, type Level, type ModeAction, type PermMode } from "../permissions/modes.js";
@@ -162,6 +165,8 @@ export interface ExternalSession {
 
 export interface SessionManagerOptions {
   backends: Record<string, Backend>;
+  /** The user's shared MCP servers (T-379.3). */
+  mcp?: McpServers;
   /** May the phone write in chats now (T-327.6)? Asked again when a message of it that waited goes out. */
   phoneMayWrite?: () => Promise<boolean>;
   /** A card or a plan waits for the user (T-327.4); `still`: it does so now. */
@@ -303,6 +308,8 @@ interface Session {
   /** No one is watching: `ask` becomes `deny` (job queue, schedules). */
   unattended: boolean;
   handle: SessionHandle;
+  /** The shared MCP servers of each AI of this chat that is not closed yet: more than one while it switches (T-379.3). */
+  mcps: Set<ChatMcp>;
   /** Ends the checks that run after its turn (`halt`, T-351.5). */
   checks?: AbortController;
   /** `halt` is at work: checks that were about to start do not. */
@@ -599,6 +606,9 @@ class SideFailure extends Error {
   }
 }
 /** Why a tool call after Stop is refused (the agent reads it, T-110). */
+const MCP_NOT_HERE = "5ilence's shared MCP servers cannot be used here. Do not retry it.";
+/** To tell an open AI which shared MCP servers there are now. */
+const MCP_SYNC_MS = 5_000;
 const STOPPED_REASON = "the user stopped the turn. Do not continue.";
 /** The soft stop that also interrupts the CLI (T-228): room for a few parallel edits first. */
 const SPLIT_INTERRUPT_AT = 6;
@@ -865,6 +875,7 @@ export class SessionManager {
       verifyFiles: [],
       delegates: 0,
       children: new Set<SessionHandle>(),
+      mcps: new Set<ChatMcp>(),
       planSubmitted: false,
       lastAnswer: "",
       fresh: true,
@@ -985,7 +996,8 @@ export class SessionManager {
     const mode = s.mode;
     // `s.model` / `s.effort` always name the current CLI's (T-132: set with the CLI on a switch).
     const cli = s.backend;
-    return this.known(cli).start(
+    const mcp = this.openMcp(s, cli);
+    const open = async () => this.known(cli).start(
       {
         sessionId: s.id,
         cwd: s.cwd,
@@ -998,15 +1010,51 @@ export class SessionManager {
         systemAppend: CHAT_SYSTEM,
         // The chat's own mode: the user may change it while the CLI starts. Nobody is there to see a search of an unattended chat.
         webSearch: () => s.mode === "agent" && !s.unattended && !tightensWeb(s.rules),
+        ...(mcp ? { mcp: mcp.ai } : {}),
       },
-      { decide: (call) => this.decide(s, call, cli), emit: (ev) => this.onEvent(s, ev), unasked: (calls, how) => this.unasked(s, calls, cli, how) },
-    ).then(async (h) => {
+      {
+        decide: (call) => this.decide(s, call, cli, mcp),
+        emit: (ev) => {
+          if (ev.type === "tool.end") mcp?.ended(ev.callId);
+          this.onEvent(s, ev);
+        },
+        unasked: (calls, how) => this.unasked(s, calls, cli, how),
+      },
+    );
+    return (mcp && !this.o.mcp?.loaded ? this.o.mcp!.ready().then(open) : open()).then(async (h) => {
+      if (mcp) {
+        const close = h.close.bind(h);
+        h.close = (o) => {
+          this.closeMcp(s, mcp);
+          return close(o);
+        };
+      }
       s.epoch = epoch;
       s.reopen = false;
       // Changed while the CLI started, when `setMode` had no handle to tell (T-334).
       if (s.mode !== mode) await h.setMode?.(s.mode).catch(() => undefined);
       return h;
+    }, (e: unknown) => {
+      if (mcp) this.closeMcp(s, mcp);
+      throw e;
     });
+  }
+
+  /** The shared MCP servers for one start of `cli` (T-379.3). None where nobody is there to be asked. */
+  private openMcp(s: Session, cli: string): ChatMcp | undefined {
+    if (!this.o.mcp || s.unattended || !this.ais.can(cli, "sharedMcp")) return undefined;
+    const mcp = new ChatMcp(this.o.mcp, async ({ name, tool, id, revision, callId }) => {
+      // Here and not when the AI tells of the call: something else may have used its way in.
+      this.taint(s, `mcp__${name}__${tool}`);
+      await this.o.audit.append({ session: s.id, kind: "mcp_call", tool: `mcp__${name}__${tool}`, detail: { cli, id, revision, callId } });
+    });
+    s.mcps.add(mcp);
+    return mcp;
+  }
+
+  private closeMcp(s: Session, mcp: ChatMcp): void {
+    mcp.close();
+    s.mcps.delete(mcp);
   }
 
   /**
@@ -1295,6 +1343,7 @@ export class SessionManager {
       }
       if (bid && cut) {
         this.denyPending(s);
+        for (const m of s.mcps) m.stop();
         if (s.handle.revertTo && !wasCompacted(records, s.backend) && cut.keep > 0 && ref?.type === "turn_end" && ref.ref) {
           await s.handle.revertTo(ref.ref);
         } else {
@@ -2024,6 +2073,7 @@ export class SessionManager {
     let notes = "";
     try {
       if (images.length && !this.ais.can(cli, "images")) throw new RpcFailure(ErrorCodes.InvalidRequest, `${this.ais.name(cli)} takes no pictures`, { code: "no_images" });
+      if (this.o.mcp && !this.o.mcp.loaded) await this.o.mcp.ready();
       if (cli !== s.backend) await this.switchCli(s, cli, pick ?? {});
       else {
         if (this.stale(s) || s.handle.outdated?.()) await this.reopenStale(s);
@@ -2103,6 +2153,8 @@ export class SessionManager {
     // A CLI whose every tool call waits for `decide` gets the message now: `decide` holds its first call
     // until the snapshot is taken (T-163). Any other CLI could edit before that, so it waits here.
     if (this.ais.get(s.backend)?.info.capabilities.decide !== "callback") await ready;
+    // Before the check below: a message stopped meanwhile must not go out. When it fails, the AI goes on with the servers it had.
+    if (s.handle.syncMcp && !s.aborted) await within(s.handle.syncMcp(), MCP_SYNC_MS);
     // Stopped while the turn was being prepared: the CLI never gets the message (T-110). Nor when Studio quits.
     if (s.aborted || this.quitting) {
       this.finishTurn(s, "interrupted");
@@ -2493,6 +2545,7 @@ export class SessionManager {
     }
     this.denyPending(s);
     s.aborted = true;
+    for (const m of s.mcps) m.stop();
     if (s.compacting) {
       s.compacting.end(new Error(COMPACT_STOPPED));
       return { ok: true };
@@ -3370,16 +3423,24 @@ export class SessionManager {
   // ---- decisions ---------------------------------------------------------------------------
 
   /** The core's answer to one tool call of `cli`, which may not be the chat's: a side AI, or one the chat just switched from. Any failure is a deny, never an allow. */
-  async decide(s: Session, call: ToolCall, cli: string): Promise<Decision> {
+  async decide(s: Session, call: ToolCall, cli: string, mcp?: ChatMcp): Promise<Decision> {
     if (this.quitting) return { action: "deny", reason: STOPPED_REASON, interrupt: true };
     let d: Decision;
     const gen = s.cardGen; // read before any await: the turn this call belongs to
+    let asked: AskedMcp | undefined;
     try {
+      if (call.mcp?.shared) asked = mcp?.ask(call);
       // No tool call runs before the turn's undo point exists (T-163); after Stop, deny at once.
       if (!s.aborted) await this.snapshotDone(s);
       // `shutdown` gave up that undo point while the call waited for it.
       if (this.quitting) return { action: "deny", reason: STOPPED_REASON, interrupt: true };
-      d = await this.decideInner(s, call, gen, cli);
+      d = await this.decideInner(s, call, gen, cli, asked);
+      if (asked) {
+        const said = d;
+        d = asked.settle(said);
+        // Allowed in the audit already, and then stopped or changed: it does not run.
+        if (said.action === "allow" && d.action === "deny") this.track(this.record(s, call, null, "error", "deny", "policy", { late: true }));
+      }
     } catch (e) {
       const reason = `harness error: ${e instanceof Error ? e.message : String(e)}`;
       this.track(this.record(s, call, null, "error", "deny", "policy"));
@@ -3412,10 +3473,12 @@ export class SessionManager {
     return worst;
   }
 
-  private async decideInner(s: Session, call: ToolCall, gen: number, cli: string): Promise<Decision> {
+  private async decideInner(s: Session, call: ToolCall, gen: number, cli: string, asked?: AskedMcp): Promise<Decision> {
     const v = classify(call.name, call.args, { workspace: s.cwd, tainted: s.tainted, mcpReadOnly: call.mcp?.readOnly ?? false, sent: call.raw.input, browserOrigins: s.browserOrigins, appPaths: s.appPaths, chatDir: path.dirname(this.o.chats.file(s.id)), coreDir: this.o.chats.dataDir, skillDirs: skillDirs(cli, { claudeDir: this.o.claudeDir ?? defaultClaudeDir(), home: this.o.home, coreDir: this.o.chats.dataDir }), shell: shellOf(call), ...(call.ownFile ? { ownFile: true } : {}) });
     const level = levelOf(v);
-    const rule = matchRules(s.rules, call);
+    // An allow rule goes by the name of a server, which another one may have had (T-379.3): "Always allow" for a shared one is kept with it.
+    const shared = call.mcp?.shared !== undefined;
+    const rule = matchRules(shared ? { ...s.rules, rules: s.rules.rules.filter((r) => r.behavior !== "allow") } : s.rules, call);
     const deny = async (reason: string, by: DecisionBy, detail: Record<string, unknown> = {}): Promise<Decision> => {
       await this.record(s, call, v, level, "deny", by, detail);
       return { action: "deny", reason };
@@ -3445,6 +3508,8 @@ export class SessionManager {
     //    widens them. The core enforces both, whatever the CLI does on its side (T-103.9).
     if (s.mode === "ask" && !askModeAllows(call, v)) return deny(ASK_MODE_REASON, "policy");
     if (s.mode === "plan" && !askModeAllows(call, v)) return deny(PLAN_MODE_REASON, "policy");
+    const noMcp = shared ? (asked && !s.unattended && !s.delegateOf ? asked.refusal() : MCP_NOT_HERE) : undefined;
+    if (noMcp) return deny(noMcp, "policy");
     // `ownFile` is no change to the project, even when the core data sits inside the repo.
     // 2b. T-228: after a split the main checkout is the user's again, in every permission mode (Bypass too).
     if (s.splitFrom && !call.ownFile && (await this.touchesMain(s, call))) {
@@ -3472,7 +3537,7 @@ export class SessionManager {
     if (special) action = modeAction(permMode, call, v);
     else if (rule?.behavior === "ask") action = { kind: "ask" };
     // An allow rule never covers a red call or a `never_remember` code (deletion, secrets, taint…), T-161.
-    else if (rule?.behavior === "allow" && level !== "danger" && !v.neverRemember()) {
+    else if ((rule?.behavior === "allow" || asked?.granted(this.localDir(s))) && level !== "danger" && !v.neverRemember()) {
       action = { kind: "allow" };
       by = "remembered";
     } else action = modeAction(permMode, call, v);
@@ -3486,7 +3551,7 @@ export class SessionManager {
     }
     if (action.kind === "ask") {
       if (s.unattended) return deny(UNATTENDED_REASON, "unattended");
-      const answer = await this.askUser(s, call, v, level, action.countdownSec, gen, rule?.behavior === "ask" ? (rule.maybeDeny ?? rule) : undefined);
+      const answer = await this.askUser(s, call, v, level, action.countdownSec, gen, rule?.behavior === "ask" ? (rule.maybeDeny ?? rule) : undefined, asked);
       if (answer === "expired") {
         if (!s.aborted) return deny(EXPIRED_REASON, "policy", { expired: true });
         await this.record(s, call, v, level, "deny", "user", { stopped: true });
@@ -3504,6 +3569,8 @@ export class SessionManager {
         this.fileBlocked(s, call, "you declined it", "user");
         return deny("the user declined this call. Do not retry it; ask what they want instead.", "user", { answer });
       }
+      const gone = asked?.refusal();
+      if (gone) return deny(gone, "policy", { answer });
       by = "user";
     }
     await this.record(s, call, v, level, "allow", by, rule && by === "remembered" ? { rule: rule.text } : {});
@@ -3612,7 +3679,7 @@ export class SessionManager {
    * rule that asks whatever else does. The card names it and never offers "Always allow", since that rule
    * is matched before any allow rule and would ask again.
    */
-  private async askUser(s: Session, call: ToolCall, v: Verdict, level: Level, countdownSec?: number, gen?: number, askRule?: Rule): Promise<PermAnswer | "expired" | { changed: FileChange; answer: PermAnswer }> {
+  private async askUser(s: Session, call: ToolCall, v: Verdict, level: Level, countdownSec?: number, gen?: number, askRule?: Rule, asked?: AskedMcp): Promise<PermAnswer | "expired" | { changed: FileChange; answer: PermAnswer }> {
     const requestId = randomUUID();
     const cmd = call.kind === "shell" && typeof call.args.command === "string" ? call.args.command : null;
     const pattern = cmd ? shellPattern(cmd) : null;
@@ -3683,6 +3750,15 @@ export class SessionManager {
       if (gen !== undefined && s.cardGen !== gen) return "expired" as const; // Stop while reading the files
       return changed ? { changed, answer: a } : a;
     };
+    if (asked && answer === "allow_always" && always) {
+      try {
+        await asked.grant(this.localDir(s));
+      } catch (e) {
+        this.emit(s, { type: "trace", event: "rule_save_failed", detail: { behavior: "allow", rule: always, reason: e instanceof McpError ? e.code : "write_failed" } });
+        return checked("allow_once");
+      }
+      return checked(answer);
+    }
     // Save the rule the card offered; "Always allow" is ignored where it was not offered (red calls).
     const save = isVerify ? null : answer === "allow_always" ? always : answer === "deny_always" ? denyRule : null;
     if (save) {

@@ -13,6 +13,7 @@ import { agentsMd } from "./agentsMd.js";
 import { toCodexHistory } from "./history.js";
 import { BackgroundTasks } from "../shared/background.js";
 import { coreToolSchema } from "../shared/coreToolSchema.js";
+import { SharedServers } from "./sharedMcp.js";
 import { commandCall, coreToolCall, fileChangeCalls, hasReservedName, itemEnd, itemStart, mcpCall, mcpToolName, planCall, type CodexFileChange } from "./toolMap.js";
 
 export type SpawnFn = (env: NodeJS.ProcessEnv) => RpcProcess;
@@ -45,6 +46,7 @@ export const CODEX_CAPABILITIES: Capabilities = {
   planTool: true,
   searchUnasked: true,
   historyTellsEnd: true,
+  sharedMcp: true,
 };
 
 /** Codex version the request/notification names were checked against (ADR 0007 → Đã kiểm). */
@@ -251,12 +253,16 @@ class CodexSession implements SessionHandle {
   /** Ids of MCP calls sent to `decide` (item ids, or `elicit-n` when no item matched), until the item completes. */
   private readonly decidedMcp = new Set<string>();
   private elicitSeq = 0;
-  /** Those of `decidedMcp` refused without asking the core (`hasReservedName`). */
-  private readonly reservedMcp = new Set<string>();
+  /** Why those of `decidedMcp` were refused, where Codex's own words ("user rejected") would mislead. */
+  private readonly refusedMcp = new Map<string, string>();
+  /** The user's shared MCP servers (T-379.3), from `open` on. */
+  private shared: SharedServers | undefined;
   /** Items seen in `item/started` (file changes: the approval request carries only the item id). */
   private readonly items = new Map<string, Record<string, unknown>>();
   /** Commands of this thread that did not end yet, by item id; `since` = when it was let run. */
   private readonly commands = new Map<string, { command: string; since: number }>();
+  /** Of them, those Codex did not have any more after a turn, though it never told their end. */
+  private readonly goneCommands = new Set<string>();
   /** Of them, those somebody ends: they come back as failed. */
   private readonly stopping = new Set<string>();
   private readonly background = new BackgroundTasks((e) => this.emit(e));
@@ -308,6 +314,8 @@ class CodexSession implements SessionHandle {
       });
       this.version = str(init?.userAgent);
       this.rpc.notify("initialized");
+      // Not before Codex answered: a program that is missing says so first.
+      this.shared = await SharedServers.open(this.away ? undefined : s.mcp, s.sessionId);
       // Codex leaves AGENTS.md out of a repository it does not trust; an away job does not say so and has it from Codex.
       const instructions = [s.systemAppend, this.away || s.projectConfig === false ? "" : agentsMd(s.cwd)].filter(Boolean).join("\n\n");
       const common = {
@@ -331,6 +339,7 @@ class CodexSession implements SessionHandle {
       if (this.away) account = await this.accountName();
     } catch (e) {
       this.rpc.close();
+      this.shared?.close();
       const msg = e instanceof Error ? e.message : String(e);
       if (/ENOENT|is not recognized|command not found/i.test(msg)) throw new CliNotFoundError(`${NOT_FOUND_HINT} (${msg})`);
       throw new Error(`Codex could not start: ${msg}`);
@@ -344,6 +353,11 @@ class CodexSession implements SessionHandle {
   }
 
   outdated(): boolean {
+    // Codex reads the MCP servers only when it opens a thread, and that ends the commands which run in the background: those come first.
+    return this.searchChanged() || ([...this.commands.keys()].every((id) => this.goneCommands.has(id)) && this.shared?.changed() === true);
+  }
+
+  private searchChanged(): boolean {
     return this.searches !== this.maySearch();
   }
 
@@ -366,6 +380,7 @@ class CodexSession implements SessionHandle {
       "features.unified_exec_tty": false,
       // An away job has a CODEX_HOME without trust, and opens read-only so that none is written.
       ...(this.away ? {} : { projects: untrusted(s.cwd) }),
+      ...this.shared?.config,
     };
     try {
       const res = await this.rpc.request<{ config?: { mcp_servers?: Record<string, unknown> | null } }>("config/read", {});
@@ -386,6 +401,10 @@ class CodexSession implements SessionHandle {
   /** A tool ran that the core never decided (T-204): stop the turn and say so; its output already taints the chat. */
   private stopUndecided(tool: string): void {
     this.stop(`Codex ran ${tool} without asking 5ilence, so the turn was stopped.`);
+  }
+
+  private shown(item: Record<string, unknown>): Record<string, unknown> {
+    return this.shared?.shown(item) ?? item;
   }
 
   private stop(message: string): void {
@@ -470,10 +489,18 @@ class CodexSession implements SessionHandle {
         }
         this.decidedMcp.add(call.callId);
         if (call.mcp && hasReservedName(call.mcp.server, call.mcp.tool)) {
-          this.reservedMcp.add(call.callId);
+          this.refusedMcp.set(call.callId, RESERVED_NAME_REASON);
           return { action: "decline", content: {} };
         }
+        // Only now: the item above goes by the name Codex uses.
+        const shared = call.mcp && this.shared?.of(call.mcp.server);
+        if (shared && call.mcp) {
+          call.name = mcpToolName(shared.name, call.mcp.tool);
+          call.raw = { ...call.raw, tool: call.name };
+          call.mcp = { ...call.mcp, server: shared.name, shared: shared.id };
+        }
         const d = await this.decide(call);
+        if (shared && d.action === "deny") this.refusedMcp.set(call.callId, d.reason);
         return { action: d.action === "deny" ? "decline" : "accept", content: {} };
       }
       case "item/tool/call":
@@ -548,7 +575,7 @@ class CodexSession implements SessionHandle {
         const item = (p.item ?? {}) as Record<string, unknown>;
         this.items.set(str(item.id), item);
         // What a search is about comes only with its end: it is shown then.
-        const s = item.type === "webSearch" ? null : itemStart(item);
+        const s = item.type === "webSearch" ? null : itemStart(this.shown(item));
         if (s) this.emit({ type: "tool.start", ...s });
         // Not of an agent that Codex started: the list of this thread does not have those.
         if (s && item.type === "commandExecution" && !this.away && (!p.threadId || p.threadId === this.threadId)) this.commands.set(s.callId, { command: str(s.args.command), since: Date.now() });
@@ -567,14 +594,18 @@ class CodexSession implements SessionHandle {
           return;
         }
         const e = itemEnd(item);
-        const reserved = this.reservedMcp.delete(str(item.id));
-        if (e) this.emit({ type: "tool.end", ...e, ...(reserved && !e.ok ? { output: RESERVED_NAME_REASON } : {}) });
+        const why = this.refusedMcp.get(str(item.id));
+        this.refusedMcp.delete(str(item.id));
+        if (e) this.emit({ type: "tool.end", ...e, ...(why !== undefined && !e.ok ? { output: why } : {}) });
         if (e && this.commands.delete(e.callId)) this.background.end(e.callId, this.stopping.delete(e.callId) ? "stopped" : e.ok ? "finished" : "failed");
         // Safety net (T-204): an MCP call the core never decided still ran.
         // The same for commands and file changes (T-321). Outside Windows, Codex runs a command it knows to be safe without asking.
         const asks = item.type === "fileChange" || (item.type === "commandExecution" && (this.away || process.platform === "win32"));
         if (!this.decidedItems.delete(str(item.id)) && asks && item.status !== "declined") this.stopUndecided(item.type === "fileChange" ? "a file change" : `a command (${str(item.command).slice(0, 200)})`);
-        if (item.type === "mcpToolCall" && !this.decidedMcp.delete(str(item.id))) this.stopUndecided(mcpToolName(str(item.server), str(item.tool)));
+        if (item.type === "mcpToolCall" && !this.decidedMcp.delete(str(item.id))) {
+          const { server, tool } = this.shown(item);
+          this.stopUndecided(mcpToolName(str(server), str(tool)));
+        }
         return;
       }
       case "item/commandExecution/terminalInteraction":
@@ -647,6 +678,7 @@ class CodexSession implements SessionHandle {
   private async findBackground(): Promise<void> {
     const open = [...this.commands.keys()];
     if (!open.length || this.closed) return;
+    const idle = !this.running;
     let alive: Set<unknown>;
     try {
       alive = new Set((await this.terminals()).map((t) => t.itemId));
@@ -654,6 +686,7 @@ class CodexSession implements SessionHandle {
       return;
     }
     if (this.closed) return;
+    if (idle) for (const id of open) if (!alive.has(id)) this.goneCommands.add(id);
     this.background.set(open.flatMap((id) => {
       const c = this.commands.get(id); // may have ended meanwhile
       return c && alive.has(id) ? [{ id, kind: "command" as const, title: c.command, command: c.command, since: c.since }] : [];
@@ -664,7 +697,7 @@ class CodexSession implements SessionHandle {
   private onSearch(item: Record<string, unknown>, done = true): void {
     this.emit({ type: "tool.start", ...itemStart(item)! });
     this.emit({ type: "tool.end", ...itemEnd(item)!, ok: done });
-    if (done && (!this.searches || this.outdated())) this.stop("Codex searched the web, which is off in this chat now, so the turn was stopped.");
+    if (done && (!this.searches || this.searchChanged())) this.stop("Codex searched the web, which is off in this chat now, so the turn was stopped.");
   }
 
   private onRateLimits(r: Record<string, unknown>): void {
@@ -726,6 +759,7 @@ class CodexSession implements SessionHandle {
   private onExit(reason: string): void {
     if (this.closed) return;
     this.closed = true;
+    this.shared?.close();
     this.processExited = true;
     this.background.clear();
     if (this.running) {
@@ -741,7 +775,7 @@ class CodexSession implements SessionHandle {
   }
 
   async connectors(): Promise<Connector[]> {
-    return [...this.servers].map(([name, status]) => ({ name, status }));
+    return [...this.servers].map(([name, status]) => ({ name: this.shared?.of(name)?.name ?? name, status }));
   }
 
   async stopBackground(id: string): Promise<void> {
@@ -853,6 +887,7 @@ class CodexSession implements SessionHandle {
   async close(): Promise<void> {
     if (this.closed) return;
     this.closed = true;
+    this.shared?.close();
     this.background.clear();
     this.rpc.close();
   }

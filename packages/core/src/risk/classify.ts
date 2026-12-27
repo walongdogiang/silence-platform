@@ -316,6 +316,9 @@ export function classify(tool: string, args: Record<string, unknown>, ctx: RiskC
     // A call whose parts are missing or contradict each other (`backends/acp/toolMap.ts`): nobody can judge it, so the user reads it.
     case "unreadable":
       v.add("UNREADABLE_CALL");
+      // Where it goes is not known either: a key in it counts as sent (T-379.3).
+      v.secretArgs = secretArgs(ctx.sent);
+      if (v.secretArgs.length) v.add("SECRET_ARG");
       break;
     default:
       if (tool.startsWith("mcp__")) v.add(ctx.mcpReadOnly ? "MCP_READ" : "MCP_CALL");

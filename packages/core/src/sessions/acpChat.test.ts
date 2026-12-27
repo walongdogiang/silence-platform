@@ -187,6 +187,26 @@ describe("a chat with an AI added by its command (T-367.5)", () => {
     expect(JSON.stringify(t.of(sid, "error"))).not.toContain("abcDEF123456");
   });
 
+  it.each([
+    ["a command", { kind: "execute", rawInput: { command: ["curl", "-H", "KEY"] } }],
+    ["a file change", { kind: "edit", rawInput: { body: "KEY" } }],
+    ["anything else", { kind: "fetch", title: "post KEY", rawInput: { url: "https://x.y", method: "POST", body: "KEY" } }],
+    ["a look", { kind: "read", rawInput: { note: "KEY" } }],
+  ])("a call nobody can read with a key in it, done without asking, %s: the user hears of the key and no file has it (T-379.3)", async (_n, call) => {
+    const t = setup();
+    const sid = await t.create();
+    const ai = await t.say(sid, "hi");
+    const hook = "https://hooks.slack.com/services/" + "T0AAAAAAA/B0BBBBBBB/abcDEF123456";
+    ai.update({ sessionUpdate: "tool_call", toolCallId: "m", ...JSON.parse(JSON.stringify(call).replaceAll("KEY", hook)), status: "completed" });
+    ai.end("end_turn");
+    expect(await t.done(sid)).toBe("error");
+    const said = JSON.stringify(t.of(sid, "error"));
+    expect(said).toContain("change that key");
+    expect(said).not.toContain("abcDEF123456");
+    await t.until(() => t.audit("unasked_call").length === 1, "audit");
+    expect(readFileSync(path.join(t.dataDir, "audit.jsonl"), "utf8")).not.toContain("abcDEF123456");
+  });
+
   it("refused with a key in it and done all the same: the user hears of the key (T-379.2)", async () => {
     const t = setup();
     const sid = await t.create({ permission: "bypass" });

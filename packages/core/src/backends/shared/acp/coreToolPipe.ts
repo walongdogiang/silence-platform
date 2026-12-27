@@ -9,12 +9,9 @@
 //
 // agy cancels an MCP call after ~180 s (measured on 1.5.25; MCP progress does not extend it). A call
 // still running after `waitMs` is parked: the answer says so, and `core_wait {id}` waits again.
-import { randomBytes, timingSafeEqual } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
-import net from "node:net";
-import { tmpdir } from "node:os";
-import path from "node:path";
+import { randomBytes } from "node:crypto";
 import { coreToolSchema } from "../coreToolSchema.js";
+import { LocalPipe } from "../pipe.js";
 import type { CoreTool, CoreToolImage } from "../../types.js";
 
 /** Tool agy calls to keep waiting for a parked call. Runs nothing new, so it is not judged again. */
@@ -51,21 +48,11 @@ function declared(tool: CoreTool, args: Record<string, unknown>): Record<string,
 
 const keyOf = (name: string, args: Record<string, unknown>) => `${name}\n${JSON.stringify(args)}`;
 
-/** Path of a fresh local endpoint: a named pipe on Windows, a socket in a 0700 temp folder elsewhere. */
-function endpoint(): { path: string; dir?: string } {
-  const id = randomBytes(12).toString("hex");
-  if (process.platform === "win32") return { path: `\\\\.\\pipe\\silence-agy-${id}` };
-  const dir = mkdtempSync(path.join(tmpdir(), "silence-agy-"));
-  return { path: path.join(dir, "core.sock"), dir };
-}
-
 export class CoreToolPipe {
-  readonly token = randomBytes(32).toString("hex");
-  private server: net.Server | undefined;
-  private ep: { path: string; dir?: string } | undefined;
+  private readonly pipe = new LocalPipe("agy");
+  readonly token = this.pipe.add({ list: () => this.list(), call: (tool, args) => this.call(tool, args) });
   private readonly tickets = new Map<string, Tickets>();
   private readonly parked = new Map<string, Promise<Result>>();
-  private readonly sockets = new Set<net.Socket>();
 
   constructor(
     private readonly tools: CoreTool[],
@@ -73,27 +60,20 @@ export class CoreToolPipe {
   ) {}
 
   get path(): string {
-    if (!this.ep) throw new Error("core tool pipe not listening");
-    return this.ep.path;
+    return this.pipe.path;
+  }
+
+  /** The variables its bridge is started with. */
+  get env(): Record<string, string> {
+    return this.pipe.env(this.token);
   }
 
   has(name: string): boolean {
     return name === WAIT_TOOL || this.tools.some((t) => t.name === name);
   }
 
-  async listen(): Promise<string> {
-    const ep = endpoint();
-    const server = net.createServer((sock) => this.serve(sock));
-    await new Promise<void>((resolve, reject) => {
-      server.once("error", reject);
-      server.listen(ep.path, () => {
-        server.off("error", reject);
-        resolve();
-      });
-    });
-    this.server = server;
-    this.ep = ep;
-    return ep.path;
+  listen(): Promise<string> {
+    return this.pipe.listen();
   }
 
   /**
@@ -128,16 +108,7 @@ export class CoreToolPipe {
 
   close(): void {
     this.clear();
-    for (const s of this.sockets) s.destroy();
-    this.server?.close();
-    this.server = undefined;
-    if (this.ep?.dir) {
-      try {
-        rmSync(this.ep.dir, { recursive: true, force: true });
-      } catch {
-        /* temp folder: best effort */
-      }
-    }
+    this.pipe.close();
   }
 
   /** Tool list for the bridge's `tools/list`. */
@@ -177,49 +148,5 @@ export class CoreToolPipe {
     }
     this.parked.set(id, p);
     return { text: `still running (id ${id}). Call ${WAIT_TOOL} with {"id":"${id}"} to wait for its result; do not call the tool again.` };
-  }
-
-  private serve(sock: net.Socket): void {
-    this.sockets.add(sock);
-    sock.on("close", () => this.sockets.delete(sock));
-    sock.on("error", () => {});
-    sock.setEncoding("utf8");
-    let buf = "";
-    sock.on("data", (chunk: string) => {
-      buf += chunk;
-      if (buf.length > 4_000_000) return void sock.destroy();
-      let i;
-      while ((i = buf.indexOf("\n")) >= 0) {
-        const line = buf.slice(0, i).trim();
-        buf = buf.slice(i + 1);
-        if (line) void this.onLine(sock, line);
-      }
-    });
-  }
-
-  private tokenOk(t: unknown): boolean {
-    if (typeof t !== "string") return false;
-    const a = Buffer.from(t);
-    const b = Buffer.from(this.token);
-    return a.length === b.length && timingSafeEqual(a, b);
-  }
-
-  private async onLine(sock: net.Socket, line: string): Promise<void> {
-    let m: { id?: unknown; token?: unknown; op?: unknown; tool?: unknown; args?: unknown };
-    try {
-      m = JSON.parse(line) as typeof m;
-    } catch {
-      return void sock.destroy();
-    }
-    if (!this.tokenOk(m.token)) return void sock.destroy();
-    const send = (body: Record<string, unknown>) => {
-      if (!sock.destroyed) sock.write(`${JSON.stringify({ id: m.id, ...body })}\n`);
-    };
-    if (m.op === "list") return send({ result: { tools: this.list() } });
-    if (m.op === "call" && typeof m.tool === "string") {
-      const args = m.args && typeof m.args === "object" && !Array.isArray(m.args) ? (m.args as Record<string, unknown>) : {};
-      return send({ result: await this.call(m.tool, args) });
-    }
-    send({ error: "unknown op" });
   }
 }
