@@ -484,8 +484,11 @@ export function ChatHistoryPanel(props: {
   const [copiedId, setCopiedId] = useState("");
   const [editingId, setEditingId] = useState("");
   const { card, point, hide } = useCard(panelRef);
-  /** The row that gets the focus once `gone` left the list, or the name box did: with the focus on nothing, Esc would deny a waiting approval card. */
-  const nextFocus = useRef<{ gone?: string; next?: string } | null>(null);
+  /**
+   * Who gets the focus when what had it goes away: with the focus on nothing, Esc would deny a waiting approval card. `gone`: only
+   * once that row is off the page (it may come back in another group). `next`: a row, else the filter button for "filter".
+   */
+  const nextFocus = useRef<{ gone?: HTMLElement; next?: string; filter?: true } | null>(null);
 
   // ---- what is listed ----
 
@@ -560,14 +563,14 @@ export function ChatHistoryPanel(props: {
   function leaves(id: string) {
     const ids = [...(panelRef.current?.querySelectorAll<HTMLElement>("[data-chat]") ?? [])].map((e) => e.dataset.chat!);
     const at = ids.indexOf(id);
-    nextFocus.current = { gone: id, next: ids[at + 1] ?? ids[at - 1] };
+    nextFocus.current = { gone: rowOf(id) ?? undefined, next: ids[at + 1] ?? ids[at - 1] };
   }
   useEffect(() => {
     const f = nextFocus.current;
-    if (!f || (f.gone && rowOf(f.gone))) return;
+    if (!f || f.gone?.isConnected) return;
     nextFocus.current = null;
     if (document.activeElement && document.activeElement !== document.body) return;
-    const row = f.next ? rowOf(f.next)?.querySelector<HTMLElement>(".history-open") : null;
+    const row = f.filter ? panelRef.current?.querySelector<HTMLElement>("[data-filter]") : f.next ? rowOf(f.next)?.querySelector<HTMLElement>(".history-open") : null;
     (row ?? document.querySelector<HTMLElement>(".composer textarea"))?.focus({ preventScroll: true });
   });
 
@@ -654,6 +657,8 @@ export function ChatHistoryPanel(props: {
     const pick = (fn: () => void) => () => {
       filter?.trigger.focus();
       setFilter(null);
+      // The button may move to another head with what is picked.
+      nextFocus.current = { filter: true };
       fn();
     };
     const by = (v: GroupBy, label: MsgKey, icon: ReactNode): MenuItem => ({ id: v, label: tr(label), icon, checked: list.by === v, run: pick(() => saveList({ ...list, by: v })) });
@@ -720,6 +725,7 @@ export function ChatHistoryPanel(props: {
   const filterButton = (
     <button
       type="button"
+      data-filter=""
       className={`history-head-btn${filter ? " on" : ""}`}
       title={tr("chats.filter")}
       aria-haspopup="menu"
@@ -786,7 +792,10 @@ export function ChatHistoryPanel(props: {
           <div className="history-shown">
             <span>{tr(show === "archived" ? "chats.archived" : "chats.external")}</span>
             {filterButton}
-            <button type="button" className="history-head-btn" title={tr("chats.back")} onClick={() => setShow("active")}>
+            <button type="button" className="history-head-btn" title={tr("chats.back")} onClick={() => {
+                nextFocus.current = { filter: true };
+                setShow("active");
+              }}>
               <X size={17} />
             </button>
           </div>

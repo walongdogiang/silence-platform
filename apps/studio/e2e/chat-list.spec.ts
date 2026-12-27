@@ -129,6 +129,14 @@ test("a chat opened while another one is still being made: each keeps its own se
   await win.waitForTimeout(4000);
   await expect(win.getByText("Fake reply: alpha", { exact: true })).toBeVisible();
   expect(await openFolder(win)).toBe("repo");
+  // A tab closed meanwhile is no reason to drop the new chat that was asked for.
+  await newChat(win);
+  await say(win, "extra");
+  await newChatButton(win).click();
+  await win.keyboard.press("Control+W");
+  await win.waitForTimeout(4000);
+  await blank(win);
+  await open(win, "Alpha");
   // The worktree choice of a blank chat makes its session anew; the user goes on to the other project meanwhile.
   await newChat(win);
   await win.getByRole("button", { name: /^Worktree: / }).click();
@@ -185,7 +193,28 @@ test("the project folder is gone: the chat can be read, says so, and sends nothi
   const app = await startAgain(studio);
   try {
     const win = await app.firstWindow();
+    // The first look at the folder takes its time: a message sent before the answer does not go out either.
+    await expect(row(win, "Bravo")).toHaveCount(1);
+    await app.evaluate(({ ipcMain }) => {
+      const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (...a: unknown[]) => unknown> })._invokeHandlers;
+      const rpc = handlers.get("silence-rpc")!;
+      const g = globalThis as unknown as { __prompts: number };
+      g.__prompts = 0;
+      let first = true;
+      handlers.set("silence-rpc", async (e, method, params) => {
+        if (method === "session.prompt") g.__prompts++;
+        if (method === "fs.list" && first && /site$/.test(String((params as { workspace?: string }).workspace))) {
+          first = false;
+          await new Promise((r) => setTimeout(r, 6000));
+        }
+        return rpc(e, method, params);
+      });
+    });
     await open(win, "Bravo");
+    await box(win).fill("too early");
+    await win.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(win.locator(".msg-error-body", { hasText: "The project folder is not there any more" })).toBeVisible();
+    expect(await app.evaluate(() => (globalThis as unknown as { __prompts: number }).__prompts)).toBe(0);
     await expect(win.getByText("Fake reply: bravo", { exact: true })).toBeVisible();
     const bar = win.getByRole("status").filter({ hasText: "The project folder is not there any more" });
     await expect(bar).toContainText("site");
@@ -317,6 +346,30 @@ test("archive from the row: Undo puts the chat back open and pinned; Esc after i
   await win.waitForTimeout(500);
   await expect(allow).toBeVisible();
 
+  // The filter menu and the way back take their own button away.
+  const denied = async () => {
+    await win.keyboard.press("Escape");
+    await win.waitForTimeout(500);
+    await expect(allow).toBeVisible();
+  };
+  for (const item of ["Group by status", "Group by project"]) {
+    await list(win).getByRole("button", { name: "Group and filter chats" }).click();
+    await win.getByRole("menuitemcheckbox", { name: item }).click();
+    await denied();
+  }
+  await listArchived(win);
+  await denied();
+  await list(win).getByRole("button", { name: "Back to active chats" }).click();
+  await denied();
+  // Among search results an archived chat stays, in another place.
+  await list(win).getByPlaceholder("Search").fill("alpha");
+  for (const button of ["Unarchive", "Archive"]) {
+    await row(win, "Alpha").hover();
+    await row(win, "Alpha").getByRole("button", { name: button, exact: true }).click();
+    await denied();
+  }
+  await list(win).getByPlaceholder("Search").fill("");
+
   // Twice on a row: it is open, and its name can be typed.
   await row(win, "Ask").locator(".history-open").dblclick();
   await win.waitForTimeout(500);
@@ -351,6 +404,16 @@ test("a name typed in the list: a click elsewhere ends it and keeps the focus th
   await win.keyboard.type("fix it now");
   await expect(box(win)).toHaveValue("fix it now");
   await expect(win.getByText("Fake reply: bravo", { exact: true })).toBeVisible();
+
+  // Ended by Enter, the other chat is not opened: what is written stays.
+  await row(win, "Renamed").hover();
+  await row(win, "Renamed").locator(".history-more").click();
+  await win.getByRole("menuitem", { name: "Rename" }).click();
+  await win.keyboard.type("Renamed");
+  await win.keyboard.press("Enter");
+  await win.waitForTimeout(500);
+  await expect(win.getByText("Fake reply: bravo", { exact: true })).toBeVisible();
+  await expect(box(win)).toHaveValue("fix it now");
 
   // The open chat scrolls by itself while an answer comes in.
   await row(win, "Renamed").locator(".history-open").hover();
@@ -395,6 +458,20 @@ test("by status, and the search looks past the filter in every project", async (
   await expect(project(win, "Finished").locator(".history-item")).toHaveCount(1);
   await open(win, "Alpha");
   expect(await projects(win)).toEqual(["Earlier"]);
+
+  // F8 out of the archived view: the group its chat is in unfolds.
+  await newChat(win);
+  await box(win).fill("question");
+  await win.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(win.getByRole("dialog", { name: "Claude is asking you" })).toBeVisible();
+  await open(win, "Alpha");
+  await project(win, "Needs you").getByRole("button", { name: "Needs you", exact: true }).click();
+  await listArchived(win);
+  await box(win).focus();
+  await win.keyboard.press("F8");
+  await expect(project(win, "Needs you").locator(".history-item")).toHaveCount(1);
+  await win.getByRole("button", { name: "Stop", exact: true }).click();
+  await open(win, "Alpha");
 
   await listArchived(win);
   await expect(list(win).getByText("No archived chats.")).toBeVisible();
@@ -453,6 +530,16 @@ test("Preview: each project has its own page, and never the other's", async ({ s
     await expect(url.first()).toHaveValue(site);
     await open(win, "Alpha");
     await expect.poll(pages).toEqual(["shop page"]);
+    expect(await kept()).toEqual([shop, site].sort());
+    // Main keeps the page when the window is loaded again, now with the other project open.
+    await project(win, "site").getByRole("button", { name: "New chat in site" }).click();
+    await blank(win);
+    await say(win, "charlie");
+    expect(await pages()).toEqual(["shop page"]);
+    await win.reload();
+    await expect(row(win, "Charlie")).toHaveCount(1);
+    await show();
+    await expect.poll(pages).toEqual(["site page"]);
     expect(await kept()).toEqual([shop, site].sort());
   } finally {
     for (const s of servers) s.close();

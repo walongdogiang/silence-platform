@@ -15,6 +15,9 @@ import {
   type PreviewState,
 } from "../previewState";
 
+/** Folder of the project whose page main holds. */
+const PAGE_OF_KEY = "silence.preview.pageOf";
+
 /**
  * Preview tab: toolbar + a placeholder. Main draws the page (a native WebContentsView) over the
  * placeholder's box; the view sits above all DOM, so it hides while a dialog/menu/toast overlaps it
@@ -39,7 +42,12 @@ export function PreviewPane(props: {
   const frame = useRef(0);
   const tried = useRef(false);
   /** The project whose page main holds; it stays until this tab is looked at in another project (T-372.3). */
-  const pageOf = useRef(props.workspace);
+  // Kept for the window's life: main holds the page over a reload.
+  const pageOf = useRef(sessionStorage.getItem(PAGE_OF_KEY) ?? props.workspace);
+  const ownPage = useCallback((workspace: string) => {
+    pageOf.current = workspace;
+    sessionStorage.setItem(PAGE_OF_KEY, workspace);
+  }, []);
   /** Last bounds/visibility sent to main: chat streaming mutates the DOM every frame, so skip repeats. */
   const sent = useRef("");
   const live = useRef({ active: props.active, hasPage: false, error: "" });
@@ -58,7 +66,7 @@ export function PreviewPane(props: {
       }
       setNotLocal("");
       setInput(url);
-      pageOf.current = workspace.current;
+      ownPage(workspace.current);
       tried.current = true;
       void api.open(url);
     },
@@ -86,7 +94,7 @@ export function PreviewPane(props: {
     void api.nav("close").then(() => {
       // Only now: until the answer, main may still tell of the old page, which is not this project's to remember.
       if (pageOf.current === workspace.current) return; // a link opened its page meanwhile
-      pageOf.current = workspace.current;
+      ownPage(workspace.current);
       tried.current = false;
       setNotLocal("");
       setInput("");

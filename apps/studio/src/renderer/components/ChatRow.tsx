@@ -140,8 +140,12 @@ function RenameBox(props: { title: string; onDone: (title: string | null, byKey:
         onFocus={(e) => e.currentTarget.select()}
         onBlur={() => commit(false)}
         onKeyDown={(e) => {
-          if (e.key === "Enter") commit(true);
-          else if (e.key === "Escape") {
+          if (e.key === "Enter") {
+            // Else the same key presses the row's button, which has the focus by then, and opens the chat.
+            e.preventDefault();
+            commit(true);
+          }
+          if (e.key === "Escape") {
             e.preventDefault();
             end(null, true);
           }

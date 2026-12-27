@@ -2463,7 +2463,7 @@ export function App() {
   function showThread(t: ChatThread) {
     // Every way of opening a chat (tab close, delete, auto-pick) marks it read, not only `openChat` (T-177).
     if (t.unread) patchThread(t.id, { unread: false });
-    openSeqRef.current++;
+    // `openSeqRef` stays: the neighbour of a chat that was closed is not what the user opened.
     goTo(t.workspace);
     setActiveThreadId(t.id);
     switchSession(t.sessionId);
@@ -2741,6 +2741,8 @@ export function App() {
       });
     }
     try {
+      // Asked again: the look at the folder when the chat was opened may not be over.
+      if (await folderGone(workspace)) throw new Error(t("folder.gone", { path: workspace }));
       try {
         // Mode is only sent with session.create: sync it before each turn (also finds a session the core lost).
         await window.silence.rpc("session.set_mode", { session_id: sid, mode: turnMode });
