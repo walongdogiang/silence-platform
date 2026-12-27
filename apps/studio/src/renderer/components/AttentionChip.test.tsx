@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import type { AttentionSummary, WaitKind } from "../attention";
+import { MAX_ROWS, type AttentionSummary, type WaitKind } from "../attention";
 import { LangContext, translator } from "../i18n";
 import type { ChatThread } from "../models";
 import { AttentionChip, attentionItems } from "./AttentionChip";
@@ -12,7 +12,6 @@ const summary = (over: Partial<AttentionSummary> = {}): AttentionSummary => ({
   byId: {},
   counts: { waiting: 0, running: 0, new: 0 },
   rows: [],
-  waitingElsewhere: 0,
   ...over,
 });
 const render = (s: AttentionSummary) =>
@@ -25,8 +24,6 @@ const render = (s: AttentionSummary) =>
 describe("AttentionChip", () => {
   it("is hidden while every count is 0", () => {
     expect(render(summary())).toBe("");
-    // Chats waiting only in other folders do not show the chip on their own.
-    expect(render(summary({ waitingElsewhere: 2 }))).toBe("");
   });
 
   it("shows only the counts above 0, waiting with its mark, with a full label", () => {
@@ -74,9 +71,10 @@ describe("attentionItems", () => {
     expect(opened).toEqual(["b"]);
   });
 
-  it("ends with a line for chats waiting in other folders, not clickable", () => {
-    const items = attentionItems(summary({ waitingElsewhere: 2 }), en, 0, noop);
-    expect(items[0]).toBe("divider");
-    expect(items[1]).toMatchObject({ label: "2 more waiting in other folders", disabled: true });
+  it("a chat of another project says which one; at most 8 rows (T-372.3)", () => {
+    const rows = Array.from({ length: 12 }, (_, i) => ({ thread: thread(`t${i}`, `T${i}`), att: { state: "waiting" as const, reason: "Which?" }, project: "site" }));
+    const items = attentionItems(summary({ rows }), en, 0, noop);
+    expect(items).toHaveLength(MAX_ROWS);
+    expect(items[0]).toMatchObject({ detail: "site · Which?" });
   });
 });

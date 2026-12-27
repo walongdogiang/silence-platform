@@ -1,4 +1,4 @@
-import { Trash2, X } from "lucide-react";
+import { Archive, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useT } from "../i18n";
 
@@ -7,11 +7,11 @@ export const UNDO_MS = 8000;
 const TICK_MS = 100;
 
 /**
- * Toast sau khi xoá một chat: Hoàn tác trong `UNDO_MS`, có đếm ngược (số giây + thanh tiến trình).
+ * Toast sau khi xoá (hoặc tự tay lưu trữ, `archived`) một chat: Hoàn tác trong `UNDO_MS`, có đếm ngược (số giây + thanh tiến trình).
  * Rê chuột / focus vào toast thì dừng đếm. Ctrl+Z (khi không gõ trong ô nhập) cũng hoàn tác.
  * Nằm giữa trên cùng cửa sổ để không đè composer / menu chế độ ở đáy.
  */
-export function UndoToast(props: { title: string; /** The time does not run yet: the chat is still being stopped (T-351.5). */ hold?: boolean; onUndo: () => void; onDismiss: () => void }) {
+export function UndoToast(props: { title: string; archived?: boolean; /** The time does not run yet: the chat is still being stopped (T-351.5). */ hold?: boolean; onUndo: () => void; onDismiss: () => void }) {
   const t = useT();
   const [left, setLeft] = useState(UNDO_MS);
   const paused = useRef(false);
@@ -42,6 +42,7 @@ export function UndoToast(props: { title: string; /** The time does not run yet:
     if (left <= 0) cb.current.onDismiss();
   }, [left]);
 
+  const Icon = props.archived ? Archive : Trash2;
   const secs = Math.ceil(left / 1000);
   const hold = (on: boolean) => () => {
     paused.current = on;
@@ -57,8 +58,8 @@ export function UndoToast(props: { title: string; /** The time does not run yet:
       onFocus={hold(true)}
       onBlur={hold(false)}
     >
-      <Trash2 size={14} strokeWidth={2} className="app-toast-ico undo-toast-ico" aria-hidden />
-      <span className="undo-toast-text">{t("history.deletedToast", { title: props.title })}</span>
+      <Icon size={14} strokeWidth={2} className="app-toast-ico undo-toast-ico" aria-hidden />
+      <span className="undo-toast-text">{t(props.archived ? "history.archivedToast" : "history.deletedToast", { title: props.title })}</span>
       <button type="button" className="undo-toast-btn" onClick={props.onUndo}>
         {t("history.undo")}
         <span className="undo-toast-secs" aria-label={t("history.undoSecs", { n: secs })}>

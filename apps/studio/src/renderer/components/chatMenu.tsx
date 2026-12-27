@@ -1,4 +1,4 @@
-import { Archive, ArchiveRestore, Check, FileText, GitFork, GitPullRequest, Hash, Pencil, Pin, PinOff, Unlink } from "lucide-react";
+import { Archive, ArchiveRestore, Check, ExternalLink, FileText, GitFork, GitPullRequest, Hash, Pencil, Pin, PinOff, Unlink } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { T } from "../i18n";
 import type { ChatThread } from "../models";
@@ -148,6 +148,12 @@ export function forkItem(tr: T, disabled: boolean | undefined, run: () => void):
 /** History ⋯ only (T-194): attach a PR opened outside the chat; needs the core's chat id. */
 export function attachPrItem(t: Pick<ChatThread, "sessionId">, tr: T, run: () => void): MenuItem {
   return { id: "attach-pr", label: tr("history.attachPr"), icon: <GitPullRequest size={18} />, disabled: !t.sessionId, run };
+}
+
+/** History ⋯ only (T-372.3): the page of the chat's most important PR; the details column has them all. */
+export function openPrItems(prs: PrInfo[] | undefined, tr: T, run: (url: string) => () => void): MenuItem[] {
+  const p = prs?.[0];
+  return p ? [{ id: "open-pr", label: tr("history.openPr", { pr: `#${p.number}` }), icon: <ExternalLink size={18} />, run: run(p.url) }] : [];
 }
 
 /**

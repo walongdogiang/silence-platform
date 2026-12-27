@@ -1,6 +1,6 @@
 import { expect, test, newChatButton } from "./fixtures";
 
-// T-177: a chat asking a question in the background shows in the titlebar chip and in the history
+// T-177: a chat asking a question in the background shows in the titlebar chip and on the card of its
 // row (with the question), and the chip's list opens that chat on its question card.
 test("attention chip: a background chat's question is counted, shown and one click away", async ({ studio }) => {
   const { win } = studio;
@@ -15,9 +15,9 @@ test("attention chip: a background chat's question is counted, shown and one cli
   await expect(win.getByRole("main").getByRole("tab")).toHaveCount(2);
   await expect(card).toHaveCount(0);
   await expect(chip).toHaveText("1 waiting");
-  const reason = win.locator(".history-list .history-reason");
-  await expect(reason).toHaveCount(1);
-  await expect(reason).toHaveText("Which color?");
+  // The question is on the chat's card (T-372.3).
+  await win.locator(".history-list .history-open").first().hover();
+  await expect(win.locator(".chat-card")).toContainText("Which color?");
 
   await chip.click();
   const menu = win.getByRole("menu", { name: "Chats that need you" });
@@ -33,7 +33,7 @@ test("attention chip: a background chat's question is counted, shown and one cli
   await card.getByRole("button", { name: /Send/ }).click();
   await expect(win.getByText("Fake reply: you picked Red.", { exact: true })).toBeVisible();
   await expect(chip).toHaveCount(0);
-  await expect(reason).toHaveCount(0);
+  await expect(win.locator(".history-list").getByRole("img")).toHaveCount(0);
 });
 
 // T-329: the marks of the phone app. A question is a bubble with "?", an approval a circle with "!", in the title bar and in the

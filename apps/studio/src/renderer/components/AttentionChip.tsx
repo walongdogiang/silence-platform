@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { onlyQuestions, type AttentionState, type AttentionSummary, type ChatDot as Dot } from "../attention";
+import { MAX_ROWS, onlyQuestions, type AttentionState, type AttentionSummary, type ChatDot as Dot } from "../attention";
 import { useT, type MsgKey, type T } from "../i18n";
 import { ChatDot } from "./ChatDot";
 import { ChatMenu, type MenuAnchor, type MenuItem } from "./chatMenu";
@@ -12,23 +12,19 @@ const PARTS: { state: AttentionState; key: MsgKey }[] = [
   { state: "new", key: "attention.new" },
 ];
 
-/** Popover rows: chat title, the AI's question or the time, then the count of other folders. */
+/** Popover rows: chat title, then its project when that is not the open one, and the AI's question or the time. */
 export function attentionItems(summary: AttentionSummary, t: T, now: number, open: (threadId: string) => void, dots: Record<string, Dot> = {}): MenuItem[] {
-  const items: MenuItem[] = summary.rows.map(({ thread, att }) => ({
+  return summary.rows.slice(0, MAX_ROWS).map(({ thread, att, project }) => ({
     id: thread.id,
     label: shownTitle(thread.title, t),
-    detail: att.reason ?? (att.cut ? t("cut.row") : relativeTime(thread.updatedAt, now)),
+    detail: [project, att.reason ?? (att.cut ? t("cut.row") : relativeTime(thread.updatedAt, now))].filter(Boolean).join(" · "),
     icon: <ChatDot dot={dots[thread.id]} />,
     run: () => open(thread.id),
   }));
-  if (summary.waitingElsewhere > 0) {
-    items.push("divider", { id: "elsewhere", label: t("attention.elsewhere", { n: summary.waitingElsewhere }), icon: null, disabled: true, run: () => undefined });
-  }
-  return items;
 }
 
 /**
- * Titlebar chip "2 waiting · 1 running · 3 new" for the open folder; click lists those chats (T-177,
+ * Titlebar chip "2 waiting · 1 running · 3 new" for every project; click lists those chats (T-177,
  * `docs/frontend/status.md` → Attention board). Hidden while every count is 0.
  */
 export function AttentionChip(props: { summary: AttentionSummary; dots?: Record<string, Dot>; onOpen: (threadId: string) => void }) {

@@ -69,17 +69,17 @@ export function prStateText(p: PrInfo, tr: T): string {
 }
 
 /**
- * One-line tooltip (the tooltip layer does not wrap). One PR: `#7 Title · owner/repo · Conflict · +3 −1`.
- * Several (already sorted): `2 PRs · #9 Conflict · #7 Merged`. Ends with the click hint.
+ * What the PR icon of a chat says to a screen reader. One PR: `#7 Title · owner/repo · Conflict · +3 −1`.
+ * Several (already sorted): `2 PRs · #9 Conflict · #7 Merged`.
  */
 export function prTip(prs: PrInfo[], tr: T): string {
   if (prs.length === 1) {
     const p = prs[0]!;
     const parts = [`#${p.number}${p.title ? ` ${p.title}` : ""}`, p.repo, prStateText(p, tr)];
     if (p.checked_at !== undefined && (p.additions || p.deletions)) parts.push(`+${p.additions} −${p.deletions}`);
-    return `${parts.join(" · ")} — ${tr("pr.openOnGitHub")}`;
+    return parts.join(" · ");
   }
-  return `${[tr("pr.many", { count: prs.length }), ...prs.map((p) => `#${p.number} ${prStateText(p, tr)}`)].join(" · ")} — ${tr("pr.openOnGitHub")}`;
+  return [tr("pr.many", { count: prs.length }), ...prs.map((p) => `#${p.number} ${prStateText(p, tr)}`)].join(" · ");
 }
 
 /** Whether one of these PRs has a conflict or failed CI. */

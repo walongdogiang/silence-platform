@@ -1,11 +1,11 @@
 // T-351.5: archiving a chat by hand while something runs in it asks first, and really stops it in the core.
 import type { Page } from "@playwright/test";
-import { expect, startAgain, test } from "./fixtures";
+import { expect, listArchived, startAgain, test } from "./fixtures";
 
 const history = (win: Page) => win.locator("aside.history-panel");
 const row = (win: Page) => history(win).locator(".history-item");
 const ask = (win: Page) => win.getByRole("alertdialog", { name: "Stop and archive?" });
-const archivedGroup = (win: Page) => history(win).getByRole("button", { name: /^Archived/ });
+const archived = (win: Page) => win.getByRole("status").filter({ hasText: /^Archived “/ });
 
 async function choose(win: Page, item: RegExp): Promise<void> {
   await row(win).first().hover();
@@ -47,7 +47,8 @@ test("a turn runs: every way to archive asks first; Cancel changes nothing", asy
   await win.getByRole("main").getByRole("tab").first().click({ button: "right" });
   await win.keyboard.press("a");
   await ask(win).getByRole("button", { name: "Stop and archive" }).click();
-  await expect(archivedGroup(win)).toHaveText(/Archived \(1\)/, { timeout: 20_000 });
+  await expect(archived(win)).toBeVisible({ timeout: 20_000 });
+  await expect(row(win)).toHaveCount(0);
   await expect.poll(() => inCore(win)).toEqual({ archived: true, turns: 0, commands: 0 });
 });
 
@@ -63,12 +64,15 @@ test("only a background command runs: it asks and stops the command; a chat at r
 
   await choose(win, /^Archive/);
   await ask(win).getByRole("button", { name: "Stop and archive" }).click();
-  await expect(archivedGroup(win)).toHaveText(/Archived \(1\)/, { timeout: 20_000 });
+  await expect(archived(win)).toBeVisible({ timeout: 20_000 });
+  await expect(row(win)).toHaveCount(0);
   await expect.poll(() => inCore(win)).toEqual({ archived: true, turns: 0, commands: 0 });
 
-  await archivedGroup(win).click();
+  await listArchived(win);
   await row(win).first().locator(".history-open").click();
-  await expect(archivedGroup(win)).toHaveCount(0);
+  // Out of Archived, and the list shows the active chats again.
+  await expect(win.locator(".history-shown")).toHaveCount(0);
+  await expect(row(win)).toHaveCount(1);
   // A message of the phone in line for a slot will run: it asks. One that is held will not.
   const ids = await win.evaluate(async () => ((await window.silence.rpc("session.list", { external: false })) as { sessions: { session_id: string }[] }).sessions.map((s) => s.session_id));
   const line = (held: object) =>
@@ -81,7 +85,7 @@ test("only a background command runs: it asks and stops the command; a chat at r
   await ask(win).getByRole("button", { name: "Cancel" }).click();
   await line({ held: { why: "stopped" } });
   await choose(win, /^Archive/);
-  await expect(archivedGroup(win)).toHaveText(/Archived \(1\)/);
+  await expect(row(win)).toHaveCount(0);
   await expect(ask(win)).toHaveCount(0);
 });
 
@@ -108,10 +112,10 @@ test("a message still on its way when the chat is archived never reaches the AI"
     await win.getByRole("button", { name: "Send", exact: true }).click();
     await choose(win, /^Archive/);
     await ask(win).getByRole("button", { name: "Stop and archive" }).click();
-    await expect(archivedGroup(win)).toHaveText(/Archived \(1\)/, { timeout: 30_000 });
+    await expect(archived(win)).toBeVisible({ timeout: 30_000 });
     await win.waitForTimeout(2000);
     expect(await inCore(win)).toEqual({ archived: true, turns: 0, commands: 0 });
-    await archivedGroup(win).click();
+    await listArchived(win);
     await row(win).first().locator(".history-open").click();
     await expect(win.locator(".msg-error-body", { hasText: "This message was not sent" })).toBeVisible();
     await expect(win.getByText("Fake reply: beta")).toHaveCount(0);

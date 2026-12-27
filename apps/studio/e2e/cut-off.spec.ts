@@ -25,7 +25,13 @@ async function cutOff(studio: Studio): Promise<void> {
 }
 
 const bar = (win: Page) => win.getByText("Interrupted: 5ilence closed before Claude finished.");
-const row = (win: Page) => win.locator(".history-item", { hasText: "Interrupted" });
+const row = (win: Page) => win.locator(".history-item");
+/** What the chat's card says; the chat 5ilence starts with is the open one, so its row has no dot (T-372.3). */
+const card = async (win: Page) => {
+  await win.mouse.move(900, 300);
+  await row(win).locator(".history-open").hover();
+  return win.locator(".chat-card");
+};
 
 test("a chat cut off by a power cut says so, and goes on with one click", async ({}, info) => {
   test.setTimeout(180_000);
@@ -36,7 +42,8 @@ test("a chat cut off by a power cut says so, and goes on with one click", async 
     app = await startAgain(studio);
     const win = await app.firstWindow();
     const shot = camera(win, info);
-    await expect(row(win)).toHaveCount(1, { timeout: 60_000 });
+    await expect(bar(win)).toBeVisible({ timeout: 60_000 });
+    await expect(await card(win)).toContainText("Interrupted");
     await shot("studio-list");
     await row(win).locator(".history-open").click();
     await expect(bar(win)).toBeVisible();
@@ -49,7 +56,7 @@ test("a chat cut off by a power cut says so, and goes on with one click", async 
     await win.locator("textarea").first().fill("a draft");
     await win.getByRole("button", { name: "Continue", exact: true }).click();
     await expect(bar(win)).toHaveCount(0);
-    await expect(row(win)).toHaveCount(0);
+    await expect(await card(win)).not.toContainText("Interrupted");
     await expect(win.getByText("Continue where you stopped.", { exact: true })).toBeVisible();
     await expect(win.locator("textarea").first()).toHaveValue("a draft");
     await expect.poll(() => records(studio).filter((r) => r.type === "user").map((r) => [r.turn, r.text])).toEqual([[1, "hello"], [2, "slow"], [3, "Continue where you stopped."]]);
@@ -68,7 +75,7 @@ test("on the phone: in the list, and goes on from there", async ({}, info) => {
     await cutOff(studio);
     app = await startAgain(studio);
     const win = await app.firstWindow();
-    await expect(row(win)).toHaveCount(1, { timeout: 60_000 });
+    await expect(bar(win)).toBeVisible({ timeout: 60_000 });
     await rpc(win, "phone.set", { allow: studio.repo });
     const { page, calls } = await openPhone({ ...studio, app, win }, PORT, { lang: "vi" });
     const seen = looks(page, camera(page, info));
@@ -84,7 +91,7 @@ test("on the phone: in the list, and goes on from there", async ({}, info) => {
     await expect(page.locator(".bubble", { hasText: "Làm tiếp từ chỗ bị ngắt." })).toBeVisible({ timeout: 30_000 });
     await expect(go).toHaveCount(0);
     expect(calls.filter((c) => c.method === "session.prompt")).toHaveLength(1);
-    await expect(row(win), "Studio hears of it").toHaveCount(0, { timeout: 20_000 });
+    await expect(bar(win), "Studio hears of it").toHaveCount(0, { timeout: 20_000 });
   } finally {
     await app?.close().catch(() => {});
     await studio.dispose();

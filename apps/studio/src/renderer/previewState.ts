@@ -76,4 +76,4 @@ export function overlaps(a: Box, b: Box): boolean {
 
 /** DOM overlays the native page must not cover: dialogs, menus, toasts, lightbox, title-bar menus. */
 export const OVERLAY_SELECTOR =
-  '[aria-modal="true"], [role="dialog"], [role="menu"], [role="listbox"], .chrome-drop, .app-toast, .undo-toast, .lightbox, .ie, .set-backdrop, .unsaved-backdrop';
+  '[aria-modal="true"], [role="dialog"], [role="menu"], [role="listbox"], .chrome-drop, .chat-card, .app-toast, .undo-toast, .lightbox, .ie, .set-backdrop, .unsaved-backdrop';

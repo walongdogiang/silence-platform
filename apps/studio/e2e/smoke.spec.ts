@@ -8,7 +8,7 @@ test("send a message, get the reply, delete the chat", async ({ studio }) => {
 
   const agents = win.getByRole("complementary", { name: "Chats" });
   await agents.getByText("Hello e2e").hover();
-  await agents.getByRole("button", { name: "More actions" }).click();
+  await agents.getByRole("button", { name: "Chat actions" }).click();
   await win.getByRole("menuitem", { name: /^Delete/ }).click();
   await win.locator(".delete-chat-confirm").click();
   await expect(agents.getByText("No chats yet.")).toBeVisible();
