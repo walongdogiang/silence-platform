@@ -260,7 +260,14 @@ export class McpServers {
     const now = this.live.get(id);
     if (now) {
       const c = await now.client;
-      if (now.revision === s.revision && c.open) return this.current(s, now, c);
+      if (now.revision === s.revision && c.open) {
+        try {
+          return await this.current(s, now, c);
+        } catch (e) {
+          // A session the server lost. Nothing was called yet, so a new connection is safe.
+          if (!(e instanceof McpError) || (e.code !== "http" && e.code !== "ended")) throw e;
+        }
+      }
       if (this.live.get(id) === now) await this.disconnect(id);
       // Ending it took a while: it may be off or gone by now, and must not be started again.
       s = await allowed();

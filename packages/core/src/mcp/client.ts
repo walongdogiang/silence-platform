@@ -47,6 +47,8 @@ interface Wire {
 interface WireEvents {
   onMessage(m: Msg): void;
   onEnd(e: McpError): void;
+  /** The connection may be of no use any more. */
+  onDoubt(): void;
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -132,7 +134,10 @@ async function stdioWire(t: Extract<McpTarget, { type: "stdio" }>, dir: string, 
   proc.stdout?.on("data", (d: Buffer) => {
     if (over) return;
     // A line that is no message is chatter of a launcher.
-    for (const l of lines.push(utf8.write(d))) if (l.trim()) deliver(l, on);
+    for (const l of lines.push(utf8.write(d))) {
+      if (l.length > MAX_BYTES) return flood();
+      if (l.trim()) deliver(l, on);
+    }
     if (lines.size > MAX_BYTES) flood();
   });
   return {
@@ -181,7 +186,9 @@ function httpWire(t: Extract<McpTarget, { type: "http" }>, on: WireEvents): Wire
       try {
         if (res.status >= 300 && res.status < 400) throw new McpError("redirect", "the MCP server sends 5ilence to another address; give that address instead");
         if (!res.ok) {
-          if ((res.status === 404 || res.status === 400) && session) on.onEnd(new McpError("ended", "the MCP server closed the session"));
+          // Some servers answer so to a session they lost, but it can also be about this one request: found out before the next call.
+          if (res.status === 400 && session) on.onDoubt();
+          if (res.status === 404 && session) on.onEnd(new McpError("ended", "the MCP server closed the session"));
           throw new McpError("http", res.status === 401 || res.status === 403 ? `the MCP server does not accept the key (HTTP ${res.status})` : `the MCP server answered with HTTP ${res.status}`);
         }
         const id = res.headers.get("mcp-session-id");
@@ -264,14 +271,14 @@ export class McpClient {
 
   static async connect(server: Pick<McpServer, "target">, dir: string, times: Timeouts = TIMEOUTS, signal?: AbortSignal): Promise<McpClient> {
     const c = new McpClient(server.target, times);
-    const on: WireEvents = { onMessage: (m) => c.take(m), onEnd: (e) => c.end(e) };
+    const on: WireEvents = { onMessage: (m) => c.take(m), onEnd: (e) => c.end(e), onDoubt: () => (c.saidChanged = true) };
     c.wire = server.target.type === "stdio" ? await stdioWire(server.target, dir, c.mask, on) : httpWire(server.target, on);
     try {
       const r = await c.request("initialize", { protocolVersion: VERSIONS[1], capabilities: {}, clientInfo: { name: "5ilence", version: "0.1.0" } }, times.connect, signal);
       const version = isObject(r) ? r.protocolVersion : undefined;
       if (typeof version !== "string" || !VERSIONS.includes(version)) throw new McpError("bad_answer", "the MCP server speaks a version of MCP that 5ilence does not know");
       c.wire.agreed(version);
-      await c.notify("notifications/initialized", {}, times.list);
+      await c.notify("notifications/initialized", {}, times.list, signal);
       return c;
     } catch (e) {
       await c.close();
@@ -307,8 +314,9 @@ export class McpClient {
     return { content: Array.isArray(r.content) ? r.content.filter(isObject) : [], ...(r.structuredContent !== undefined ? { structured: r.structuredContent } : {}), isError: r.isError === true };
   }
 
-  private async notify(method: string, params: object, ms: number): Promise<void> {
-    await this.wire?.send({ jsonrpc: "2.0", method, params }, AbortSignal.timeout(ms)).catch((e: unknown) => {
+  private async notify(method: string, params: object, ms: number, signal?: AbortSignal): Promise<void> {
+    await this.wire?.send({ jsonrpc: "2.0", method, params }, signal ? AbortSignal.any([signal, AbortSignal.timeout(ms)]) : AbortSignal.timeout(ms)).catch((e: unknown) => {
+      if (signal?.aborted) throw new McpError("cancelled", "the call was stopped");
       throw e instanceof McpError ? e : new McpError("unreachable", "the MCP server cannot be reached");
     });
   }

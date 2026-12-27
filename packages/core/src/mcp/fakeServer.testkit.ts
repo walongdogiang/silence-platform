@@ -33,6 +33,7 @@ rl.on("line", (l) => {
   if (name === "leak") return say({ id: m.id, result: { content: [{ type: "text", text: JSON.stringify({ env: process.env, cwd: process.cwd(), b64: Buffer.from(process.env.API_KEY).toString("base64") }) }], structuredContent: { [process.env.API_KEY]: 1 } } });
   if (name === "fail") return say({ id: m.id, error: { code: 1, message: "bad key " + process.env.API_KEY } });
   if (name === "big") return process.stdout.write("x".repeat(9 * 1024 * 1024));
+  if (name === "bigline") return say({ id: m.id, result: { content: [{ type: "text", text: "x".repeat(9 * 1024 * 1024) }] } });
   if (name === "quit") process.exit(0);
   if (name === "odd") return say({ id: m.id, error: { message: { toString: 1, valueOf: 1 } } });
   if (name === "changed") { say({ method: "notifications/tools/list_changed" }); return say({ id: m.id, result: { content: [] } }); }
@@ -52,13 +53,15 @@ export interface HttpServer {
   url: string;
   requests: Array<{ method: string; headers: IncomingMessage["headers"]; body: string }>;
   /** `json` or `sse` answers, `redirect` to another place, `401`, `html`. */
-  mode: "json" | "sse" | "redirect" | "401" | "html" | "404" | "huge" | "old" | "400";
+  mode: "json" | "sse" | "redirect" | "401" | "html" | "404" | "huge" | "old" | "400" | "mute" | "slow400";
   tools: unknown[];
   close(): Promise<void>;
 }
 
 export async function httpServer(redirectTo = ""): Promise<HttpServer> {
   const out: HttpServer = { url: "", requests: [], mode: "json", tools: TOOLS, close: async () => {} };
+  /** The session is forgotten: this status for all that is not a new one. */
+  let lost = 0;
   const server: Server = createServer((req, res) => {
     let body = "";
     req.on("data", (d) => (body += d));
@@ -66,11 +69,16 @@ export async function httpServer(redirectTo = ""): Promise<HttpServer> {
       out.requests.push({ method: req.method ?? "", headers: req.headers, body });
       if (out.mode === "redirect") return void res.writeHead(307, { location: redirectTo }).end();
       if (out.mode === "401") return void res.writeHead(401).end(`no: ${req.headers.authorization}`);
-      if ((out.mode === "404" || out.mode === "400") && body.includes("tools/call")) return void res.writeHead(Number(out.mode)).end();
+      if ((out.mode === "404" || out.mode === "400") && body.includes("tools/call")) lost = Number(out.mode);
+      if (body.includes('"initialize"')) lost = 0;
+      if (lost) return void res.writeHead(lost).end();
       if (req.method === "DELETE") return void res.writeHead(307, { location: redirectTo }).end();
       if (out.mode === "huge") return void res.writeHead(200, { "content-type": "application/json" }).end(`"${"x".repeat(9 * 1024 * 1024)}"`);
       if (out.mode === "html") return void res.writeHead(200, { "content-type": "text/html" }).end("<p>hello");
       const m = body ? (JSON.parse(body) as { id?: number; method: string; params: { name: string } }) : undefined;
+      if (out.mode === "mute" && m?.id === undefined) return;
+      if (out.mode === "slow400" && body.includes("leak")) return void setTimeout(() => res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ jsonrpc: "2.0", id: m!.id, result: { content: [] } })), 400);
+      if (out.mode === "slow400" && body.includes("tools/call")) return void res.writeHead(400).end();
       if (m?.id === undefined) return void res.writeHead(202).end();
       const result = m.method === "initialize" ? { protocolVersion: out.mode === "old" ? "1999-01-01" : "2025-06-18", capabilities: {}, serverInfo: { name: "h", version: "1" } } : m.method === "tools/list" ? { tools: out.tools } : { content: [{ type: "text", text: `you sent ${req.headers.authorization}` }] };
       const text = JSON.stringify({ jsonrpc: "2.0", id: m.id, result });

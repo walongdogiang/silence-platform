@@ -333,7 +333,7 @@ describe("a server of a command", () => {
 
   it("stop, no answer, an end and a flood each end the call, and the server is told", async () => {
     const m = servers();
-    const { input } = stdio([...TOOLS, ...["slow", "quit", "big"].map((name) => ({ name, inputSchema: {} }))]);
+    const { input } = stdio([...TOOLS, ...["slow", "quit", "big", "bigline"].map((name) => ({ name, inputSchema: {} }))]);
     const { id, revision } = await approved(m, input);
     const stop = new AbortController();
     const c = m.call(id, revision, "slow", {}, stop.signal);
@@ -342,7 +342,7 @@ describe("a server of a command", () => {
     await expect.poll(() => existsSync(path.join(dir, "cancelled"))).toBe(true);
     expect(await code(m.call(id, revision, "slow", {}))).toBe("timeout");
     expect(await code(m.call(id, revision, "quit", {}))).toBe("ended");
-    expect(await code(m.call(id, revision, "big", {}))).toBe("too_big");
+    for (const t of ["big", "bigline"]) expect(await code(m.call(id, revision, t, {})), t).toBe("too_big");
     // It is started again for the next one.
     expect((await m.call(id, revision, "echo", {})).isError).toBe(false);
   });
@@ -401,6 +401,23 @@ describe("a server of an address", () => {
     expect(await code(m.check(id))).toBe("bad_answer");
   });
 
+  it("a refused request does not end the others, and a stop does not wait for a silent server", async () => {
+    const m = servers();
+    const { id, revision } = await approved(m, web(h));
+    await m.call(id, revision, "echo", {});
+    h.mode = "slow400";
+    const other = m.call(id, revision, "leak", {});
+    expect(await code(m.call(id, revision, "echo", {}))).toBe("http");
+    expect((await other).isError).toBe(false);
+    h.mode = "mute";
+    const c = code(m.check(id));
+    await new Promise((r) => setTimeout(r, 200));
+    const t0 = Date.now();
+    await m.setEnabled(id, false);
+    expect(await c).toBe("cancelled");
+    expect(Date.now() - t0).toBeLessThan(3_000);
+  });
+
   it("is asked for its tools again after a while: it cannot say by itself that they changed", async () => {
     const m = servers(vault, 300);
     const { id, revision } = await approved(m, web(h));
@@ -445,7 +462,7 @@ describe("what is refused", () => {
   });
 
   it("packages without an exact version, shells, and keys on the command line", async () => {
-    for (const a of [["npx", "-y", "@scope/server@1.2.3", "--dir", "x"], ["npx", "--package", "pkg@1.0.0", "run-it"], ["uvx", "mcp-server-git@2026.1.14"], ["uvx", "--from", "pkg==1.2", "run-it"], ["node", "server.js"], ["uv", "--directory", "C:\\x", "run", "server.py"], ["docker", "run", "-i", "-e", "GITHUB_TOKEN", `x/y@sha256:${"a".repeat(64)}`], ["C:\\tools\\srv.exe"]]) expect(await cmd(...(a as [string])), a.join(" ")).toBe(true);
+    for (const a of [["npx", "-y", "@scope/server@1.2.3", "--dir", "x"], ["npx", "--package", "pkg@1.0.0", "run-it"], ["uvx", "mcp-server-git@2026.1.14"], ["uvx", "--from", "pkg==1.2", "run-it"], ["node", "server.js"], ["node", "s.js", "--max-tokens=4096", "--no-auth", "--auth", "none", "--max-tokens", "100"], ["uv", "--directory", "C:\\x", "run", "server.py"], ["docker", "run", "-i", "-e", "GITHUB_TOKEN", `x/y@sha256:${"a".repeat(64)}`], ["C:\\tools\\srv.exe"]]) expect(await cmd(...(a as [string])), a.join(" ")).toBe(true);
     for (const a of [
       ["npx", "-y", "@scope/server"], ["npx", "server@latest"], ["npx", "server@^1.0.0"], ["npx", "github:a/b"], ["npx", "https://x.invalid/a.tgz"], ["npx", "-c", "curl x"], ["npx", "--registry=http://x", "a@1.0.0"], ["npx"], ["npx", "-p", "a@1.0.0", "-p", "b", "run"], ["C:\\node\\npx.cmd", "a"],
       ["uvx", "pkg"], ["uvx", "--from", "git+https://x", "run"], ["bunx", "a@1.0.0"], ["pnpm", "dlx", "a@1.0.0"], ["npm", "exec", "a@1.0.0"], ["cmd", "/c", "npx a@1.0.0"], ["powershell.exe", "-c", "x"], ["bash", "-c", "x"], ["busybox", "sh"], ["%X%"], ["npm", "exe", "a"], ["npm", "innit", "a"], ["corepack", "pnpm", "dlx", "a"], ["bun", "create", "a"], ["uv", "run", "--with", "a", "b"], ["uv", "tool", "run", "a"], ["deno", "run", "npm:a"], ["docker", "run", "x/y:latest"],

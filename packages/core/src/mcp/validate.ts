@@ -51,7 +51,14 @@ function checkVars(vars: McpVar[], what: "variable" | "header"): void {
 }
 
 /** `--api-key x`, `--token=x`: other programs on the PC can read a command line. */
-const SECRET_FLAG = /^--?(?:[\w-]*[-_])?(?:\w*key|\w*token|\w*secret|passw(?:or)?d|passphrase|pwd|credentials?|bearer|auth|pat)s?(?:=.+)?$/i;
+const SECRET_FLAG = /^--?(?:[\w-]*[-_])?(?:\w*key|\w*token|\w*secret|passw(?:or)?d|passphrase|pwd|credentials?|bearer|auth|pat)s?(?:=(.+))?$/i;
+/** `--max-tokens=4096`, `--no-auth`, `--auth none` hold no key. */
+const NO_SECRET = /^(?:-.*|\d{1,9}|true|false|yes|no|on|off|none)$/i;
+function secretFlag(a: string, next: string | undefined): boolean {
+  const m = SECRET_FLAG.exec(a);
+  const value = m && (m[1] ?? next);
+  return Boolean(value && !/^--?no-/i.test(a) && !NO_SECRET.test(value));
+}
 /** `docker run -e GITHUB_TOKEN=x`; without a value the variable is passed on, which is the way to do it. */
 const SECRET_PAIR = /^(?:-\w|--[\w-]+=)?\w*(?:key|token|secret|passw(?:or)?d|passphrase|pwd|credential|bearer|auth)\w*=.+$/i;
 const LOGIN_IN_URL = /[a-z][a-z0-9+.-]*:\/\/[^\s/@:]*:[^\s/@]+@/i;
@@ -100,7 +107,7 @@ async function checkCommand(command: string, args: string[]): Promise<void> {
   if (MANAGERS.has(program) || FETCHES[program]?.(args)) bad("use npx or uvx with the exact version of the package, or the program itself");
   if (CONTAINERS.has(program) && !args.some((a) => /@sha256:[0-9a-f]{64}$/.test(a))) bad("give the container image with its digest, like name@sha256:…: a tag can be another image tomorrow");
   if (program === "npx" || program === "uvx") checkPinned(program, args);
-  if (args.some((a) => SECRET_FLAG.test(a) || SECRET_PAIR.test(a) || LOGIN_IN_URL.test(a)) || (await findLeaks([command, ...args].join("\n"), true))?.length !== 0) bad("an argument looks like a key or password: other programs can read a command line, so give it as a variable");
+  if (args.some((a, i) => secretFlag(a, args[i + 1]) || (!SECRET_FLAG.test(a) && SECRET_PAIR.test(a)) || LOGIN_IN_URL.test(a)) || (await findLeaks([command, ...args].join("\n"), true))?.length !== 0) bad("an argument looks like a key or password: other programs can read a command line, so give it as a variable");
 }
 
 export async function checkTarget(t: McpTarget): Promise<void> {
