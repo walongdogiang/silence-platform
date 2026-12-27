@@ -10,7 +10,7 @@ import { RpcError } from "../shared/jsonRpc.js";
 import type { Backend, BackendHooks, Capabilities, Effort, Mode, SessionHandle, StartOptions, ToolCall, UserMessage } from "../types.js";
 import { CannotResume, CliNotFoundError, LoginNeeded } from "../types.js";
 import { type AcpProcess, findProgram, startProgram } from "./command.js";
-import { canChange, hasReservedName, isReadable, merged, result, row, sameAs, toolCalls, wentBeyond, type CallOf } from "./toolMap.js";
+import { type Allowed, canChange, hasReservedName, isReadable, isSame, merged, result, row, toolCalls, wentBeyond, type CallOf } from "./toolMap.js";
 
 export interface AcpAi {
   /** `acp-<name>`, given by the core and never used again for another AI: saved rules carry it. */
@@ -106,7 +106,7 @@ class AcpChat extends AcpSession {
   /** Each call as far as it is known: a message carries only what changed. */
   private readonly calls = new Map<string, AcpToolCall>();
   /** What a call was allowed for. */
-  private readonly allowed = new Map<string, ToolCall[]>();
+  private readonly allowed = new Map<string, Allowed>();
   private readonly refused = new Set<string>();
   /** Calls whose cards are open. */
   private readonly judging = new Set<string>();
@@ -299,7 +299,7 @@ class AcpChat extends AcpSession {
       }
     }
     // What the cards showed; the AI may have sent more about the call meanwhile.
-    this.allowed.set(id, calls);
+    this.allowed.set(id, { t, calls });
     return outcome;
   }
 
@@ -308,7 +308,7 @@ class AcpChat extends AcpSession {
     if (!id) return;
     // An ended call that is told again: the same news once more, or another call under an old id.
     if (u.sessionUpdate === "tool_call" && this.ended.has(id)) {
-      const again = this.endedIn.get(id) === this.turn && isOver(u) && sameAs(toolCalls(u, this.of)) === sameAs(toolCalls(this.calls.get(id) ?? u, this.of));
+      const again = this.endedIn.get(id) === this.turn && isOver(u) && isSame(this.calls.get(id) ?? u, u, this.of);
       if (again) return;
       this.forget(id);
     } else if (u.sessionUpdate === "tool_call" && this.isOld(id)) this.forget(id); // it never ended, and was allowed for something else
@@ -321,10 +321,9 @@ class AcpChat extends AcpSession {
     if (before || !this.ended.has(id)) return;
     this.endedIn.set(id, this.turn);
     if (!this.asked.has(id)) return; // `unasked` had it
-    const ran = toolCalls(t, this.of);
     const allowed = this.allowed.get(id);
     // Done before it was answered, although it was refused, or something else than was allowed.
-    if (this.judging.has(id) || this.refused.has(id) || (allowed && wentBeyond(allowed, ran))) this.unasked(t);
+    if (this.judging.has(id) || this.refused.has(id) || (allowed && wentBeyond(allowed, t, this.of))) this.unasked(t);
   }
 
   protected row(t: AcpToolCall) {

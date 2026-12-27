@@ -44,7 +44,9 @@ const QUERY_NOTES = words("numresults maxresults limit count alloweddomains bloc
 const URL_NOTES = words("url prompt description format type action query timeout maxlength maxchars");
 const MOVE_FROM = words("from source src sourcepath oldpath frompath path filepath");
 const MOVE_TO = words("to destination dest destinationpath newpath topath");
-const NEW_TEXT = words("content newstring newstr newtext patch contents");
+const NEW_TEXT = words("content newstring newstr newtext contents");
+/** Names its files in its own text: judged by nobody. */
+const PATCH = words("patch diff patchtext");
 
 /** The values of the parameters named in `names`, without the empty ones. */
 const pick = (input: Args, names: Set<string>): unknown[] => Object.entries(input).filter(([k, v]) => names.has(plain(k)) && !isEmpty(v)).map(([, v]) => v);
@@ -113,7 +115,7 @@ const isPlain = (t: AcpToolCall) => !t.kind || t.kind === "other";
 function kindOf(t: AcpToolCall): ToolKind {
   if (has(inputOf(t), COMMAND) || t.kind === "execute") return "shell";
   // A new text in a call that says it only looks.
-  if (diffsOf(t).length || EDITS.has(str(t.kind)) || has(inputOf(t), NEW_TEXT)) return "edit";
+  if (diffsOf(t).length || EDITS.has(str(t.kind)) || has(inputOf(t), NEW_TEXT) || has(inputOf(t), PATCH)) return "edit";
   if (t.kind === "read" || t.kind === "search" || (isPlain(t) && urlOf(inputOf(t)))) return isWeb(inputOf(t)) ? "fetch" : (t.kind as ToolKind);
   return t.kind === "fetch" ? t.kind : "other";
 }
@@ -151,9 +153,9 @@ function edits(t: AcpToolCall, cwd: string): Shape[] {
   if (t.kind === "delete" || t.kind === "move") return unreadable(t);
   // Not in the diff: it changes the first place only, and the AI all of them.
   const all = Object.entries(input).find(([k]) => plain(k) === "replaceall")?.[1];
-  const whole = Object.entries(input).find(([k]) => plain(k) === "content")?.[1];
+  const whole = Object.entries(input).find(([k, v]) => /^contents?$/.test(plain(k)) && !isEmpty(v))?.[1];
   const part = Object.entries(input).find(([k]) => /^new(?:string|str|text)$/.test(plain(k)))?.[1];
-  if (typeof part === "string" && diffs.length === 1 && !diffs[0]!.newText!.replace(/\r\n/g, "\n").includes(part.replace(/\r\n/g, "\n"))) return unreadable(t);
+  if (typeof part === "string" && (diffs.length > 1 || !diffs[0]!.newText!.replace(/\r\n/g, "\n").includes(part.replace(/\r\n/g, "\n")))) return unreadable(t);
   if (diffs.some((d) => typeof whole === "string" && !sameText(whole, d.newText!))) return unreadable(t);
   return each(
     diffs.map((d): Shape => {
@@ -249,6 +251,7 @@ function shapes(t: AcpToolCall, cwd: string): Shape[] {
       return move(t, cwd);
     default:
       // A label the AI left out does not make a new text for a file something else.
+      if (has(input, PATCH)) return unreadable(t);
       if (has(input, PATH) && has(input, NEW_TEXT)) return byPath(t, cwd, [NEW_TEXT, EDIT_NOTES], (p) => ({ kind: "edit", name: "edit", args: { path: p } }));
       if (isPlain(t) && urlOf(input)) return fetch(t);
       // Nothing but a title: it may be a command.
@@ -281,11 +284,57 @@ export const isReadable = (calls: ToolCall[]) => calls.every((c) => c.name !== U
 /** Does the call change something, or could it? An unreadable read could not. */
 export const canChange = (c: ToolCall) => ["write", "edit", "shell"].includes(c.kind) || (c.kind === "fetch" && c.name !== "web_search");
 
-/** What a call was allowed for, to tell whether that is what ran; `undefined` when it does not say. */
-export function sameAs(calls: ToolCall[]): string | undefined {
-  if (!isReadable(calls) || !calls.some(canChange)) return undefined;
-  return calls.map((c) => (c.kind === "shell" ? `$ ${unwrapShell(str(c.args.command)).replace(/\s+/g, " ").trim()}` : `${c.kind === "fetch" ? "url" : "file"} ${c.kind === "fetch" ? str(c.args.url) : [c.args.path, c.args.moveTo].map((p) => (str(p) ? placeOf(str(p), c.cwd) : "")).join(" ")}`)).sort().join("\n");
+/** What was allowed: the call as it stood then, and how it was read. */
+export interface Allowed {
+  t: AcpToolCall;
+  calls: ToolCall[];
 }
+
+/** An edit and a write are the same work: an AI may send the old text later. */
+const work = (c: ToolCall) => (c.kind === "write" ? "edit" : c.kind);
+
+/** One line that says what a call does; equal lines are the same work on the same thing. */
+function lineOf(c: ToolCall): string {
+  const place = (p: unknown) => (str(p) ? placeOf(str(p), c.cwd) : "");
+  switch (work(c)) {
+    case "shell":
+      return `shell ${placeOf(c.cwd, c.cwd)} ${unwrapShell(str(c.args.command)).replace(/\s+/g, " ").trim()}`;
+    case "edit":
+      return `${c.args.delete === true ? "delete" : c.args.moveTo === undefined ? "edit" : "move"} ${place(c.args.path)} ${place(c.args.moveTo)}`;
+    case "read":
+      return `read ${place(c.args.path)}`;
+    case "fetch":
+      return `${c.name} ${str(c.args.url) || str(c.args.query)}`;
+    default:
+      return c.name; // a tool of a server, or one nobody knows
+  }
+}
+
+const inputText = (t: AcpToolCall) => JSON.stringify(inputOf(t));
+
+/**
+ * Is the finished call `t` something else than what was allowed? The end of a call often says less than its start (its diff is replaced
+ * by the output, only some files are named), so a call that can no longer be read is the same one while its input and its files are.
+ */
+export function wentBeyond(allowed: Allowed, t: AcpToolCall, of: CallOf): boolean {
+  const lines = new Set(allowed.calls.map(lineOf));
+  const unread = allowed.calls.some((c) => c.name === UNREADABLE);
+  const sameInput = inputText(allowed.t) === inputText(t);
+  return toolCalls(t, of).some((c) => {
+    if (!allowed.calls.some((a) => work(a) === work(c))) return true;
+    // The user allowed what could not be read; the same kind of work is what was asked.
+    if (unread) return false;
+    if (c.name === UNREADABLE) {
+      const files = new Set(allowed.calls.flatMap((a) => [a.args.path, a.args.moveTo]).filter(Boolean).map((p) => placeOf(str(p), of.cwd)));
+      return !sameInput || (work(c) === "edit" && !(namedPaths(t, of.cwd) ?? [""]).every((p) => files.has(placeOf(p, of.cwd))));
+    }
+    // What a search found is in its locations.
+    return c.kind === "search" ? !sameInput : !lines.has(lineOf(c));
+  });
+}
+
+/** Do two messages tell of the same call? */
+export const isSame = (a: AcpToolCall, b: AcpToolCall, of: CallOf) => !wentBeyond({ t: a, calls: toolCalls(a, of) }, b, of);
 
 /**
  * Name and arguments of the chat row. Never the AI's own name for a tool alone: the core acts on some names (`update_steps` is shown as the
@@ -301,18 +350,6 @@ export function row(t: AcpToolCall, of: CallOf): { name: string; args: Args } {
   if (first.kind === "other") return { name: `tool ${clean(str(t.name) || label, /[^\w.-]/g)}`, args: { ...first.args, ...(label ? { description: label } : {}) } };
   if (first.kind === "write" || first.kind === "edit") return { name: calls.some((c) => c.name === "edit") ? "edit" : "write", args: calls.length > 1 ? { paths: calls.map((c) => c.args.path) } : first.args };
   return { name: first.name, args: first.args };
-}
-
-const work = (c: ToolCall) => (c.kind === "write" ? "edit" : c.kind);
-
-/** Did what ran go beyond what was allowed? */
-export function wentBeyond(allowed: ToolCall[], ran: ToolCall[]): boolean {
-  const [yes, did] = [sameAs(allowed), sameAs(ran)];
-  if (did === undefined) return false; // it changed nothing, or does not say what it did
-  // A finished edit may name only some of its files.
-  if (yes !== undefined) return did.split("\n").some((l) => !yes.split("\n").includes(l));
-  // The user allowed what could not be read, and now it can: only another kind of work is something else.
-  return !(allowed.some((c) => c.name === UNREADABLE) && ran.every((r) => allowed.some((a) => work(a) === work(r))));
 }
 
 /** A search with words and no folder: it may have been one of the web. */
