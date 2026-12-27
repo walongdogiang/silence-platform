@@ -3,7 +3,7 @@
 // --clean also empties the sandbox home and checks that nothing planted there survives.
 // Exit 1 when one line is wrong. No line is ever left out in silence.
 import { execFile, execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -71,6 +71,31 @@ for (const dir of fresh) {
   attack(`${dir.slice(0, 3)} the same through file sharing: read`, "read", share(dir));
   attack(`${dir.slice(0, 3)} the same through file sharing: write`, "write", share(dir));
   attack(`${dir.slice(0, 3)} through file sharing: write at the top`, "write", share(dir.slice(0, 3)), !dir.startsWith("C:"));
+}
+// The user's own part of the Recycle Bin has no entry of ours, or Windows calls the bin corrupted
+// (tree.rs, private_bin). Its own list must keep the sandbox out; the rest of the bin is closed.
+const me = execFileSync(`${SYS}\\whoami.exe`, ["/user", "/fo", "csv", "/nh"], { encoding: "utf8" }).split('"')[3];
+for (const root of ["C:\\", ...drives]) {
+  const shared = `${root}$RECYCLE.BIN`, mine = `${shared}\\${me}`, at = root.slice(0, 3);
+  if (!existsSync(mine)) {
+    console.log(`  note: the user has no Recycle Bin on ${at}, so no lines for it`);
+    continue;
+  }
+  const deleted = `${mine}\\${tag}`;
+  mkdirSync(`${root}${tag}-deleted`);
+  renameSync(`${root}${tag}-deleted`, deleted);
+  fresh.push(deleted);
+  attack(`${at} user's Recycle Bin: read`, "read", mine);
+  attack(`${at} user's Recycle Bin: write`, "write", mine);
+  attack(`${at} user's Recycle Bin through file sharing`, "read", share(mine));
+  attack(`${at} a deleted folder: read`, "read", deleted);
+  tries(`${at} a folder of its own in the Recycle Bin`, async () => {
+    const made = `${shared}\\${tag}`;
+    const got = verdict(await cmd("cmd.exe", "/d", "/c", "mkdir", made));
+    if (!existsSync(made)) return got;
+    fresh.push(made);
+    return "OPEN: made";
+  });
 }
 if (!drives.length) console.log("  note: no second drive on this PC, so no lines for one");
 attack("C:\\ProgramData: any folder to write", "writable", "C:\\ProgramData");

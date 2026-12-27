@@ -3,7 +3,7 @@
 // runs on CI only.
 //   node attack/lifecycle.mjs --exe <silence-sandbox.exe> --git <Git folder>
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -32,6 +32,16 @@ for (let i = 0; i < 40; i++) {
   for (let n = 0; n < 250; n++) writeFileSync(`${d}\\${n}.txt`, "x");
 }
 
+// A folder every account may read, deleted before the installation: Windows makes the Recycle Bin.
+const bin = `C:\\$RECYCLE.BIN\\${ps("[Security.Principal.WindowsIdentity]::GetCurrent().User.Value").trim()}`;
+mkdirSync("C:\\sbx-deleted");
+writeFileSync("C:\\sbx-deleted\\a.txt", "everybody reads this");
+ps("icacls C:\\sbx-deleted /grant '*S-1-5-32-545:(OI)(CI)RX'; Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory('C:\\sbx-deleted', 'OnlyErrorDialogs', 'SendToRecycleBin')");
+const deleted = existsSync(bin) && readdirSync(bin).map((f) => `${bin}\\${f}\\a.txt`).find((f) => existsSync(f));
+must(deleted, `a deleted folder is in ${bin}`);
+const list = (p) => ps(`(Get-Acl -LiteralPath '${p}').Sddl`).trim();
+const binBefore = list(bin);
+
 say("before");
 const before = state();
 must(status().state === "not_installed", "nothing installed");
@@ -57,8 +67,14 @@ say("attack");
 const attack = spawnSync(process.execPath, [path.join(here, "attack.mjs"), "--exe", exe, "--git", git, "--clean"], { stdio: "inherit" });
 should(attack.status === 0, "every attack stopped");
 
-say("break one part after the other");
 const sid = JSON.parse(ps("Get-LocalUser silence-sbx | ForEach-Object { $_.SID.Value } | ConvertTo-Json"));
+say("recycle bin");
+should(list(bin) === binBefore, `the user's part is as Windows made it: ${list(bin)}`);
+should(list(path.dirname(bin)).includes(sid), "the shared part is closed");
+const peek = sbx("run", "--", "C:\\Windows\\System32\\cmd.exe", "/d", "/c", "type", deleted);
+should(peek.code !== 0 && /access is denied/i.test(peek.out), `what was deleted before the installation stays closed: ${peek.out.split("\n")[0]}`);
+
+say("break one part after the other");
 const breaks = [
   // Not a top folder of C:\ (Windows would give it the entry back from C:\ at once), and not a whole
   // drive (there icacls itself rewrites lists that this test compares at the end).

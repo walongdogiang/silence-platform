@@ -7,7 +7,7 @@
 //!
 //! The entry looks inherited where the rest of the list is inherited, so Windows treats it like the
 //! real thing. An object with entries of its own gets it in front of them: there an inherited
-//! deny would lose.
+//! deny would lose. One kind of folder stays as it is: see `private_bin`.
 
 use super::sid::OwnedSid;
 use anyhow::{bail, Context, Result};
@@ -22,9 +22,10 @@ use std::sync::{Condvar, Mutex};
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::{BOOL, HANDLE};
 use windows::Win32::Security::{
-    GetKernelObjectSecurity, GetLengthSid, GetSecurityDescriptorControl, GetSecurityDescriptorDacl, InitializeSecurityDescriptor, SetKernelObjectSecurity,
-    SetSecurityDescriptorControl, SetSecurityDescriptorDacl, ACL, DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, SECURITY_DESCRIPTOR,
-    SECURITY_DESCRIPTOR_CONTROL, SE_DACL_AUTO_INHERITED, SE_DACL_AUTO_INHERIT_REQ, SE_DACL_PROTECTED,
+    GetKernelObjectSecurity, GetLengthSid, GetSecurityDescriptorControl, GetSecurityDescriptorDacl, GetSecurityDescriptorOwner,
+    InitializeSecurityDescriptor, SetKernelObjectSecurity, SetSecurityDescriptorControl, SetSecurityDescriptorDacl, ACL, DACL_SECURITY_INFORMATION,
+    OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, SECURITY_DESCRIPTOR, SECURITY_DESCRIPTOR_CONTROL, SE_DACL_AUTO_INHERITED,
+    SE_DACL_AUTO_INHERIT_REQ, SE_DACL_PROTECTED,
 };
 use windows::Win32::Storage::FileSystem::{
     CreateFileW, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
@@ -134,6 +135,23 @@ fn has_own_allow(acl: &[u8]) -> bool {
     entries(acl).iter().any(|e| e[0] != 1 && e[1] & INHERITED == 0)
 }
 
+/// A user's own part of the Recycle Bin (`$RECYCLE.BIN\<SID>`) that lets in only that user, SYSTEM
+/// and administrators. With any other entry on it Windows calls the bin of the whole drive
+/// corrupted and offers to empty it. The sandbox user stays out without our entry. What is inside
+/// does get it: a deleted file keeps its own list, which may let everybody in.
+fn private_bin(path: &Path, now: &Access, acl: &[u8], sid: &[u8]) -> bool {
+    let in_bin = path.parent().and_then(Path::file_name).is_some_and(|n| n.eq_ignore_ascii_case("$RECYCLE.BIN"));
+    if !in_bin || now.control & SE_DACL_PROTECTED.0 == 0 {
+        return false;
+    }
+    let Some(Ok(user)) = path.file_name().and_then(|n| n.to_str()).map(sid_bytes) else { return false };
+    let (Ok(system), Ok(admins)) = (sid_bytes(super::sid::SYSTEM), sid_bytes(super::sid::ADMINISTRATORS)) else { return false };
+    let trusted = |who: &[u8]| who != sid && [&user, &system, &admins].iter().any(|t| t.as_slice() == who);
+    let list = entries(acl);
+    // The owner can change the list, whatever it says.
+    trusted(&now.owner) && !list.is_empty() && list.iter().all(|e| e[0] == 0 && e.len() > 8 && trusted(&e[8..]))
+}
+
 // ---- one object ----
 
 struct Object(super::proc::Handle);
@@ -142,6 +160,8 @@ struct Object(super::proc::Handle);
 struct Access {
     acl: Option<Vec<u8>>,
     control: u16,
+    /// SID bytes; empty when there is none.
+    owner: Vec<u8>,
 }
 
 fn verbatim(path: &Path) -> Vec<u16> {
@@ -176,11 +196,12 @@ impl Object {
         unsafe {
             let mut buf = vec![0u64; 128];
             let mut need = 0u32;
+            let what = (OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION).0;
             let bytes = (buf.len() * 8) as u32;
-            let mut rc = GetKernelObjectSecurity(self.0 .0, DACL_SECURITY_INFORMATION.0, PSECURITY_DESCRIPTOR(buf.as_mut_ptr() as *mut c_void), bytes, &mut need);
+            let mut rc = GetKernelObjectSecurity(self.0 .0, what, PSECURITY_DESCRIPTOR(buf.as_mut_ptr() as *mut c_void), bytes, &mut need);
             if rc.is_err() && need > bytes {
                 buf = vec![0u64; (need as usize).div_ceil(8)];
-                rc = GetKernelObjectSecurity(self.0 .0, DACL_SECURITY_INFORMATION.0, PSECURITY_DESCRIPTOR(buf.as_mut_ptr() as *mut c_void), need, &mut need);
+                rc = GetKernelObjectSecurity(self.0 .0, what, PSECURITY_DESCRIPTOR(buf.as_mut_ptr() as *mut c_void), need, &mut need);
             }
             rc?;
             let sd = PSECURITY_DESCRIPTOR(buf.as_mut_ptr() as *mut c_void);
@@ -190,7 +211,10 @@ impl Object {
             let mut acl: *mut ACL = std::ptr::null_mut();
             GetSecurityDescriptorDacl(sd, &mut present, &mut acl, &mut defaulted)?;
             let acl = (present.as_bool() && !acl.is_null()).then(|| std::slice::from_raw_parts(acl as *const u8, (*acl).AclSize as usize).to_vec());
-            Ok(Access { acl, control })
+            let mut who = PSID::default();
+            GetSecurityDescriptorOwner(sd, &mut who, &mut defaulted)?;
+            let owner = if who.is_invalid() { vec![] } else { std::slice::from_raw_parts(who.0 as *const u8, GetLengthSid(who) as usize).to_vec() };
+            Ok(Access { acl, control, owner })
         }
     }
 
@@ -447,8 +471,13 @@ fn object(path: &Path, dir: bool, top: bool, sid: &[u8], work: &Work) -> windows
             if let Some(m) = memory {
                 m.remember(path, Some(&without(&old, sid)), now.control);
             }
-            let own = top || now.acl.is_none() || now.control & SE_DACL_PROTECTED.0 != 0 || has_own_allow(&old);
-            let new = with(&old, sid, &[if dir { tree(*mask) } else { here(*mask) }], own);
+            let bare = without(&old, sid);
+            let new = if dir && private_bin(path, &now, &bare, sid) {
+                bare // also takes off what an earlier version put there
+            } else {
+                let own = top || now.acl.is_none() || now.control & SE_DACL_PROTECTED.0 != 0 || has_own_allow(&old);
+                with(&old, sid, &[if dir { tree(*mask) } else { here(*mask) }], own)
+            };
             if new == old {
                 return Ok(Did::Nothing);
             }
@@ -614,6 +643,50 @@ mod tests {
         assert!(denied(&skip, WHO).unwrap().is_empty());
         assert_eq!(denied(&link, WHO).unwrap().len(), 1);
         std::fs::remove_dir(&link).unwrap();
+    }
+
+    #[test]
+    fn a_users_own_part_of_the_recycle_bin_keeps_its_list() {
+        use crate::win::sid::{ADMINISTRATORS, SYSTEM, USERS};
+        let t = tempfile::tempdir().unwrap();
+        let bin = t.path().join("$Recycle.Bin");
+        let me = crate::owner_only::current_user_sid().unwrap();
+        // As Windows makes it: the user, SYSTEM, administrators; nothing inherited.
+        let part = |name: &str, more: &[&str]| {
+            let d = bin.join(name);
+            std::fs::create_dir_all(&d).unwrap();
+            let who = [me.as_str(), SYSTEM, ADMINISTRATORS].into_iter().chain(more.iter().copied());
+            acl::replace_protected(&d, &who.map(|sid| Ace { sid, mode: Mode::Grant, mask: FULL, inherit: Inherit::Tree }).collect::<Vec<_>>()).unwrap();
+            d
+        };
+        let mine = part(&me, &[]);
+        std::fs::write(mine.join("$I1.txt"), "x").unwrap();
+        // Deleted before the installation, with a list that lets every account in.
+        let deleted = part(&format!("{me}\\$R1"), &[USERS]);
+        let not_kept = [
+            part("S-1-5-21-1-2-3-77", &[]), // lets in somebody (me) it is not named after
+            part("S-1-5-21-1-2-3-78", &[USERS]),
+            part(WHO, &[]), // the sandbox user's own
+            part("other", &[]),
+        ];
+        let open = t.path().join(&me); // the right name and list, but not in a bin
+        std::fs::create_dir_all(&open).unwrap();
+        acl::replace_protected(&open, &[Ace { sid: &me, mode: Mode::Grant, mask: FULL, inherit: Inherit::Tree }]).unwrap();
+        let before = all(t.path());
+
+        for round in ["first", "after an earlier version"] {
+            let r = close(t.path(), &[], &Counters::default());
+            assert!(r.failed.is_empty(), "{round}: {r:?}");
+            assert!(denied(&mine, WHO).unwrap().is_empty(), "{round}: Windows would call the bin corrupted");
+            assert_eq!(sddl(&mine).unwrap(), before.iter().find(|b| b.0 == mine).unwrap().1, "{round}");
+            for p in [&bin, &mine.join("$I1.txt"), &deleted, &open].into_iter().chain(&not_kept) {
+                assert_eq!(denied(p, WHO).unwrap().first().map(|e| e.mask), Some(CLOSED), "{round}: {}", p.display());
+            }
+            assert_eq!(close(t.path(), &[], &Counters::default()).changed, 0, "{round}: a second run has nothing to do");
+            put(&mine, WHO, &[tree(CLOSED)]).unwrap();
+        }
+        walk(t.path(), &[], WHO, &Work::Open { memory: None }, &Counters::default(), 3).unwrap();
+        assert_eq!(all(t.path()), before);
     }
 
     #[test]
