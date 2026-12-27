@@ -80,9 +80,12 @@ export class Accounts {
 
   constructor(private readonly o: AccountsOptions) {}
 
-  /** Remove temp login folders and temp login files a dead core left behind (they hold tokens). */
+  /**
+   * Remove temp login folders and temp login files a dead core left behind (they hold tokens). One sweep at a time: when this one ends,
+   * no older one is still under way that would take a folder made from then on for a leftover.
+   */
   sweep(): Promise<void> {
-    return (this.swept = this.sweepNow());
+    return (this.swept = this.swept.catch(() => undefined).then(() => this.sweepNow()));
   }
 
   /** The startup sweep: a sign-in waits for it, or its new folder could pass for a leftover. */
