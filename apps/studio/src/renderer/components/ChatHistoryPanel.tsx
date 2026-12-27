@@ -400,13 +400,15 @@ function useCard(panelRef: RefObject<HTMLElement>) {
     const off = () => setCard(null);
     window.addEventListener("keydown", onKey, true);
     window.addEventListener("pointerdown", off, true);
-    window.addEventListener("scroll", off, true);
+    // Only of the list: the open chat scrolls by itself while an answer comes in.
+    const onScroll = (e: Event) => panelRef.current?.contains(e.target as Node) && setCard(null);
+    window.addEventListener("scroll", onScroll, true);
     window.addEventListener("blur", off);
     window.addEventListener("resize", off);
     return () => {
       window.removeEventListener("keydown", onKey, true);
       window.removeEventListener("pointerdown", off, true);
-      window.removeEventListener("scroll", off, true);
+      window.removeEventListener("scroll", onScroll, true);
       window.removeEventListener("blur", off);
       window.removeEventListener("resize", off);
     };
@@ -532,7 +534,7 @@ export function ChatHistoryPanel(props: {
   useEffect(() => {
     if (!props.reveal || props.reveal.n === revealed.current) return;
     revealed.current = props.reveal.n;
-    const over = foldsOver({ ...input, archived: false }, props.reveal.id);
+    const over = foldsOver({ ...input, by: list.by, archived: false }, props.reveal.id);
     setShow("active");
     if (over.some((k) => list.folded.includes(k))) saveList({ ...list, folded: list.folded.filter((k) => !over.includes(k)) });
     setScrollTo(props.reveal.id);
@@ -686,10 +688,11 @@ export function ChatHistoryPanel(props: {
         menuOpen={menu?.id === id}
         onRenamed={
           editingId === id
-            ? (title) => {
+            ? (title, byKey) => {
                 setEditingId("");
                 if (title) props.onRename(id, title);
-                nextFocus.current = { next: id };
+                // A click elsewhere ended it: the focus is on its way there.
+                if (byKey) nextFocus.current = { next: id };
               }
             : undefined
         }

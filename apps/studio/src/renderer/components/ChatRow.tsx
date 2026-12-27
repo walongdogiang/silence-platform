@@ -17,8 +17,8 @@ export function ChatRow(props: {
   row: ChatRowData;
   active: boolean;
   menuOpen: boolean;
-  /** Being renamed: called with the new name, or null when nothing changes. */
-  onRenamed?: (title: string | null) => void;
+  /** Being renamed: called with the new name, or null when nothing changes. `byKey`: ended by Enter or Esc, so the focus is nowhere. */
+  onRenamed?: (title: string | null, byKey: boolean) => void;
   copied: boolean;
   /** Its card is on screen. */
   described: boolean;
@@ -115,19 +115,19 @@ export function ChatRow(props: {
   );
 }
 
-function RenameBox(props: { title: string; onDone: (title: string | null) => void }) {
+function RenameBox(props: { title: string; onDone: (title: string | null, byKey: boolean) => void }) {
   const t = useT();
   const [draft, setDraft] = useState(props.title);
   /** Once: the box goes away with the focus in it, which can come back as a blur. */
   const over = useRef(false);
-  const end = (title: string | null) => {
+  const end = (title: string | null, byKey: boolean) => {
     if (over.current) return;
     over.current = true;
-    props.onDone(title);
+    props.onDone(title, byKey);
   };
-  const commit = () => {
+  const commit = (byKey: boolean) => {
     const next = draft.trim();
-    end(next && next !== props.title ? next : null);
+    end(next && next !== props.title ? next : null, byKey);
   };
   return (
     <div className="history-rename">
@@ -138,12 +138,12 @@ function RenameBox(props: { title: string; onDone: (title: string | null) => voi
         maxLength={TITLE_MAX}
         onChange={(e) => setDraft(e.target.value)}
         onFocus={(e) => e.currentTarget.select()}
-        onBlur={commit}
+        onBlur={() => commit(false)}
         onKeyDown={(e) => {
-          if (e.key === "Enter") commit();
+          if (e.key === "Enter") commit(true);
           else if (e.key === "Escape") {
             e.preventDefault();
-            end(null);
+            end(null, true);
           }
         }}
       />

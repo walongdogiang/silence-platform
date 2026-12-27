@@ -2540,6 +2540,7 @@ export function App() {
     const r = (await window.silence.rpc("session.delete", { session_ids: [...ids] })) as { deleted: string[] };
     for (const id of r.deleted) forgetSession(id);
     setThreads([]);
+    setUndoArc(null);
     setOpenTabIds([]);
     setActiveThreadId("");
     setLines([]);
@@ -2577,6 +2578,7 @@ export function App() {
   function deleteThread(id: string) {
     const index = threads.findIndex((t) => t.id === id);
     void commitDelete(undoDel);
+    setUndoArc((u) => (u?.id === id ? null : u));
     if (index >= 0) {
       const old = threads[index];
       // It runs: the AI stops now, not when the notice goes away. Undo gives the chat back, not the turn (T-351.5).

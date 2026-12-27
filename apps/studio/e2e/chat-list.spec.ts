@@ -335,6 +335,45 @@ test("archive from the row: Undo puts the chat back open and pinned; Esc after i
   await expect(row(win, "Install it")).toHaveCount(1);
 });
 
+test("a name typed in the list: a click elsewhere ends it and keeps the focus there; the card outlives the scrolling of the chat", async ({ studio }) => {
+  const { win } = studio;
+  await say(win, "alpha");
+  await newChat(win);
+  await say(win, "bravo");
+  await row(win, "Alpha").hover();
+  await row(win, "Alpha").locator(".history-more").click();
+  await win.getByRole("menuitem", { name: "Rename" }).click();
+  await expect(list(win).locator(".history-rename input")).toBeFocused();
+  await win.keyboard.type("Renamed");
+  await box(win).click();
+  await expect(row(win, "Renamed")).toHaveCount(1);
+  await expect(box(win)).toBeFocused();
+  await win.keyboard.type("fix it now");
+  await expect(box(win)).toHaveValue("fix it now");
+  await expect(win.getByText("Fake reply: bravo", { exact: true })).toBeVisible();
+
+  // The open chat scrolls by itself while an answer comes in.
+  await row(win, "Renamed").locator(".history-open").hover();
+  await expect(card(win)).toContainText("Renamed");
+  await win.getByRole("main").evaluate((e) => void e.querySelector(".work-body")!.dispatchEvent(new Event("scroll")));
+  await win.waitForTimeout(200);
+  await expect(card(win)).toBeVisible();
+
+  // Archived, then deleted while its Undo is there: only the delete can be undone.
+  await row(win, "Renamed").getByRole("button", { name: "Archive" }).click();
+  await expect(win.getByRole("status").filter({ hasText: "Archived “Renamed”" })).toBeVisible();
+  await listArchived(win);
+  await row(win, "Renamed").hover();
+  await row(win, "Renamed").locator(".history-more").click();
+  await win.getByRole("menuitem", { name: /^Delete/ }).click();
+  await win.locator(".delete-chat-confirm").click();
+  const deleted = win.getByRole("status").filter({ hasText: "Deleted “Renamed”" });
+  await expect(deleted).toBeVisible();
+  await deleted.getByRole("button", { name: "Close" }).click();
+  await win.waitForTimeout(500);
+  await expect(win.locator(".undo-toast")).toHaveCount(0);
+});
+
 test("by status, and the search looks past the filter in every project", async ({ studio }) => {
   test.setTimeout(120_000);
   const { win } = studio;
