@@ -261,6 +261,8 @@ class CodexSession implements SessionHandle {
   private readonly items = new Map<string, Record<string, unknown>>();
   /** Commands of this thread that did not end yet, by item id; `since` = when it was let run. */
   private readonly commands = new Map<string, { command: string; since: number }>();
+  /** Of them, those Codex did not have any more after a turn, though it never told their end. */
+  private readonly goneCommands = new Set<string>();
   /** Of them, those somebody ends: they come back as failed. */
   private readonly stopping = new Set<string>();
   private readonly background = new BackgroundTasks((e) => this.emit(e));
@@ -352,7 +354,7 @@ class CodexSession implements SessionHandle {
 
   outdated(): boolean {
     // Codex reads the MCP servers only when it opens a thread, and that ends the commands which run in the background: those come first.
-    return this.searchChanged() || (this.commands.size === 0 && this.shared?.changed() === true);
+    return this.searchChanged() || ([...this.commands.keys()].every((id) => this.goneCommands.has(id)) && this.shared?.changed() === true);
   }
 
   private searchChanged(): boolean {
@@ -676,6 +678,7 @@ class CodexSession implements SessionHandle {
   private async findBackground(): Promise<void> {
     const open = [...this.commands.keys()];
     if (!open.length || this.closed) return;
+    const idle = !this.running;
     let alive: Set<unknown>;
     try {
       alive = new Set((await this.terminals()).map((t) => t.itemId));
@@ -683,6 +686,7 @@ class CodexSession implements SessionHandle {
       return;
     }
     if (this.closed) return;
+    if (idle) for (const id of open) if (!alive.has(id)) this.goneCommands.add(id);
     this.background.set(open.flatMap((id) => {
       const c = this.commands.get(id); // may have ended meanwhile
       return c && alive.has(id) ? [{ id, kind: "command" as const, title: c.command, command: c.command, since: c.since }] : [];

@@ -189,6 +189,18 @@ describe("Codex and the shared MCP servers", () => {
     await vi.waitFor(() => expect(t.h.outdated!()).toBe(false));
     t.srv.notify("item/completed", { threadId: "th1", item: { ...item, status: "completed", exitCode: 0 } });
     await vi.waitFor(() => expect(t.h.outdated!()).toBe(true));
+    // One whose end Codex never tells: it counts until Codex has it no more (T-379.3).
+    let alive = [{ itemId: "c2", processId: "p" }];
+    t.srv.handlers.set("thread/backgroundTerminals/list", () => ({ data: alive }));
+    await t.h.send({ text: "go" });
+    t.srv.notify("item/started", { threadId: "th1", item: { ...item, id: "c2" } });
+    const over = () => t.srv.notify("turn/completed", { threadId: "th1", turn: { id: "tu1", status: "interrupted" } });
+    over();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(t.h.outdated!()).toBe(false);
+    alive = [];
+    over();
+    await vi.waitFor(() => expect(t.h.outdated!()).toBe(true));
     const away = await open([server("files", "id-1")], { away: true });
     expect(Object.keys(away.config).filter((k) => k.includes("-5i"))).toEqual([]);
     expect(away.h.outdated!()).toBe(false);
