@@ -2032,10 +2032,19 @@ export function App() {
     }
     const r = await cutEngineHistory(lines, userLine, files);
     if (!r) return;
-    // It cannot be sent again: the folder went away meanwhile, or another chat is on the screen. The answer stays to be read.
-    if (retry && (await folderGone(workspace))) return setFolderTick((n) => n + 1);
-    if (left()) return void (retry || linesFor(sessionId, () => lines.slice(0, userLine)));
-    setLines(lines.slice(0, userLine));
+    const kept = lines.slice(0, userLine);
+    // The turn is gone in the core, so it goes here too: later cuts count the messages. One that cannot be sent again is told
+    // in an error card, which is no message: another chat is on the screen, or the folder went away meanwhile.
+    const gone = retry && (await folderGone(workspace));
+    if (gone || left()) {
+      const message = t(gone ? "app.retryNoFolder" : "app.retryLeft", { text: target.text });
+      // Without Retry: it would send the message above this one.
+      const note: ChatLine = { kind: "error", message, info: { code: "not_sent", retryable: false, detail: message } };
+      linesFor(sessionId, () => (retry ? [...kept, note] : kept));
+      if (gone) setFolderTick((n) => n + 1);
+      return;
+    }
+    setLines(kept);
     setCuts(({ [sessionId]: _cut, ...rest }) => rest);
     setPlanFor(sessionId, null);
     setChatDiff(null);

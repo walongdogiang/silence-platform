@@ -1135,6 +1135,8 @@ const en = {
   "history.stopDeleteFailed": "Something in “{title}” could not be stopped and may still be running. Undo the delete to see it under Background tasks.",
   "history.stopDeleteFailedGone": "“{title}” is deleted, but something in it could not be stopped and may still be running on this computer.",
   "history.deleteArchiveInstead": "Archive instead",
+  "app.retryLeft": "Not sent again, because you opened another chat first. Your message was: “{text}”",
+  "app.retryNoFolder": "Not sent again, because the project folder is not there any more. Your message was: “{text}”",
   "app.notSent": "This message was not sent: the chat was stopped first.",
   "history.stopArchiveTitle": "Stop and archive?",
   "history.stopArchiveBody": "“{title}” is still running. This stops the AI and its background commands, then archives the chat. Files already changed stay as they are.",
