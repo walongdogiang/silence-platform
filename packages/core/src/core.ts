@@ -1,9 +1,11 @@
 import { basename, dirname, join } from "node:path";
 import { archiveSession, deleteSession, getSessionInfo, getSessionMessages, listSessions, renameSession, unarchiveSession } from "@anthropic-ai/claude-agent-sdk";
 import { type CallContext, RpcServer } from "./api/jsonrpc.js";
+import type { Backend } from "./backends/types.js";
 import { ClaudeBackend } from "./backends/claude/index.js";
 import { CodexBackend, defaultSpawn as codexSpawn } from "./backends/codex/index.js";
 import { AgyBackend, defaultSpawn as agySpawn } from "./backends/agy/index.js";
+import { AddedAis, AiError, type AddedAisOptions } from "./ais/added.js";
 import { AuditLog } from "./store/audit.js";
 import { EventLog } from "./store/eventLog.js";
 import { ChatLog } from "./store/chatLog.js";
@@ -65,6 +67,8 @@ export interface CoreOptions {
   remotePort?: number;
   /** Key holder of the saved accounts (T-227); Studio's host sets the key it gets from Studio main. */
   vault?: Vault;
+  /** Tests: the process of an added AI, and short times for its check (T-367.6). */
+  ais?: Pick<AddedAisOptions, "start" | "acp" | "times">;
   /** Tests: login slots, login command, gate timings of the saved accounts (T-227). */
   accounts?: { slots?: Record<string, CredentialSlot>; loginSpawn?: LoginSpawn; gate?: GateTimings; killTree?: (pid: number) => Promise<void> };
   /** Tests: the fake sandbox of away jobs (T-280.3). Without it only the real Studio core uses the installed one. */
@@ -80,6 +84,7 @@ export interface Core {
   sessions: SessionManager;
   accounts: Accounts;
   mcp: McpServers;
+  ais: AddedAis;
   prs: PrWatch;
   remote: RemoteServer;
   jobs: Jobs;
@@ -119,11 +124,23 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     return { ...(home ? { home } : {}), added: home !== undefined || (await store.list("claude").catch(() => [])).length > 0 };
   };
   const rawBackends = opts.sessions?.backends ?? { claude: new ClaudeBackend({ account: claudeAccount }), codex: new CodexBackend({ spawnFn: codexGate.wrapSpawn(codexSpawn) }), agy: new AgyBackend({ dataDir: join(dataDir, "agy"), spawnFn: agyGate.wrapSpawn(agySpawn) }) };
-  const backends = { ...rawBackends, ...(rawBackends.claude ? { claude: gatedBackend(rawBackends.claude, claudeGate) } : {}), ...(rawBackends.codex ? { codex: gatedBackend(rawBackends.codex, codexGate) } : {}), ...(rawBackends.agy ? { agy: gatedBackend(rawBackends.agy, agyGate) } : {}) };
+  const backends: Record<string, Backend> = { ...rawBackends, ...(rawBackends.claude ? { claude: gatedBackend(rawBackends.claude, claudeGate) } : {}), ...(rawBackends.codex ? { codex: gatedBackend(rawBackends.codex, codexGate) } : {}), ...(rawBackends.agy ? { agy: gatedBackend(rawBackends.agy, agyGate) } : {}) };
+  // AIs the user added (T-367.6): those that may be used are put among the backends.
+  const added = new AddedAis({
+    dataDir,
+    audit,
+    backends,
+    busy: (id) => sessions.cliBusy(id) > 0,
+    close: (id) => sessions.closeCli(id),
+    changed: () => void tellAis().catch(() => undefined),
+    replaced: (id) => sessions.outdate(id),
+    ...opts.ais,
+  });
   // Shared MCP servers (T-379): their keys stay in here.
   const mcp = new McpServers({ dataDir, vault, audit: (kind, detail) => void audit.append({ session: "", kind, detail }).catch(() => undefined) });
-  const sessions = new SessionManager({
+  const sessions: SessionManager = new SessionManager({
     backends,
+    added,
     mcp,
     listExternal: opts.sessions?.listExternal ?? ((o) => listSessions(o)),
     sessionInfo: opts.sessions?.sessionInfo ?? ((id, dir) => getSessionInfo(id, dir ? { dir } : {})),
@@ -332,7 +349,9 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     return next;
   }
   async function tellAisNow(asking?: (method: string, params?: unknown) => void) {
-    const list = await sessions.aiList();
+    // Commands and what a check found: for Studio alone.
+    const mine = added.view();
+    const list = { ...(await sessions.aiList()), ...(mine.length ? { added: mine } : {}) };
     const now = JSON.stringify(list);
     if (now !== aisTold) {
       aisTold = now;
@@ -347,11 +366,31 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     }
     return list;
   }
-  server.register("ai.list", (_p, ctx) => {
-    if (ctx.origin === "remote") return tellAis();
+  server.register("ai.list", async (_p, ctx) => {
+    if (ctx.origin === "remote") {
+      const { added: _a, ...list } = await tellAis();
+      return list;
+    }
     aiWatchers.add(ctx.notify);
     return tellAis(ctx.notify);
   });
+  const aiCall = async <T>(ctx: CallContext, fn: () => Promise<T>): Promise<T> => {
+    if (ctx.origin === "remote") throw new RpcFailure(ErrorCodes.NotAllowedRemotely, "local clients only");
+    try {
+      return await fn();
+    } catch (e) {
+      if (e instanceof AiError) throw new RpcFailure(ErrorCodes.InvalidRequest, e.message, { code: e.code });
+      throw e;
+    }
+  };
+  server.register("ai.add", (p, ctx) => aiCall(ctx, () => added.add({ name: params(p).name, command: params(p).command, args: params(p).args })));
+  // Runs the AI, for minutes: only on the user's click.
+  server.register("ai.check", (p, ctx) => aiCall(ctx, async () => {
+    const id = text(params(p).id, "id");
+    return added.check(id, (mode, step) => ctx.notify("ai.checking", { id, ...(mode === undefined ? {} : { mode }), step }));
+  }));
+  server.register("ai.accept", (p, ctx) => aiCall(ctx, async () => added.accept(text(params(p).id, "id"), text(params(p).at, "at"))));
+  server.register("ai.remove", (p, ctx) => aiCall(ctx, async () => (await added.remove(text(params(p).id, "id")), { ok: true })));
   server.register("session.set_mode", (p) => sessions.whenSettled(p, () => sessions.setMode(p)));
   server.register("session.set_permission", (p) => sessions.whenSettled(p, () => sessions.setPermission(p)));
   server.register("session.close", (p) => sessions.close(p));
@@ -913,7 +952,7 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
       })
       .catch((e) => console.error(`[core] remote: ${(e as Error).message}`));
   }
-  return { server, sessions, accounts, mcp, prs, remote, jobs, push };
+  return { server, sessions, accounts, mcp, ais: added, prs, remote, jobs, push };
 }
 
 /** `mcp.save`'s parameters. A refusal names the field, never what is in it. */

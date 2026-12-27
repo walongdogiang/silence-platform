@@ -42,6 +42,16 @@ describe("the list of AIs", () => {
     expect((await start()).aiName("claude")).toBe("Claude");
   });
 
+  it("the core names an AI that cannot be picked, also one never seen here (T-367.6)", async () => {
+    const m = await start();
+    const list = { ais: [CLAUDE], default: "claude" };
+    m.setAis(list);
+    const seen = m.getAis();
+    m.setAis({ ...list, unavailable: [{ id: "acp-nova", name: "Nova" }] });
+    expect([m.aiName("acp-nova"), m.isGone("acp-nova"), m.getAis() === seen]).toEqual(["Nova", true, false]);
+    expect((await start()).aiName("acp-nova")).toBe("Nova");
+  });
+
   it("says why a message cannot go out", async () => {
     const m = await start();
     m.setAis({ ais: [CLAUDE, ai("acp-nova", "Nova")], default: "claude" });
