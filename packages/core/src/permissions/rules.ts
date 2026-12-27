@@ -48,9 +48,13 @@ export interface Rule {
 /** `Bash(npm test:*)` → tool + specifier; null when it is not a rule. */
 export function parseRule(text: string, behavior: RuleBehavior, source: RuleSource): Rule | null {
   const t = text.trim();
-  const m = /^([A-Za-z_][\w-]*)(?:\((.*)\))?$/s.exec(t);
+  // The one wildcard in a tool name: `mcp__server__*`, every tool of that server (T-376).
+  const m = /^(mcp__[\w-]+__\*|[A-Za-z_][\w-]*)(?:\((.*)\))?$/s.exec(t);
   if (!m) return null;
-  return { behavior, tool: m[1]!, ...(m[2] !== undefined && m[2] !== "" && m[2] !== "*" ? { specifier: m[2] } : {}), source, text: t };
+  const specifier = m[2] === "" || m[2] === "*" ? undefined : m[2];
+  // An `mcp__` rule does not look at the parentheses: a wildcard with some would cover more than it says.
+  if (specifier !== undefined && m[1]!.endsWith("*")) return null;
+  return { behavior, tool: m[1]!, ...(specifier !== undefined ? { specifier } : {}), source, text: t };
 }
 
 /** Claude tools a rule name covers (Edit covers every file-editing tool, like Claude Code). */
