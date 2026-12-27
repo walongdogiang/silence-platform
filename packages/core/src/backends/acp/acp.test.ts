@@ -272,6 +272,17 @@ describe("the same id again, and answers out of order", () => {
     expect(t.ran.map((c, i) => [c[0]!.callId, t.hows[i]])).toEqual([["read", "changed"], ["title", "late"]]);
   });
 
+  it("the same news again without its input is nothing new", async () => {
+    const t = await open();
+    await t.chat.send({ text: "hi" });
+    const content = [{ type: "diff", path: "a.txt", oldText: "1", newText: "2" }];
+    await t.ai.ask({ toolCallId: "e", kind: "edit", rawInput: { path: "a.txt" }, content });
+    t.ai.update(over("e"));
+    t.ai.update({ sessionUpdate: "tool_call", toolCallId: "e", kind: "edit", status: "completed", content });
+    await tick();
+    expect([t.ran, t.of("tool.end").length]).toEqual([[], 1]);
+  });
+
   it("a request without an id is refused; so is all else once the AI is off", async () => {
     const t = await open();
     await t.chat.send({ text: "hi" });

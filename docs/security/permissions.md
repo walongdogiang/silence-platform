@@ -103,8 +103,9 @@ Cả ba adapter khai `Capabilities.decide = "callback"`: CLI hỏi lõi **trư�
   | --- | --- |
   | Không hỏi mà ghi, sửa, xoá, chuyển file; tải trang; lệnh chắc chắn có tác dụng | Dừng lượt; AI bị tắt tới khi lõi khởi động lại: chat khác đang chạy thì mọi yêu cầu bị từ chối, tin kế báo vì sao |
   | Đã bị từ chối mà vẫn làm (ghi, sửa, lệnh, tải trang) | Như trên, kể cả khi có luật cho phép |
+  | Đã bị từ chối mà vẫn làm việc khác (đọc, MCP, công cụ lạ) | Dừng lượt |
   | Được duyệt, nhưng lúc xong có tham số hay loại việc khác lúc xin | Dừng lượt |
-  | Không hỏi mà chạy lệnh hay tải trang theo cách lõi không đọc được | Dừng lượt |
+  | Không hỏi mà chạy lệnh hay tải trang theo cách lõi không đọc được, hoặc lệnh giấu việc thật (`INLINE_CODE`, `DYNAMIC_EXEC`: `node -e`, nhiều lớp shell) | Dừng lượt |
   | Việc mà một luật deny của user cấm | Dừng lượt |
   | Đọc, tìm; lệnh chỉ đọc; lệnh user đã cho phép bằng luật | Đi tiếp |
   | Lệnh có thể chỉ đọc (`unasked_unsure`: lệnh lạ, đọc ngoài dự án…) | Đi tiếp. **Lỗ hổng đã biết:** một chương trình lạ có tác dụng cũng lọt; khoá ở đây thì AI lành bị khoá vì `sed -n`, `diff`, `jq` |

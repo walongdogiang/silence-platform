@@ -308,7 +308,7 @@ class AcpChat extends AcpSession {
     if (!id) return;
     // An ended call that is told again: the same news once more, or another call under an old id.
     if (u.sessionUpdate === "tool_call" && this.ended.has(id)) {
-      const again = this.endedIn.get(id) === this.turn && isOver(u) && sinceAllowed(this.calls.get(id) ?? u, u) === "same";
+      const again = this.endedIn.get(id) === this.turn && isOver(u) && sinceAllowed(this.calls.get(id) ?? u, merged(this.calls.get(id), u)) === "same";
       if (again) return;
       this.forget(id);
     } else if (u.sessionUpdate === "tool_call" && this.isOld(id)) this.forget(id); // it never ended, and was allowed for something else

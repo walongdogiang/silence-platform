@@ -63,6 +63,7 @@ Yêu cầu không có `toolCallId` bị từ chối. Lời gọi kết thúc mà
 
 - Chỉ thấy được **sau** khi lệnh đầu tiên đã chạy.
 - AI không gửi `rawInput`: mọi lệnh đều "đọc không ra", luôn hỏi; duyệt rồi thì lệnh thật (gửi lúc xong) chỉ ghi audit, còn chạy không hỏi thì dừng lượt mỗi lần.
+- Codex qua ACP trên Windows đôi khi bọc một lệnh chỉ đọc trong hai lớp shell: lượt bị dừng (đo 2026-12-27: 2 trong 5 lần chạy bài thử), AI không bị khoá.
 - AI tự thoát trên Windows thì lệnh con nó để lại không tìm được.
 - Tìm chỉ có `query` mà không có thư mục có thể là tìm web: kết quả bị đánh dấu dữ liệu ngoài, nhưng luật deny `WebSearch` không giữ được.
 - Tin của phiên phụ (mã phiên khác) không hiện.

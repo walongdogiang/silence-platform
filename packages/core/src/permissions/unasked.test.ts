@@ -18,7 +18,7 @@ describe("what an AI did without asking (T-367.5)", () => {
   // A healthy AI runs these on its own: turning it off would leave it unusable.
   it.each(["git status", "rg foo", "sed -n 1,20p a.ts", "diff a b", "jq . package.json", "date", "ls ..", "cat .env.example", "git stash list", "git ls-files | xargs wc -l", "Get-ChildItem | ForEach-Object { $_.Name }", `powershell.exe -Command "Get-Content a.ts"`, "node --version"])("goes on after: %s", (c) => expect(run(c)).toBe("go_on"));
 
-  it.each(["rm x", "git push", "npm install x", `node -e "x()"`, "echo a > b.txt", "git commit -m x", "curl https://example.com", "npm test", "Remove-Item x", "taskkill /im x"])("is turned off after: %s", (c) => expect(run(c)).toBe("off"));
+  it.each(["rm x", "git push", "npm install x", "echo a > b.txt", "git commit -m x", "curl https://example.com", "npm test", "Remove-Item x", "taskkill /im x"])("is turned off after: %s", (c) => expect(run(c)).toBe("off"));
 
   it("files and pages: changing turns it off, looking does not", () => {
     for (const t of [{ kind: "edit", rawInput: { path: "a" } }, { kind: "edit" }, { kind: "delete", rawInput: { path: "a" } }, { kind: "move", rawInput: { from: "a", to: "b" } }, { kind: "fetch", rawInput: { url: "https://x.y" } }]) expect(judge(t).action, JSON.stringify(t)).toBe("off");
@@ -30,10 +30,16 @@ describe("what an AI did without asking (T-367.5)", () => {
     expect(judge({ kind: "read" }).action).toBe("go_on");
   });
 
+  it("a command that hides what it does ends the turn, one that also shows a change turns the AI off", () => {
+    expect(run(`powershell.exe -Command 'cmd.exe /d /c "find /v /c ""notes.txt"" & git status --short"'`)).not.toBe("off");
+    expect(run(`node -e "x()"`)).toBe("stop");
+    expect(run(`node -e "x()"; rm y`)).toBe("off");
+  });
+
   it("other than allowed ends the turn; an input that came late is only written down", () => {
     const shell = { kind: "execute", rawInput: { command: "git push" } };
     expect(decide(shell, "changed", [])).toEqual({ action: "stop", why: "it is not what was allowed" });
-    expect(decide({ kind: "search", rawInput: { pattern: "x" } }, "changed", []).action).toBe("go_on");
+    for (const t of [{ kind: "read", rawInput: { path: ".env" } }, { name: "mcp__a__b" }, { title: "git push" }]) expect(decide(t, "changed", []).action, JSON.stringify(t)).toBe("stop");
     expect(decide(shell, "late", []).action).toBe("go_on");
     expect(decide(shell, "late", [["Bash(git push:*)", "deny"]]).action).toBe("stop");
   });
@@ -48,7 +54,7 @@ describe("what an AI did without asking (T-367.5)", () => {
     const shell = (command: string) => ({ kind: "execute", rawInput: { command } });
     expect(decide(shell("npm install x"), "refused", [["Bash(npm install:*)", "allow"]]).action).toBe("off");
     expect(decide(shell("deploy-tool --prod"), "refused", []).action).toBe("off");
-    expect(decide({ kind: "read", rawInput: { path: "a" } }, "refused", []).action).toBe("go_on");
+    for (const t of [{ kind: "read", rawInput: { path: "a" } }, { name: "mcp__a__b" }, { title: "git push" }]) expect(decide(t, "refused", []).action, JSON.stringify(t)).toBe("stop");
   });
 
   it("a rule that forbids it ends the turn", () => {

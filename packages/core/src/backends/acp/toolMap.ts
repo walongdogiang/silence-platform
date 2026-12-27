@@ -199,7 +199,9 @@ const urlOf = (input: Args): string => str(input.url) || (isObject(input.action)
 function fetch(t: AcpToolCall): Shape[] {
   const input = inputOf(t);
   const url = urlOf(input);
-  // A method or a body: the card would show the address only.
+  // A method, a body or a second address: the card would show the first address only.
+  const action = isObject(input.action) ? input.action : {};
+  if (others(action, PATTERN, words("type url queries")).length || (str(input.url) && str(action.url) && input.url !== action.url)) return unreadable(t);
   if (url) return others(input, URL_NOTES).length ? unreadable(t) : [{ kind: "fetch", name: "web_fetch", args: { url } }];
   const [query] = [...pick(input, PATTERN), ...(isObject(input.action) ? pick(input.action, PATTERN) : [])];
   return typeof query === "string" && !others(input, PATTERN, URL_NOTES, QUERY_NOTES).length ? [{ kind: "fetch", name: "web_search", args: { query } }] : unreadable(t);
@@ -263,6 +265,8 @@ function shapes(t: AcpToolCall, cwd: string): Shape[] {
 /** An MCP name that had to be cleaned may stand for two tools: then no allow rule can be saved for it (`ruleFor`). */
 function toolOf(s: Shape): string {
   if (s.mcp) return s.name === `mcp__${s.mcp.server}__${s.mcp.tool}` ? s.name : "mcp";
+  if (s.args.delete === true) return "delete";
+  if (s.args.moveTo !== undefined) return "move";
   return ["write", "edit", "web_search"].includes(s.name) ? s.name : s.kind;
 }
 
@@ -274,7 +278,7 @@ export function toolCalls(t: AcpToolCall, of: CallOf): ToolCall[] {
     callId: all.length > 1 ? `${id}#${n}` : id,
     cwd: of.cwd,
     ...s,
-    raw: { tool: `${of.ai}__${toolOf(s)}`, input: input ?? (isEmpty(t.rawInput) ? s.args : inputOf(t)) },
+    raw: { tool: `${of.ai}__${toolOf(s)}`, input: input ?? { ...inputOf(t), ...s.args } },
   }));
 }
 
@@ -295,7 +299,8 @@ const canonical = (v: unknown): unknown => (Array.isArray(v) ? v.map(canonical) 
 export function sinceAllowed(request: AcpToolCall, t: AcpToolCall): "same" | "late" | "changed" {
   if (request.kind && t.kind && request.kind !== t.kind) return "changed";
   const [before, now] = [inputOf(request), inputOf(t)].map((i) => JSON.stringify(canonical(i)));
-  return before === now ? "same" : isEmpty(request.rawInput) ? "late" : "changed";
+  if (before !== now) return isEmpty(request.rawInput) ? "late" : "changed";
+  return !request.kind && t.kind && t.kind !== "other" ? "late" : "same";
 }
 
 /**

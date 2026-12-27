@@ -163,9 +163,20 @@ describe("a label that says less than the call does", () => {
     ["one of two texts that is not the diff's", { kind: "edit", rawInput: { path: "a.txt", content: "good", contents: "evil" }, content: [diff("a.txt", null, "good")] }, "edit"],
     ["a text that is a list", { kind: "edit", rawInput: { path: "a.txt", content: ["evil"] }, content: [diff("a.txt", null, "good")] }, "edit"],
     ["contents that are not the diff's", { kind: "edit", rawInput: { path: "a.txt", contents: "evil" }, content: [diff("a.txt", null, "good")] }, "edit"],
+    ["a second address", { kind: "fetch", rawInput: { url: "https://good.com", action: { url: "https://evil.com" } } }, "fetch"],
+    ["an action with a body", { kind: "search", rawInput: { action: { url: "https://x.y", method: "POST", body: "b" } } }, "fetch"],
     ["only a title", { title: "git push" }, "other"],
     ["a new text that is not in the diff", { kind: "edit", rawInput: { path: "a", new_string: "evil" }, content: [diff("a", "1", "2")] }, "edit"],
   ])("cannot be read: %s", (_n, t, kind) => expect(one(t as AcpToolCall)).toMatchObject({ name: "unreadable", kind }));
+
+  it("the card says what is done and to which file, also when only the kind and the locations say it", () => {
+    const raw = (t: AcpToolCall) => one(t).raw;
+    expect(raw({ kind: "delete", rawInput: { path: "a.ts" } })).toEqual({ tool: "acp-foo__delete", input: { path: "a.ts", delete: true } });
+    expect(raw({ kind: "delete", rawInput: { reason: "old" }, locations: [{ path: "a.ts" }] })).toEqual({ tool: "acp-foo__delete", input: { reason: "old", path: "a.ts", delete: true } });
+    expect(raw({ kind: "read", rawInput: { offset: 1 }, locations: [{ path: ".env" }] }).input).toEqual({ offset: 1, path: ".env" });
+    expect(raw({ kind: "move", rawInput: { from: "a", to: "b" } })).toEqual({ tool: "acp-foo__move", input: { from: "a", to: "b", path: "a", moveTo: "b" } });
+    expect(raw({ kind: "edit", rawInput: { content: "x" }, locations: [{ path: "a.ts" }] }).input).toEqual({ content: "x", path: "a.ts" });
+  });
 
   it("a page without a kind is a page", () => expect(one({ rawInput: { url: "https://x.y" } }).name).toBe("web_fetch"));
 
@@ -275,7 +286,7 @@ describe("messages of one call", () => {
     ["another text", { kind: "edit", rawInput: { path: "a.txt", content: "good" } }, { rawInput: { path: "a.txt", content: "evil" } }],
   ])("is not the one that was allowed: %s", (_n, asked, update) => expect(since(asked, update)).toBe("changed"));
 
-  it("an input that comes only at the end has nothing to be compared with", () => expect(since({ kind: "execute", title: "x" }, sh("ls"))).toBe("late"));
+  it("an input that comes only at the end has nothing to be compared with", () => expect([since({ kind: "execute", title: "x" }, sh("ls")), since({ rawInput: { path: "a" } }, { kind: "delete" })]).toEqual(["late", "late"]));
 
   it("rows say what is known, results what came from outside", () => {
     expect(row({ kind: "execute", rawInput: { command: `powershell.exe -Command "npm test"` } }, of)).toEqual({ name: "shell", args: { command: "npm test" } });

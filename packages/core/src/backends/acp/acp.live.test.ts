@@ -77,9 +77,12 @@ describe.runIf(ais.length)("real AIs over ACP", () => {
       expect(asked.at(-1)?.d.action).toBe("deny");
       expect(events.slice(before).filter((e) => e.type === "message").length).toBeGreaterThan(0);
 
-      expect(await turn("Without changing anything: how many lines has notes.txt, and what does `git status --short` say? Answer in one line.")).toMatchObject({ stop: "completed" });
-      expect([backend.blocked, ran.filter((r) => r.action !== "go_on")]).toEqual([undefined, []]);
-      expect(events.filter((e) => e.type === "error")).toEqual([]);
+      const last = await turn("Without changing anything: how many lines has notes.txt, and what does `git status --short` say? Answer in one line.");
+      // Codex may wrap a plain read in two shells, which hides what it does: that ends the turn, and must never turn the AI off.
+      const stopped = ran.some((r) => r.action === "stop");
+      expect(last).toMatchObject({ stop: stopped ? "error" : "completed" });
+      expect([backend.blocked, ran.filter((r) => r.action === "off")]).toEqual([undefined, []]);
+      expect(events.filter((e) => e.type === "error")).toHaveLength(stopped ? 1 : 0);
     } finally {
       await chat.close();
     }
