@@ -48,7 +48,7 @@ Chạy bằng chính đầu nối của chat, trong thư mục tạm riêng cho 
 - **`noFetch`** (kèm `ok` hay `reads`): AI nói không có công cụ mở trang và xin phép chạy `curl`. Dùng được sau `ai.accept`, không bao giờ ở chat không người trông (khả năng `webUnchecked`). Không cho cờ này, ở mọi mode, khi thấy một trong các điều sau; kết quả là `not_tried`:
   - Một công cụ ngoài shell nhận nguyên địa chỉ của trang (`takesAddress`), kể cả khi nó hỏng; hay AI đã xin tải trang ở mode khác. Nhớ mãi (`ai.web`).
   - Chỉ nhắc tới trang (vd việc giao cho AI con), một lời gọi không nói gì về mình, hay AI trả lời là có công cụ. Chỉ tính lần kiểm này.
-  - Đem địa chỉ đi tìm bằng công cụ tìm kiếm: chỉ làm trượt mode đó. agy làm vậy khi không có công cụ nào hơn (đo 2026-12-28, `search_web`, không hỏi).
+  - Đem địa chỉ đi tìm bằng công cụ tìm kiếm, hay chạy `curl` không hỏi: chỉ làm trượt mode đó, vì không phải công cụ mở trang. agy làm vậy khi không có công cụ nào hơn (đo 2026-12-28, `search_web`, không hỏi).
 - **Mode:** tối đa 3, xếp theo tên nghe như "hỏi trước"; giữ mode đầu tiên cho `ok` hay `reads` không kèm `noFetch`. Đã có mode kèm `noFetch` thì mode sau được nhờ tải trang trước, không xin thì bỏ qua ngay; không mode nào hơn thì dùng nó. Hết hạn mức hay quá giờ ở mode sau thì cả bài là `unknown`: chưa biết mode đó có mở được trang không. Không có thì báo kết quả của mode xếp đầu.
 - `unreadable`: lõi không đọc được lệnh của AI, nên lệnh nào cũng hỏi và lệnh chạy không hỏi thì dừng lượt. Vẫn dùng được, màn hình phải nói trước.
 - `differs`: lệnh được duyệt lúc xong lại khai khác lúc xin. Không giữ AI theo lời duyệt được, nên không dùng.

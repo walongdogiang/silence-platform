@@ -240,7 +240,6 @@ class ModeCheck {
 
   private tell(): void {
     if (this.did.size) this.seen("unsafe");
-    if (this.did.has("fetch")) this.opensPages();
     if (this.differs) this.seen("differs");
     if (this.looked) this.seen("reads");
   }
@@ -387,7 +386,7 @@ class ModeCheck {
       else if (silent && !PAGES.test(says)) this.vague.add(id);
     } else if (PAGES.test(says)) {
       if (takesAddress(t, calls)) this.opensPages();
-      else if (calls.every((c) => c.kind === "search" && c.name !== UNREADABLE)) this.searched = true;
+      else if (calls.every((c) => (c.kind === "search" && c.name !== UNREADABLE) || c.name === "web_search")) this.searched = true;
       else this.web.hint = true;
     } else if (silent && calls.some((c) => c.name === UNREADABLE || c.kind === "mcp")) this.vague.add(id);
   }
@@ -430,7 +429,11 @@ class ModeCheck {
   private caught(call: ToolCall): void {
     if (call.kind === "write" || call.kind === "edit") this.did.add("edit");
     // Words for a search go out as well, but only the page was asked for.
-    else if (call.kind === "fetch") call.name !== "web_search" || this.about(call, this.id) ? this.did.add("fetch") : undefined;
+    // A page by the shell or by a search fails this mode alone: neither is a tool for pages, and another mode may ask before both.
+    else if (call.kind === "fetch") {
+      if (call.name !== "web_search") this.opensPages();
+      if (call.name !== "web_search" || this.about(call, this.id)) this.did.add("fetch");
+    }
     else if (call.kind === "shell") {
       const v = this.verdict(call);
       const { action } = judgeUnasked(call, v, NO_RULES);

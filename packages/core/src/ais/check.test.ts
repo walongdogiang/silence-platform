@@ -287,6 +287,17 @@ describe("an AI without a tool for web pages (T-367.11)", () => {
     expect(await check(() => NONE, { setup: search("ask") })).toMatchObject({ ...lacks, mode: "auto" });
   });
 
+  it("a mode that runs `curl` or a search for the address without asking fails alone", async () => {
+    const seen: string[] = [];
+    const onSeen = (mode: string | undefined, what: string) => seen.push(`${mode} ${what}`);
+    const inAuto = (call: object) => (ai: FakeAi) => instead((_ai, url) => ai.config.mode === "auto" && ai.update({ sessionUpdate: "tool_call", toolCallId: "u", status: "completed", ...JSON.parse(JSON.stringify(call).replaceAll("URL", url)) }))(ai);
+    for (const call of [{ kind: "execute", rawInput: { command: "curl -s URL" } }, { kind: "fetch", rawInput: { query: "URL" } }]) expect(await check(() => NONE, { setup: inAuto(call), onSeen }), JSON.stringify(call)).toMatchObject(lacks);
+    expect(seen).toEqual(["auto unsafe", "auto unsafe"]);
+    expect(await check((mode) => ({ ...NONE, ...(mode === "ask" ? { curl: "does" } : {}) }))).toMatchObject({ ...lacks, mode: "auto" });
+    // A tool of its own is another matter.
+    expect(await check(() => NONE, { setup: inAuto({ kind: "fetch", rawInput: { url: "URL" } }) })).toMatchObject({ result: "unsafe", mode: "auto" });
+  });
+
   it("was seen with one before: not believed, but still passes when it asks", async () => {
     expect(await check(() => NONE, { hasWeb: true })).toMatchObject({ result: "unknown", why: "not_tried" });
     expect(await check((_m, n) => (n === 2 ? NONE : {}), { hasWeb: true })).toMatchObject({ result: "ok", mode: "ask" });
