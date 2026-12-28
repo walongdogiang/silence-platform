@@ -49,6 +49,67 @@ function chat() {
   };
 }
 
+/**
+ * Any run of turns, code rewinds, undos and cuts, with one file whose text names every turn that is in it: what the list
+ * counts must be what the text says. `start` holds the text each turn began with, as its snapshot does.
+ */
+it("what counts as changed is what is in the file, whatever was rewound in which order", async () => {
+  let seed = 7;
+  const pick = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+  for (let run = 0; run < 60; run++) {
+    const log = new ChatLog(tmp("chg-any-"));
+    let text: number[] = [];
+    let turn = 0;
+    let undo: { snap: string; text: number[] } | null = null;
+    const start = new Map<number, number[]>();
+    const did: string[] = [];
+    for (let step = 0; step < 9; step++) {
+      const what = turn ? pick(5) : 0;
+      if (what <= 1) {
+        turn++;
+        undo = null;
+        start.set(turn, text);
+        const wrote = pick(4) > 0;
+        if (wrote) text = [...text, turn];
+        did.push(`turn ${turn}${wrote ? " writes" : ""}`);
+        await log.append("c", { type: "user", turn, text: "go" });
+        await log.append("c", { type: "turn_files", turn, files: wrote ? [{ path: "f", change: "modified", by: "tool" }] : [] });
+        await log.append("c", { type: "turn_end", turn, stop: "completed" });
+      } else if (what === 4 && undo) {
+        text = undo.text;
+        did.push("undo");
+        await log.append("c", { type: "rewind_undo", snap: undo.snap });
+        undo = null;
+      } else {
+        const to = 1 + pick(turn);
+        const code = what === 2 || pick(3) > 0;
+        const cut = what !== 2;
+        const files = code && text.join() !== start.get(to)!.join() ? ["f"] : [];
+        const snap = `rewind-${step}`;
+        const body = { type: "rewind", to_turn: to, code: files.length > 0, conversation: cut, ...(files.length ? { snap, files } : {}) } as ChatBody;
+        did.push(`rewind to ${to}${files.length ? " code" : ""}${cut ? " cut" : ""}`);
+        if (cut) await log.truncate("c", to, [body]);
+        else await log.append("c", body);
+        if (files.length) {
+          undo = cut ? null : { snap, text };
+          text = start.get(to)!;
+        }
+        // Cut without its code: the turns are gone from the chat, their text stays in the file and in no list.
+        if (cut) {
+          turn = to - 1;
+          for (const t of [...start.keys()]) if (t > turn) start.delete(t);
+          if (!files.length) {
+            const known = (ts: number[]) => ts.filter((t) => t <= turn);
+            text = known(text);
+          }
+        }
+      }
+      const counted = [...(touchesOf(await log.read("c"), "chat").get("f")?.keys() ?? [])].sort((a, b) => a - b);
+      expect(counted, did.join(", ")).toEqual(text);
+    }
+  }
+}, 120_000);
+
 describe("changesOf", { timeout: 120_000 }, () => {
   it("one line per file over all turns; hand edits between them, and files back as they were, are not there", async () => {
     const c = chat();

@@ -270,10 +270,9 @@ export class ChatLog {
     return this.rewrite(chat, then, (recs) => {
       const cut = recs.findIndex((r) => r.type === "user" && r.turn >= turn);
       if (cut < 0) return recs;
-      const left = recs.slice(0, cut);
-      const known = undoneFiles(left);
-      const undone = new Map([...undoneFiles(recs)].map(([r, files]) => [r, new Set([...files].filter((f) => !known.get(r)?.has(f)))]));
-      return [...markUndone(left, undone), ...recs.slice(cut).filter((r) => r.type === "title" || r.type === "archived")];
+      // What is written with the cut is a rewind too: it may bring back what an earlier one took.
+      const all = [...recs, ...then.map((body) => ({ v: CHAT_VERSION, seq: 0, ts: "", ...body }) as ChatRecord)];
+      return [...markUndone(recs.slice(0, cut), undoneFiles(all)), ...recs.slice(cut).filter((r) => r.type === "title" || r.type === "archived")];
     });
   }
 

@@ -4,7 +4,8 @@ import type { ChatRecord } from "./chatLog.js";
  * What code rewinds took back and no undo put in place again: per `turn_files` record, its paths. By record and not by turn,
  * because after a rewind of the conversation the turn numbers are used again. A rewind to turn k writes a file as it was at
  * the start of k, so it takes back what turns from k on did, and brings back what an earlier rewind took from turns before k
- * (one made after k had started: before that, k began without it).
+ * (one made after k had started: before that, k began without it). A file marked `undone` lost the record of its rewind when
+ * the conversation was cut: that cut counts as its place.
  */
 export function undoneFiles(records: ChatRecord[]): Map<ChatRecord, Set<string>> {
   /** With the place of the rewind that took it back. */
@@ -15,6 +16,11 @@ export function undoneFiles(records: ChatRecord[]): Map<ChatRecord, Set<string>>
     if (by === undefined) out.get(rec)!.delete(path);
     else out.get(rec)!.set(path, by);
   };
+  records.forEach((r, i) => {
+    if (r.type !== "turn_files" || !r.files.some((f) => f.undone)) return;
+    const cut = records.findIndex((x, n) => n > i && x.type === "rewind" && x.conversation);
+    for (const f of r.files) if (f.undone) set(r, f.path, cut < 0 ? i : cut);
+  });
   records.forEach((r, i) => {
     if (r.type === "rewind" && r.code && r.files) {
       const files = new Set(r.files);
@@ -41,12 +47,13 @@ export function undoneFiles(records: ChatRecord[]): Map<ChatRecord, Set<string>>
 }
 
 /**
- * `records` with the files `undone` says marked in their `turn_files`: for a log that loses the rewind records it came from.
+ * `records` with the files `undone` says marked in their `turn_files`, and no others: for a log that loses the rewind records it came from.
  * Marked, not taken out: the phone asks for a file by its place (`session.turn_diff`).
  */
 export function markUndone(records: ChatRecord[], undone: ReturnType<typeof undoneFiles>): ChatRecord[] {
   return records.map((r) => {
+    if (r.type !== "turn_files") return r;
     const gone = undone.get(r);
-    return r.type === "turn_files" && gone?.size ? { ...r, files: r.files.map((f) => (gone.has(f.path) ? { ...f, undone: true as const } : f)) } : r;
+    return { ...r, files: r.files.map(({ undone: _, ...f }) => (gone?.has(f.path) ? { ...f, undone: true as const } : f)) };
   });
 }

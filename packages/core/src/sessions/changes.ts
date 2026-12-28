@@ -50,7 +50,7 @@ export function touchesOf(records: ChatRecord[], scope: ChangesScope): Touches {
     else if (r.type === "turn_files") {
       for (const turns of out.values()) turns.delete(r.turn); // written again: the last one counts
       for (const f of r.files) {
-        if (f.undone || undone.get(r)?.has(f.path)) continue;
+        if (undone.get(r)?.has(f.path)) continue;
         if (!out.has(f.path)) out.set(f.path, new Map());
         out.get(f.path)!.set(r.turn, f);
       }
