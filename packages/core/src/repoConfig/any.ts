@@ -72,13 +72,15 @@ async function collect(top: string, entries: string[], known: Known): Promise<Fo
     const name = path.basename(p).toLowerCase();
     if (NEVER.has(name)) return;
     const off = inIgnored || known.ignored.has(key(p));
-    const link = (await lstat(p).catch(() => null))?.isSymbolicLink() ?? false;
-    const st = await stat(p).catch(() => null);
+    const own = await lstat(p).catch(() => null);
+    const link = own?.isSymbolicLink() ?? false;
+    const st = link ? await stat(p).catch(() => null) : own;
     const where = link || st?.isDirectory() ? await real(p) : "";
     const inside = where === root || where.startsWith(root.endsWith(path.sep) ? root : root + path.sep);
     if (link && (!off || isConfig(name) || st?.isDirectory())) links.push({ link: p, to: inside ? path.relative(root, where) : where });
     if (!st?.isDirectory()) {
-      if (!off || isConfig(name)) files.push(p);
+      // What lies outside is not the repository's, and is not read: the link itself is noted.
+      if ((!off || isConfig(name)) && !(link && !inside)) files.push(p);
       return;
     }
     // Of an ignored folder only what lies directly in it.
@@ -121,7 +123,7 @@ async function digest(file: string, without?: string): Promise<string | null> {
 }
 
 /** Everything in the repository that an unknown AI might take its configuration from, by path only: what is in there may be a key. */
-export async function anyItems(ws: string): Promise<RepoItem[]> {
+export async function anyItems(ws: string, max = MAX_FILES): Promise<RepoItem[]> {
   const dirs = levels(ws);
   const top = dirs.at(-1)!;
   const entries: string[] = [];
@@ -133,15 +135,17 @@ export async function anyItems(ws: string): Promise<RepoItem[]> {
   const known = await askGit(top, entries.filter((_, i) => own[i]));
   const { files, links } = await collect(top, entries, known);
   const rel = (p: string) => path.relative(ws, p).split(path.sep).join("/");
+  const root = await realpath(top).catch(() => top);
   const items = links.map(({ link, to }): RepoItem => ({ kind: "file", file: rel(link), name: path.basename(link), detail: `link to ${to || "."}` }));
-  const read = files.slice(0, MAX_FILES);
+  const read = files.slice(0, max);
   for (let i = 0; i < read.length; i += 64) {
     items.push(
       ...(await Promise.all(
         read.slice(i, i + 64).map(async (f): Promise<RepoItem[]> => {
           const file = rel(f);
           // "Always allow" of the core goes into this file of the machine; as part of the repository it counts whole.
-          const own = file.endsWith(".claude/settings.local.json") && !known.tracked(f);
+          // Reached over a link it counts whole too: git knows it under another name.
+          const own = file.endsWith(".claude/settings.local.json") && !known.tracked(f) && (await real(f)) === key(path.join(root, path.relative(top, f)));
           const d = await digest(f, own ? "permissions" : undefined);
           if (d === "") return [];
           return [d === null ? { kind: "invalid", file, name: path.basename(f), detail: "file cannot be read" } : { kind: "file", file, name: path.basename(f), detail: "", digest: d }];
@@ -149,14 +153,14 @@ export async function anyItems(ws: string): Promise<RepoItem[]> {
       )).flat(),
     );
   }
-  const left = files.slice(MAX_FILES);
+  const left = files.slice(max);
   if (left.length) {
     const h = createHash("sha256");
     for (let i = 0; i < left.length; i += 64) {
       const facts = await Promise.all(left.slice(i, i + 64).map(async (f) => [rel(f), await stat(f).then((s) => [s.size, s.mtimeMs], () => null)]));
       h.update(JSON.stringify(facts));
     }
-    items.push({ kind: "invalid", file: ".", name: "files", detail: `more than ${MAX_FILES} files: of the others only name, size and time are watched`, digest: h.digest("hex") });
+    items.push({ kind: "invalid", file: ".", name: "files", detail: `more than ${max} files: of the others only name, size and time are watched`, digest: h.digest("hex") });
   }
   return items;
 }

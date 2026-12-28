@@ -14,6 +14,7 @@ import { stdioServer } from "../mcp/fakeServer.testkit.js";
 import type { McpCheckResult, McpServersResult, McpServerView } from "../mcp/types.js";
 import { fakeInfo } from "../testing/fakeInfo.js";
 import type { ClientEvent } from "./manager.js";
+import { allowing } from "../testing/allowRepo.js";
 
 const KEY = "made-up-KEY-0123456789/+x";
 type Card = Extract<ClientEvent, { type: "permission" }>;
@@ -48,7 +49,7 @@ async function setup(o: { settings?: object; takes?: boolean; key?: boolean } = 
   ends.push(async () => (await core.sessions.shutdown(), await core.mcp.shutdown()));
   const [a, b] = memoryPair();
   core.server.attach(a);
-  const client = new RpcClient(b);
+  const client = allowing(new RpcClient(b));
   const cards: Card[] = [];
   const events: ClientEvent[] = [];
   let answer = "allow_once";

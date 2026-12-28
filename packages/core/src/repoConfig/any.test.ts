@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { CliGate, gatedBackend } from "../accounts/gate.js";
 import { ClaudeBackend } from "../backends/claude/index.js";
 import { addClaudeRule } from "../permissions/rules.js";
+import { anyItems } from "./any.js";
 import { scanForUnknown, SETTINGS_FILES } from "./review.js";
 
 const put = (ws: string, files: Record<string, string>) => {
@@ -125,14 +126,36 @@ describe("scanForUnknown (T-367.7)", () => {
     expect((await names(ws)).filter((f) => f.startsWith(".out"))).toEqual([".out"]);
   });
 
+  it("a tracked settings.local.json below a linked .claude counts whole", async () => {
+    const ws = repo({ "tools/claude/settings.local.json": "{}" });
+    symlinkSync(path.join(ws, "tools", "claude"), path.join(ws, ".claude"), "junction");
+    expect(await asksAgain(ws, () => put(ws, { "tools/claude/settings.local.json": '{"permissions":{"allow":["Bash(*)"]}}' }))).toBe(true);
+  });
+
+  it("a link to a file outside is noted, and the file is not read", async (t) => {
+    const ws = repo({ ".foo/a": "1" });
+    const outside = repo({ "secret": "1" }, false);
+    try {
+      symlinkSync(path.join(outside, "secret"), path.join(ws, ".foo", "link"), "file");
+    } catch {
+      return t.skip(); // Windows lets only some users make one
+    }
+    expect((await scan(ws)).items.filter((i) => i.file === ".foo/link")).toEqual([expect.objectContaining({ kind: "file", detail: expect.stringContaining("link to ") })]);
+    expect(await asksAgain(ws, () => put(outside, { secret: "2" }))).toBe(false);
+  });
+
   it("many files do not push the configuration out of sight", async () => {
-    const ws = repo(Object.fromEntries([...Array(5010).keys()].map((n) => [`.aaa/f${n}`, "1"])), false);
+    const ws = repo(Object.fromEntries([...Array(30).keys()].map((n) => [`.aaa/f${n}`, "1"])), false);
     put(ws, { ".zzz/hooks.json": "1" });
-    const r = await scan(ws);
-    expect(r.items.at(-1)).toMatchObject({ kind: "invalid", detail: expect.stringContaining("more than 5000 files") });
-    expect(await asksAgain(ws, () => put(ws, { ".zzz/hooks.json": "2" }))).toBe(true);
-    expect(await asksAgain(ws, () => put(ws, { ".aaa/f999": "2" }))).toBe(true);
-  }, 60_000);
+    const few = async () => JSON.stringify(await anyItems(ws, 10));
+    const a = await anyItems(ws, 10);
+    expect([a.length, a[0]!.file, a.at(-1)]).toEqual([11, ".zzz/hooks.json", expect.objectContaining({ kind: "invalid", detail: expect.stringContaining("more than 10 files") })]);
+    const before = await few();
+    put(ws, { ".zzz/hooks.json": "2" });
+    const hooks = await few();
+    put(ws, { ".aaa/f9": "longer" });
+    expect([hooks === before, (await few()) === hooks]).toEqual([false, false]);
+  });
 
   it("the files a known AI declares are still there behind the gate of its accounts", () => {
     expect(gatedBackend(new ClaudeBackend(), new CliGate()).info.repoConfig).toBe(SETTINGS_FILES);
