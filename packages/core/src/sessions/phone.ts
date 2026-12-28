@@ -6,6 +6,7 @@ import { PHONE_FILES } from "../jobs/publish.js";
 import { watchReason } from "../jobs/watch.js";
 import type { PrInfo } from "../github/prs.js";
 import { STEPS_TOOL } from "../steps/steps.js";
+import type { StepsView } from "../steps/track.js";
 import type { ChatRecord, TurnFile } from "../store/chatLog.js";
 import { REPO_CONFIG_REVIEW, type ClientEvent, type SessionManager } from "./manager.js";
 
@@ -68,6 +69,16 @@ function phoneQuestion(ev: Question): PhoneEvent {
 /** An event as the phone gets it: a plain object, `packages/protocol` has the kinds. */
 export type PhoneEvent = { type: string; [k: string]: unknown };
 
+/** The list masked, with the time of each step; what was done in it stays on the computer. */
+function phoneSteps({ steps, current, intro, work }: StepsView): Pick<StepsView, "steps" | "current" | "intro"> & { work: Array<{ ms: number; since?: number } | null> } {
+  return {
+    steps: steps.map(phoneText),
+    current,
+    ...(intro ? { intro: phoneText(intro) } : {}),
+    work: work.map((w) => w && { ms: w.ms, ...(w.since === undefined ? {} : { since: w.since }) }),
+  };
+}
+
 /** One event for the phone, or null: it has no use for it. Text that streams goes through `PhoneStream`. */
 export function phoneEvent(ev: ClientEvent): PhoneEvent | null {
   switch (ev.type) {
@@ -88,7 +99,7 @@ export function phoneEvent(ev: ClientEvent): PhoneEvent | null {
       return { type: ev.type, message: phoneText(ev.message), ...(ev.error ? { error: { code, retryable, detail: phoneText(detail ?? ""), ...(cli ? { cli } : {}) } } : {}) };
     }
     case "steps":
-      return { type: ev.type, steps: ev.steps.map(phoneText), current: ev.current };
+      return { type: ev.type, ...phoneSteps(ev) };
     case "trace":
       return ev.event === "queued" || ev.event === "dequeued" ? { type: ev.type, event: ev.event, detail: {} } : null;
     case "permission_expired":
@@ -251,7 +262,7 @@ export function phoneHistory({ records, running, questions, permissions, next, o
     waiting: waiting.map((m) => ({ ...m, text: phoneText(m.text) })),
     ...(opens_as ? { opens_as } : {}),
     ...(cut ? { cut } : {}),
-    ...(steps ? { steps: { steps: steps.steps.map(phoneText), current: steps.current } } : {}),
+    ...(steps ? { steps: phoneSteps(steps) } : {}),
   };
 }
 

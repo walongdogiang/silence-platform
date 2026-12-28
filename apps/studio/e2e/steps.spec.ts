@@ -62,7 +62,7 @@ test("the list of steps follows the turn", async ({ studio }, info) => {
   await send(5);
   await expect(card.locator(".steps-list")).toBeVisible();
   await win.getByRole("button", { name: "Allow", exact: true }).click();
-  await expect(card.locator("summary")).toHaveText("5/5 steps");
+  await expect(card.locator("summary")).toHaveText(/^5 steps done/);
   await expect(card.locator(".steps-list")).toBeHidden();
   await picture("done", card);
   await card.locator("summary").click();

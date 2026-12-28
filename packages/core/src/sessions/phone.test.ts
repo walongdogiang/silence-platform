@@ -17,7 +17,7 @@ describe("PhoneStream", () => {
   });
 
   it("keeps the text before and after a change of the list of steps apart, and sends a new list (T-348, T-327.7)", () => {
-    for (const change of [{ type: "steps", steps: ["a"], current: 0 }, { type: "tool_end", call_id: "1", name: "update_steps", ok: false, output: "no list" }] satisfies ClientEvent[]) {
+    for (const change of [{ type: "steps", steps: ["a"], current: 0, work: [null] }, { type: "tool_end", call_id: "1", name: "update_steps", ok: false, output: "no list" }] satisfies ClientEvent[]) {
       const s = new PhoneStream();
       const list = change.type === "steps" ? [change] : [];
       expect(s.push(change)).toEqual(list);
@@ -73,10 +73,12 @@ describe("phoneEvent", () => {
 describe("the steps and the files of a turn (T-327.7)", () => {
   it("masks the steps, wherever they go", () => {
     const step = "Set password=hunter2hunter2";
-    expect(phoneEvent({ type: "steps", steps: [step], current: 0 })).toEqual({ type: "steps", steps: ["Set [REDACTED]"], current: 0 });
+    const work = [{ ms: 5, since: 9, files: ["a.ts"], commands: [{ text: "x" }] }];
+    const masked = { steps: ["Set [REDACTED]"], current: 0, intro: "Set [REDACTED]", work: [{ ms: 5, since: 9 }] };
+    expect(phoneEvent({ type: "steps", steps: [step], current: 0, intro: step, work })).toEqual({ type: "steps", ...masked });
     const states = { chats: [{ session_id: "a", state: "running" as const, steps: { current: 0, total: 1, text: step } }], cards: [] };
     expect(phoneStates(states).chats[0]!.steps).toEqual({ current: 0, total: 1, text: "Set [REDACTED]" });
-    expect(phoneHistory({ records: [], running: true, questions: [], permissions: [], next: { cli: "claude" }, waiting: [], steps: { steps: [step], current: 0 } }).steps).toEqual({ steps: ["Set [REDACTED]"], current: 0 });
+    expect(phoneHistory({ records: [], running: true, questions: [], permissions: [], next: { cli: "claude" }, waiting: [], steps: { steps: [step], current: 0, intro: step, work } }).steps).toEqual(masked);
   });
 
   it("gives the files of a turn with what is worth a look, the first ones of many, and nothing for none", () => {

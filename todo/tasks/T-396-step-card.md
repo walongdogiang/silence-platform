@@ -2,15 +2,15 @@
 id: T-396
 title: Thẻ các bước rõ hơn, và AI chia bước tốt hơn
 type: feature
-status: todo
-phase: plan
+status: in-progress
+phase: build
 area: [studio, core, docs]
 size: M
 model: opus
 effort: high
 effort-build: medium
 depends: []
-branch:
+branch: feat/T-396-step-card
 created: 2026-12-28
 updated: 2026-12-28
 ---
@@ -48,7 +48,7 @@ Nhìn thẻ là biết AI đang làm gì, mất bao lâu, và đã làm gì th�
 ## Kế hoạch
 
 1. [ ] Đo với AI thật; sửa `STEPS_HINT`, thêm lời nhắc nếu cần; đo lại.
-2. [ ] Lõi, protocol, điện thoại: `intro`, thời gian, số bước trên `tool_start`. Kiểm: `steps.test.ts`, `sessions/steps.test.ts`, `phone` test.
+2. [x] Lõi, protocol, điện thoại: `intro`, thời gian, số bước trên `tool_start`. Kiểm: `steps.test.ts`, `sessions/steps.test.ts`, `phone` test.
 3. [ ] Studio và điện thoại: thẻ mới. Kiểm: `StepsCard.test.tsx`, `steps.spec.ts`, ảnh mọi trạng thái.
 4. [ ] Docs (`status.md`, `phone.md`, `protocol.md`, `codemap.md`), soát code, PR.
 
@@ -64,3 +64,16 @@ Nhìn thẻ là biết AI đang làm gì, mất bao lâu, và đã làm gì th�
 ## Phát sinh
 
 - Thẻ duyệt plan vẽ thanh tiến độ cố định 8% (`ChatPane.tsx`), không phải số thật.
+
+## Nhật ký
+
+### 2026-12-28 21:55 · bước 1–3 · Opus · bàn giao (hết hạn mức, tài khoản khác làm tiếp)
+
+- User đã duyệt cả ba việc T-397, T-394, T-396 cùng bản mẫu: tự merge khi CI xanh, kể cả phần `docs/security/` của T-394. T-397 đã merge (PR 645), CI của `main` xanh.
+- **T-394 (PR 646) chưa merge.** AI soát lần 1 thấy 2 lỗi nặng, 2 lỗi nhỏ; đã sửa và push `29418115`. Lần soát 2 và lệnh chờ merge chạy nền ở chat cũ, chat đóng là mất. Làm tiếp: ở worktree `T-394`, `node scripts/pr-merge.mjs 646 --wait --user-approved --session <id>`. Hai mục "cần user" của lần 1 (lệnh quen chạy ngay; lệnh lạ hỏi lần đầu rồi nhớ theo dự án) user đã duyệt ở cổng. Mục mới thì phải hỏi. Sau lần sửa đó chưa chạy lại e2e `command-card.spec.ts`; test `src/terminal` và thẻ lệnh thì xanh.
+- Nhánh T-396 chứa sẵn commit của T-394 (tới `1c029996`, chưa có bản sửa `29418115`): đợi 646 merge rồi `git merge origin/main` trước khi mở PR.
+- Đã code: lõi (`steps/track.ts`, `intro`, `work` trong sự kiện `steps`, protocol 0.1.65), thẻ mới ở Studio (`StepsCard.tsx`, `StepMark.tsx`), điện thoại (`remote/Steps.tsx`), lời dặn chia bước mới. Typecheck lõi và Studio sạch; test liên quan: Studio 161, lõi 129 đạt.
+- Đo "tự lập danh sách" (`steps/use.live.test.ts`, việc nhiều bước): lời dặn cũ Claude 4/4, Codex 3/4; lời dặn mới Claude 4/4, Codex 2/4. Việc nhỏ và câu hỏi: không AI nào lập thừa. Đã thêm `STEPS_NOTE` nhắc Codex theo từng tin, **chưa có số đo sau khi thêm** (chạy `SILENCE_LIVE_STEP_USE=codex SILENCE_LIVE_TIMES=4 … use.live`; kết quả ở `%TEMP%/step-use-codex.txt`).
+- Chưa làm: dòng chú thích "5 of 8 jobs" ở `STEPS_NOTE` sửa theo số đo cuối; e2e `steps.spec.ts` (đã đổi chữ `5 steps done`, chưa chạy; nên thêm `intro` và `work` vào sự kiện test gửi) và soát ảnh sáng, tối, hẹp, điện thoại; docs (`status.md`, `phone.md`, `protocol.md`, `codemap.md` có `StepMark.tsx`, `track.ts`); `steps.live`; đóng việc, PR, merge.
+- Ảnh bản mẫu đã duyệt: `D:/vuhieu/5ilence-worktrees/T-396-handoff/` (artifact có thể không mở được từ tài khoản khác); xoá thư mục này khi xong. Bản mẫu chỉ dùng để so hình, không commit.
+- Bước kế: xem PR 646, rồi đo lại Codex.

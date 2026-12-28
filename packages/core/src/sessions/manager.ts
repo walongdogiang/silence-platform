@@ -46,6 +46,7 @@ import { addClaudeRule, claudeLocalSettings, RuleFileError, claudeUserSettings, 
 import { checkReplies } from "../replies/check.js";
 import { offerIn, REPLIES_AGAIN, REPLIES_MAIN_ONLY, REPLIES_TOOL, repliesTool, type Offer } from "../replies/replies.js";
 import { nextSteps, STEPS_MAIN_ONLY, STEPS_TOOL, stepsTool, type StepList } from "../steps/steps.js";
+import { StepTrack, type StepsView } from "../steps/track.js";
 import type { AuditLog } from "../store/audit.js";
 import { backendSession, currentCwd, lastModes, lastMove, type EventLog, type SessionSummary, type WorktreeMode } from "../store/eventLog.js";
 import { secretArgs } from "../risk/secretArgs.js";
@@ -110,7 +111,7 @@ export type ClientEvent =
   | { type: "permission"; request_id: string; name: string; input: unknown; reason: string; risk?: ReturnType<Verdict["toRisk"]>; preview?: FilePreview; edit_path?: string; phone?: PhoneApproval }
   | { type: "plan"; markdown: string }
   /** The steps the AI works through (T-348), always the whole list; `current` = index of the one it is on, `steps.length` = all done. */
-  | { type: "steps"; steps: string[]; current: number }
+  | ({ type: "steps" } & StepsView)
   /** The agent asks the user (Claude `AskUserQuestion`); answer with `session.answer` (0.1.22). */
   | { type: "question"; request_id: string; questions: Question[] }
   /** A `question` was answered or skipped by some client: every client closes that card (T-015). */
@@ -486,8 +487,8 @@ interface Session {
   planSubmitted: boolean;
   /** The last plan shown and not yet answered: Studio's page asks for it again after a reload (T-214). */
   plan?: string;
-  /** The steps the AI said it works through in this turn (T-348). */
-  steps?: StepList;
+  /** The steps the AI said it works through in this turn (T-348), and what was measured of them (T-396). */
+  steps?: StepTrack;
   /** The replies the AI offered in this turn (T-390): shown once it ends well. */
   replies?: string[];
   /** The ones under the last answer, for a click to be checked against; null = none, undefined = look in `chat.jsonl`. */
@@ -2337,7 +2338,7 @@ export class SessionManager {
         const line = s.queued || (!busy && this.waiting.next(s.id) !== undefined);
         const state: ChatNow = waits.has(s.id) || (s.plan !== undefined && !busy) ? "needs_you" : line ? "queued" : busy ? "running" : "idle";
         const unsent = this.unsent(s.id);
-        return { session_id: s.id, state, ...(s.ended && !busy && !s.queued ? { ended: s.ended } : {}), ...(unsent ? { unsent } : {}), ...(s.running && s.steps ? { steps: { current: s.steps.current, total: s.steps.steps.length, text: s.steps.steps[s.steps.current] ?? "" } } : {}) };
+        return { session_id: s.id, state, ...(s.ended && !busy && !s.queued ? { ended: s.ended } : {}), ...(unsent ? { unsent } : {}), ...(s.running && s.steps?.list ? { steps: { current: s.steps.list.current, total: s.steps.list.steps.length, text: s.steps.list.steps[s.steps.list.current] ?? "" } } : {}) };
       }),
       cards: cards.map(({ session_id, event }) => ({ session_id, event })),
     };
@@ -3138,6 +3139,7 @@ export class SessionManager {
     const pending = s.pending.get(rid);
     if (!pending) return { ok: false };
     s.pending.delete(rid);
+    this.noteWait(s);
     pending.resolve(toAnswer(p));
     // Every client closes the card, not only the one that answered (T-213: a Studio page that asked
     // `session.pending` meanwhile, the phone); no "expired" note, the card is simply gone.
@@ -3171,6 +3173,7 @@ export class SessionManager {
     const pending = s.questions.get(rid);
     if (!pending) return { ok: false };
     s.questions.delete(rid);
+    this.noteWait(s);
     const raw = p.cancel === true ? null : p.answers;
     const answers: Record<string, string> = {};
     if (raw && typeof raw === "object" && !Array.isArray(raw)) {
@@ -3241,7 +3244,7 @@ export class SessionManager {
     const records = p.all === true && ctx?.origin !== "remote" ? chat.filter((r) => HISTORY_TYPES.has(r.type)) : shownRecords(chat, p.limit, ctx?.origin === "remote");
     const questions = [...s.questions].map(([request_id, q]) => ({ request_id, questions: q.questions }));
     const permissions = this.cardsOf(s, Date.now()).flatMap((c) => (c.event.type === "permission" ? [c.event] : []));
-    return { records, running: s.running || s.starting === true, questions, permissions, next: this.shownNext(s), waiting: this.waiting.shown(s.id), ...(s.running && s.steps ? { steps: s.steps } : {}), ...(this.inUse(s.id) ? {} : cut) };
+    return { records, running: s.running || s.starting === true, questions, permissions, next: this.shownNext(s), waiting: this.waiting.shown(s.id), ...(s.running && s.steps?.list ? { steps: s.steps.view()! } : {}), ...(this.inUse(s.id) ? {} : cut) };
   }
 
   /**
@@ -4246,10 +4249,10 @@ export class SessionManager {
   /** `update_steps` (T-348): the new list goes to the clients. A call that lands after the turn would redraw a finished one. */
   private updateSteps(s: Session, args: Record<string, unknown>): StepList | string {
     if (!s.running || s.aborted) return "The turn is over: nothing is shown.";
-    const next = nextSteps(args, s.steps);
+    const track = (s.steps ??= new StepTrack(s.cwd));
+    const next = nextSteps(args, track.list);
     if (typeof next === "string") return next;
-    s.steps = next;
-    this.emit(s, { type: "steps", ...next });
+    this.emit(s, { type: "steps", ...track.set(next) });
     return next;
   }
 
@@ -4552,6 +4555,7 @@ export class SessionManager {
       this.measureAfter(s, turn);
     }
     s.running = false;
+    const steps = s.steps?.end();
     s.steps = undefined;
     s.replies = undefined;
     s.turnAt = undefined;
@@ -4564,6 +4568,7 @@ export class SessionManager {
     s.verifyFiles = [];
     s.userImages = undefined;
     const closed = this.cancelPending(s);
+    if (steps) this.emit(s, { type: "steps", ...steps });
     this.emit(s, { type: "done", stop, ...(offer ? { replies: offer } : {}) });
     this.announceClosed(s, closed);
     if (stop !== "completed") this.holdWaiting(s, "failed");
@@ -5060,8 +5065,10 @@ export class SessionManager {
 
   /** The start or end of an `update_steps` call: the list itself is shown (`updateSteps`), so the call is no step of the work and in no history. A failed one is told: it shows no list, and the text before and after it must not run together. */
   private isStepsCall(s: Session, ev: BackendEvent): boolean {
-    if (ev.type === "tool.start" && ev.name === STEPS_TOOL) s.toolNames.set(ev.callId, ev.name);
-    else if (ev.type !== "tool.end" || s.toolNames.get(ev.callId) !== STEPS_TOOL) return false;
+    if (ev.type === "tool.start" && ev.name === STEPS_TOOL) {
+      s.toolNames.set(ev.callId, ev.name);
+      (s.steps ??= new StepTrack(s.cwd)).announce();
+    } else if (ev.type !== "tool.end" || s.toolNames.get(ev.callId) !== STEPS_TOOL) return false;
     else {
       s.toolNames.delete(ev.callId);
       s.toolSummaries.delete(ev.callId);
@@ -5169,6 +5176,7 @@ export class SessionManager {
         return { type: "thinking", text: ev.text };
       case "tool.start":
         s.toolNames.set(ev.callId, ev.name);
+        s.steps?.toolStart(ev.callId, ev.name, ev.args);
         // No `decide` saw it, and what the AI asked for left this computer (T-334).
         if (ev.name === "web_search" && this.ais.can(s.backend, "searchUnasked")) this.track(this.o.audit.append({ session: s.id, kind: "web_search", tool: ev.name, detail: { cli: s.backend, ...(secretArgs(ev.args).length ? { secret: true } : { query: ev.args.query }), mode: this.modeOf(s), callId: ev.callId } }));
         if (ev.name === "shell" && opensPr(ev.args.command)) s.prCommands.set(ev.callId, ev.args.command);
@@ -5176,6 +5184,7 @@ export class SessionManager {
         return { type: "tool_start", call_id: ev.callId, name: ev.name, input: withTarget(ev.name, ev.args, s.backend) };
       case "tool.end":
         if (!ev.ok) s.edits.delete(ev.callId);
+        s.steps?.toolEnd(ev.callId, ev.ok);
         if (ev.untrusted) this.taint(s, s.toolNames.get(ev.callId) || "tool");
         this.linkPr(s, ev.callId, ev.output);
         return { type: "tool_end", call_id: ev.callId, name: s.toolNames.get(ev.callId) ?? "", ok: ev.ok, output: ev.output };
@@ -5281,8 +5290,14 @@ export class SessionManager {
   }
 
   private emit(s: Session, ev: ClientEvent): void {
+    this.noteWait(s);
     // The phone gets its own, with secrets masked. Followed without one too, or it could come in the middle of a word.
     this.send(s, [ev], s.phone.push(ev, this.hasPhone(s)));
+  }
+
+  /** The clock of the step it is on stands still while a card waits for the user. */
+  private noteWait(s: Session): void {
+    s.steps?.waiting(s.pending.size > 0 || s.questions.size > 0 || s.plan !== undefined);
   }
 
   private hasPhone(s: Session): boolean {
@@ -5794,7 +5809,7 @@ export interface ChatHistory {
   /** The chat is not open: the permission mode a message from the phone reopens it in. */
   opens_as?: PermMode;
   /** What the AI works through in the turn that runs (T-348). */
-  steps?: StepList;
+  steps?: StepsView;
   /** Its last turn was cut off when 5ilence went away (T-359). */
   cut?: true;
 }

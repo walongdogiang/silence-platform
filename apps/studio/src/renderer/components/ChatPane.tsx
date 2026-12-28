@@ -289,6 +289,13 @@ function thoughtLabel(turn: Turn, t: T): { label: string; live: boolean } {
   return { label: "", live: false };
 }
 
+/** What the AI does at this moment, in a few words, for the list of steps; nothing while it thinks or writes. */
+function doingNow(turn: Turn, t: T): string | undefined {
+  const s = turn.live && !turn.stepDone ? turn.narrations.at(-1) : undefined;
+  if (!s || isPlanningVerb(s.verb) || /^(Thinking|Thought)$/i.test(s.verb)) return undefined;
+  return [verbText(s.verb, t), s.detail?.replaceAll("`", "")].filter(Boolean).join(" ");
+}
+
 function displaySteps(turn: Turn): { step: NarrateStep; active: boolean }[] {
   /* Gộp Read liên tiếp cùng file → `Read App.tsx (1–40, 615–629)` (docs/frontend/status.md). */
   if (!turn.live) {
@@ -1183,7 +1190,7 @@ export function ChatPane(props: {
                   />
                 </div>
               ) : null}
-              {turn.steps ? <StepsCard line={turn.steps} phase={turn.live ? runPhase(props.run ?? null, runWait(props.perm, props.question)) : null} /> : null}
+              {turn.steps ? <StepsCard line={turn.steps} doing={doingNow(turn, t)} phase={turn.live ? runPhase(props.run ?? null, runWait(props.perm, props.question)) : null} /> : null}
               {turn.blocked?.map((b) => (
                 <BlockedFileCard key={b.path} file={b} roots={[props.workspace, props.worktreePath]} />
               ))}

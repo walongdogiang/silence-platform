@@ -68,6 +68,9 @@ export interface TurnFiles {
 export interface StepList {
   steps: string[];
   current: number;
+  intro?: string;
+  /** Time of each step, null: it was never in it. `since`: it runs on from there. */
+  work?: Array<{ ms: number; since?: number } | null>;
 }
 
 /** `3/5 · Write the tests`. */
@@ -272,7 +275,7 @@ export function applyEvent(before: ChatView, ev: Ev): ChatView {
     case "permission":
       return { ...view, permissions: [...view.permissions, { ...(ev as unknown as PermissionReq), request_id: String(ev.request_id ?? ""), name: String(ev.name ?? "") || "tool" }] };
     case "steps":
-      return { ...view, steps: { steps: ev.steps as string[], current: Number(ev.current) } };
+      return { ...view, steps: { steps: ev.steps as string[], current: Number(ev.current), ...(ev.intro ? { intro: String(ev.intro) } : {}), ...(Array.isArray(ev.work) ? { work: ev.work as StepList["work"] } : {}) } };
     case "next_turn":
       return { ...view, next: { cli: String(ev.cli), ...(ev.model ? { model: String(ev.model) } : {}), ...(ev.effort ? { effort: String(ev.effort) } : {}) } };
     case "retrying":

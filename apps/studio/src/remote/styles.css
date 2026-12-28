@@ -1353,7 +1353,18 @@ button.laptop {
 .plan li.now {
   color: var(--text);
 }
-.plan li > span:last-child {
+.plan .intro {
+  margin: 0 0 8px;
+  font-weight: 600;
+}
+.plan .time {
+  flex: none;
+  color: var(--muted);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.plan .name {
+  flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
 }

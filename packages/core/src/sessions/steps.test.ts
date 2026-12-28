@@ -63,9 +63,13 @@ async function setup(mode: "agent" | "ask" = "agent") {
     cli.hooks.emit({ type: "turn.end", stop: "completed", durationMs: 1 });
     await expect.poll(() => events.at(-1)?.type).toBe("done");
   };
+  const tool = (callId: string, name: string, args: Record<string, unknown>, ok = true) => {
+    cli.hooks.emit({ type: "tool.start", callId, name, args });
+    cli.hooks.emit({ type: "tool.end", callId, ok, output: "", untrusted: false });
+  };
   const shown = () => events.filter((e) => e.type === "steps").map((e) => ({ steps: e.steps, current: e.current }));
   const records = async () => (await c.call<{ records: Array<{ type: string; summary?: string }> }>("session.history", { session_id: sid, all: true })).records;
-  return { prompt, call, end, shown, events, records, core };
+  return { prompt, call, tool, end, shown, events, records, core };
 }
 
 describe("update_steps in a chat (T-348)", () => {
@@ -107,6 +111,20 @@ describe("update_steps in a chat (T-348)", () => {
     expect((await t.call({ current: "1" })).text).toMatch(/turn is over/);
     await t.prompt("something else");
     expect((await t.call({ current: "1" })).text).toMatch(/no list yet/);
-    expect(t.shown()).toHaveLength(1);
+    expect(t.shown()).toHaveLength(2); // as it was told, and once more at the end of its turn with the times
+  });
+
+  it("says what was done in each step, and stops the clock at the end (T-396)", async () => {
+    const t = await setup();
+    await t.prompt("three things");
+    await t.call({ intro: "I fix it and test it.", steps: ["fix", "test"], current: "1" });
+    t.tool("e1", "edit", { path: "a.ts" });
+    await t.call({ current: "2" });
+    t.tool("c1", "shell", { command: "pnpm test" }, false);
+    await t.end();
+    const last = t.events.filter((e) => e.type === "steps").at(-1)!;
+    expect(last).toMatchObject({ intro: "I fix it and test it.", current: 1, work: [{ files: ["a.ts"], commands: [] }, { files: [], commands: [{ text: "pnpm test", ok: false }] }] });
+    expect(last.work[1]).not.toHaveProperty("since");
+    expect(t.events.at(-1)!.type).toBe("done");
   });
 });

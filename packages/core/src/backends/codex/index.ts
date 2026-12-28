@@ -6,6 +6,7 @@ import { spawn } from "node:child_process";
 import { realpathSync } from "node:fs";
 import path from "node:path";
 import { REPLIES_NOTE, REPLIES_TOOL } from "../../replies/replies.js";
+import { STEPS_NOTE, STEPS_TOOL } from "../../steps/steps.js";
 import { SETTINGS_FILES } from "../../repoConfig/review.js";
 import type { Backend, BackendErrorCode, BackendEvent, BackendHooks, BackendModel, Capabilities, Connector, CoreTool, CoreToolImage, CoreToolResult, Decision, Effort, HistoryItem, Mode, SessionHandle, StartOptions, ToolCall, UserMessage } from "../types.js";
 import { cannotRead, CliNotFoundError } from "../types.js";
@@ -803,6 +804,16 @@ class CodexSession implements SessionHandle {
     if (this.background.since(id) !== undefined) throw new Error("Codex did not stop the command");
   }
 
+  /** Said again with each message for the core tools it has: it forgets the system prompt by the time they are due. */
+  private notes(): { additionalContext?: Record<string, { value: string; kind: "application" }> } {
+    const has = (name: string) => this.start.coreTools?.some((t) => t.name === name);
+    const all = {
+      ...(has(STEPS_TOOL) ? { "5ilence-steps": { value: STEPS_NOTE, kind: "application" as const } } : {}),
+      ...(has(REPLIES_TOOL) ? { "5ilence-replies": { value: REPLIES_NOTE, kind: "application" as const } } : {}),
+    };
+    return Object.keys(all).length ? { additionalContext: all } : {};
+  }
+
   async send(msg: UserMessage): Promise<void> {
     this.turnStartedAt = Date.now();
     this.running = true;
@@ -815,8 +826,8 @@ class CodexSession implements SessionHandle {
         ...(msg.images ?? []).map((i) => ({ type: "image", url: `data:${i.mediaType};base64,${i.data}` })),
         { type: "text", text: msg.text },
       ],
-      // Told by the app, not by the user: it is in no message of the chat (T-390).
-      ...(this.start.coreTools?.some((t) => t.name === REPLIES_TOOL) ? { additionalContext: { "5ilence-replies": { value: REPLIES_NOTE, kind: "application" } } } : {}),
+      // Told by the app, not by the user: it is in no message of the chat (T-390, T-396).
+      ...this.notes(),
       ...(this.away ? { sandboxPolicy: { type: "externalSandbox", networkAccess: "enabled" } } : this.modeChanged ? { sandboxPolicy: sandboxPolicyOf(this.mode) } : {}),
       ...this.nextPick,
     };
