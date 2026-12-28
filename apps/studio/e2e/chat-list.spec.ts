@@ -5,7 +5,7 @@ import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
-import { expect, listArchived, newChatButton, startAgain, test, type Studio } from "./fixtures";
+import { chatName, expect, listArchived, newChatButton, startAgain, test, type Studio } from "./fixtures";
 
 const list = (win: Page) => win.locator("aside.history-panel");
 const project = (win: Page, name: string) => list(win).getByRole("region", { name, exact: true });
@@ -135,7 +135,7 @@ test("a chat opened while another one is still being made: each keeps its own se
   await win.waitForTimeout(4000);
   await expect(win.getByText("Fake reply: alpha", { exact: true })).toBeVisible();
   expect(await openFolder(win)).toBe("repo");
-  // A tab closed meanwhile is no reason to drop the new chat that was asked for.
+  // Ctrl+W meanwhile, once "close the tab", is no reason to drop the new chat that was asked for.
   await newChat(win);
   await say(win, "extra");
   await newChatButton(win).click();
@@ -157,7 +157,7 @@ test("a chat opened while another one is still being made: each keeps its own se
   expect(new Set(ids).size).toBe(ids.length);
 });
 
-test("the chip and F8 reach a chat that waits in another project, also out of a folded group", async ({ studio }) => {
+test("the count over the list and F8 reach a chat that waits in another project, also out of a folded group", async ({ studio }) => {
   const { win } = studio;
   await studio.send("question");
   const ask = win.getByRole("dialog", { name: "Claude is asking you" });
@@ -167,8 +167,8 @@ test("the chip and F8 reach a chat that waits in another project, also out of a 
   await blank(win);
   await expect(ask).toHaveCount(0);
   await say(win, "bravo");
-  const chip = win.getByRole("button", { name: /^Chats that need you:/ });
-  await expect(chip).toHaveText("1 waiting");
+  const count = win.getByRole("button", { name: "1 waiting" });
+  await expect(count).toBeVisible();
 
   const head = project(win, "repo").getByRole("button", { name: "repo", exact: true });
   await head.click();
@@ -176,9 +176,10 @@ test("the chip and F8 reach a chat that waits in another project, also out of a 
   // Under the pointer + stands in the dot's place.
   await win.mouse.move(900, 300);
   await expect(project(win, "repo").getByRole("img", { name: "Inside: Waiting for your answer" })).toBeVisible();
-  await chip.click();
-  await expect(win.getByRole("menu", { name: "Chats that need you" }).getByRole("menuitem")).toContainText("repo · Which color?");
-  await win.keyboard.press("Escape");
+  await count.click();
+  await expect(ask).toBeVisible();
+  await open(win, "Bravo");
+  await expect(ask).toHaveCount(0);
   await box(win).focus();
   await win.keyboard.press("F8");
   await expect(ask).toBeVisible();
@@ -230,29 +231,28 @@ test("the project folder is gone: the chat can be read, says so, and sends nothi
     await expect(win.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
     await win.keyboard.press("Enter");
     await expect(box(win)).toHaveValue("go on");
-    // Its + says it too.
-    const said: string[] = [];
-    win.on("dialog", (d) => {
-      said.push(d.message());
-      void d.accept();
-    });
+    /** Said where the chat would be, with another try. */
+    const noChat = win.getByRole("main").getByRole("alert").filter({ hasText: "The project folder is not there any more" });
     // Its only chat is deleted while open: no new one can be made there, and the deleted one does not stay on screen.
     await row(win, "Bravo").hover();
     await row(win, "Bravo").locator(".history-more").click();
     await win.getByRole("menuitem", { name: /^Delete/ }).click();
     await win.locator(".delete-chat-confirm").click();
-    await expect.poll(() => said.length).toBe(1);
+    await expect(noChat).toBeVisible();
+    await expect(win.getByRole("button", { name: "Try again" })).toBeVisible();
     await expect(row(win, "Bravo")).toHaveCount(0);
     await expect(win.getByText("Fake reply: bravo", { exact: true })).toHaveCount(0);
     await win.getByRole("button", { name: /^Undo/ }).click();
     await expect(win.getByText("Fake reply: bravo", { exact: true })).toBeVisible();
     await expect(bar).toContainText("site");
-    said.length = 0;
     await open(win, "Alpha");
     await expect(bar).toHaveCount(0);
     await project(win, "site").getByRole("button", { name: "New chat in site" }).click();
-    await expect.poll(() => said.join()).toContain("The project folder is not there any more");
+    // Its + says it too, and goes on once the folder is back.
+    await expect(noChat).toBeVisible();
     renameSync(`${site}-away`, site);
+    await win.getByRole("button", { name: "Try again" }).click();
+    await blank(win);
     await open(win, "Bravo");
     await expect(bar).toHaveCount(0);
     await say(win, "back again");
@@ -353,7 +353,6 @@ test("archive from the row: Undo puts the chat back open and pinned; Esc after i
   await win.waitForTimeout(3000);
   await expect(win.getByText("Fake reply: alpha", { exact: true })).toBeVisible();
   await expect(row(win, "Alpha").getByRole("img", { name: "Pinned" })).toBeVisible();
-  await expect(win.getByRole("main").getByRole("tab")).toHaveCount(1);
 
   await newChat(win);
   await box(win).fill("ask");
@@ -529,9 +528,10 @@ test("Retry and Rewind: no other chat can be opened while the core cuts, so noth
   const opening = win.getByRole("dialog", { name: "Opening the chat…" });
   await expect(opening).toHaveCount(1);
   await expect(opening).toHaveCount(0);
-  await expect(win.getByRole("main").getByRole("tab", { name: /^Fork · Alpha/ })).toHaveAttribute("aria-selected", "true");
-  // Back in Alpha itself; the fork leaves, so its name is one chat's again.
+  await expect(chatName(win)).toHaveText(/^Fork · Alpha/);
+  // Back in Alpha itself; the fork leaves, so its name is one chat's again. The new chat in its place is there before the config is.
   await archiveRow(win.locator(".history-item.child"));
+  await expect(win.getByRole("button", { name: /^Worktree: / })).toBeVisible();
   await open(win, "Alpha");
   // The question about the repo's own config stands above the veil and can be answered.
   mkdirSync(path.join(repo, ".claude"));
@@ -545,7 +545,7 @@ test("Retry and Rewind: no other chat can be opened while the core cuts, so noth
   await trust.locator(".btn-solid").click();
   await expect(trust).toHaveCount(0);
   await expect(opening).toHaveCount(0);
-  await expect(win.getByRole("main").getByRole("tab", { name: /^Fork · Alpha/ })).toHaveAttribute("aria-selected", "true");
+  await expect(chatName(win)).toHaveText(/^Fork · Alpha/);
   await archiveRow(win.locator(".history-item.child"));
   await win.locator(".undo-toast").getByRole("button", { name: "Close" }).click();
   await open(win, "Alpha");
@@ -578,14 +578,11 @@ test("Retry and Rewind: no other chat can be opened while the core cuts, so noth
     });
   });
   await expect(win.getByRole("button", { name: "Send", exact: true })).toBeVisible();
-  // It does when the Rewind is not confirmed.
-  await newChatButton(win).click();
-  await win.getByRole("main").getByText("alpha", { exact: true }).click({ button: "right" });
-  await win.getByRole("menuitem", { name: /^Rewind to here/ }).click();
-  await win.getByRole("button", { name: "Cancel", exact: true }).click();
+  await win.keyboard.press("Control+O"); // the folder that is open; the new chat of before is used up by a message
   await blank(win);
-  await open(win, "Alpha");
+  await say(win, "echo");
   await newChatButton(win).click();
+  await open(win, "Alpha");
   await win.getByRole("main").getByText("alpha", { exact: true }).hover();
   await win.getByRole("main").getByRole("button", { name: "Retry" }).click();
   await expect(veil).toHaveCount(1);
@@ -705,7 +702,7 @@ test("Preview: each project has its own page, and never the other's", async ({ s
     await url.first().fill(shop);
     await url.first().press("Enter");
     await expect.poll(pages).toEqual(["shop page"]);
-    await expect(win.getByRole("button", { name: "Back", exact: true }).last()).toBeDisabled();
+    await expect(win.getByRole("button", { name: "Back", exact: true })).toBeDisabled();
 
     // Each open in its chat: going there and back shows the page of that project.
     await open(win, "Bravo");

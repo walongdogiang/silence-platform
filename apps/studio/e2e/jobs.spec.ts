@@ -240,7 +240,7 @@ test("watch a job, stop it, and be told that it ended", async ({ studio }, info)
   const running = (over: Json = {}) => job("j1", { state: "running", step: "working", ended_at: undefined, created_at: new Date(Date.now() - 24 * 60_000).toISOString(), criteria: [{ text: "pnpm test passes", met: false }], ...over });
   const f = await fake(studio);
   await f.jobs(running());
-  await expect(win.getByRole("button", { name: "Away jobs: one is running" })).toBeVisible();
+  await expect(win.getByRole("button", { name: "Away jobs: running" })).toBeVisible();
   await f.open();
   const { page } = f;
   const detail = page.getByRole("article");
@@ -269,8 +269,8 @@ test("watch a job, stop it, and be told that it ended", async ({ studio }, info)
   await shot("stopping");
   expect(await f.calls("job.stop")).toEqual([{ id: "j1" }]);
 
-  // It ends while a chat is in front: the title bar says so until the job is opened.
-  await win.getByRole("tab").first().click();
+  // It ends while a chat is in front: the chat list says so until the job is opened.
+  await newChatButton(win).click();
   await expect(page).toBeHidden();
   await studio.app.evaluate(({ ipcMain }) => {
     const g = globalThis as unknown as { told: unknown[] };
@@ -281,7 +281,7 @@ test("watch a job, stop it, and be told that it ended", async ({ studio }, info)
   const over = job("j1", { state: "stopped", reason: "user", result: { ...RESULT, finished: false } });
   await f.set({ list: [over.summary], get: { j1: { job: over.full, events: EVENTS, watch: [] } }, diff: { "j1:0": { diff: PATCH } } });
   await f.send({ job_changed: { id: "j1", job: over.summary } });
-  const button = win.getByRole("button", { name: "Away jobs: 1 finished since you last looked" });
+  const button = win.getByRole("button", { name: "Away jobs: 1 done" });
   await expect(button).toBeVisible();
   expect(await studio.app.evaluate(() => (globalThis as unknown as { told: unknown[] }).told)).toEqual(["Away job: Add CSV export"]);
   await button.click();
@@ -534,10 +534,10 @@ test("a job that waits for Claude's limit, and one that waits for the user (T-28
   await expect(detail.getByRole("button", { name: "Stop…" })).toBeEnabled();
 
   // It ends again while a chat is in front: news again, though it was looked at before.
-  await win.getByRole("tab").first().click();
+  await newChatButton(win).click();
   await expect(page).toBeHidden();
   await f.jobs(paused({ reason: "auth", result: undefined }));
-  await win.getByRole("button", { name: "Away jobs: 1 finished since you last looked" }).click();
+  await win.getByRole("button", { name: "Away jobs: 1 done" }).click();
   await expect(detail.getByText("Claude is not signed in inside the sandbox any more. Sign in there, then continue.")).toBeVisible();
   await shot("paused-auth");
   await f.jobs(paused({ reason: "network" }));
@@ -608,7 +608,7 @@ test("answer the AI's question (T-280.6)", async ({ studio }, info) => {
 
   // What is typed stays while something else is open.
   await page.getByRole("button", { name: "New job" }).click();
-  await win.getByRole("tab").first().click();
+  await newChatButton(win).click();
   await expect(page).toBeHidden();
   await f.open();
   await page.getByRole("navigation", { name: "Jobs" }).getByRole("button", { name: /^Add CSV export/ }).click();

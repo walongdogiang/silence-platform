@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { QUICK_EMPTY_LIMIT, QUICK_LIMIT, quickChats, quickCommands } from "./quickOpen";
+import type { MenuCmd } from "./appMenu";
+import { translator } from "./i18n";
 import type { ChatThread } from "./models";
 
 const th = (id: string, over: Partial<ChatThread> = {}): ChatThread =>
@@ -45,14 +47,17 @@ describe("quickChats (T-224)", () => {
   });
 });
 
-describe("quickCommands (T-224)", () => {
-  const label = (k: string) => ({ "menu.newChat": "New Chat", "menu.settings": "Settings", "panel.terminal": "Terminal", "shell.previewMenu": "Preview" })[k] ?? k;
-  it("lists the four commands; New Chat needs an open folder", () => {
-    expect(quickCommands("", true, label).map((c) => c.cmd)).toEqual(["newChat", "settings", "terminal", "preview"]);
-    expect(quickCommands("", false, label).map((c) => c.cmd)).toEqual(["settings", "terminal", "preview"]);
+describe("quickCommands (T-224, T-372.5)", () => {
+  const can: MenuCmd[] = ["newChat", "openFolder", "settings", "togglePreview", "terminal", "quit"];
+  const label = translator("en");
+  const cmds = (q: string, able = can) => quickCommands(q, able, label).map((c) => c.cmd);
+  it("the usual four while nothing is typed; one that does nothing now is left out", () => {
+    expect(cmds("")).toEqual(["newChat", "settings", "terminal", "togglePreview"]);
+    expect(cmds("", can.slice(1))).toEqual(["settings", "terminal", "togglePreview"]);
   });
-  it("filters by name", () => {
-    expect(quickCommands("TERM", true, label).map((c) => c.cmd)).toEqual(["terminal"]);
-    expect(quickCommands("zzz", true, label)).toEqual([]);
+  it("any other by its name", () => {
+    expect(cmds("TERM")).toEqual(["terminal"]);
+    expect(cmds("quit")).toEqual(["quit"]);
+    expect(cmds("zzz")).toEqual([]);
   });
 });

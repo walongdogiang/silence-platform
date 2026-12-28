@@ -34,6 +34,8 @@ export function SidePanel(props: {
   /** The AI waits for the user in this chat: the pane must not cover it. */
   maxOff?: boolean;
   onToggleMax: () => void;
+  /** `ShowChats`, while the chat list is away and this pane is all there is. */
+  lead?: ReactNode;
   width: number;
   /** New width in px while the user drags the left edge. */
   onResize: (width: number) => void;
@@ -83,23 +85,30 @@ export function SidePanel(props: {
           onReset={() => props.onResize(PANE_DEFAULT)}
         />
       ) : null}
-      <div className="side-tabs">
+      <div className="side-tabs col-head">
+        {props.lead}
         <div className="side-tablist">
           <div className="side-tablist-in" role="tablist" aria-label={tr("panel.label")}>
-            {shown.map((t) => (
+            {shown.map((t) => {
+              const Icon = TOOL[t].icon;
+              return (
               <button
                 key={t}
                 type="button"
                 role="tab"
                 aria-selected={props.tab === t}
                 className={props.tab === t ? "active" : ""}
+                aria-label={tr(TOOL[t].label)}
                 title={name(t)}
                 onClick={() => props.onTab(t)}
                 onAuxClick={(e) => e.button === 1 && t !== "browser" && close(t)}
               >
-                {tr(TOOL[t].label)}
+                {/* In a narrow pane the tabs not in use are their icon (styles.css). */}
+                <Icon size={16} aria-hidden />
+                <span>{tr(TOOL[t].label)}</span>
               </button>
-            ))}
+              );
+            })}
           </div>
           {props.tab !== "home" && props.tab !== "browser" ? (
             <button type="button" className="side-tab-icon" title={tr(props.tab === "terminal" ? "panel.closeTerminal" : "panel.closeTab", { name: tr(TOOL[props.tab].label) })} onClick={() => close(props.tab as OwnTab)}>

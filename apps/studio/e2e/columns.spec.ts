@@ -29,14 +29,14 @@ test("chats left, details right once the chat has a message; the pane takes the 
   expect(await fits(win)).toBe(true);
   await win.screenshot({ path: info.outputPath("columns.png") });
 
-  // The pane takes its place and gives it back; the button brings the details back at once.
+  // The pane takes its place and gives it back; the key brings the details back at once.
   await win.keyboard.press("Control+J");
   await expect(pane(win)).toBeVisible();
   await expect(details(win)).toHaveCount(0);
   await win.keyboard.press("Control+J");
   await expect(details(win)).toBeVisible();
   await win.keyboard.press("Control+J");
-  await win.getByRole("button", { name: "Show chat details" }).click();
+  await win.keyboard.press("Control+Alt+U");
   await expect(details(win)).toBeVisible();
   await expect(pane(win)).toBeHidden();
 
@@ -105,7 +105,8 @@ test("a long chat list: the whole column scrolls, and its bar covers no row", as
   const bar = (await rail.boundingBox())!;
   const column = (await chats(win).boundingBox())!;
   const row = (await chats(win).locator(".history-item").first().boundingBox())!;
-  expect(bar.y - column.y).toBeLessThanOrEqual(3);
+  // From right under the head, with New chat and Search beside it.
+  expect(bar.y - column.y).toBeLessThanOrEqual(47);
   expect(row.x + row.width).toBeLessThanOrEqual(bar.x);
   expect(await fits(win)).toBe(true);
   await win.screenshot({ path: info.outputPath("list-top.png") });
@@ -193,7 +194,11 @@ test("no room for the details even alone (page zoomed in): the button is off and
   await win.keyboard.press("Control+Alt+U");
   await win.waitForTimeout(300);
   await expect(pane(win)).toBeVisible();
+  await win.keyboard.press("Control+K");
+  await win.keyboard.type("chat details");
+  await expect(win.getByRole("option", { name: /Chat details/ })).toHaveCount(0);
+  await win.keyboard.press("Escape");
+  await win.keyboard.press("Control+J");
+  await expect(pane(win)).toBeHidden();
   await expect(win.getByRole("button", { name: "Show chat details" })).toBeDisabled();
-  await win.getByRole("menubar").getByRole("button", { name: "View" }).click();
-  await expect(win.getByRole("menuitemcheckbox", { name: /Details/ })).toBeDisabled();
 });

@@ -3,17 +3,15 @@ import type { MsgKey } from "./i18n";
 import type { SessionMode } from "./modes";
 
 /**
- * Title bar menus (T-217, `docs/frontend/layout.md` → Menu). Studio is not a code editor: the agent
- * writes the code, the user watches chats and fixes by hand only the files the agent may not touch
- * (in VS Code). So the menus keep what Studio does and drop VS Code's editing commands.
- * One table of shortcuts feeds the menus, App's key handler and Settings → Shortcuts.
+ * Every command of the app and its keys (T-217, T-372.5; `docs/frontend/layout.md` → Lệnh). There are no menus: a command has a
+ * button, or stands in More, and all of them are found by name in Ctrl+K. Studio is not a code editor (the agent writes the code), so
+ * there are no editing commands. One table of shortcuts feeds App's key handler, the tooltips, Ctrl+K and Settings → Shortcuts.
  */
 
 export type MenuCmd =
   | "newChat"
   | "openFolder"
-  | "closeTab"
-  | "closeAllTabs"
+  | "closeTool"
   | "openFileInVsCode"
   | "openFolderInVsCode"
   | "settings"
@@ -21,18 +19,16 @@ export type MenuCmd =
   | "quit"
   | "toggleChanges"
   | "toggleFiles"
-  | "toggleChat"
   | "toggleAgents"
   | "toggleDetails"
   | "togglePanel"
   | "terminal"
-  | "output"
   | "togglePreview"
   | "toggleJobs"
   | "toggleMetrics"
-  | "toggleEvals"
-  | "nextTab"
-  | "prevTab"
+  | "phone"
+  | "nextChat"
+  | "prevChat"
   | "nextNeedingYou"
   | "quickOpen"
   | "stop"
@@ -45,8 +41,6 @@ export type MenuCmd =
   | "reload"
   | "devTools"
   | "about";
-
-export type MenuId = "file" | "view" | "go" | "chat" | "help";
 
 /** One key combination. `code` is `KeyboardEvent.code` (keys replayed from Preview carry no `key`). */
 export type Combo = { ctrl?: boolean; shift?: boolean; alt?: boolean; code: string };
@@ -63,11 +57,11 @@ type Shortcut = {
 
 const ctrl = (code: string, more: Omit<Combo, "code" | "ctrl"> = {}): Combo => ({ ctrl: true, code, ...more });
 
-/** Every shortcut a menu item shows. Order = order in Settings → Shortcuts. */
+/** Every shortcut of a command. Order = order in Settings → Shortcuts. */
 export const SHORTCUTS: Partial<Record<MenuCmd, Shortcut>> = {
   newChat: { combos: [ctrl("KeyN")] },
   openFolder: { combos: [ctrl("KeyO")] },
-  closeTab: { combos: [ctrl("KeyW"), ctrl("F4")] },
+  closeTool: { combos: [ctrl("KeyW"), ctrl("F4")] },
   settings: { combos: [ctrl("Comma")] },
   closeWindow: { combos: [{ alt: true, code: "F4" }], native: true },
   toggleAgents: { combos: [ctrl("KeyB")] },
@@ -77,8 +71,8 @@ export const SHORTCUTS: Partial<Record<MenuCmd, Shortcut>> = {
   togglePanel: { combos: [ctrl("KeyJ")], inTerminal: true },
   terminal: { combos: [ctrl("Backquote")] },
   togglePreview: { combos: [ctrl("KeyB", { shift: true })], inTerminal: true },
-  nextTab: { combos: [ctrl("Tab")] },
-  prevTab: { combos: [ctrl("Tab", { shift: true })] },
+  nextChat: { combos: [ctrl("Tab")] },
+  prevChat: { combos: [ctrl("Tab", { shift: true })] },
   nextNeedingYou: { combos: [{ code: "F8" }] },
   quickOpen: { combos: [ctrl("KeyK")], capture: true },
   reload: { combos: [ctrl("KeyR")], native: true },
@@ -92,7 +86,7 @@ export function comboKeys(c: Combo): string[] {
   return [...(c.ctrl ? ["Ctrl"] : []), ...(c.shift ? ["Shift"] : []), ...(c.alt ? ["Alt"] : []), key];
 }
 
-/** "Ctrl+W" — the first combo, as the menu shows it. */
+/** "Ctrl+W" — the first combo, as it is shown beside a command. */
 export function shortcutLabel(cmd: MenuCmd): string | undefined {
   const c = SHORTCUTS[cmd]?.combos[0];
   return c ? comboKeys(c).join("+") : undefined;
@@ -133,18 +127,18 @@ export function shortcutFor(e: KeyLike, inTerminal = false, capture = false): Me
   return null;
 }
 
-/** Ctrl+Tab / Ctrl+Shift+Tab: the tab to the right (+1) or left (−1), wrapping. Null = nowhere to go. */
-export function stepTab(ids: string[], activeId: string, dir: 1 | -1): string | null {
+/** Ctrl+Tab / Ctrl+Shift+Tab: the chat below (+1) or above (−1) in the list, wrapping. An open chat that is not listed (a new one): the first or the last. Null = nowhere to go. */
+export function stepChat(ids: string[], activeId: string, dir: 1 | -1): string | null {
   const n = ids.length;
   if (!n) return null;
   const i = ids.indexOf(activeId);
-  if (i < 0) return ids[0];
+  if (i < 0) return ids[dir > 0 ? 0 : n - 1]!;
   if (n < 2) return null;
-  return ids[(i + dir + n) % n];
+  return ids[(i + dir + n) % n]!;
 }
 
 /**
- * F8: the next chat waiting for the user (approval, question, plan), in the attention chip's order,
+ * F8: the next chat waiting for the user (approval, question, plan), in the order of `attention.ts`,
  * after the open one and wrapping. Null when no other chat waits.
  */
 export function nextNeedingYou(rows: AttentionRow[], activeId: string): string | null {
@@ -154,58 +148,11 @@ export function nextNeedingYou(rows: AttentionRow[], activeId: string): string |
   return ids.length > 1 ? ids[(i + 1) % ids.length] : null;
 }
 
-export type MenuEntry = { cmd: MenuCmd; label: MsgKey; keys?: string; checked?: boolean; disabled?: boolean };
-export type MenuLine = MenuEntry | "sep";
-export type AppMenu = { id: MenuId; label: MsgKey; items: MenuLine[] };
-
-export type MenuState = {
-  hasWorkspace: boolean;
-  hasTabs: boolean;
-  /** At least two tabs: Ctrl+Tab has somewhere to go. */
-  canCycleTabs: boolean;
-  /** Main found VS Code on PATH. */
-  vscode: boolean;
-  /** The file view shows a file (or diff) that VS Code can open. */
-  fileShown: boolean;
-  changesShown: boolean;
-  filesShown: boolean;
-  chatShown: boolean;
-  /** The chat list, left column. */
-  agentsShown: boolean;
-  detailsShown: boolean;
-  /** A chat with a message is open, and there is room for its details. */
-  canToggleDetails: boolean;
-  panelOpen: boolean;
-  previewOpen: boolean;
-  /** Away jobs page (T-280.9). Absent: the TS core is not running. */
-  jobs?: { open: boolean };
-  /** Absent: the TS core is not running. */
-  metrics?: { open: boolean };
-  /** Absent: not a dev checkout. */
-  evals?: { open: boolean };
-  needingYou: boolean;
-  canStop: boolean;
-  mode: SessionMode;
-};
-
-/** Drops separators at the ends and doubled ones (items hidden for this state leave gaps). */
-function tidy(lines: (MenuLine | null)[]): MenuLine[] {
-  const out: MenuLine[] = [];
-  for (const l of lines) {
-    if (!l) continue;
-    if (l === "sep" && (!out.length || out[out.length - 1] === "sep")) continue;
-    out.push(l);
-  }
-  while (out[out.length - 1] === "sep") out.pop();
-  return out;
-}
-
-/** Menu label of every command. */
+/** Name of every command. */
 export const CMD_LABEL: Record<MenuCmd, MsgKey> = {
   newChat: "menu.newChat",
   openFolder: "menu.openFolder",
-  closeTab: "menu.closeTab",
-  closeAllTabs: "menu.closeAllTabs",
+  closeTool: "menu.closeTool",
   openFileInVsCode: "menu.openFileInVsCode",
   openFolderInVsCode: "menu.openFolderInVsCode",
   settings: "menu.settings",
@@ -213,18 +160,16 @@ export const CMD_LABEL: Record<MenuCmd, MsgKey> = {
   quit: "menu.quitApp",
   toggleChanges: "panel.changes",
   toggleFiles: "panel.files",
-  toggleChat: "menu.chatWorkspace",
   toggleAgents: "menu.agentsSidebar",
   toggleDetails: "menu.details",
   togglePanel: "menu.panel",
   terminal: "panel.terminal",
-  output: "panel.output",
   togglePreview: "shell.previewMenu",
   toggleJobs: "menu.jobs",
-  toggleMetrics: "metrics.title",
-  toggleEvals: "evals.menu",
-  nextTab: "menu.nextTab",
-  prevTab: "menu.prevTab",
+  toggleMetrics: "menu.usage",
+  phone: "menu.phone",
+  nextChat: "menu.nextChat",
+  prevChat: "menu.prevChat",
   nextNeedingYou: "menu.nextNeedingYou",
   quickOpen: "menu.quickOpen",
   stop: "menu.stop",
@@ -248,88 +193,55 @@ export function shortcutRows(): { cmd: MenuCmd; label: MsgKey; keys: string[][] 
   }));
 }
 
-function item(cmd: MenuCmd, extra: Partial<MenuEntry> = {}): MenuEntry {
-  const keys = shortcutLabel(cmd);
-  return { cmd, label: CMD_LABEL[cmd], ...(keys ? { keys } : {}), ...extra };
+/** What decides which commands make sense now. */
+export type CommandState = {
+  hasWorkspace: boolean;
+  /** The chat list has another chat to go to. */
+  canStep: boolean;
+  /** Main found VS Code on PATH. */
+  vscode: boolean;
+  /** The file view shows a file (or diff) that VS Code can open. */
+  fileShown: boolean;
+  /** A tool of the pane is on screen: Ctrl+W closes it. */
+  toolShown: boolean;
+  /** A chat with a message is open, and there is room for its details. */
+  canToggleDetails: boolean;
+  /** Away jobs and Usage need the core. */
+  coreOn: boolean;
+  needingYou: boolean;
+  canStop: boolean;
+  mode: SessionMode;
+};
+
+/** Order in Ctrl+K: what is used most first. */
+const ORDER: MenuCmd[] = [
+  "newChat", "openFolder", "settings", "nextNeedingYou", "nextChat", "prevChat", "stop",
+  "toggleChanges", "togglePreview", "terminal", "toggleFiles", "togglePanel", "closeTool", "toggleAgents", "toggleDetails",
+  "toggleJobs", "toggleMetrics", "phone", "modeAgent", "modePlan", "modeAsk",
+  "openFolderInVsCode", "openFileInVsCode", "shortcuts", "logs", "dataFolder", "reload", "devTools", "about", "closeWindow", "quit",
+];
+
+/** The commands that do something now, for Ctrl+K: one that would do nothing is left out. */
+export function commandsFor(s: CommandState): MenuCmd[] {
+  const off: Partial<Record<MenuCmd, boolean>> = {
+    newChat: !s.hasWorkspace,
+    nextChat: !s.canStep,
+    prevChat: !s.canStep,
+    nextNeedingYou: !s.needingYou,
+    stop: !s.canStop,
+    closeTool: !s.toolShown,
+    toggleDetails: !s.canToggleDetails,
+    toggleJobs: !s.coreOn,
+    toggleMetrics: !s.coreOn,
+    phone: !s.coreOn,
+    modeAgent: s.mode === "agent",
+    modePlan: s.mode === "plan",
+    modeAsk: s.mode === "ask",
+    openFolderInVsCode: !s.vscode || !s.hasWorkspace,
+    openFileInVsCode: !s.vscode || !s.fileShown,
+  };
+  return ORDER.filter((c) => !off[c]);
 }
 
-export function buildMenus(s: MenuState): AppMenu[] {
-  return [
-    {
-      id: "file",
-      label: "menu.file",
-      items: tidy([
-        item("newChat", { disabled: !s.hasWorkspace }),
-        item("openFolder"),
-        "sep",
-        item("closeTab", { disabled: !s.hasTabs }),
-        item("closeAllTabs", { disabled: !s.hasTabs }),
-        "sep",
-        s.vscode ? item("openFileInVsCode", { disabled: !s.fileShown }) : null,
-        s.vscode ? item("openFolderInVsCode", { disabled: !s.hasWorkspace }) : null,
-        "sep",
-        item("settings"),
-        "sep",
-        item("closeWindow"),
-        item("quit"),
-      ]),
-    },
-    {
-      id: "view",
-      label: "menu.view",
-      items: tidy([
-        item("toggleAgents", { checked: s.agentsShown }),
-        item("toggleChat", { checked: s.chatShown }),
-        item("toggleDetails", { checked: s.detailsShown, disabled: !s.canToggleDetails }),
-        item("togglePanel", { checked: s.panelOpen }),
-        "sep",
-        item("toggleChanges", { checked: s.changesShown }),
-        item("togglePreview", { checked: s.previewOpen }),
-        item("terminal"),
-        item("toggleFiles", { checked: s.filesShown }),
-        item("output"),
-        "sep",
-        s.jobs ? item("toggleJobs", { checked: s.jobs.open }) : null,
-        s.metrics ? item("toggleMetrics", { checked: s.metrics.open }) : null,
-        s.evals ? item("toggleEvals", { checked: s.evals.open }) : null,
-      ]),
-    },
-    {
-      id: "go",
-      label: "menu.go",
-      items: tidy([
-        item("quickOpen", { disabled: !s.hasWorkspace }),
-        "sep",
-        item("nextTab", { disabled: !s.canCycleTabs }),
-        item("prevTab", { disabled: !s.canCycleTabs }),
-        "sep",
-        item("nextNeedingYou", { disabled: !s.needingYou }),
-      ]),
-    },
-    {
-      id: "chat",
-      label: "menu.chat",
-      items: tidy([
-        item("stop", { disabled: !s.canStop }),
-        "sep",
-        item("modeAgent", { checked: s.mode === "agent" }),
-        item("modePlan", { checked: s.mode === "plan" }),
-        item("modeAsk", { checked: s.mode === "ask" }),
-      ]),
-    },
-    {
-      id: "help",
-      label: "menu.help",
-      items: tidy([
-        item("shortcuts"),
-        item("logs"),
-        item("dataFolder"),
-        "sep",
-        item("reload"),
-        item("devTools"),
-        "sep",
-        item("about"),
-      ]),
-    },
-  ];
-}
+/** The commands of the More menu, "-" = a line between them. */
+export const MORE: (MenuCmd | "-")[] = ["openFolder", "phone", "toggleMetrics", "-", "shortcuts", "logs", "dataFolder", "-", "quit"];

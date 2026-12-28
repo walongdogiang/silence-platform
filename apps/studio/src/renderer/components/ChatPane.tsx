@@ -697,7 +697,10 @@ export function ChatPane(props: {
   onOpenPermissions?: () => void;
   diff: Diff | null;
   sessionId: string;
+  /** A chat is open, or being made. */
   hasSession: boolean;
+  /** No chat could be made: why, and another try. */
+  noChat?: { why: string; onRetry: () => void };
   wsName: string;
   /** Đường dẫn workspace: xem trước ảnh workspace agent nhắc tới (`fs.read_image`). */
   workspace?: string;
@@ -1034,7 +1037,15 @@ export function ChatPane(props: {
         {props.lines.length === 0 && !props.plan && (
           <div className="empty-hub">
             <div className="empty-ico">{props.hasSession ? <Sparkles size={20} /> : <FolderOpen size={20} />}</div>
-            {props.hasSession ? (
+            {props.noChat ? (
+              <>
+                <h3>{props.wsName}</h3>
+                <p role="alert">{props.noChat.why}</p>
+                <button type="button" className="sky-btn" onClick={props.noChat.onRetry}>
+                  <span>{t("hub.tryAgain")}</span>
+                </button>
+              </>
+            ) : props.hasSession ? (
               <>
                 <h3>{t("hub.title")}</h3>
                 <p>
@@ -1055,7 +1066,7 @@ export function ChatPane(props: {
               </>
             )}
 
-            <div className="hub-section">
+            {props.noChat ? null : <div className="hub-section">
               <span className="hub-label">{t("hub.modes")}</span>
               <div className="hub-modes">
                 {MODES.map(({ id, title, desc, Icon }) => (
@@ -1066,7 +1077,7 @@ export function ChatPane(props: {
                   </button>
                 ))}
               </div>
-            </div>
+            </div>}
 
             {props.hasSession && (
               <div className="hub-section">

@@ -27,7 +27,7 @@ Web app nhỏ riêng cho điện thoại (T-015.2), không phải renderer Studi
 
 | Bước | Làm | Tự kiểm |
 | --- | --- | --- |
-| 1 | Studio: icon điện thoại trên thanh tiêu đề → bật **Remote control**. Thiếu gì của Tailscale thì khung hiện đúng một nút (cài, đăng nhập, cho phép HTTPS); xong bước nào nó tự đi tiếp | khung hiện mã QR |
+| 1 | Studio: More → **Use from your phone** → bật **Remote control**. Thiếu gì của Tailscale thì khung hiện đúng một nút (cài, đăng nhập, cho phép HTTPS); xong bước nào nó tự đi tiếp | khung hiện mã QR |
 | 2 | Điện thoại: cài Tailscale, đăng nhập cùng tài khoản | |
 | 3 | Quét mã QR (chỉ là địa chỉ, không có bí mật). iPhone: bấm Chia sẻ → Thêm vào MH chính, mở 5ilence từ đó | màn **Connect** |
 | 4 | Bấm **Connect** trên điện thoại; máy tính hiện cùng số thì bấm **Allow** | app vào danh sách chat; các lần sau tự nối |
@@ -38,7 +38,7 @@ Cho phép HTTPS thì **tên máy nằm trong sổ chứng chỉ công khai**; t�
 
 ## Khung Remote control ở Studio
 
-- Nút trên thanh tiêu đề (`RemotePanel.tsx` → `RemoteButton`), cạnh Away jobs. Chấm: xanh = đang nối, vàng = điện thoại không vào được, dấu chờ duyệt (tròn vàng `!`) = có máy xin ghép. Cùng khung đó đứng đầu **Settings → Phone**.
+- Mở từ **More → Use from your phone** (`RemotePanel.tsx` → `RemotePopover`, `App` vẽ một lần): khung nổi cạnh cột chat, ngang dòng More; cột chat ẩn hay tự gập thì dưới nút hiện cột. Dòng More có chấm vàng khi có máy xin ghép hoặc điện thoại không vào được; đang nối thì mục trong More ghi Connected. Cùng khung đó đứng đầu **Settings → Phone**.
 - Khung có công tắc, một câu và **chỉ một việc kế tiếp**. Mỗi lúc một trạng thái, trên thắng dưới (`renderer/remote.ts` → `panelState`):
 
 | Trạng thái | Nút |

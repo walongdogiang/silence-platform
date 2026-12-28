@@ -1,91 +1,46 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { translator } from "../i18n";
-import type { PrInfo } from "../types";
-import { archiveItem, attachPrItem, ChatMenu, closeTargets, copySessionIdItem, detachPrItems, forkItem, pinItem, type MenuItem } from "./chatMenu";
+import { chatActions, ChatMenu, type ChatDoes, type MenuItem } from "./chatMenu";
 
-const tabs = ["a", "b", "c", "d"];
 const tr = translator("en");
 
-describe("closeTargets", () => {
-  it("self closes only that tab", () => {
-    expect(closeTargets(tabs, "b", "self")).toEqual(["b"]);
-  });
-  it("others keeps only the clicked tab", () => {
-    expect(closeTargets(tabs, "b", "others")).toEqual(["a", "c", "d"]);
-    expect(closeTargets(["a"], "a", "others")).toEqual([]);
-  });
-  it("right closes the tabs after it, nothing for the last tab", () => {
-    expect(closeTargets(tabs, "b", "right")).toEqual(["c", "d"]);
-    expect(closeTargets(tabs, "d", "right")).toEqual([]);
-  });
-  it("all closes every tab", () => {
-    expect(closeTargets(tabs, "c", "all")).toEqual(tabs);
-  });
-  it("unknown id closes nothing", () => {
-    expect(closeTargets(tabs, "zz", "all")).toEqual([]);
-  });
-});
+type Item = Exclude<MenuItem, "divider">;
+const noop = () => {};
+const chat = { id: "a", sessionId: "s1" };
+const all: ChatDoes = { onRename: noop, onDelete: noop, onPin: noop, onMarkUnread: noop, onArchive: noop, onFork: noop, onOpenFolder: noop, onAttachPr: noop };
+const place = { wrap: (fn: () => void) => fn, rename: noop, copy: noop, remove: noop };
+const items = (c: Parameters<typeof chatActions>[0] = chat, does: ChatDoes = all, at = place) => chatActions(c, tr, does, at);
+const item = (xs: MenuItem[], id: string) => xs.find((x): x is Item => x !== "divider" && x.id === id)!;
 
-function item(x: MenuItem) {
-  if (x === "divider") throw new Error("divider");
-  return x;
-}
-
-describe("shared menu items", () => {
-  it("pin toggles label with state and keeps the P shortcut", () => {
-    expect(item(pinItem({ pinned: false }, tr, () => {})).label).toBe("Pin");
-    const on = item(pinItem({ pinned: true }, tr, () => {}));
-    expect(on.label).toBe("Unpin");
-    expect(on.kbd).toBe("P");
+describe("chatActions: the ⋯ of a chat (T-372.5)", () => {
+  it("ten rows in four groups, the risky ones last", () => {
+    expect(items().map((x) => (x === "divider" ? "-" : x.label))).toEqual(["Pin", "Rename", "Mark as unread", "-", "Fork", "Open folder in VS Code", "Attach PR…", "-", "Copy as Markdown", "Copy session ID", "-", "Archive", "Delete…"]);
+    expect(item(items(), "delete")).toMatchObject({ danger: true, kbd: "D" });
   });
-  it("archive toggles label with state", () => {
-    expect(item(archiveItem({ archived: false }, tr, () => {})).label).toBe("Archive");
-    expect(item(archiveItem({ archived: true }, tr, () => {})).label).toBe("Unarchive");
+  it("leaves out what cannot be done, and no line stands alone", () => {
+    const xs = items(chat, { onRename: noop, onDelete: noop });
+    expect(xs.map((x) => (x === "divider" ? "-" : x.id))).toEqual(["rename", "-", "md", "sid", "-", "delete"]);
   });
-  it("copy session id is disabled before the chat has a session", () => {
-    expect(item(copySessionIdItem({ sessionId: "" }, tr, () => {})).disabled).toBe(true);
-    expect(item(copySessionIdItem({ sessionId: "s1" }, tr, () => {})).disabled).toBe(false);
+  it("says what it would undo", () => {
+    expect(item(items({ ...chat, pinned: true }), "pin").label).toBe("Unpin");
+    expect(item(items({ ...chat, unread: true }), "unread").label).toBe("Mark as read");
+    const archived = items({ ...chat, archived: true });
+    expect(item(archived, "archive").label).toBe("Unarchive");
+    expect(item(archived, "pin")).toBeUndefined();
   });
-  it("fork carries the disabled flag and runs the given action", () => {
-    const run = vi.fn();
-    const f = item(forkItem(tr, true, run));
-    expect(f.disabled).toBe(true);
-    f.run();
-    expect(run).toHaveBeenCalledOnce();
+  it("off before the core knows the chat, and Fork while a turn runs", () => {
+    const xs = items({ id: "a", sessionId: "" }, { ...all, forkDisabled: true });
+    for (const id of ["attach-pr", "sid", "fork"]) expect(item(xs, id).disabled).toBe(true);
   });
-});
-
-describe("attachPrItem (T-194)", () => {
-  it("is Attach PR…, off for a chat the core does not know yet", () => {
-    const run = vi.fn();
-    const on = attachPrItem({ sessionId: "s1" }, tr, run) as Exclude<MenuItem, "divider">;
-    expect(on).toMatchObject({ id: "attach-pr", label: "Attach PR…", disabled: false });
-    on.run();
-    expect(run).toHaveBeenCalledOnce();
-    expect((attachPrItem({ sessionId: "" }, tr, run) as Exclude<MenuItem, "divider">).disabled).toBe(true);
-  });
-});
-
-describe("detachPrItems (T-259)", () => {
-  const pr = (repo: string, number: number) => ({ url: `https://github.com/${repo}/pull/${number}`, repo, number }) as PrInfo;
-  const labels = (prs?: PrInfo[]) => detachPrItems(prs, tr, () => () => {}).map((x) => item(x).label);
-
-  it("is one item per PR by number whatever order they come in, none without a PR", () => {
-    expect(labels()).toEqual([]);
-    expect(labels([])).toEqual([]);
-    expect(labels([pr("acme/app", 12)])).toEqual(["Detach PR #12"]);
-    expect(labels([pr("acme/app", 12), pr("acme/app", 9)])).toEqual(["Detach PR #9", "Detach PR #12"]);
-  });
-  it("adds the repo only to PRs that share a number", () => {
-    expect(labels([pr("me/app", 7), pr("acme/app", 7), pr("acme/app", 8)])).toEqual(["Detach PR acme/app#7", "Detach PR me/app#7", "Detach PR #8"]);
-  });
-  it("runs with the link of its own PR, at once and not in red", () => {
-    const run = vi.fn();
-    const second = item(detachPrItems([pr("acme/app", 9), pr("acme/app", 12)], tr, (url) => () => run(url))[1]!);
-    expect(second.danger).toBeUndefined();
-    second.run();
-    expect(run.mock.calls).toEqual([["https://github.com/acme/app/pull/12"]]);
+  it("runs with the chat's id and the new state", () => {
+    const onPin = vi.fn();
+    const onArchive = vi.fn();
+    const xs = items(chat, { ...all, onPin, onArchive });
+    item(xs, "pin").run();
+    item(xs, "archive").run();
+    expect(onPin).toHaveBeenCalledWith("a", true);
+    expect(onArchive).toHaveBeenCalledWith("a", true);
   });
 });
 

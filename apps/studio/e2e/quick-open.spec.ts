@@ -1,10 +1,9 @@
 // T-224: Ctrl+K opens a quick box that jumps to a chat by its title (accents ignored) or runs a command,
 // also while the file view has focus.
-import { expect, test, newChatButton, showFiles } from "./fixtures";
+import { chatName, expect, test, newChatButton, showFiles } from "./fixtures";
 
 test("Ctrl+K jumps to a chat by title without accents, runs a command, and closes with Esc", async ({ studio }) => {
   const { win } = studio;
-  const tabs = win.getByRole("main").getByRole("tab");
   const box = win.getByRole("dialog", { name: "Go to chat or command" });
 
   await studio.send("Chào buổi sáng Đà Nẵng");
@@ -12,7 +11,6 @@ test("Ctrl+K jumps to a chat by title without accents, runs a command, and close
   await expect(win.getByRole("button", { name: "Send", exact: true })).toBeVisible();
 
   await newChatButton(win).click();
-  await expect(tabs).toHaveCount(2);
   await expect(win.getByText("How do you want to start?")).toBeVisible();
   await expect(async () => {
     await studio.send("something else entirely");
@@ -27,7 +25,7 @@ test("Ctrl+K jumps to a chat by title without accents, runs a command, and close
   await expect(box.getByRole("option")).toHaveCount(1);
   await win.keyboard.press("Enter");
   await expect(box).toHaveCount(0);
-  await expect(tabs.filter({ hasText: "Chào buổi sáng" })).toHaveAttribute("aria-selected", "true");
+  await expect(chatName(win)).toHaveText("Chào buổi sáng Đà Nẵng");
 
   // A command: Terminal opens the pane on its tab.
   await win.keyboard.press("Control+K");

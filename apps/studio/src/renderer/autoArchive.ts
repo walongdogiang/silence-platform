@@ -10,8 +10,8 @@ export const RETRY_MS = 30_000;
 
 const LOOK_MS = 2_000;
 
-/** A chat's name is being typed: it would go with the row or the tab. */
-export const renaming = (): boolean => Boolean(document.activeElement?.closest(".chat-tab-rename, .history-rename"));
+/** A chat's name is being typed: it would go with the row or the head of the conversation. */
+export const renaming = (): boolean => Boolean(document.activeElement?.closest(".history-rename"));
 
 type AutoThread = Pick<ChatThread, "id" | "sessionId" | "archived" | "pinned" | "autoArchive">;
 

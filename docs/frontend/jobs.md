@@ -14,7 +14,7 @@ Việc vắng mặt là gì, chạy thế nào, an toàn ra sao: [security/permi
 
 ## Vào trang
 
-- Nút mặt trăng ở TitleBar (cạnh Metrics) và View → **Away Jobs**, chỉ khi lõi chạy. Nút màu `--info` khi có việc chạy; có chấm khi có việc đã kết thúc mà chưa mở xem (`localStorage` `silence.jobs.seen`).
+- Dòng **Away jobs** (mặt trăng) trong cột chat, dưới Search, chỉ khi lõi chạy; hoặc Ctrl+K. Ghi `running` khi có việc chạy, `n done` khi có việc đã kết thúc mà chưa mở xem (`localStorage` `silence.jobs.seen`).
 - Trang thay khung chat, như Metrics (`App.tsx` → `page`). Chọn chat, New chat hay mở session ngoài thì trang đóng.
 - Lần mở đầu: việc đang chạy, không có thì việc kết thúc chưa xem, không có nữa thì form giao việc.
 - Trái là việc của **mọi** dự án, phải là form hoặc một việc. Trang hẹp dưới 720px chỉ hiện một trong hai, có nút **All jobs**.

@@ -42,17 +42,10 @@ export type AttentionSummary = {
   /** By thread id, chats of every project (T-372.3); a chat with nothing to show has no entry. */
   byId: Record<string, ChatAttention>;
   counts: Record<AttentionState, number>;
-  /** Waiting → running → new, newest first. The chip lists the first `MAX_ROWS`; F8 goes through all that wait. */
+  /** Waiting → running → new, newest first. F8 goes through those that wait. */
   rows: AttentionRow[];
 };
 
-/** The chip has one mark for all chats that wait: `?` when each of them asks a question, else `!` (T-329). */
-export function onlyQuestions(byId: AttentionSummary["byId"]): boolean {
-  const waiting = Object.values(byId).filter((a) => a.state === "waiting");
-  return waiting.length > 0 && waiting.every((a) => a.kind === "question");
-}
-
-export const MAX_ROWS = 8;
 const RANK: Record<AttentionState, number> = { waiting: 0, running: 1, new: 2 };
 
 export function attentionOf(t: ChatThread, inp: AttentionInput): ChatAttention | null {

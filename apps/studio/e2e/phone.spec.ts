@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, wr
 import { request } from "node:http";
 import path from "node:path";
 import { _electron as electron, type Page } from "@playwright/test";
-import { expect, launchStudio, openNewChat, studioDir, test, type Studio } from "./fixtures";
+import { expect, launchStudio, more, openNewChat, studioDir, test, type Studio } from "./fixtures";
 import { TEXT } from "../src/remote/text";
 import { answerPhone, camera, CUT, english, faintTexts, looks, newJob, openPhone, pairedKey, refused, rpc, type Json } from "./phoneApp";
 
@@ -47,7 +47,7 @@ test("one switch, Connect on the phone, Allow here: the phone is in, and comes b
   await withStudio(async (studio) => {
     const { win } = studio;
     const look = panelShots(win, camera(win, info));
-    await win.getByRole("button", { name: "Remote control" }).click();
+    await more(win, /^Use from your phone/);
     const pop = panel(win);
     await expect(pop).toContainText("Use 5ilence from your phone.");
     await look("off");
@@ -138,7 +138,7 @@ test("the panel says what Tailscale still needs, one thing at a time, and goes o
     });
     const opened = () => app.evaluate(() => (globalThis as unknown as { opened: string[] }).opened);
     const look = panelShots(win, camera(win, info));
-    await win.getByRole("button", { name: /^Remote control/ }).click();
+    await more(win, /^Use from your phone/);
     const pop = panel(win);
     const buttons = () => pop.locator(".remote-actions button").allTextContents();
     await pop.getByRole("switch", { name: "Remote control" }).click();
@@ -175,11 +175,11 @@ test("the panel says what Tailscale still needs, one thing at a time, and goes o
     await pairedKey(win, PORT);
     await expect(pop).toContainText("iPhone · Not connected right now");
     says({ state: "off", address, phone: true, next: { state: "ready", address, phone: true }, ms: 1500 });
-    await win.getByRole("button", { name: /^Remote control/ }).click();
+    await pop.press("Escape");
     await win.waitForTimeout(1200);
-    await win.getByRole("button", { name: /^Remote control/ }).click();
+    await more(win, /^Use from your phone/);
     await expect(pop).toContainText("Tailscale is off");
-    await expect(win.getByRole("button", { name: "Remote control: your phone cannot connect" })).toBeVisible();
+    await expect(win.getByRole("img", { name: "Remote control: your phone cannot connect" })).toBeVisible();
     await look("net-off");
     expect(did()).not.toContain("connect");
     await pop.getByRole("button", { name: "Turn on" }).click();
@@ -191,8 +191,21 @@ test("the panel says what Tailscale still needs, one thing at a time, and goes o
     await pop.getByRole("button", { name: "Connect another phone" }).click();
     await expect(pop).toContainText("Scan with your phone");
     const at = `http://127.0.0.1:${PORT}`;
+    // Closed, the chat list away and a tool filling the window: it opens by itself all the same, and leaves the focus where it is (T-372.5).
+    await pop.press("Escape");
+    await expect(pop).toHaveCount(0);
+    await win.keyboard.press("Control+B");
+    await win.keyboard.press("Control+Shift+F");
+    await win.getByRole("button", { name: "Fill the window" }).click();
+    const typing = win.getByRole("textbox", { name: "Filter files" });
+    await typing.focus();
     await fetch(`${at}/pair`, { method: "POST", headers: { "Content-Type": "application/json", Origin: at }, body: JSON.stringify({ key: "k".repeat(43), ask: true, device: "android" }) });
     await expect(pop).toContainText("Android phone wants to connect");
+    await expect(pop.getByRole("button", { name: "Allow" })).toBeInViewport({ ratio: 1 });
+    await expect(typing).toBeFocused();
+    await win.keyboard.press("Control+B");
+    await win.keyboard.press("Control+J");
+    await expect(pop.getByRole("button", { name: "Allow" })).toBeInViewport({ ratio: 1 });
     await expect(pop).toContainText("It will replace your iPhone.");
     await look("ask-replaces");
     await pop.getByRole("button", { name: "Deny" }).click();

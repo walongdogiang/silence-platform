@@ -1,11 +1,9 @@
-import { Smartphone } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useT } from "../i18n";
-import { askText, deviceKey, isWaiting, needsUser, panelState, type RemoteSet, type RemoteStatus } from "../remote";
+import { askText, deviceKey, isWaiting, panelState, type RemoteSet, type RemoteStatus } from "../remote";
 import { PairingQr } from "./settings/PairingQr";
 import { Switch } from "./settings/SettingRow";
-import { WaitMark } from "./WaitMark";
 
 export type Remote = {
   status: RemoteStatus | null;
@@ -65,7 +63,7 @@ const LOOK_MS = 3_000;
 /** A click that was on its way to another button when the question came is no answer to it. */
 const TOO_SOON_MS = 500;
 
-/** The switch, what is going on, and the one thing to do next. The same in the title bar's popover and in Settings → Phone. */
+/** The switch, what is going on, and the one thing to do next. The same in the popover and in Settings → Phone. */
 export function RemotePanel({ remote }: { remote: Remote }) {
   const t = useT();
   const { status: s, error, set, look } = remote;
@@ -217,32 +215,42 @@ function Body({ s, remote: { set, answer }, askedAt, onWantLink }: { s: RemoteSt
   }
 }
 
-/** The title bar's button and its popover. It opens by itself when a phone asks (`open` is the app's; `onUse`: the user clicked in it), and never takes the focus then. */
-export function RemoteButton({ remote, open, onOpen, onUse }: { remote: Remote; open: boolean; onOpen: (v: boolean) => void; onUse: () => void }) {
+/** Where the popover hangs: beside More in the chat list, or under the button that shows the list while that is away. */
+const anchorOf = () => document.querySelector<HTMLElement>("[data-more]") ?? document.querySelector<HTMLElement>("[data-show-chats]");
+
+/**
+ * Remote control over the chat (T-345, T-372.5). It opens from More, or by itself when a phone asks (`onOpen` is the app's; `onUse`: the
+ * user clicked in it), and never takes the focus then. App draws it, once: it must outlive the chat list, which can go away under it.
+ * `place`: changes when the columns do, and the popover moves along.
+ */
+export function RemotePopover({ remote, place, onClose, onUse }: { remote: Remote; place: string; onClose: () => void; onUse: () => void }) {
   const t = useT();
-  const btn = useRef<HTMLButtonElement>(null);
   const pop = useRef<HTMLDivElement>(null);
-  const [top, setTop] = useState(0);
-  const s = remote.status;
-  const state = s && panelState(s);
-  const asking = state === "ask";
+  const [at, setAt] = useState<{ left: number; top: number } | null>(null);
+  const asking = remote.status !== null && panelState(remote.status) === "ask";
 
   useLayoutEffect(() => {
-    if (open) setTop((btn.current?.getBoundingClientRect().bottom ?? 0) + 6);
-  }, [open]);
+    const put = () => {
+      const a = anchorOf();
+      const r = a?.getBoundingClientRect();
+      setAt(!r ? { left: 8, top: 50 } : a!.hasAttribute("data-more") ? { left: r.right + 14, top: Math.max(50, r.top) } : { left: r.left, top: r.bottom + 6 });
+    };
+    put();
+    window.addEventListener("resize", put);
+    return () => window.removeEventListener("resize", put);
+  }, [place]);
   useEffect(() => {
-    if (!open) return;
-    const mine = (n: EventTarget | null) => n instanceof Node && Boolean(pop.current?.contains(n) || btn.current?.contains(n));
+    const mine = (n: EventTarget | null) => n instanceof Node && Boolean(pop.current?.contains(n));
     const onDown = (e: MouseEvent) => {
       // A question stays until it is answered or closed on purpose: the click may have been meant for the chat.
-      if (!asking && !mine(e.target)) onOpen(false);
+      if (!asking && !mine(e.target)) onClose();
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || !mine(document.activeElement)) return;
       e.preventDefault();
       e.stopPropagation();
-      onOpen(false);
-      btn.current?.focus();
+      onClose();
+      anchorOf()?.focus();
     };
     window.addEventListener("mousedown", onDown);
     window.addEventListener("keydown", onKey, true);
@@ -250,24 +258,12 @@ export function RemoteButton({ remote, open, onOpen, onUse }: { remote: Remote; 
       window.removeEventListener("mousedown", onDown);
       window.removeEventListener("keydown", onKey, true);
     };
-  }, [open, asking, onOpen]);
+  }, [asking, onClose]);
 
-  const dot = state && needsUser(state) ? "warn" : s?.connected ? "on" : "";
-  const says = asking ? t("remote.button.ask") : dot === "warn" ? t("remote.button.warn") : s?.connected ? t("remote.button.on") : t("remote.title");
-  return (
-    <>
-      <button ref={btn} type="button" className={`chrome-icon chrome-remote ${open ? "on" : ""}`} aria-haspopup="dialog" aria-expanded={open} title={says} aria-label={says} onClick={() => (open || remote.look(), onOpen(!open))}>
-        <Smartphone size={18} />
-        {asking ? <span className="chrome-remote-ask"><WaitMark size={13} /></span> : dot ? <span className={`chrome-remote-dot ${dot}`} aria-hidden /> : null}
-      </button>
-      {open
-        ? createPortal(
-            <div ref={pop} className="remote-pop" role="dialog" aria-label={t("remote.title")} style={{ top }} onClickCapture={onUse}>
-              <RemotePanel remote={remote} />
-            </div>,
-            document.body,
-          )
-        : null}
-    </>
+  return createPortal(
+    <div ref={pop} className="remote-pop" role="dialog" aria-label={t("remote.title")} style={at ?? { visibility: "hidden" }} onClickCapture={onUse}>
+      <RemotePanel remote={remote} />
+    </div>,
+    document.body,
   );
 }

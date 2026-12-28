@@ -1,16 +1,16 @@
-import { buildMenus } from "../appMenu";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_LANG, LangContext, type Lang } from "../i18n";
 import type { ChatLine } from "../models";
-import { ChatHistoryPanel } from "./ChatHistoryPanel";
+import { TestPanel } from "./testPanel";
 import { ChatPane } from "./ChatPane";
 import { Composer } from "./Composer";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { DeleteChatDialog } from "./DeleteChatDialog";
 import { UndoToast } from "./UndoToast";
-import { TitleBar } from "./TitleBar";
+import { ChatHeader } from "./ChatHeader";
+import { ShowChats, WindowCorner } from "./WindowCorner";
 import { Explorer } from "./Explorer";
 
 /** Vietnamese letters with diacritics: none may show in the English UI (user/agent text aside). */
@@ -73,62 +73,14 @@ const composer = (
   />
 );
 
-const history = (
-  <ChatHistoryPanel
-    width={220}
-    onResize={noop}
-    onReset={noop}
-    workspace="w"
-    threads={[{ id: "1", sessionId: "s", workspace: "w", title: "New chat", preview: "", updatedAt: Date.now(), lines: [{ kind: "user", text: "hi" }] }]}
-    activeId="1"
-    onNewChat={noop}
-    onSelect={noop}
-    onDelete={noop}
-    onRename={noop}
-    onCustomize={noop}
-  />
-);
+const chat = { id: "1", sessionId: "s", workspace: "w", title: "New chat", preview: "", updatedAt: Date.now(), lines: [{ kind: "user" as const, text: "hi" }] };
+const history = <TestPanel workspace="w" threads={[chat]} activeId="1" waiting={2} jobs={{ open: false, running: false, unseen: 1, onToggle: noop }} more={{ items: [], mark: "x" }} />;
 
-const titleBar = (
-  <TitleBar
-    wsName="demo"
-    chatHidden={false}
-    panelOpen={false}
-    chatsShown
-    onToggleChats={noop}
-    filesShown
-    onToggleFiles={noop}
-    details={{ open: true, disabled: false, onToggle: noop }}
-    canBack={false}
-    canForward={false}
-    onBack={noop}
-    onForward={noop}
-    onTogglePanel={noop}
-    previewOpen={false}
-    onTogglePreview={noop}
-    onToggleChatWorkspace={noop}
-    onSettings={noop}
-    menus={buildMenus({
-      hasWorkspace: true,
-      hasTabs: true,
-      canCycleTabs: true,
-      vscode: true,
-      fileShown: true,
-      changesShown: false,
-      filesShown: true,
-      chatShown: true,
-      agentsShown: true,
-      detailsShown: true,
-      canToggleDetails: true,
-      panelOpen: false,
-      previewOpen: false,
-      needingYou: false,
-      canStop: false,
-      mode: "agent",
-    })}
-    onCommand={noop}
-    onQuit={noop}
-  />
+const topRow = (
+  <>
+    <ChatHeader lead={<ShowChats waiting={1} onShow={noop} />} project="demo" title="My chat" chat={chat} lines={chat.lines} does={{ onRename: noop, onDelete: noop }} running={false} onFocusLost={noop} />
+    <WindowCorner details={{ open: true, disabled: false, onToggle: noop }} toolsOpen={false} onTools={noop} onClose={noop} />
+  </>
 );
 
 const confirmDialog = (
@@ -152,7 +104,7 @@ describe("UI language sweep", () => {
     ["ChatPane", pane],
     ["Composer", composer],
     ["ChatHistoryPanel", history],
-    ["TitleBar", titleBar],
+    ["Top row", topRow],
     ["ConfirmDialog", confirmDialog],
     ["DeleteChatDialog", deleteDialog],
     ["UndoToast", undoToast],

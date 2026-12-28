@@ -109,7 +109,8 @@ export function ChatRow(props: {
   );
 }
 
-function RenameBox(props: { title: string; onDone: (title: string | null, byKey: boolean) => void }) {
+/** Box to type a chat's name in, in the list and in the head of the conversation. */
+export function RenameBox(props: { title: string; onDone: (title: string | null, byKey: boolean) => void }) {
   const t = useT();
   const [draft, setDraft] = useState(props.title);
   /** Once: the box goes away with the focus in it, which can come back as a blur. */

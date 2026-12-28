@@ -1,4 +1,4 @@
-import { Archive } from "lucide-react";
+import { Archive, BarChart3, Database, FileText, FolderOpen, Keyboard, LogOut, Smartphone, type LucideIcon } from "lucide-react";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
@@ -18,7 +18,7 @@ import { useChatOverview } from "./chatOverview";
 import { showsInApp } from "./outputs";
 import { languageFor } from "./syntax";
 import { CHAT_MIN, CHATS, clampColumn, DETAILS, fitDetails, fitPaneWidth, LEGACY_COLUMN_KEYS, leftColumn, loadColumn, loadPaneWidth, PANE_MIN, roomForDetails } from "./paneLayout";
-import { closeTab as closePaneTab, LEGACY_PANE_KEYS, loadPaneByChat, PANE_BY_CHAT_KEY, paneFor, savePaneByChat, setPaneFor, showTab, toggleTab, type PaneState, type PaneTab } from "./paneByChat";
+import { closeTab as closePaneTab, LEGACY_PANE_KEYS, loadPaneByChat, PANE_BY_CHAT_KEY, PANE_DEFAULT_STATE, paneFor, savePaneByChat, setPaneFor, showTab, toggleTab, type OwnTab, type PaneState, type PaneTab } from "./paneByChat";
 import { TerminalBuffers } from "./terminalBuffers";
 import { splitTerminalNote, type TerminalStartResult } from "./terminalFollow";
 import {
@@ -35,7 +35,8 @@ import {
 import { ChatDetails } from "./components/ChatDetails";
 import { ChatPane } from "./components/ChatPane";
 import type { QuestionReq } from "./components/QuestionCard";
-import { ChatTabBar } from "./components/ChatTabBar";
+import { ChatHeader } from "./components/ChatHeader";
+import type { ChatDoes, MenuItem } from "./components/chatMenu";
 import { ConfirmDialog, type ConfirmRequest } from "./components/ConfirmDialog";
 import { QuickOpen } from "./components/QuickOpen";
 import { RewindDialog, type RewindChoice, type RewindDialogProps } from "./components/RewindDialog";
@@ -84,11 +85,11 @@ import { markRemoved, markSaved, savedSince, syncLines, unmarkRemoved, wasRemove
 import { aiName, isGone, OLD_CHAT_AI, getAis, setAis, useAis, whyNotSend } from "./ais";
 import { forkPick, needsModelList, promptPick, threadPick, usualPick, withCli, type ChatPick } from "./chatPick";
 import { diffFor, type ChatDiff } from "./chatDiff";
-import { useRemote } from "./components/RemotePanel";
+import { RemotePopover, useRemote } from "./components/RemotePanel";
 import { isReplyOver, withoutClick, withoutOffer } from "./replies";
 import { putSteps } from "./steps";
-import { TitleBar } from "./components/TitleBar";
-import { askText } from "./remote";
+import { ShowChats, WindowCorner } from "./components/WindowCorner";
+import { askText, needsUser, panelState } from "./remote";
 import {
   briefFromNarrations,
   briefFromThinkingBody,
@@ -105,7 +106,7 @@ import {
 import { attachToPrompt, cutParams, rewindImages, rewindPrompt, summarizedCount, summarizeLines } from "./messageMenu";
 import { isLocalUrl } from "./procs";
 import { applyBrowser, type BrowserView } from "./browserView";
-import type { ChatLine, ChatThread, CheckpointFile, Diff, Perm, ShellView } from "./models";
+import type { ChatLine, ChatThread, CheckpointFile, Diff, Perm } from "./models";
 import {
   applyAppearance,
   loadAppearance,
@@ -122,7 +123,8 @@ import { mergeReview } from "./reviewView";
 import { pinnedSessionIds, pruneThreads } from "./retention";
 import { activityAt } from "./threadActivity";
 import { attentionOf, chatAttention, chatDots, type AttentionInput, type PendingPerm } from "./attention";
-import { buildMenus, nextNeedingYou, shortcutFor, stepTab, type MenuCmd } from "./appMenu";
+import { CMD_LABEL, commandsFor, MORE, nextNeedingYou, shortcutFor, shortcutLabel, stepChat, type MenuCmd } from "./appMenu";
+import { listedIds, useChatList } from "./chatListState";
 import { vscodeAvailable } from "./components/VsCodeButton";
 import { vscodeTarget } from "./vscodeTarget";
 
@@ -130,7 +132,7 @@ import { vscodeTarget } from "./vscodeTarget";
  * A chat that was just deleted. `halt`: what ran in it is being stopped; it is deleted for good only after that, and the
  * time to undo starts then (T-351.5). `sending`: a message on its way, which can move the chat to a new session.
  */
-type Deleted = { thread: ChatThread; index: number; tabIndex: number; wasActive: boolean; halt?: Promise<boolean>; sending?: { sid: string } };
+type Deleted = { thread: ChatThread; index: number; wasActive: boolean; halt?: Promise<boolean>; sending?: { sid: string } };
 
 /** Write the pending chat history (if any) to localStorage and clear it. `synced`: it has all the core had (T-381). */
 function flushHistory(pending: { current: ChatThread[] | null }, synced: { current: boolean }) {
@@ -157,18 +159,20 @@ function terminalTheme() {
   };
 }
 
-function loadShellView(): ShellView {
-  const v = localStorage.getItem("silence.shell.view");
-  return v === "hidden" || v === "explorer" ? "hidden" : "chat";
-}
+const MORE_ICON: Partial<Record<MenuCmd, LucideIcon>> = { openFolder: FolderOpen, phone: Smartphone, toggleMetrics: BarChart3, shortcuts: Keyboard, logs: FileText, dataFolder: Database, quit: LogOut };
 
-function loadOpenTabs(): string[] {
-  if (!loadPrefs().restoreSession) return [];
+const OPEN_CHAT_KEY = "silence.shell.openChat";
+/** Set while this window lives: a reload goes back to the open chat, whatever Settings say about a start. */
+const LIVE_KEY = "silence.shell.live";
+
+/** Chats to open first, best one first; none = a new chat. Until T-372.5 the open chats were tabs. */
+function chatsToOpen(): string[] {
+  if (!sessionStorage.getItem(LIVE_KEY) && !loadPrefs().restoreSession) return [];
+  const last = localStorage.getItem(OPEN_CHAT_KEY);
+  if (last !== null) return [last];
   try {
-    const raw = localStorage.getItem("silence.shell.openTabs");
-    if (!raw) return [];
-    const parsed = JSON.parse(raw) as unknown;
-    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string") : [];
+    const tabs = JSON.parse(localStorage.getItem("silence.shell.openTabs") ?? "[]") as unknown;
+    return Array.isArray(tabs) ? tabs.filter((id): id is string => typeof id === "string") : [];
   } catch {
     return [];
   }
@@ -314,7 +318,7 @@ type TurnTrack = { startedAt: number; files: CheckpointFile[]; thoughtAt: number
 const samePath = (a: string, b: string) => folderKey(a) === folderKey(b);
 
 /** An archived chat and what Undo gives back besides the chat. */
-type PutAway = { id: string; title: string; pinned: boolean; tabIndex: number; wasActive: boolean };
+type PutAway = { id: string; title: string; pinned: boolean; wasActive: boolean };
 
 /** Whether the folder is not there. Any other failure (the core is down) says nothing about it. */
 async function folderGone(dir: string): Promise<boolean> {
@@ -334,7 +338,6 @@ export function App() {
   prefsRef.current = prefs;
   /** UI strings (English only, T-117; App sits above `LangContext`, so no `useT` here). */
   const t = translator(appearance.lang);
-  const [shellView, setShellView] = useState<ShellView>(() => loadShellView());
   /** Settings dialog: open on `section`; `n` changes on every request so it can re-target. */
   const [settings, setSettings] = useState<{ section: SettingsSection; n: number; ai?: CliId } | null>(null);
   const openSettings = (section: SettingsSection = loadSettingsSection(), ai?: CliId) => setSettings({ section, n: Date.now(), ...(ai ? { ai } : {}) });
@@ -384,7 +387,7 @@ export function App() {
   const [historyKept, setHistoryKept] = useState(false);
   /** The chat list, as wide as it is shown. */
   const listWith = (shown: boolean) => leftColumn({ window: winWidth, chats: shown ? chatsWidth : 0, pane: panelOpen });
-  const historyFolded = panelOpen && !paneMax && !historyHidden && !historyKept && shellView !== "hidden" && !listWith(!historyHidden).fits;
+  const historyFolded = panelOpen && !paneMax && !historyHidden && !historyKept && !listWith(!historyHidden).fits;
   const historyOff = historyHidden || historyFolded;
   const left = listWith(!historyOff);
   const paneShown = fitPaneWidth(paneWidth, { window: winWidth, chats: left.chats });
@@ -554,6 +557,7 @@ export function App() {
     if (np.notifyDone || np.flashTaskbar) void window.silence.notifyDone?.(t("jobs.notify", { title: job.title }), { notify: np.notifyDone, flash: np.flashTaskbar }).catch(() => undefined);
   });
   const [remoteOpen, setRemoteOpen] = useState(false);
+  const closeRemote = useCallback(() => setRemoteOpen(false), []);
   /** It opened by itself, for a phone that asks: then it goes with the question, unless the user has used it. */
   const remoteAuto = useRef(false);
   const remote = useRemote(coreOn, (asking) => {
@@ -787,10 +791,18 @@ export function App() {
   };
   // Id ảnh không còn trong IndexedDB: không hỏi lại mỗi lần `lines` đổi (stream token).
   const missedImagesRef = useRef(new Set<string>());
-  const [openTabIds, setOpenTabIds] = useState<string[]>(() => loadOpenTabs());
+  /** Folder in which a new chat is being made (T-370): the screen is already the new chat's, and Send waits for its session. "" = none. */
+  const [starting, setStartingState] = useState("");
+  const startingRef = useRef("");
+  const setStarting = (dir: string) => {
+    startingRef.current = dir;
+    setStartingState(dir);
+  };
+  /** Why no chat could be made, said where the chat would be. */
+  const [noChat, setNoChat] = useState<{ dir: string; why: string } | null>(null);
   /** A chat the user archived a moment ago: Undo puts it back as it was (T-372.3). */
   const [undoArc, setUndoArc] = useState<PutAway | null>(null);
-  /** Chat vừa xoá, còn hoàn tác được (toast). `index`/`tabIndex` = chỗ cũ trong danh sách / dải tab (-1 = không mở). */
+  /** Chat vừa xoá, còn hoàn tác được (toast). `index` = chỗ cũ trong danh sách. */
   const [undoDel, setUndoDel] = useState<Deleted | null>(
     null,
   );
@@ -996,7 +1008,6 @@ export function App() {
     if (removed.length) {
       const gone = new Set(removed.map((t) => t.id));
       setThreads((xs) => xs.filter((t) => !gone.has(t.id)));
-      setOpenTabIds((ids) => ids.filter((id) => !gone.has(id)));
     }
     void window.silence
       ?.rpc("session.prune", { older_than_days: days, keep: pinnedSessionIds(threads) })
@@ -1023,7 +1034,7 @@ export function App() {
   }, [paneChats]);
 
   useEffect(() => {
-    for (const k of [...LEGACY_PANE_KEYS, ...LEGACY_COLUMN_KEYS]) localStorage.removeItem(k);
+    for (const k of [...LEGACY_PANE_KEYS, ...LEGACY_COLUMN_KEYS, "silence.shell.view", "silence.shell.openTabs"]) localStorage.removeItem(k);
   }, []);
 
   useEffect(() => {
@@ -1064,12 +1075,8 @@ export function App() {
   }, [chatsWidth, detailsWidth]);
 
   useEffect(() => {
-    localStorage.setItem("silence.shell.view", shellView);
-  }, [shellView]);
-
-  useEffect(() => {
-    localStorage.setItem("silence.shell.openTabs", JSON.stringify(openTabIds));
-  }, [openTabIds]);
+    if (activeThreadId) localStorage.setItem(OPEN_CHAT_KEY, activeThreadId);
+  }, [activeThreadId]);
 
   useEffect(() => {
     if (workspace) localStorage.setItem("silence.shell.workspace", workspace);
@@ -1118,15 +1125,6 @@ export function App() {
   }, [lines]);
 
   useEffect(() => {
-    const known = new Set(threads.map((t) => t.id));
-    setOpenTabIds((prev) => {
-      const next = prev.filter((id) => known.has(id));
-      if (next.length === prev.length && next.every((id, i) => id === prev[i])) return prev;
-      return next;
-    });
-  }, [threads]);
-
-  useEffect(() => {
     if (!activeThreadId) return;
     setThreads((xs) => xs.map((t) => (t.id === activeThreadId ? syncThread(t, lines, sessionId) : t)));
   }, [lines, sessionId, activeThreadId]);
@@ -1144,16 +1142,21 @@ export function App() {
     void requestTitle(t.id, sessionId, ex.user, ex.reply);
   }, [busy, activeThreadId, lines, threads, sessionId]);
 
+  // The start: the last chat, else a new one, for which the core has to run.
+  const [toOpen] = useState(chatsToOpen);
   useEffect(() => {
-    if (activeThreadId) return;
-    const t = openTabIds
-      .map((id) => threads.find((x) => x.id === id))
-      .find((x) => x && (!workspace || x.workspace === workspace));
-    if (!t) return;
-    setActiveThreadId(t.id);
-    switchSession(t.sessionId);
-    setLines(t.lines);
-  }, [activeThreadId, openTabIds, threads, workspace]);
+    sessionStorage.setItem(LIVE_KEY, "1");
+    const first = toOpen.map((id) => threads.find((x) => x.id === id && !x.archived)).find(Boolean);
+    if (first) showThread(first);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once at startup
+  }, []);
+  /** Nothing to open: a new chat, once the core has told which chats it has (it may know of one that the saved list lost). */
+  const startedRef = useRef(false);
+  const openFirst = () => {
+    if (startedRef.current) return;
+    startedRef.current = true;
+    if (!activeThreadRef.current && !startingRef.current && !reopenRef.current && workspaceRef.current) void newChat();
+  };
 
   useEffect(() => {
     if (!window.silence) {
@@ -1618,6 +1621,7 @@ export function App() {
     syncWithCore()
       .then(() => void (live && (syncedRef.current = true)))
       .catch(() => undefined) // an older core
+      .then(() => live && openFirst())
       .then(() => window.silence?.rpc("session.cut_off"))
       .then((r) => {
         const list = (r as { chats?: CutOffChat[] } | null)?.chats;
@@ -1741,7 +1745,7 @@ export function App() {
 
   useEffect(() => {
     if (panelOpen && panelTab === "terminal") fit.current?.fit();
-  }, [panelOpen, panelTab, paneShown, paneMax, shellView, left.chats]);
+  }, [panelOpen, panelTab, paneShown, paneMax, left.chats]);
 
   // Another chat became active (T-099): show its own terminal output, make sure its shell runs
   // (a chat opened again from history, T-081) and give that shell the pane's size (T-080).
@@ -1842,15 +1846,11 @@ export function App() {
     setFileText("");
   }
 
-  function rememberThread(id: string) {
-    setOpenTabIds((ids) => (ids.includes(id) ? ids : [id, ...ids]));
-  }
-
   function beginThread(
     dir: string,
     liveSessionId: string,
     initial: ChatLine[] = [],
-    opts?: { forkedFromId?: string; title?: string; titleSource?: ChatThread["titleSource"]; pick?: ChatPick; reviewers?: ReviewerPick[] },
+    opts?: { forkedFromId?: string; title?: string; titleSource?: ChatThread["titleSource"]; pick?: ChatPick; reviewers?: ReviewerPick[]; /** What was typed while the core made the session stays. */ keepDraft?: boolean },
   ) {
     const id = crypto.randomUUID();
     const baseTitle = opts?.title?.trim() || titleFrom(initial, t("history.newChat"));
@@ -1881,11 +1881,18 @@ export function App() {
     switchSession(liveSessionId);
     setLines(initial);
     setChatDiff(null);
-    setPrompt("");
-    setImages([]);
+    if (!opts?.keepDraft) {
+      setPrompt("");
+      setImages([]);
+    }
+    // Tools opened while the core made the session are this chat's.
+    if (opts?.keepDraft) setPaneChats((m) => setPaneFor(setPaneFor(m, id, paneFor(m, "")), "", PANE_DEFAULT_STATE));
+    setStarting("");
+    setNoChat(null);
     // Lượt ở thread khác vẫn chạy song song: trạng thái chạy theo từng session nên không có gì phải dọn.
-    setShellView("chat");
-    setOpenTabIds((ids) => [id, ...ids.filter((x) => x !== id)]);
+    // One chat without a message at most: nothing shows another, and its session would stay open in the core.
+    const unused = threadsRef.current.filter((x) => !chatStarted(x) && x.id !== activeThreadRef.current && x.sessionId).map((x) => x.sessionId);
+    if (unused.length) void window.silence.rpc("session.delete", { session_ids: unused }).catch(() => undefined);
     setThreads((xs) => [thread, ...xs.filter(chatStarted)]);
     focusComposer();
   }
@@ -2034,11 +2041,7 @@ export function App() {
     setThreads((xs) => [...added.filter((a) => !xs.some((x) => x.sessionId === a.sessionId)), ...xs]);
     // Nothing is open, as what was open is not known either: the last chat, as after any other start.
     const last = added.find((x) => !x.archived);
-    if (last && !activeThreadRef.current) {
-      goTo(last.workspace);
-      setTopProject(last.workspace);
-      rememberThread(last.id);
-    }
+    if (last && !activeThreadRef.current && !startingRef.current) reopenRef.current = last.id;
   }
 
   /**
@@ -2353,12 +2356,8 @@ export function App() {
     const picked = await window.silence.pickFolder(workspace || undefined);
     if (!picked) return;
     const dir = sameSpelling(picked, [workspaceRef.current, ...threadsRef.current.map((x) => x.workspace)]);
-    // Nothing is open: the folder is taken at once, and stays when no chat can be made in it yet.
-    if (!activeThreadRef.current) setWorkspace(dir);
-    const liveId = await sessionForNew(dir).catch(logRpcError);
-    if (!liveId) return;
     setTopProject(dir);
-    beginThread(dir, liveId);
+    await newChat(dir);
   }
 
   async function requestTitle(threadId: string, liveSessionId: string, userText: string, replyText: string) {
@@ -2479,7 +2478,7 @@ export function App() {
       else archiveRef.current(id, true, "stopped");
       return;
     }
-    // Time has passed since the click: the tabs and the open chat may be others.
+    // Time has passed since the click: the open chat may be another.
     archiveRef.current(id, archived);
   }
 
@@ -2490,28 +2489,23 @@ export function App() {
     if (!archived) setUndoArc((u) => (u?.id === id ? null : u));
     if (archived) {
       const chat = threads.find((x) => x.id === id);
-      if (chat && told !== "auto") setUndoArc({ id, title: shownTitle(chat.title, t), pinned: Boolean(chat.pinned), tabIndex: openTabIds.indexOf(id), wasActive: id === activeThreadId });
-      // Lưu trữ thì rời khỏi tab (như đóng tab), thread vẫn còn trong lịch sử.
+      if (chat && told !== "auto") setUndoArc({ id, title: shownTitle(chat.title, t), pinned: Boolean(chat.pinned), wasActive: id === activeThreadId });
       const wasActive = id === activeThreadId;
-      const otherTab = openTabIds.some(
-        (x) => x !== id && threads.some((t) => t.id === x && t.workspace === workspace),
-      );
-      if (openTabIds.includes(id)) closeTab(id);
+      if (wasActive) snapshotActive();
       patchThread(id, { archived: true, pinned: false });
-      // Như xoá: lưu trữ chat đang mở mà không còn tab nào thì mở chat mới, không rơi về màn hình chào.
-      if (wasActive && !otherTab) void newChat();
+      // The chat on screen is put away: a new one takes its place, no other chat comes up by itself.
+      if (wasActive) void newChat();
     } else {
       patchThread(id, { archived: false });
     }
   }
-  /** Undo of the notice after archiving: the chat with its pin and its tab, open again when it was. */
+  /** Undo of the notice after archiving: the chat with its pin, open again when it was. */
   function undoArchive() {
     const u = undoArc;
     if (!u) return;
     setUndoArc(null);
     archiveThread(u.id, false);
     patchThread(u.id, { pinned: u.pinned });
-    if (u.tabIndex >= 0) setOpenTabIds((ids) => (ids.includes(u.id) ? ids : [...ids.slice(0, u.tabIndex), u.id, ...ids.slice(u.tabIndex)]));
     if (u.wasActive) reopenRef.current = u.id;
   }
 
@@ -2530,41 +2524,49 @@ export function App() {
     for (const x of threads) if (x.archived && runs[x.sessionId]?.stopping === false) archiveRef.current(x.id, false);
   }, [threads, runs]);
 
-  /** Thêm tab cho thread mà không đổi thread đang mở. */
-  function openInNewTab(id: string) {
-    const t = threads.find((x) => x.id === id);
-    if (!t) return;
-    if (t.archived) archiveThread(id, false);
-    setShellView("chat");
-    setOpenTabIds((ids) => {
-      if (ids.includes(id)) return ids;
-      const at = ids.indexOf(activeThreadId);
-      return at < 0 ? [...ids, id] : [...ids.slice(0, at + 1), id, ...ids.slice(at + 1)];
-    });
-  }
-
-  /** `dir`: the project of the "+" that was clicked in the chat list; else the open one. */
-  async function newChat(dir = workspace) {
+  /**
+   * `dir`: the project of the "+" that was clicked in the chat list; else the open one. The screen is the new chat's at once (T-370):
+   * what is typed while the core makes its session must not go to the chat that was open. `fresh`: the chats of before are gone.
+   */
+  async function newChat(dir = workspaceRef.current, fresh = false) {
     if (!dir) return;
     setPage(null);
     setPaneMax(false);
     setExternalView(null);
-    // Đang ở chat trống của chính dự án đó thì dùng lại, không đẻ thêm chat rỗng.
-    if (activeThreadId && !activeStarted && threads.some((t) => t.id === activeThreadId && t.workspace === dir)) {
+    if (startingRef.current === dir) return focusComposer();
+    // A chat of this project without a message is used again: there is one at most, and the list does not show it.
+    const blank = fresh ? undefined : threadsRef.current.find((x) => x.workspace === dir && !x.archived && (x.id === activeThreadRef.current ? !activeStarted : !chatStarted(x) && x.sessionId));
+    if (blank) {
       openSeqRef.current++;
-      setShellView("chat");
+      if (blank.id !== activeThreadRef.current) {
+        snapshotActive();
+        showThread(blank);
+      }
       focusComposer();
       return;
     }
+    snapshotActive();
+    goTo(dir);
+    showNoChat();
+    setPrompt("");
+    setImages([]);
+    setNoChat(null);
+    setPaneChats((m) => setPaneFor(m, "", PANE_DEFAULT_STATE));
+    setStarting(dir);
+    focusComposer();
     try {
       const liveId = await sessionForNew(dir);
-      if (liveId) beginThread(dir, liveId);
+      if (liveId) beginThread(dir, liveId, [], { keepDraft: true });
     } catch (e) {
-      await noChatIn(dir, e);
+      logRpcError(e);
+      // Another chat was opened meanwhile: this one is not missed.
+      if (startingRef.current !== dir) return;
+      setStarting("");
+      setNoChat({ dir, why: e instanceof Error ? e.message : String(e) });
     }
   }
 
-  /** A chat could not be made in `dir`: the reason is in Output, and said aloud when the folder is not there. */
+  /** A fork could not be made in `dir`: the reason is in Output, and said aloud when the folder is not there. */
   async function noChatIn(dir: string, e: unknown) {
     logRpcError(e);
     if (await folderGone(dir)) window.alert(t("folder.gone", { path: dir }));
@@ -2584,9 +2586,10 @@ export function App() {
 
   /** Mở thread `t` trong khung chat. Card quyền, câu hỏi và plan không xoá: chúng gắn session và chỉ hiện ở thread của nó. */
   function showThread(t: ChatThread) {
-    // Every way of opening a chat (tab close, delete, auto-pick) marks it read, not only `openChat` (T-177).
+    // Every way of opening a chat (Undo, the start) marks it read, not only `openChat` (T-177).
     if (t.unread) patchThread(t.id, { unread: false });
-    // `openSeqRef` stays: the neighbour of a chat that was closed is not what the user opened.
+    setStarting("");
+    setNoChat(null);
     goTo(t.workspace);
     setActiveThreadId(t.id);
     switchSession(t.sessionId);
@@ -2606,11 +2609,9 @@ export function App() {
       setTopProject(t.workspace);
       setShowInList((v) => ({ id, n: (v?.n ?? 0) + 1 }));
     }
-    setShellView("chat");
     setPage(null);
     // The chat list stays next to a pane that fills the window: a click there is for the conversation.
     setPaneMax(false);
-    rememberThread(id);
     // The core too: the phone lists only chats that are not archived there.
     if (t.archived) archiveThread(id, false);
     if (t.unread) patchThread(id, { unread: false });
@@ -2628,26 +2629,6 @@ export function App() {
       }
     }
     focusComposer();
-  }
-
-  function closeTab(id: string) {
-    closeTabs([id]);
-  }
-
-  /** Close several tabs at once (tab menu: others / right / all); history keeps every chat. */
-  function closeTabs(ids: string[]) {
-    const gone = new Set(ids);
-    if (!gone.size) return;
-    if (gone.has(activeThreadId)) snapshotActive();
-    const nextIds = openTabIds.filter((x) => !gone.has(x));
-    setOpenTabIds(nextIds);
-    if (!gone.has(activeThreadId)) return;
-    const next = nextIds.map((x) => threads.find((t) => t.id === x)).find((t) => t && t.workspace === workspace);
-    if (next) {
-      showThread(next);
-      return;
-    }
-    showNoChat();
   }
 
   /** The open chat goes away and none takes its place yet; making a new one can fail (its folder is gone). */
@@ -2670,9 +2651,7 @@ export function App() {
     for (const id of r.deleted) forgetSession(id);
     setThreads([]);
     setUndoArc(null);
-    setOpenTabIds([]);
-    showNoChat();
-    void newChat();
+    void newChat(undefined, true);
     return r.deleted.length;
   }
 
@@ -2722,27 +2701,11 @@ export function App() {
       });
       // Chat đang mở: `lines` mới nhất nằm ở state, không phải bản trong `threads`.
       const thread = id === activeThreadId ? { ...old, sessionId, lines } : old;
-      setUndoDel({ thread, index, tabIndex: openTabIds.indexOf(id), wasActive: id === activeThreadId, ...(halt ? { halt } : {}), ...(sending ? { sending } : {}) });
+      setUndoDel({ thread, index, wasActive: id === activeThreadId, ...(halt ? { halt } : {}), ...(sending ? { sending } : {}) });
     }
-    const rest = threads.filter((t) => t.id !== id);
-    const nextOpenIds = openTabIds.filter((x) => x !== id);
-    setThreads(rest);
-    if (activeThreadId !== id) {
-      setOpenTabIds(nextOpenIds);
-      return;
-    }
-    const next =
-      nextOpenIds.map((x) => rest.find((t) => t.id === x)).find((t) => t && t.workspace === workspace) ??
-      rest.find((t) => t.workspace === workspace);
-    if (next) {
-      setOpenTabIds(nextOpenIds.includes(next.id) ? nextOpenIds : [next.id, ...nextOpenIds]);
-      // Same path as any chat switch: the deleted chat's diff, plan and draft don't carry over (T-142).
-      showThread(next);
-      return;
-    }
-    setOpenTabIds(nextOpenIds);
-    showNoChat();
-    void newChat();
+    setThreads((xs) => xs.filter((x) => x.id !== id));
+    // The chat on screen is gone: a new one takes its place, no other chat comes up by itself.
+    if (activeThreadId === id) void newChat();
   }
 
   function undoDelete() {
@@ -2752,22 +2715,15 @@ export function App() {
     unmarkRemoved(u.thread.sessionId);
     const id = u.thread.id;
     setThreads((xs) => (xs.some((x) => x.id === id) ? xs : [...xs.slice(0, u.index), u.thread, ...xs.slice(u.index)]));
-    if (u.tabIndex >= 0)
-      setOpenTabIds((ids) => (ids.includes(id) ? ids : [...ids.slice(0, u.tabIndex), id, ...ids.slice(u.tabIndex)]));
     if (u.wasActive) reopenRef.current = id;
   }
 
-  // Hoàn tác chat đang mở: mở lại nó khi đã về `threads`; tab "Chat mới" rỗng mở thay lúc xoá thì bỏ.
+  // Hoàn tác chat đang mở: mở lại nó khi đã về `threads`. The new chat that took its place stays unseen, for the next "New chat".
   useEffect(() => {
     const id = reopenRef.current;
     if (!id || !threads.some((x) => x.id === id)) return;
     reopenRef.current = "";
-    const placeholder = activeThreadId && activeThreadId !== id && !activeStarted ? activeThreadId : "";
     openChat(id);
-    if (placeholder) {
-      setOpenTabIds((ids) => ids.filter((x) => x !== placeholder));
-      setThreads((xs) => xs.filter((x) => x.id !== placeholder));
-    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [threads]);
 
@@ -3247,21 +3203,6 @@ export function App() {
     .split("/")
     .filter(Boolean)
     .pop() ?? "";
-  const wsThreads = useMemo(
-    () =>
-      threads
-        .filter((t) => t.workspace === workspace)
-        .sort((a, b) => b.updatedAt - a.updatedAt),
-    [threads, workspace],
-  );
-  const openTabs = useMemo(
-    () =>
-      openTabIds
-        .map((id) => threads.find((t) => t.id === id))
-        .filter((t): t is ChatThread => Boolean(t && t.workspace === workspace)),
-    [openTabIds, threads, workspace],
-  );
-  const threadIdx = openTabs.findIndex((t) => t.id === activeThreadId);
   const wp = appearance.wallpaper === "mountains" ? `url(${mountains})` : "";
   const pickerModels = allModels;
   /** Lượt đang chạy thuộc thread đang mở? Thread khác chỉ thấy composer khoá, không thấy pulse/Stop. */
@@ -3310,6 +3251,7 @@ export function App() {
     void send(explainPrompt(changesScope), mode === "plan" ? "ask" : undefined);
   }
   const dots = chatDots(attentionInput, prsById);
+  const chatList = useChatList({ threads, workspace, activeId: activeThreadId, top: topProject, dots });
   useAutoArchive({
     on: coreOn,
     threads,
@@ -3341,7 +3283,7 @@ export function App() {
             readOnly={mode === "ask" || mode === "plan"}
           />
           {/* Chosen once, before the first message (T-139); WorktreeBanner shows it afterwards. */}
-          {coreOn && workspace && !activeStarted && !busy ? (
+          {coreOn && workspace && activeThreadId && !activeStarted && !busy ? (
             <WorktreeMenu mode={wtModes[activeThreadId] ?? "auto"} onMode={(m) => void changeWorktreeMode(m)} />
           ) : null}
         </>
@@ -3363,7 +3305,7 @@ export function App() {
       }}
       onChip={onChip}
       mode={mode}
-      {...(coreOn && sessionId ? { cli: activeCli, onCli: setThreadCli } : {})}
+      {...(coreOn && (sessionId || starting) ? { cli: activeCli, onCli: setThreadCli } : {})}
       model={model}
       models={pickerModels}
       modelsLoading={Boolean(modelsLoading[activeCli])}
@@ -3400,7 +3342,8 @@ export function App() {
           onOpenPermissions={() => openSettings("permissions")}
           diff={diff}
           sessionId={sessionId}
-          hasSession={Boolean(sessionId)}
+          hasSession={Boolean(sessionId || starting)}
+          noChat={noChat ? { why: noChat.why, onRetry: () => void newChat(noChat.dir) } : undefined}
           wsName={wsName}
           workspace={chatDir || undefined}
           worktreePath={worktrees[sessionId]?.path}
@@ -3512,7 +3455,7 @@ export function App() {
             }
           />
         ) : null}
-        {activeThreadId ? (
+        {activeThreadId || starting ? (
           <>
             {folderIsGone ? <GoneFolderBar path={goneFolder} onCheck={() => setFolderTick((n) => n + 1)} /> : null}
             {coreOn && goneAi ? <GoneAiBar cli={activeCli} onSwitch={setThreadCli} onSettings={() => openSettings("ais", activeCli)} onFocusLost={focusComposer} /> : null}
@@ -3538,8 +3481,7 @@ export function App() {
     </div>
   );
 
-  const chatHidden = shellView === "hidden";
-  const filesWidth = paneMax || chatHidden ? winWidth - left.chats : paneShown;
+  const filesWidth = paneMax ? winWidth - left.chats : paneShown;
   /** Back from a file to the tree; a file still being read does not come up after that. */
   function closeFile() {
     opening.cancel();
@@ -3552,7 +3494,7 @@ export function App() {
   }
 
   /** The open conversation has something to tell: not a chat nobody wrote in, a page or a session from elsewhere. */
-  const hasDetails = !chatHidden && !page && !externalView && Boolean(activeThreadId) && activeStarted;
+  const hasDetails = !page && !externalView && Boolean(activeThreadId) && activeStarted;
   /** The pane takes the place of the details: closing it brings them back. */
   const detailsShown = hasDetails && detailsOn && !panelOpen ? fitDetails(detailsWidth, winWidth, left.chats) : 0;
   const showDetails = detailsShown > 0;
@@ -3573,7 +3515,8 @@ export function App() {
   const columnsBefore = useRef<boolean[]>([]);
   useEffect(() => {
     const now = [!historyOff, showDetails, panelOpen];
-    const gone = columnsBefore.current.some((was, i) => was && !now[i]);
+    // Or came up, and the button that stood in for it went away with the focus (ShowChats, the tools button).
+    const gone = columnsBefore.current.some((was, i) => was !== now[i]);
     columnsBefore.current = now;
     // The pane is hidden, not taken away: what had the focus in it keeps it for a moment more.
     if (gone && (document.activeElement === document.body || !document.activeElement?.checkVisibility())) focusComposer();
@@ -3581,11 +3524,11 @@ export function App() {
 
   function togglePage(which: "metrics" | "jobs") {
     setExternalView(null);
-    setShellView("chat");
-    setPage((v) => (v === which && shellView === "chat" ? null : which));
+    setPage((v) => (v === which ? null : which));
   }
 
   /** File on screen in the Files or Changes tab, as "Open File in VS Code" sends it. */
+  const toolShown: OwnTab | null = panelOpen && panelTab !== "home" && panelTab !== "browser" ? panelTab : null;
   const shownFile = paneShows("files") ? file : paneShows("changes") ? changedShown : null;
   const shownTarget = shownFile ? vscodeTarget(shownFile, [...diffRoots, allChanges.changes?.root]) : null;
 
@@ -3602,15 +3545,34 @@ export function App() {
     showPane("output");
   }
 
-  /** Title bar menus and their shortcuts (T-217, `appMenu.ts`). */
+  /** "Open folder in VS Code" of a chat: the folder it works in. Asked now, a chat that was not opened yet has a copy of its own too. */
+  async function openChatFolder(id: string) {
+    const chat = threads.find((x) => x.id === id);
+    if (!chat) return;
+    const known = chat.sessionId && (folders[chat.sessionId] || (await window.silence.rpc("session.folder", { session_id: chat.sessionId }).then((r) => (r as { folder?: string | null }).folder, () => "")));
+    await openInVsCode({ root: known || chat.workspace });
+  }
+
+  /** Closes the tool on screen, as its × does. */
+  function closeTool(tab: OwnTab) {
+    if (tab === "files") closeFile();
+    updatePane((s) => closePaneTab(s, tab));
+  }
+
+  /** Go to a chat as by a click in the list: its project stays where it is, only the row is scrolled to. */
+  function stepTo(id: string | null) {
+    if (!id) return;
+    openChat(id, true);
+    setShowInList((v) => ({ id, n: (v?.n ?? 0) + 1 }));
+  }
+  const waitingChat = nextNeedingYou(attention.rows, activeThreadId) ?? attention.rows.find((x) => x.att.state === "waiting")?.thread.id ?? null;
+
+  /** Every command, from a key, More, Ctrl+K or a button (T-217, `appMenu.ts`). */
   function runMenu(cmd: MenuCmd) {
-    const tabIds = openTabs.map((x) => x.id);
-    const go = (id: string | null) => id && openChat(id);
     switch (cmd) {
       case "newChat": return void newChat();
       case "openFolder": return void openWorkspace();
-      case "closeTab": return void (tabIds.includes(activeThreadId) && closeTab(activeThreadId));
-      case "closeAllTabs": return closeTabs(tabIds);
+      case "closeTool": return void (toolShown && closeTool(toolShown));
       case "openFileInVsCode": return void (shownTarget && openInVsCode(shownTarget));
       case "openFolderInVsCode": return void ((chatDir || workspace) && openInVsCode({ root: chatDir || workspace }));
       case "settings": return openSettings();
@@ -3618,19 +3580,17 @@ export function App() {
       case "quit": return void window.silence?.appCommand?.("quit");
       case "toggleChanges": return togglePane("changes");
       case "toggleFiles": return togglePane("files");
-      case "toggleChat": return setShellView((v) => (v === "chat" ? "hidden" : "chat"));
       case "toggleAgents": return toggleHistory();
       case "toggleDetails": return toggleDetails();
       case "togglePanel": return setPanelOpen((v) => !v);
       case "terminal": return showPane("terminal");
-      case "output": return showPane("output");
       case "togglePreview": return togglePane("preview");
       case "toggleJobs": return void (coreOn && togglePage("jobs"));
       case "toggleMetrics": return void (coreOn && togglePage("metrics"));
-      case "toggleEvals": return;
-      case "nextTab": return void go(stepTab(tabIds, activeThreadId, 1));
-      case "prevTab": return void go(stepTab(tabIds, activeThreadId, -1));
-      case "nextNeedingYou": return void go(nextNeedingYou(attention.rows, activeThreadId));
+      case "phone": return openRemote();
+      case "nextChat": return stepTo(stepChat(listedIds(chatList.input), activeThreadId, 1));
+      case "prevChat": return stepTo(stepChat(listedIds(chatList.input), activeThreadId, -1));
+      case "nextNeedingYou": return void (waitingChat && openChat(waitingChat));
       case "quickOpen": return void (workspace && setQuickOpen(true));
       case "stop": return void stop();
       case "modeAgent": return setMode("agent");
@@ -3646,31 +3606,53 @@ export function App() {
   }
   menuRef.current = runMenu;
 
-  const menus = buildMenus({
-    hasWorkspace: Boolean(workspace),
-    hasTabs: openTabs.length > 0,
-    canCycleTabs: openTabs.length > 1,
-    vscode: vscodeOk,
-    fileShown: Boolean(shownTarget),
-    changesShown: paneShows("changes"),
-    filesShown: paneShows("files"),
-    chatShown: !chatHidden,
-    agentsShown: !historyOff,
-    detailsShown: showDetails,
-    canToggleDetails,
-    panelOpen,
-    previewOpen: paneShows("preview"),
-    ...(coreOn ? { jobs: { open: page === "jobs" && !chatHidden }, metrics: { open: page === "metrics" && !chatHidden } } : {}),
-    needingYou: nextNeedingYou(attention.rows, activeThreadId) !== null,
-    canStop: Boolean(sessionId && runs[sessionId]),
-    mode,
+  /** Something may have taken the focus with it: on nothing, Esc would deny a waiting approval card. After what the command opens. */
+  function runAndSettle(cmd: MenuCmd) {
+    runMenu(cmd);
+    requestAnimationFrame(() => {
+      if (!document.activeElement || document.activeElement === document.body) focusComposer();
+    });
+  }
+
+  function openRemote() {
+    if (!coreOn) return;
+    remoteAuto.current = false;
+    remote.look();
+    setRemoteOpen(true);
+  }
+  const phone = remote.status && panelState(remote.status);
+  const moreItems: MenuItem[] = MORE.filter((x) => coreOn || (x !== "phone" && x !== "toggleMetrics")).map((x) => {
+    if (x === "-") return "divider";
+    const Icon = MORE_ICON[x]!;
+    const note = x === "phone" && remote.status?.connected ? t("shell.connected") : shortcutLabel(x);
+    return { id: x, label: t(CMD_LABEL[x]), icon: <Icon size={18} />, ...(note ? { note } : {}), run: () => runAndSettle(x) };
   });
+  /** What can be done with a chat, the same from its row and from the head of the conversation. */
+  const does: ChatDoes = {
+    onRename: renameThread,
+    onDelete: deleteThread,
+    onPin: (id, pinned) => patchThread(id, { pinned }),
+    onMarkUnread: (id, unread) => patchThread(id, { unread }),
+    onArchive: (id, on) => void archiveByHand(id, on),
+    onFork: (id) => void forkThread(id),
+    forkDisabled: busy,
+    ...(vscodeOk ? { onOpenFolder: (id: string) => void openChatFolder(id) } : {}),
+    ...(coreOn
+      ? {
+          onAttachPr: (id: string) => {
+            const sid = threads.find((t) => t.id === id)?.sessionId;
+            if (sid) setAttachPrFor(sid);
+          },
+        }
+      : {}),
+  };
+  const showChats = historyOff ? <ShowChats waiting={attention.counts.waiting} onShow={toggleHistory} /> : undefined;
 
   return (
     <LangContext.Provider value={appearance.lang}>
     <div
-      className={`app view-${shellView}${showDetails ? " details-open" : ""}${panelOpen ? " pane-open" : ""}${
-        panelOpen && paneMax && !chatHidden ? " pane-max" : ""
+      className={`app${showDetails ? " details-open" : ""}${panelOpen ? " pane-open" : ""}${
+        panelOpen && paneMax ? " pane-max" : ""
       }`}
       data-wp={appearance.wallpaper}
       data-blur={appearance.blur ? "on" : "off"}
@@ -3680,56 +3662,13 @@ export function App() {
       {lightbox ? (
         <ImageLightbox images={lightbox.images} index={lightbox.index} onClose={() => setLightbox(null)} />
       ) : null}
-      <TitleBar
-        wsName={wsName}
-        attention={attention}
-        dots={dots}
-        onOpenChat={openChat}
-        chatHidden={chatHidden}
-        panelOpen={panelOpen}
-        chatsShown={!historyOff}
-        onToggleChats={toggleHistory}
-        filesShown={paneShows("files")}
-        onToggleFiles={() => togglePane("files")}
+      <WindowCorner
         details={{ open: showDetails, disabled: !canToggleDetails, onToggle: toggleDetails }}
-        canBack={threadIdx >= 0 && threadIdx < openTabs.length - 1}
-        canForward={threadIdx > 0}
-        onBack={() => {
-          const t = openTabs[threadIdx + 1];
-          if (t) openChat(t.id);
-        }}
-        onForward={() => {
-          const t = openTabs[threadIdx - 1];
-          if (t) openChat(t.id);
-        }}
-        onTogglePanel={() => setPanelOpen((v) => !v)}
-        previewOpen={paneShows("preview")}
-        onTogglePreview={() => togglePane("preview")}
-        onToggleChatWorkspace={() => setShellView((v) => (v === "chat" ? "hidden" : "chat"))}
-        onSettings={() => openSettings()}
-        jobs={
-          coreOn
-            ? {
-                open: page === "jobs" && !chatHidden,
-                running: jobs.running !== null,
-                unseen: jobs.unseen,
-                onToggle: () => togglePage("jobs"),
-              }
-            : undefined
-        }
-        remote={coreOn ? { remote, open: remoteOpen, onOpen: setRemoteOpen, onUse: () => (remoteAuto.current = false) } : undefined}
-        metrics={
-          coreOn
-            ? {
-                open: page === "metrics" && !chatHidden,
-                onToggle: () => togglePage("metrics"),
-              }
-            : undefined
-        }
-        menus={menus}
-        onCommand={runMenu}
-        onQuit={() => void window.silence?.window.close()}
+        toolsOpen={panelOpen}
+        onTools={() => setPanelOpen(true)}
+        onClose={() => void window.silence?.window.close()}
       />
+      {remoteOpen && coreOn ? <RemotePopover remote={remote} place={`${historyOff} ${left.chats} ${paneMax}`} onClose={closeRemote} onUse={() => (remoteAuto.current = false)} /> : null}
       <div className="shell-row">
       {!historyOff ? (
         <ChatHistoryPanel
@@ -3745,7 +3684,6 @@ export function App() {
                   onOpen: (item) => {
                     setPage(null);
                     setPaneMax(false);
-                    setShellView("chat");
                     setExternalView(item);
                   },
                 }
@@ -3756,7 +3694,12 @@ export function App() {
           activeId={activeThreadId}
           attention={attention.byId}
           dots={dots}
-          top={topProject}
+          list={chatList}
+          onHide={toggleHistory}
+          waiting={attention.counts.waiting}
+          onNextWaiting={() => runAndSettle("nextNeedingYou")}
+          jobs={coreOn ? { open: page === "jobs", running: jobs.running !== null, unseen: jobs.unseen, onToggle: () => togglePage("jobs") } : undefined}
+          more={{ items: moreItems, mark: phone === "ask" ? t("remote.button.ask") : phone && needsUser(phone) ? t("remote.button.warn") : undefined }}
           reveal={showInList}
           onNewChat={(dir) => void newChat(dir)}
           onSelect={(id) => openChat(id, true)}
@@ -3770,48 +3713,25 @@ export function App() {
             setHitReveal({ threadId, msg: hit.msg, role: hit.role, query: hit.match || query, nonce: Date.now() });
           }}
           prs={prsById}
-          onOpenPr={(url) => void window.silence?.openExternal(url)}
-          onAttachPr={
-            coreOn
-              ? (id) => {
-                  const sid = threads.find((t) => t.id === id)?.sessionId;
-                  if (sid) setAttachPrFor(sid);
-                }
-              : undefined
-          }
-          onDetachPr={coreOn ? (id, url) => void detachPr(id, url) : undefined}
-          onDelete={deleteThread}
           isRunning={chatRuns}
-          onRename={renameThread}
-          onPin={(id, pinned) => patchThread(id, { pinned })}
-          onMarkUnread={(id, unread) => patchThread(id, { unread })}
-          onArchive={(id, on) => void archiveByHand(id, on)}
-          onOpenInTab={openInNewTab}
-          onFork={(id) => void forkThread(id)}
-          forkDisabled={busy}
-          onCustomize={() => openSettings()}
+          onSettings={() => openSettings()}
+          {...does}
         />
       ) : null}
       <div className="shell">
         <main className="workspace">
-          {!chatHidden ? (
-            <ChatTabBar
-              tabs={openTabs}
-              activeId={activeThreadId}
-              canNew={Boolean(workspace)}
-              onNew={() => void newChat()}
-              onSelect={openChat}
-              onClose={closeTab}
-              onCloseMany={closeTabs}
-              onRename={renameThread}
-              onPin={(id, pinned) => patchThread(id, { pinned })}
-              onArchive={(id, on) => void archiveByHand(id, on)}
-              onFork={(id) => void forkThread(id)}
-              forkDisabled={busy}
-            />
-          ) : null}
+          <ChatHeader
+            lead={showChats}
+            project={historyOff && !page && !externalView && workspace ? wsName : undefined}
+            title={page || externalView ? "" : activeThread ? shownTitle(activeThread.title, t) : starting ? t("history.newChat") : ""}
+            chat={!page && !externalView && activeStarted ? activeThread : undefined}
+            lines={lines}
+            does={does}
+            running={chatRuns(activeThreadId)}
+            onFocusLost={focusComposer}
+          />
           <div className="work-body">
-            {chatHidden ? null : page === "metrics" ? (
+            {page === "metrics" ? (
               <MetricsPage onClose={() => setPage(null)} />
             ) : page === "jobs" ? (
               <JobsPage
@@ -3858,7 +3778,20 @@ export function App() {
             workspace={workspace}
             activeId={activeThreadId}
             onOpenChat={openChat}
-            onCommand={(cmd) => (cmd === "preview" ? showPane("preview") : runMenu(cmd))}
+            commands={commandsFor({
+              hasWorkspace: Boolean(workspace),
+              canStep: stepChat(listedIds(chatList.input), activeThreadId, 1) !== null,
+              vscode: vscodeOk,
+              fileShown: Boolean(shownTarget),
+              toolShown: Boolean(toolShown),
+              canToggleDetails,
+              coreOn,
+              needingYou: waitingChat !== null && waitingChat !== activeThreadId,
+              canStop: Boolean(sessionId && runs[sessionId]),
+              mode,
+            })}
+            // Typed by name, Preview is wanted on screen, not away.
+            onCommand={(cmd) => (cmd === "togglePreview" ? showPane("preview") : runAndSettle(cmd))}
             onClose={() => setQuickOpen(false)}
           />
         ) : null}
@@ -3915,12 +3848,10 @@ export function App() {
           tab={panelTab}
           tabs={panelTabs}
           onTab={showPane}
-          onCloseTab={(tab) => {
-            if (tab === "files") closeFile();
-            updatePane((s) => closePaneTab(s, tab));
-          }}
+          onCloseTab={closeTool}
           onClose={() => setPanelOpen(false)}
-          maximized={paneMax && !chatHidden}
+          maximized={paneMax}
+          lead={paneMax ? showChats : undefined}
           maxOff={waitsHere}
           onToggleMax={() => setPaneMax((v) => !v)}
           width={paneShown}

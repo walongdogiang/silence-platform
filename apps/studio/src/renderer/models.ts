@@ -117,7 +117,6 @@ export type Diff = { path: string; before: string; after: string };
 /** `session_id`: session đang chờ duyệt — card chỉ hiện ở thread của session đó, không mất khi đổi tab. */
 export type Perm = { session_id: string; request_id: string; name: string; input: unknown; reason: string; risk?: PermissionRisk; preview?: FilePreview; edit_path?: string };
 
-export type ShellView = "chat" | "hidden";
 
 export type NavId =
   | "home"

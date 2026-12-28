@@ -3,7 +3,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { expect, test } from "./fixtures";
+import { chatName, expect, test } from "./fixtures";
 
 test("Discard refuses while a forked chat works in the same worktree", async ({ studio }) => {
   const { win, repo } = studio;
@@ -25,8 +25,9 @@ test("Discard refuses while a forked chat works in the same worktree", async ({ 
   // The answer's actions show on hover.
   await win.getByText("Fake reply: work in the copy").hover();
   await main.getByRole("button", { name: "Fork chat" }).click();
-  await expect(main.getByRole("tab")).toHaveCount(2, { timeout: 30_000 });
-  await main.getByRole("button", { name: "Work in the copy", exact: true }).click();
+  await expect(chatName(win)).toHaveText(/^Fork · /, { timeout: 30_000 });
+  await win.locator("aside.history-panel .history-open").first().click();
+  await expect(chatName(win)).toHaveText("Work in the copy");
 
   const card = win.getByRole("region", { name: "Worktree changes" });
   await card.getByRole("button", { name: "Discard" }).click();
