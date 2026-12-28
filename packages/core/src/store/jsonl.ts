@@ -1,6 +1,7 @@
 // Append-only JSON Lines files with one writer per file (writes are serialised per path).
-import { appendFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { retry } from "./retry.js";
 
 const queues = new Map<string, Promise<void>>();
 /** Files whose tail this process has already checked (or written itself). */
@@ -9,8 +10,13 @@ const checked = new Set<string>();
 /** Written to a temp file then renamed, so a crash leaves the old or the new file, never half of one. */
 async function replaceFile(file: string, data: string | Uint8Array): Promise<void> {
   const tmp = `${file}.${process.pid}.tmp`;
-  await writeFile(tmp, data, "utf8");
-  await rename(tmp, file);
+  try {
+    await writeFile(tmp, data, "utf8");
+    await retry(() => rename(tmp, file));
+  } catch (e) {
+    await rm(tmp, { force: true }).catch(() => undefined);
+    throw e;
+  }
 }
 
 /**

@@ -1,4 +1,5 @@
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { open } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -27,6 +28,16 @@ const later = async (p: Push, ms: number) => {
 };
 
 describe("Push", () => {
+  it.skipIf(process.platform !== "win32")("keeps the phone that asked while something else has the file open", async () => {
+    vi.useRealTimers();
+    const { push, make, file } = world();
+    await push.subscribe(A);
+    const reader = await open(file, "r");
+    setTimeout(() => void reader.close(), 150);
+    await push.subscribe(B);
+    expect((await make().status(B.endpoint)).phone).toBe("this");
+  });
+
   it("tells of a waiting chat only while it waits, next to the notice about a job (T-327.4)", async () => {
     const { push, sent, w } = world();
     await push.chat(() => true);

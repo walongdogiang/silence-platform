@@ -7,10 +7,10 @@ import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { retry } from "../accounts/vault.js";
 import { type AcpProcess, badCommand, type BadCommand, type FileStamp, findProgram } from "../backends/acp/command.js";
 import { type AcpAi, AcpBackend, type AcpBackendOptions } from "../backends/acp/index.js";
 import type { Backend } from "../backends/types.js";
+import { retry } from "../store/retry.js";
 import { secretArgs } from "../risk/secretArgs.js";
 import type { AuditEvent, AuditLog } from "../store/audit.js";
 import { redact } from "../store/redact.js";
@@ -170,7 +170,7 @@ export class AddedAis {
     } catch {
       // Put aside before anything is written over it.
       console.warn("[core] added AIs: ais.json cannot be read; it is kept as ais.json.old");
-      this.queue = rename(this.file, `${this.file}.old`).catch(() => {});
+      this.queue = retry(() => rename(this.file, `${this.file}.old`)).catch(() => {});
       return;
     }
     if (!this.ais.length) return;
