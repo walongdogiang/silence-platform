@@ -26,7 +26,9 @@ export function undoneIn(records: ChatRecord[]): ReadonlySet<string> {
       if (marked.length) gone = new Set([...gone, ...marked]);
     } else if (r.type === "rewind") {
       const put = [...((r.code && r.files) || []), ...(r.same ?? [])];
-      if (r.snap) beforeRewind.set(r.snap, { files: r.files ?? [], gone: r.undone ? keys(r.undone.before) : gone });
+      // Of a file that was the same already, its undo changes nothing on the disk. With all turns still there each of them has its
+      // own work back; with turns cut away, what the rewind found stays right.
+      if (r.snap) beforeRewind.set(r.snap, { files: r.undone ? (r.files ?? []) : put, gone: r.undone ? keys(r.undone.before) : gone });
       if (r.undone) gone = keys(r.undone.after);
       else if (put.length) {
         const to = r.code_turn ?? r.to_turn;

@@ -130,6 +130,22 @@ it("code put back to a later turn than the message named: what was gone when tha
   expect([...touchesOf(recs, "chat").keys()]).toEqual([]);
 });
 
+it("the undo of a code rewind gives each turn its work back, also on a file that was the same already", () => {
+  const at = { v: 1, seq: 1, ts: "t" };
+  const f = (path: string) => ({ path, change: "added" as const, by: "tool" as const });
+  const recs: ChatRecord[] = [
+    { ...at, type: "user", turn: 1, text: "" }, { ...at, type: "turn_files", turn: 1, files: [f("b")] }, { ...at, type: "user", turn: 2, text: "" },
+    { ...at, type: "rewind", to_turn: 1, code: true, conversation: false, snap: "rewind-1", files: ["b"] },
+    { ...at, type: "user", turn: 3, text: "" }, { ...at, type: "turn_files", turn: 3, files: [f("a"), f("b")] }, { ...at, type: "turn_end", turn: 3, stop: "completed" },
+  ];
+  const before = touchesOf(recs, "turn");
+  recs.push({ ...at, type: "rewind", to_turn: 2, code: true, conversation: false, snap: "rewind-2", files: ["a"], same: ["b"] });
+  expect([...touchesOf(recs, "chat")].map(([p, turns]) => [p, ...turns.keys()])).toEqual([["b", 1]]);
+  recs.push({ ...at, type: "rewind_undo", snap: "rewind-2" });
+  expect(touchesOf(recs, "turn")).toEqual(before);
+  expect([...before.keys()]).toEqual(["a", "b"]);
+});
+
 it("a mark from a later cut is not taken for one of an older cut that is still in the log", async () => {
   const log = new ChatLog(tmp("chg-cuts-"));
   const turn = async (n: number, wrote: boolean) => {
