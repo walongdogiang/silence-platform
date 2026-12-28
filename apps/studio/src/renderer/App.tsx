@@ -2612,8 +2612,10 @@ export function App() {
     setPaneMax(false);
     setExternalView(null);
     if (startingRef.current === dir) return focusComposer();
-    // A chat of this project without a message is used again: there is one at most, and the list does not show it.
-    const blank = fresh ? undefined : threadsRef.current.find((x) => x.workspace === dir && !x.archived && (x.id === activeThreadRef.current ? !activeStarted : !chatStarted(x) && x.sessionId));
+    // A chat of this project without a message is used again: there is one at most, and the list does not show it. Not one that was
+    // left on another worktree choice: its session was made with it, so `beginThread` puts a new chat in its place.
+    const usable = (x: ChatThread) => !chatStarted(x) && x.sessionId && (wtModes[x.id] ?? "auto") === "auto";
+    const blank = fresh ? undefined : threadsRef.current.find((x) => x.workspace === dir && !x.archived && (x.id === activeThreadRef.current ? !activeStarted : usable(x)));
     if (blank) {
       openSeqRef.current++;
       if (blank.id !== activeThreadRef.current) {

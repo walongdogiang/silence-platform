@@ -61,6 +61,8 @@ test("Ctrl+Tab goes down the chat list and round again; Ctrl+W closes a tool, ne
   await win.keyboard.press("Control+Tab");
   await expect(chatName(win)).toHaveText("Bravo");
   await expect(win.getByRole("menuitem")).toHaveCount(0);
+  // The box has the focus with the next frame, sooner than anybody types, but not than this test under load.
+  await expect(win.locator(".composer textarea")).toBeFocused();
   await win.keyboard.type("da");
   await expect(win.locator(".composer textarea")).toHaveValue("da");
   await expect(win.locator(".delete-chat-confirm")).toHaveCount(0);

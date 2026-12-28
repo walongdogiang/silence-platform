@@ -5,9 +5,27 @@ import { expect, newChatButton, test } from "./fixtures";
 const HEAD = 44;
 const size = (app: ElectronApplication, w: number, h: number) => app.evaluate(({ BrowserWindow }, s) => BrowserWindow.getAllWindows()[0]!.setSize(s[0]!, s[1]!), [w, h]);
 
+/** Buttons where a click moves the window instead. What Windows makes of it: the areas count in the order of the page, whatever lies on top. */
+const dead = (win: Page, selector: string) =>
+  win.evaluate((sel) => {
+    const seen = (e: Element) => e.checkVisibility({ visibilityProperty: true });
+    const areas = [...document.querySelectorAll("*")].filter(seen).flatMap((e) => {
+      const v = getComputedStyle(e).getPropertyValue("-webkit-app-region");
+      return v === "drag" || v === "no-drag" ? [{ v, r: e.getBoundingClientRect() }] : [];
+    });
+    return [...document.querySelectorAll<HTMLElement>(sel)].filter(seen).flatMap((b) => {
+      const r = b.getBoundingClientRect();
+      const moves = [r.left + 1, r.left + r.width / 2, r.right - 1].some((x) =>
+        [r.top + 1, r.top + r.height / 2, r.bottom - 1].some((y) => areas.filter((a) => a.r.left <= x && x < a.r.right && a.r.top <= y && y < a.r.bottom).pop()?.v === "drag"),
+      );
+      return moves ? [`a click moves the window: ${b.getAttribute("aria-label") || b.getAttribute("data-tip") || b.textContent!.trim()}`] : [];
+    });
+  }, selector);
+
 /** Faults of the top row: buttons that something else covers or that leave the window, two rows, too little room to move the window by. */
-const faults = (win: Page) =>
-  win.evaluate((head) => {
+const faults = async (win: Page) => [
+  ...(await dead(win, ".col-head button, .corner button, .undo-toast button")),
+  ...(await win.evaluate((head) => {
     const out: string[] = [];
     const seen = (e: Element) => e.checkVisibility({ visibilityProperty: true });
     const name = (e: Element) => e.getAttribute("aria-label") || e.getAttribute("data-tip") || e.textContent!.trim();
@@ -18,22 +36,6 @@ const faults = (win: Page) =>
       const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
       if (!top || !(b.contains(top) || top.contains(b))) out.push(`covered: ${name(b)}`);
       if (getComputedStyle(b).getPropertyValue("-webkit-app-region") !== "no-drag") out.push(`moves the window: ${name(b)}`);
-    }
-    // What Windows makes of it: the areas count in the order of the page, whatever lies on top.
-    const areas = [...document.querySelectorAll("*")].filter(seen).flatMap((e) => {
-      const v = getComputedStyle(e).getPropertyValue("-webkit-app-region");
-      return v === "drag" || v === "no-drag" ? [{ v, r: e.getBoundingClientRect() }] : [];
-    });
-    for (const b of [...buttons, ...[...document.querySelectorAll<HTMLElement>(".undo-toast button")].filter(seen)]) {
-      const r = b.getBoundingClientRect();
-      for (const x of [r.left + 1, r.left + r.width / 2, r.right - 1]) {
-        const y = r.top + r.height / 2;
-        const last = areas.filter((a) => a.r.left <= x && x < a.r.right && a.r.top <= y && y < a.r.bottom).pop();
-        if (last?.v === "drag") {
-          out.push(`a click moves the window: ${name(b)}`);
-          break;
-        }
-      }
     }
     const heads = [...document.querySelectorAll(".col-head")].filter(seen).map((e) => e.getBoundingClientRect());
     if (heads.some((r) => r.top !== 0 || Math.round(r.height) !== head)) out.push("more than one row");
@@ -48,7 +50,8 @@ const faults = (win: Page) =>
     }
     if (free < 48) out.push(`only ${free}px to move the window by`);
     return out;
-  }, HEAD);
+  }, HEAD)),
+];
 
 test("one row in every state, at both sizes and in both themes", async ({ studio }, info) => {
   test.setTimeout(180_000);
@@ -135,5 +138,25 @@ test("the notice after a deletion can be clicked where it lies on the head of th
   await expect(toast).toBeVisible();
   const right = await toast.evaluate((e) => e.getBoundingClientRect().right);
   expect(right).toBeGreaterThan(await win.locator(".col-head").last().evaluate((e) => e.getBoundingClientRect().left));
-  expect(await faults(win)).not.toContainEqual(expect.stringContaining("a click moves the window"));
+  expect(await dead(win, ".undo-toast button")).toEqual([]);
+});
+
+test("the image viewer and the image editor, drawn in a column, can be clicked where they lie on the other heads", async ({ studio }) => {
+  const { win, app } = studio;
+  const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==";
+  await win.locator('input[type="file"]').first().setInputFiles({ name: "a.png", mimeType: "image/png", buffer: Buffer.from(png, "base64") });
+  await studio.send("look");
+  await expect(win.getByText("Fake reply: look")).toBeVisible();
+  await size(app, 1100, 720);
+  await win.keyboard.press("Control+Shift+D");
+  await win.locator(".msg-images img").click();
+  await expect(win.locator(".lightbox")).toBeVisible();
+  expect(await dead(win, ".lightbox button")).toEqual([]);
+  await win.locator(".lightbox").getByRole("button", { name: "Edit" }).click();
+  await expect(win.locator(".ie-top button").first()).toBeVisible();
+  expect(await dead(win, ".ie button")).toEqual([]);
+  // Closed, the row moves the window again.
+  await win.keyboard.press("Escape");
+  await expect(win.locator(".ie")).toHaveCount(0);
+  expect(await win.locator(".col-head").evaluateAll((xs) => xs.map((x) => getComputedStyle(x).getPropertyValue("-webkit-app-region")))).not.toContain("no-drag");
 });

@@ -59,7 +59,7 @@ flowchart LR
   chat -. thay chỗ chi tiết .- PANE
 ```
 
-- **Một hàng trên cùng (T-372.5):** không có thanh tiêu đề, menu hay tab. Mỗi cột có đoạn đầu riêng (`.col-head`, cao 44px), cùng một hàng, là chỗ kéo cửa sổ (`-webkit-app-region: drag`; nút, tên chat, `ColumnGrip`, hộp thoại, menu và thông báo thì `no-drag`). Luôn còn ít nhất 48px trống để kéo.
+- **Một hàng trên cùng (T-372.5):** không có thanh tiêu đề, menu hay tab. Mỗi cột có đoạn đầu riêng (`.col-head`, cao 44px), cùng một hàng, là chỗ kéo cửa sổ (`-webkit-app-region: drag`; nút, tên chat, `ColumnGrip`, hộp thoại, menu và thông báo thì `no-drag`; hộp thoại hay menu đang mở thì cả hàng ngừng kéo cửa sổ, vì Windows tính vùng kéo theo thứ tự trong trang chứ không theo lớp nằm trên). Luôn còn ít nhất 48px trống để kéo.
   - **Cột chat:** logo, nút **n waiting** (chỉ khi có chat chờ; `status.md` → Bảng chú ý), nút ẩn cột.
   - **Hội thoại** (`ChatHeader.tsx`): tên chat (bấm đúp để đổi tên) và **⋯**, cùng menu với dòng chat. Chat chưa có tin thì chỉ có tên; trang Usage, Away jobs và phiên ngoài để trống vì tự có tiêu đề. Cột chat ẩn thì có thêm nút hiện cột (`ShowChats`, chấm vàng khi có chat chờ) và tên dự án trước tên chat.
   - **Góc phải** (`WindowCorner.tsx`): Chat details, Tools, − □ ×. Vẽ một lần, nằm đè lên cột ngoài cùng; cột đó chừa `--corner-w`. Khung công cụ đang mở thì hai nút đầu nhường chỗ cho tab và nút của khung.

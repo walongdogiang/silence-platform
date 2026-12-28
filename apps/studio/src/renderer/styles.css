@@ -140,6 +140,9 @@ body.soft-scroll-dragging {
 /* What lies in or over a head takes the clicks itself. */
 .col-head :is(button, input, .chat-name), .column-grip, .corner button,
 :is([role="dialog"], [role="alertdialog"], [role="menu"], [aria-modal="true"]), .undo-toast, .unsaved-backdrop, .set-backdrop, .quick-backdrop { -webkit-app-region: no-drag; }
+/* The areas count in the order of the page, not by what lies on top: a dialog drawn in one column lost its clicks to the head of the
+   next. While one is open, or a menu, no head moves the window. */
+:root:has([aria-modal="true"], [role="menu"]) .col-head { -webkit-app-region: no-drag; }
 .corner { position: absolute; top: 0; right: 0; z-index: 40; display: flex; align-items: center; gap: 4px; height: var(--head-h); }
 .corner .win-btns { margin-left: 4px; }
 .chat-head { padding-left: 12px; }

@@ -155,4 +155,17 @@ test("a chat that goes on while the folder dialog is open keeps what came in; wh
   await newChatButton(win).click();
   await expect(win.getByText("Fake reply: bravo", { exact: true })).toHaveCount(0);
   await expect(model).toHaveText(usual!);
+
+  // And its worktree, which its session was made with.
+  await openNewChat(win);
+  const worktree = win.getByRole("button", { name: /^Worktree:/ });
+  const auto = (await worktree.getAttribute("aria-label"))!;
+  await worktree.click();
+  await win.getByRole("menu", { name: "Worktree" }).getByRole("menuitemradio", { checked: false }).first().click();
+  await expect(worktree).not.toHaveAccessibleName(auto);
+  await alpha.click();
+  await expect(win.getByText("Fake reply: bravo", { exact: true })).toBeVisible();
+  await newChatButton(win).click();
+  await expect(win.getByText("Fake reply: bravo", { exact: true })).toHaveCount(0);
+  await expect(worktree).toHaveAccessibleName(auto);
 });
