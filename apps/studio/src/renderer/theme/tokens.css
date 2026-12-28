@@ -60,7 +60,7 @@
   --btn-glow-hover: 0 8px 22px rgba(255, 255, 255, 0.38);
   /* Dots of the chat list (T-372.2); waiting = --attention, failed = --error. */
   --state-done: #3ee65c;
-  --state-run: #c8c8c8;
+  --state-run: #e0e0e0;
   --overlay-app: rgba(25, 25, 25, 0.55);
   --overlay-sidebar: rgba(31, 31, 31, 0.82);
   --gap: 12px;
@@ -225,7 +225,7 @@
   --btn-glow: none;
   --btn-glow-hover: none;
   --state-done: #15803a;
-  --state-run: #6f6f6f;
+  --state-run: #555555;
 }
 
 [data-palette="graphite"][data-theme="light"] {
