@@ -15,7 +15,6 @@ import { AUTO_REVIEW_SETTINGS, DAILY_LIMIT, forUser, mergeFindings, parseDecisio
 import { changedPaths, changedReason, watchFiles, type FileChange } from "./fileState.js";
 import { PHONE_FILES } from "../jobs/publish.js";
 import { turnFiles } from "./turnFiles.js";
-import { undoneIn } from "../store/undone.js";
 import { type ChatEnvironment, type ChatOutputs, environmentOf, outputsOf } from "./overview.js";
 import { type ChangedFileText, type ChangesScope, type ChatChanges, changedFileOf, changesOf, DIFF_MAX, FILE_MAX } from "./changes.js";
 import { backfill } from "./backfill.js";
@@ -1531,7 +1530,7 @@ export class SessionManager {
     // Turned back by hand or by an earlier rewind: nothing to write, but it is as it was there all the same.
     // Also when only the conversation goes: Studio offers no code then, for there is nothing to put back.
     const codeTurn = this.codeFrom(s, from, records);
-    const seen = preview ?? (undoneIn(records).size ? await previewRewind(s.cwd, s.id, codeTurn, records).catch(() => null) : null);
+    const seen = preview ?? (records.some((r) => r.type === "rewind" && (r.code || r.same || r.undone)) ? await previewRewind(s.cwd, s.id, codeTurn, records).catch(() => null) : null);
     const differ = seen ? [...seen.restore, ...seen.remove, ...seen.other, ...seen.conflict] : [];
     const same = seen && !seen.unavailable ? [...new Set(records.flatMap((r) => (r.type === "turn_files" && r.turn >= codeTurn ? r.files.map((f) => f.path) : [])))].filter((f) => !differ.includes(f)) : [];
     const counts = applied ? { restored: applied.restored, removed: applied.removed } : {};

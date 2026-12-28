@@ -301,7 +301,8 @@ it("both calls are for local clients only, and check the scope", async () => {
   }
 });
 
-it("through session.rewind: a file made again as it was", { timeout: 120_000 }, async () => {
+/** A chat whose turns do what the test says, and the calls Studio makes. */
+async function live() {
   const c = chat();
   let hooks!: BackendHooks;
   const backend: Backend = {
@@ -328,6 +329,11 @@ it("through session.rewind: a file made again as it was", { timeout: 120_000 }, 
   };
   const list = async () => (await client.call<{ files: Array<{ path: string }> }>("session.changes", { session_id, scope: "chat" })).files.map((f) => f.path);
   const rewind = (keep_user_turns: number, more: object) => client.call("session.rewind", { session_id, keep_user_turns, ...more });
+  return { c, turn, list, rewind };
+}
+
+it("through session.rewind: a file made again as it was", { timeout: 120_000 }, async () => {
+  const { c, turn, list, rewind } = await live();
   await turn(() => put(c.root, "b.txt", "1\n"));
   await turn(() => {});
   await rewind(0, { code: true, conversation: false, files: ["b.txt"] });
@@ -336,6 +342,22 @@ it("through session.rewind: a file made again as it was", { timeout: 120_000 }, 
   // Nothing differs from the start of turn 2, so Studio asks for the conversation alone.
   await rewind(1, {});
   expect(await list()).toEqual(["b.txt"]);
+});
+
+it("through session.rewind: nothing is marked now, but it was when the turn gone back to began", { timeout: 120_000 }, async () => {
+  const { c, turn, list, rewind } = await live();
+  const code = { code: true, conversation: false, files: ["b.txt"] };
+  await turn(() => put(c.root, "b.txt", "1\n"));
+  await turn(() => {});
+  await rewind(0, code);
+  await turn(() => {});
+  await turn(() => put(c.root, "b.txt", "2\n"));
+  await rewind(1, code);
+  expect(await list()).toEqual(["b.txt"]);
+  await rewind(3, {});
+  await turn(() => rmSync(path.join(c.root, "b.txt")));
+  await rewind(2, {});
+  expect(await list()).toEqual([]);
 });
 
 it("a chat whose own worktree was discarded: still read through its project", { timeout: 60_000 }, async () => {
