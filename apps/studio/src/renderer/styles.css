@@ -2696,9 +2696,9 @@ button.ctx-row:hover { color: var(--text-primary); }
 .history-dot { flex: none; justify-self: center; width: 6px; height: 6px; border-radius: 50%; }
 .history-dot.waiting { background: var(--attention); }
 .history-dot.failed { background: var(--error); }
-.history-dot.running { background: var(--state-run); animation: dot-run 1.8s ease-in-out infinite; }
+.history-dot.running { background: var(--state-run); animation: dot-run 1.3s ease-in-out infinite; }
 .history-dot.done { background: var(--state-done); }
-@keyframes dot-run { 50% { opacity: 0.25; } }
+@keyframes dot-run { 50% { opacity: 0.2; } }
 @media (prefers-reduced-motion: reduce) { .history-dot.running { animation: none; } }
 /* A long name fades out; a short one ends before the fade. */
 .history-open strong {
