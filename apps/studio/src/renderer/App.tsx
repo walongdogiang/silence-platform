@@ -2619,6 +2619,8 @@ export function App() {
       if (blank.id !== activeThreadRef.current) {
         snapshotActive();
         showThread(blank);
+        // As new as any: not on what was chosen for it before it was left, nor on an old default.
+        patchThread(blank.id, { ...usualPick(prefsRef.current.newChatPick), reviewers: prefsRef.current.newChatReviewers });
       }
       focusComposer();
       return;
@@ -3765,16 +3767,6 @@ export function App() {
       style={{ ...(wp ? { ["--wp" as string]: wp } : {}), ["--pane-w" as string]: `${paneShown}px`, ["--details-w" as string]: `${detailsShown}px` } as CSSProperties}
     >
       <TooltipLayer />
-      {lightbox ? (
-        <ImageLightbox images={lightbox.images} index={lightbox.index} onClose={() => setLightbox(null)} />
-      ) : null}
-      <WindowCorner
-        details={{ open: showDetails, disabled: !canToggleDetails, onToggle: toggleDetails }}
-        toolsOpen={panelOpen}
-        onTools={() => setPanelOpen(true)}
-        onClose={() => void window.silence?.window.close()}
-      />
-      {remoteOpen && coreOn ? <RemotePopover remote={remote} place={`${historyOff} ${left.chats} ${paneMax}`} onClose={closeRemote} onUse={() => (remoteAuto.current = false)} /> : null}
       <div className="shell-row">
       {!historyOff ? (
         <ChatHistoryPanel
@@ -3866,66 +3858,6 @@ export function App() {
           </div>
         </main>
 
-        {veil ? <BusyVeil label={t(veil)} /> : null}
-        {confirmReq ? (
-          <ConfirmDialog
-            title={confirmReq.title}
-            body={confirmReq.body}
-            details={confirmReq.details}
-            confirmLabel={confirmReq.confirmLabel}
-            danger={confirmReq.danger}
-            icon={confirmReq.icon}
-            onResult={answerConfirm}
-          />
-        ) : null}
-        {quickOpen ? (
-          <QuickOpen
-            threads={threads}
-            workspace={workspace}
-            activeId={activeThreadId}
-            onOpenChat={openChat}
-            commands={commandsFor({
-              hasWorkspace: Boolean(workspace),
-              canStep: stepChat(listedIds(chatList.input), activeThreadId, 1) !== null,
-              vscode: vscodeOk,
-              fileShown: Boolean(shownTarget),
-              toolShown: Boolean(toolShown),
-              canToggleDetails,
-              coreOn,
-              needingYou: waitingChat !== null && waitingChat !== activeThreadId,
-              canStop: Boolean(sessionId && runs[sessionId]),
-              mode,
-            })}
-            // Typed by name, Preview is wanted on screen, not away.
-            onCommand={(cmd) => (cmd === "togglePreview" ? showPane("preview") : runAndSettle(cmd))}
-            onClose={() => setQuickOpen(false)}
-          />
-        ) : null}
-        {summarizeReq ? <SummarizeDialog range={summarizeReq.range} messages={summarizeReq.messages} onResult={answerSummarize} /> : null}
-        {attachPrFor ? <AttachPrDialog onAttach={attachPr} onClose={closeAttachPr} /> : null}
-        {rewindReq ? (
-          <RewindDialog mode={rewindReq.mode} messages={rewindReq.messages} preview={rewindReq.preview} onResult={answerRewind} />
-        ) : null}
-        {/* Repo config review (T-116): main asks before a chat loads the repo's hooks, MCP, env. */}
-        <RepoTrustHost />
-        {keptWt ? <KeptWorktreeToast {...keptWt} onClose={() => setKeptWt(null)} /> : null}
-        {undoDel ? (
-          <UndoToast
-            key={undoDel.thread.id}
-            title={shownTitle(undoDel.thread.title, t)}
-            hold={undoDel.halt !== undefined}
-            onUndo={() => leaveNotice(undoDelete)}
-            onDismiss={() => leaveNotice(dismissUndo)}
-          />
-        ) : null}
-        {undoArc && !undoDel ? <UndoToast key={`archived-${undoArc.id}`} title={undoArc.title} archived onUndo={() => leaveNotice(undoArchive)} onDismiss={() => leaveNotice(() => setUndoArc(null))} /> : null}
-        {putAway.length && !undoDel && !undoArc && !keptWt ? (
-          <ArchivedToast
-            titles={putAway.map((x) => shownTitle(x.title, t))}
-            onOpen={putAway.length === 1 ? () => openChat(putAway[0]!.id) : undefined}
-            onClose={() => setAutoArchived([])}
-          />
-        ) : null}
         {showDetails ? (
           <ChatDetails
             // Not the bare chat id: the Undo notice next to it has the deleted chat's id as its key.
@@ -4028,8 +3960,80 @@ export function App() {
             />
           }
         />
+        {/* From here on: what lies over the columns. The heads of the columns move the window, and for that Windows goes by the order in
+            the page, not by z-index: a button drawn before a head it lies on cannot be clicked. */}
+        {veil ? <BusyVeil label={t(veil)} /> : null}
+        {confirmReq ? (
+          <ConfirmDialog
+            title={confirmReq.title}
+            body={confirmReq.body}
+            details={confirmReq.details}
+            confirmLabel={confirmReq.confirmLabel}
+            danger={confirmReq.danger}
+            icon={confirmReq.icon}
+            onResult={answerConfirm}
+          />
+        ) : null}
+        {quickOpen ? (
+          <QuickOpen
+            threads={threads}
+            workspace={workspace}
+            activeId={activeThreadId}
+            onOpenChat={openChat}
+            commands={commandsFor({
+              hasWorkspace: Boolean(workspace),
+              canStep: stepChat(listedIds(chatList.input), activeThreadId, 1) !== null,
+              vscode: vscodeOk,
+              fileShown: Boolean(shownTarget),
+              toolShown: Boolean(toolShown),
+              canToggleDetails,
+              coreOn,
+              needingYou: waitingChat !== null && waitingChat !== activeThreadId,
+              canStop: Boolean(sessionId && runs[sessionId]),
+              mode,
+            })}
+            // Typed by name, Preview is wanted on screen, not away.
+            onCommand={(cmd) => (cmd === "togglePreview" ? showPane("preview") : runAndSettle(cmd))}
+            onClose={() => setQuickOpen(false)}
+          />
+        ) : null}
+        {summarizeReq ? <SummarizeDialog range={summarizeReq.range} messages={summarizeReq.messages} onResult={answerSummarize} /> : null}
+        {attachPrFor ? <AttachPrDialog onAttach={attachPr} onClose={closeAttachPr} /> : null}
+        {rewindReq ? (
+          <RewindDialog mode={rewindReq.mode} messages={rewindReq.messages} preview={rewindReq.preview} onResult={answerRewind} />
+        ) : null}
+        {/* Repo config review (T-116): main asks before a chat loads the repo's hooks, MCP, env. */}
+        <RepoTrustHost />
+        {keptWt ? <KeptWorktreeToast {...keptWt} onClose={() => setKeptWt(null)} /> : null}
+        {undoDel ? (
+          <UndoToast
+            key={undoDel.thread.id}
+            title={shownTitle(undoDel.thread.title, t)}
+            hold={undoDel.halt !== undefined}
+            onUndo={() => leaveNotice(undoDelete)}
+            onDismiss={() => leaveNotice(dismissUndo)}
+          />
+        ) : null}
+        {undoArc && !undoDel ? <UndoToast key={`archived-${undoArc.id}`} title={undoArc.title} archived onUndo={() => leaveNotice(undoArchive)} onDismiss={() => leaveNotice(() => setUndoArc(null))} /> : null}
+        {putAway.length && !undoDel && !undoArc && !keptWt ? (
+          <ArchivedToast
+            titles={putAway.map((x) => shownTitle(x.title, t))}
+            onOpen={putAway.length === 1 ? () => openChat(putAway[0]!.id) : undefined}
+            onClose={() => setAutoArchived([])}
+          />
+        ) : null}
       </div>
       </div>
+      <WindowCorner
+        details={{ open: showDetails, disabled: !canToggleDetails, onToggle: toggleDetails }}
+        toolsOpen={panelOpen}
+        onTools={() => setPanelOpen(true)}
+        onClose={() => void window.silence?.window.close()}
+      />
+      {remoteOpen && coreOn ? <RemotePopover remote={remote} place={`${historyOff} ${left.chats} ${paneMax}`} onClose={closeRemote} onUse={() => (remoteAuto.current = false)} /> : null}
+      {lightbox ? (
+        <ImageLightbox images={lightbox.images} index={lightbox.index} onClose={() => setLightbox(null)} />
+      ) : null}
       {lessonFor ? (
         <LessonDialog workspace={workspace} user={lessonFor.user} answer={lessonFor.answer} cli={pick.cli} onClose={() => setLessonFor(null)} />
       ) : null}

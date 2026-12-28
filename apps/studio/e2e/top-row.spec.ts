@@ -19,6 +19,22 @@ const faults = (win: Page) =>
       if (!top || !(b.contains(top) || top.contains(b))) out.push(`covered: ${name(b)}`);
       if (getComputedStyle(b).getPropertyValue("-webkit-app-region") !== "no-drag") out.push(`moves the window: ${name(b)}`);
     }
+    // What Windows makes of it: the areas count in the order of the page, whatever lies on top.
+    const areas = [...document.querySelectorAll("*")].filter(seen).flatMap((e) => {
+      const v = getComputedStyle(e).getPropertyValue("-webkit-app-region");
+      return v === "drag" || v === "no-drag" ? [{ v, r: e.getBoundingClientRect() }] : [];
+    });
+    for (const b of [...buttons, ...[...document.querySelectorAll<HTMLElement>(".undo-toast button")].filter(seen)]) {
+      const r = b.getBoundingClientRect();
+      for (const x of [r.left + 1, r.left + r.width / 2, r.right - 1]) {
+        const y = r.top + r.height / 2;
+        const last = areas.filter((a) => a.r.left <= x && x < a.r.right && a.r.top <= y && y < a.r.bottom).pop();
+        if (last?.v === "drag") {
+          out.push(`a click moves the window: ${name(b)}`);
+          break;
+        }
+      }
+    }
     const heads = [...document.querySelectorAll(".col-head")].filter(seen).map((e) => e.getBoundingClientRect());
     if (heads.some((r) => r.top !== 0 || Math.round(r.height) !== head)) out.push("more than one row");
     // The longest stretch of the row without a button or a name.
@@ -101,4 +117,23 @@ test("the head names the chat: rename in place, and its menu does what the list'
   await expect(win.getByText("How do you want to start?")).toBeVisible();
   await win.getByRole("button", { name: /^Undo/ }).click();
   await expect(head.getByRole("heading")).toHaveText("Login page");
+});
+
+test("the notice after a deletion can be clicked where it lies on the head of the tools", async ({ studio }) => {
+  const { win, app } = studio;
+  await studio.send("a chat with a name that is long enough for the notice to reach the head of the tools");
+  await expect(win.getByRole("button", { name: "Send", exact: true })).toBeVisible({ timeout: 20_000 });
+  await size(app, 1100, 720);
+  await newChatButton(win).click();
+  await win.keyboard.press("Control+Shift+D");
+  const row = win.locator("aside.history-panel [data-chat]");
+  await row.hover();
+  await row.locator(".history-more").click();
+  await win.getByRole("menuitem", { name: /^Delete/ }).click();
+  await win.locator(".delete-chat-confirm").click();
+  const toast = win.locator(".undo-toast");
+  await expect(toast).toBeVisible();
+  const right = await toast.evaluate((e) => e.getBoundingClientRect().right);
+  expect(right).toBeGreaterThan(await win.locator(".col-head").last().evaluate((e) => e.getBoundingClientRect().left));
+  expect(await faults(win)).not.toContainEqual(expect.stringContaining("a click moves the window"));
 });

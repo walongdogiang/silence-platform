@@ -143,4 +143,16 @@ test("a chat that goes on while the folder dialog is open keeps what came in; wh
   await newChatButton(win).click();
   await expect(win.getByText("Fake reply: bravo", { exact: true })).toHaveCount(0);
   await expect(model).toHaveText(usual!);
+
+  // Also once that chat is there: left without a message, it is used again as a new one.
+  await openNewChat(win);
+  await model.click();
+  await win.locator(".model-list .model-row:not(.model-auto):not(.off):not(.active)").first().click();
+  await win.keyboard.press("Escape");
+  await expect(model).not.toHaveText(usual!);
+  await alpha.click();
+  await expect(win.getByText("Fake reply: bravo", { exact: true })).toBeVisible();
+  await newChatButton(win).click();
+  await expect(win.getByText("Fake reply: bravo", { exact: true })).toHaveCount(0);
+  await expect(model).toHaveText(usual!);
 });
