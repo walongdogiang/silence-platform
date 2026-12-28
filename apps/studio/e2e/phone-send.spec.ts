@@ -149,8 +149,12 @@ test("messages while a turn runs wait in the core, go out once and in order, and
       await held.getByRole("button", { name: "Send now" }).click();
       await expect(p2.getByText("Fake reply: kept")).toBeVisible(TURN);
       await expect(held).toHaveCount(0);
-      const [id] = readdirSync(path.join(dataDir, "chats"));
-      const users = readFileSync(path.join(dataDir, "chats", id!, "chat.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as { type: string; text: string }).filter((r) => r.type === "user").map((r) => r.text);
+      // Of every chat: the new start has one of its own, without a message.
+      const users = readdirSync(path.join(dataDir, "chats"))
+        .flatMap((id) => readFileSync(path.join(dataDir, "chats", id, "chat.jsonl"), "utf8").split("\n").filter(Boolean))
+        .map((l) => JSON.parse(l) as { type: string; text: string })
+        .filter((r) => r.type === "user")
+        .map((r) => r.text);
       expect(users).toEqual(["retry-busy please", "second", "slow one", "after the stop", "only once", "not lost", "slow again", "kept"]);
     } finally {
       await app.close().catch(() => undefined);
