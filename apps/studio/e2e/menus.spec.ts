@@ -74,6 +74,19 @@ test("Ctrl+Tab goes down the chat list and round again; Ctrl+W closes a tool, ne
   await win.keyboard.press("Control+Shift+Tab");
   await expect(chatName(win)).toHaveText("Charlie");
   await expect(win.locator(".composer textarea")).toBeFocused();
+  // Also when both keys come before the page has settled: the box must not flash up again, take the focus and go away with it.
+  await chatName(win).dblclick();
+  await expect(win.locator(".chat-head input")).toBeFocused();
+  await win.evaluate(async () => {
+    const tab = (shiftKey: boolean) =>
+      (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", code: "Tab", ctrlKey: true, shiftKey, bubbles: true, cancelable: true }));
+    tab(false);
+    // Microtasks only: React shows the other chat in one, and gets no further.
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+    tab(true);
+  });
+  await expect(chatName(win)).toHaveText("Charlie");
+  await expect(win.locator(".composer textarea")).toBeFocused();
 
   // The same with the list away.
   await win.keyboard.press("Control+B");

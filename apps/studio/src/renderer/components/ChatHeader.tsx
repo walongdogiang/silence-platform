@@ -1,5 +1,5 @@
 import { MoreHorizontal } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { useT } from "../i18n";
 import type { ChatThread } from "../models";
 import { shownTitle, threadMarkdown } from "./ChatHistoryPanel";
@@ -34,11 +34,14 @@ export function ChatHeader(props: {
   const [renaming, setRenaming] = useState("");
   const [deleting, setDeleting] = useState("");
   // Another chat came on screen (Ctrl+Tab, F8, a notice): the menu was not opened for that one, and the name box must not be there,
-  // with the focus, when this one comes back.
-  useEffect(() => {
+  // with the focus, when this one comes back. While rendering, not in an effect: two quick keys brought the box back for a moment,
+  // and it took the focus away with it.
+  const [shown, setShown] = useState(chat?.id);
+  if (shown !== chat?.id) {
+    setShown(chat?.id);
     setMenu(null);
     setRenaming("");
-  }, [chat?.id]);
+  }
   const close = (refocus: boolean) => {
     setMenu(null);
     if (refocus) more.current?.focus();
