@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = "0.1.61";
+export const PROTOCOL_VERSION = "0.1.62";
 
 /** Schema version of one line in a session `events.jsonl`. */
 export const EVENT_LOG_VERSION = 1;
@@ -33,9 +33,10 @@ export type AiListResult = {
   added?: AddedAi[];
 };
 /**
- * An AI added by the command that starts it (0.1.59, T-367.6; docs/adapters/acp.md). Local clients only: `ai.add { name, command, args? }` and
+ * An AI added by the command that starts it (0.1.59, T-367.6; docs/adapters/acp.md). Local clients only: `ai.add { name, command, args?, replaces? }` and
  * `ai.check { id }` → `AddedAi`, `ai.accept { id, at }` (the user read the warning of `reads` or `noFetch`, one yes for both; `at` of the answer they saw) → `AddedAi`,
- * `ai.remove { id }` → `{ ok }`. A check takes minutes and tells each step with `ai.checking`. `data.code` of a refusal: `AiErrorCode`.
+ * `ai.remove { id }` → `{ ok }`. `replaces`: an AI that cannot be used, removed once the new command is found in order; the new one has an id of its own (0.1.62, T-367.8).
+ * A check takes minutes and tells each step with `ai.checking`; `ai.check_cancel { id }` → `{ ok }` once nothing of it runs any more, and the check ends with `stopped`. `data.code` of a refusal: `AiErrorCode`.
  */
 export type AddedAi = {
   id: CliId;

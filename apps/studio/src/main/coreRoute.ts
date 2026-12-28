@@ -19,7 +19,13 @@ const PASS = new Set([
   "accounts.remove",
   "accounts.rename",
   "accounts.switch",
+  // Settings → AIs (T-367.8): the core refuses all but the list to remote clients.
+  "ai.accept",
+  "ai.add",
+  "ai.check",
+  "ai.check_cancel",
   "ai.list",
+  "ai.remove",
   "core.data_dir",
   "core.set_limit",
   // Remote control and Settings → Phone (T-015.3, T-345): the core refuses them to remote clients.
@@ -157,12 +163,12 @@ function record(params: unknown): Record<string, unknown> {
 }
 
 /**
- * What the renderer is told of a failed call. For `mcp.*` also which refusal it is and the server's own words (`McpErrorCode`,
- * masked by the core): Settings → Tools does something else for each.
+ * What the renderer is told of a failed call. For `mcp.*` and `ai.*` also which refusal it is (`McpErrorCode`, `AiErrorCode`) and a
+ * server's own words, masked by the core: Settings → Tools and AIs do something else for each.
  */
 export function rpcError(method: string, err: unknown): { error: string; code?: string; detail?: string } {
   const error = err instanceof Error ? err.message : String(err);
-  if (!method.startsWith("mcp.")) return { error };
+  if (!/^(?:mcp|ai)\./.test(method)) return { error };
   const { code, detail } = record((err as { data?: unknown } | null | undefined)?.data);
   return { error, ...(typeof code === "string" ? { code } : {}), ...(typeof detail === "string" ? { detail } : {}) };
 }

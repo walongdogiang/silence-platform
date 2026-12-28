@@ -427,6 +427,8 @@ const core = new CoreSupervisor<CoreHandle>({
       else if (method === "pr.changed") sendToRenderer({ pr_changed: params });
       // The AIs there are (T-367.3).
       else if (method === "ai.changed") sendToRenderer({ ais: params });
+      // What an added AI is asked to do while it is checked (T-367.8).
+      else if (method === "ai.checking") sendToRenderer({ ai_checking: params });
       // Adding a CLI account (T-227): the sign-in link, then done / failed. Never a token.
       else if (method === "accounts.login") sendToRenderer({ accounts_login: params });
       // The phone's access (T-345).

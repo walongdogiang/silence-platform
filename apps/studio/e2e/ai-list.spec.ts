@@ -78,7 +78,7 @@ test("an AI the core lists is offered everywhere and answers; once removed, its 
     await page.getByText("Earlier chats").click();
     await page.getByText("hello demo", { exact: true }).click();
     // This phone never saw the AI, so it has no name for it.
-    await expect(page.getByText("acp-demo is no longer in 5ilence. Send the next message from Studio, with another AI.")).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText("acp-demo can't be used now. Send the next message from Studio: it says why, or lets you pick another AI.")).toBeVisible({ timeout: 30_000 });
     await page.getByPlaceholder("Message").fill("from the phone");
     await expect(page.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
     await camera(page, info)("phone-gone");

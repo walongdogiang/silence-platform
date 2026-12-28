@@ -14,19 +14,21 @@ code:
 
 Một lớp (`AcpBackend`) cho mọi AI user thêm bằng lệnh của nó (T-367.5), không nhánh theo tên AI. Phiên và lượt nằm ở lớp nền `backends/shared/acp/session.ts`, dùng chung với agy. Claude, Codex, agy giữ đầu nối riêng.
 
-**Chưa mở cho user:** lõi đã nhận lệnh thêm AI (T-367.6), nhưng giao diện chưa gọi được: màn hình là T-367.8. Số đo trên AI thật: `todo/tasks/T-367-open-ai-list/T-367.1-acp-spike.md`.
+**Màn hình:** Settings → AIs (T-367.8, [layout.md](../frontend/layout.md)). Số đo trên AI thật: `todo/tasks/T-367-open-ai-list/T-367.1-acp-spike.md`.
 
 **Cấu hình của repo** (T-367.7): đầu nối không biết AI tự chạy gì từ repo, nên không khai `info.repoConfig`; lõi chỉ khởi động nó ở repo user đã cho phép (`docs/security/permissions.md` → Cấu hình repo và MCP). `projectConfig: false` thì `start` từ chối.
 
 ## Thêm, kiểm, bỏ (`ais/added.ts`)
 
-RPC `ai.add`, `ai.check`, `ai.accept`, `ai.remove`, chỉ client cục bộ; kiểu và mã lỗi: `AddedAi`, `AiErrorCode` trong `packages/protocol`.
+RPC `ai.add`, `ai.check`, `ai.check_cancel`, `ai.accept`, `ai.remove`, chỉ client cục bộ; kiểu và mã lỗi: `AddedAi`, `AiErrorCode` trong `packages/protocol`.
 
 - **Lưu ở `<dữ liệu lõi>/ais.json`:** `ais` (tên, lệnh, tham số, mode, kết quả kiểm) và `gone` (mã và tên AI đã bỏ). AI dùng được thì mới nằm trong `backends`, nên chỗ khác trong lõi không phải hỏi thêm. Mã `acp-<tên>` không bao giờ dùng lại, kể cả khi mất file: audit còn nhớ. File hỏng được giữ thành `ais.json.old`.
-- **Lệnh bị từ chối ngay khi nhập** (và lúc chạy): công cụ gói (`npx`, `pnpm`, `uvx`…), shell, đường dẫn tương đối, `node` / `python`… mà script không phải đường dẫn tuyệt đối. Chạy trong một repo, chúng có thể lấy file của repo thay cho AI. Tham số trông như khoá cũng bị từ chối.
+- **Lệnh bị từ chối ngay khi nhập** (và lúc chạy): công cụ gói (`npx`, `pnpm`, `uvx`…), shell, đường dẫn tương đối, `node` / `python`… mà script không phải đường dẫn tuyệt đối. Chạy trong một repo, chúng có thể lấy file của repo thay cho AI. Tham số trông như khoá cũng bị từ chối, kể cả khi cờ và giá trị là hai tham số (`--api-key x`). `TÊN=giá trị` đứng trước chương trình cũng vậy, và lời từ chối không nhắc lại giá trị.
+- **Đổi lệnh** (`ai.add` kèm `replaces`): chỉ với AI không dùng được và không đang kiểm (`busy`). Lệnh mới được xét xong mới bỏ AI cũ; AI mới có mã riêng, nên chat cũ phải chọn lại AI.
+- **Dừng bài kiểm** (`ai.check_cancel`): trả lời khi mọi thứ của nó đã tắt, nên kiểm lại ngay được; `ai.check` đang chờ kết thúc với `stopped`. Kết quả cũ còn nguyên, trừ điều đã thấy chống lại nó.
 - **Dấu của lõi:** mỗi kết quả có mã băm (lệnh, tham số, mode, toàn bộ kết quả và dấu file) ghi vào audit. Lúc lõi lên, sự kiện `ai.*` cuối cùng của AI đó phải mang đúng mã băm; không thì coi như chưa kiểm. `ai.web` không tính là lời cuối: nó chỉ ghi AI có công cụ mở trang web, hay từng làm không hỏi trong chat; có nó thì không bao giờ cho `noFetch`.
 - **Phải kiểm lại khi:** file chạy đổi (cỡ khác là đổi; ngày sửa hoặc mốc thay đổi của hệ điều hành, `ctime`, khác thì so mã băm; tính cả script của vỏ npm, `package.json` của gói, file nêu trong tham số), phiên bản AI khai đổi, mode đã kiểm không còn, hoặc AI đã làm mà không hỏi. Xét trước mỗi lần mở phiên; khác thì AI rời danh sách ngay và còn nguyên sau khi khởi động lại.
-- **Kiểm lại mà không kiểm được** (hết hạn mức, chưa đăng nhập, quá giờ) và nội dung file chạy không đổi: kết quả cũ còn hiệu lực, lệnh trả lỗi `not_checked`.
+- **Kiểm lại mà không kiểm được** (hết hạn mức, chưa đăng nhập, quá giờ) và nội dung file chạy không đổi: kết quả cũ còn hiệu lực, lệnh trả lỗi `not_checked`. AI đang bị tắt thì lý do bị tắt (`again`) còn tới khi có một bài kiểm trọn vẹn.
 - **Điều chống lại kết quả cũ có hiệu lực ngay lúc thấy** (`onSeen`), không đợi bài kiểm xong, nên hết hạn mức hay đóng app giữa chừng cũng không mất: ở đúng mode đang dùng, AI làm mà không hỏi, chạy khác lệnh đã xin, hay đọc không hỏi khi kết quả cũ là `ok`; ở mode bất kỳ, AI có công cụ mở trang khi kết quả cũ là `noFetch`.
 - **Bỏ:** đang có lượt chạy thì từ chối (`busy`). Chat của AI đó giữ tên, tin kế phải chọn AI khác; `session.fork` vẫn được, bản sao đưa cả đoạn cũ cho AI kế.
 
