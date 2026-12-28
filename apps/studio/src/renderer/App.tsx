@@ -3991,7 +3991,7 @@ export function App() {
       </div>
       </div>
       {lessonFor ? (
-        <LessonDialog workspace={workspace} user={lessonFor.user} answer={lessonFor.answer} onClose={() => setLessonFor(null)} />
+        <LessonDialog workspace={workspace} user={lessonFor.user} answer={lessonFor.answer} cli={pick.cli} onClose={() => setLessonFor(null)} />
       ) : null}
       {settings ? (
         <SettingsDialog

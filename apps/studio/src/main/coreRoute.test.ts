@@ -56,6 +56,14 @@ describe("routeRpc (T-034: core only)", () => {
     expect(routeRpc("job.start", { ...order, model: "default" }, true)).toEqual({ to: "core", method: "job.start", params: order });
   });
 
+  it("lesson.propose: the AI and a model of its own (T-367.10)", () => {
+    const base = { workspace: "w", text: "t" };
+    const sent = (o: object) => routeRpc("lesson.propose", { ...base, ...o }, true);
+    expect(sent({ cli: "claude", model: "claude-opus@cli" })).toEqual({ to: "core", method: "lesson.propose", params: { ...base, cli: "claude", model: "opus" } });
+    expect(sent({ cli: "codex", model: "gpt-a" })).toEqual({ to: "core", method: "lesson.propose", params: { ...base, cli: "codex", model: "gpt-a" } });
+    expect(sent({ cli: "codex" })).toEqual({ to: "core", method: "lesson.propose", params: { ...base, cli: "codex" } });
+  });
+
   it("session.turn_defaults: model ids and reviewers mapped like session.prompt (picker ids such as claude-haiku@cli, T-015)", () => {
     const base = { session_id: "s", effort: "medium", auto_review: "every" };
     expect(routeRpc("session.turn_defaults", { ...base, cli: "claude", model: "claude-haiku@cli", reviewers: [{ cli: "claude", model: "claude-opus@cli" }, { cli: "claude", model: "default" }, { cli: "codex", model: "gpt-a" }] }, true)).toEqual({

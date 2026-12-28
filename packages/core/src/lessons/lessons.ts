@@ -1,5 +1,5 @@
 // Lesson loop (roadmap 1.9, ADR 0004 pillar 6). The user writes what should be different after a
-// turn; one Claude call proposes edits to the personal files; the user reviews the diffs; the core
+// turn; one call of the chat's AI proposes edits to the personal files; the user reviews the diffs; the core
 // writes the accepted ones plus a lesson note to ~/.silence, commits and pushes.
 // Only personal files are editable (profile, project profile, verify.yaml, skills). Permission rules
 // are never touched: the loop must never widen permissions (ADR 0004).
@@ -16,6 +16,8 @@ export interface LessonTarget {
   /** Current content ("" when the file does not exist yet). */
   content: string;
   exists: boolean;
+  /** It looks like it holds a secret: no AI is sent it, so none can edit it. */
+  secret?: true;
 }
 
 export interface LessonEdit {
@@ -70,7 +72,7 @@ export async function lessonTargets(home: string, project: string): Promise<Less
   const out: LessonTarget[] = [];
   const add = async (file: string, kind: LessonTarget["kind"]) => {
     const text = await readMaybe(path.join(home, file));
-    out.push({ file, kind, content: text ?? "", exists: text !== null });
+    out.push({ file, kind, content: text ?? "", exists: text !== null, ...(text !== null && looksLikeSecret(text) ? { secret: true } : {}) });
   };
   await add("profile.md", "profile");
   await add(`projects/${project}/verify.yaml`, "verify");
@@ -101,7 +103,7 @@ Rules:
 
 /** Prompt for the proposal: the lesson, the turn, and the current files. */
 export function lessonPrompt(lesson: string, ctx: LessonContext, project: string, targets: LessonTarget[]): string {
-  const files = targets.map((t) => `--- ${t.file}${t.exists ? "" : " (does not exist yet)"}\n${cut(t.content, 12000)}`).join("\n\n");
+  const files = targets.map((t) => (t.secret ? `--- ${t.file} (not shown; leave it as it is)` : `--- ${t.file}${t.exists ? "" : " (does not exist yet)"}\n${cut(t.content, 12000)}`)).join("\n\n");
   return [
     `Project: ${project}`,
     "",
@@ -132,7 +134,7 @@ export function parseProposal(text: string, project: string, targets: LessonTarg
   const doc = extractJson(text) as { summary?: unknown; edits?: unknown };
   const summary = typeof doc.summary === "string" && doc.summary.trim() ? doc.summary.trim().slice(0, 300) : "Lesson";
   const edits: LessonEdit[] = [];
-  const warnings: string[] = [];
+  const warnings = targets.filter((t) => t.secret).map((t) => `looks like it contains a secret, so the AI did not see it: ${t.file}`);
   for (const raw of Array.isArray(doc.edits) ? (doc.edits as Array<Record<string, unknown>>) : []) {
     const file = typeof raw?.file === "string" ? raw.file.replace(/\\/g, "/").replace(/^\.?\//, "").replace(/^~\/\.silence\//, "") : "";
     const after = typeof raw?.content === "string" ? raw.content : null;
@@ -151,6 +153,7 @@ export function parseProposal(text: string, project: string, targets: LessonTarg
       continue;
     }
     const cur = targets.find((t) => t.file === file);
+    if (cur?.secret) continue;
     const before = cur?.content ?? "";
     const normalized = after.endsWith("\n") || !after ? after : `${after}\n`;
     if (normalized === before) continue;

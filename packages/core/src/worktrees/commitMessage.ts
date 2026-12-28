@@ -1,12 +1,12 @@
 // T-174: the commit that `mergeWorktree` makes for leftover work gets a Conventional Commits message
-// written by one short Claude call from the staged diff and the chat title. Anything wrong (call fails,
+// written by one short call of the chat's AI from the staged diff and the chat title. Anything wrong (call fails,
 // times out, empty or malformed answer) returns null and the caller keeps the old `5ilence: <title>`.
 import { looksLikeSecret } from "../sessions/personal.js";
 import { redact } from "../store/redact.js";
 import { redactPem } from "../store/redactPem.js";
 
-/** Same shape as `SessionManagerOptions.oneShot` (the helper the lesson loop uses). */
-export type CommitOneShot = (system: string, prompt: string, o: { model?: string; cwd: string }) => Promise<{ text: string }>;
+/** The AI and its model are the caller's choice (`SessionManager.askOnce`). */
+export type CommitOneShot = (system: string, prompt: string, o: { model?: string }) => Promise<{ text: string }>;
 
 export interface CommitMessageOptions {
   oneShot: CommitOneShot;
@@ -14,7 +14,6 @@ export interface CommitMessageOptions {
   timeoutMs?: number;
   /** Cap on the diff text sent (default 12 000 characters). */
   maxDiffChars?: number;
-  model?: string;
 }
 
 export const COMMIT_TIMEOUT_MS = 20_000;
@@ -69,14 +68,14 @@ export function parseCommitMessage(text: string): string | null {
 }
 
 /** One bounded model call. Never throws: null means "use the fallback". */
-export async function generateCommitMessage(cwd: string, title: string, stat: string, diff: string, o: CommitMessageOptions): Promise<string | null> {
+export async function generateCommitMessage(title: string, stat: string, diff: string, o: CommitMessageOptions): Promise<string | null> {
   let timer: NodeJS.Timeout | undefined;
   try {
     const prompt = commitPrompt(title, stat, diff, o.maxDiffChars ?? COMMIT_MAX_DIFF_CHARS);
     const timeout = new Promise<never>((_, reject) => {
       timer = setTimeout(() => reject(new Error("timeout")), o.timeoutMs ?? COMMIT_TIMEOUT_MS);
     });
-    const res = await Promise.race([o.oneShot(COMMIT_SYSTEM, prompt, { model: o.model ?? "haiku", cwd }), timeout]);
+    const res = await Promise.race([o.oneShot(COMMIT_SYSTEM, prompt, {}), timeout]);
     return parseCommitMessage(res.text);
   } catch {
     return null;

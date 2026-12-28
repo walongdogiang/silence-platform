@@ -14,7 +14,7 @@ code:
 
 Một lớp (`AcpBackend`) cho mọi AI user thêm bằng lệnh của nó (T-367.5), không nhánh theo tên AI. Phiên và lượt nằm ở lớp nền `backends/shared/acp/session.ts`, dùng chung với agy. Claude, Codex, agy giữ đầu nối riêng.
 
-**Màn hình:** Settings → AIs (T-367.8, [layout.md](../frontend/layout.md)). Số đo trên AI thật: `todo/tasks/T-367-open-ai-list/T-367.1-acp-spike.md`.
+**Màn hình:** Settings → AIs (T-367.8, [layout.md](../frontend/layout.md)). Số đo trên AI thật: `todo/tasks/archive/T-367-open-ai-list/T-367.1-acp-spike.md`.
 
 **Cấu hình của repo** (T-367.7): đầu nối không biết AI tự chạy gì từ repo, nên không khai `info.repoConfig`; lõi chỉ khởi động nó ở repo user đã cho phép (`docs/security/permissions.md` → Cấu hình repo và MCP). `projectConfig: false` thì `start` từ chối.
 

@@ -367,7 +367,7 @@ describe("AgyBackend turn", () => {
   });
 
   it("compact: agy's own command; its instructions go out again with the next message (T-344)", async () => {
-    const t = await open(undefined, { systemAppend: "INTRO" });
+    const t = await open(undefined, { systemAppend: "INTRO", personal: "PROFILE" });
     const texts = () => t.srv.sent("session/prompt").map((m) => ((m.params as Msg).prompt as Array<{ text: string }>)[0]!.text);
     await t.h.send({ text: "go" });
     t.finish("s1", { stopReason: "end_turn" });
@@ -384,7 +384,7 @@ describe("AgyBackend turn", () => {
     await tick();
     expect(t.events).toMatchObject([{ type: "compacted", trigger: "manual" }, { type: "turn.end", stop: "completed" }]);
     await t.h.send({ text: "next" });
-    expect(texts()).toEqual([expect.stringContaining("INTRO"), "/compact", expect.stringMatching(/^INTRO[\s\S]*next$/)]);
+    expect(texts()).toEqual(["INTRO\n\nPROFILE\n\n---\n\ngo", "/compact", "INTRO\n\nPROFILE\n\n---\n\nnext"]);
 
     // Out of quota agy ends the prompt like any other, with a notice as its answer.
     t.finish("s1", { stopReason: "end_turn" });
