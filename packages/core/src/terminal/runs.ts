@@ -58,10 +58,11 @@ interface Live extends Run {
 /**
  * Program and arguments for one line. PowerShell: `$?` is read right after the line, as `$LASTEXITCODE` still holds the code of an
  * earlier program when a cmdlet fails after it (`pnpm build; Copy-Item missing x`), and one the user's profile ran would count too.
+ * With `2>` PowerShell 5.1 also calls a program failed that only wrote to its error output: there the code of the program counts.
  */
 export function commandLine(command: string, platform: NodeJS.Platform = process.platform): { file: string; args: string[] } {
   if (platform !== "win32") return { file: "bash", args: ["-lc", command] };
-  const script = ["$global:LASTEXITCODE = $null", command, "$silenceOk = $?", "if ($silenceOk) { exit 0 } elseif ($LASTEXITCODE) { exit $LASTEXITCODE } else { exit 1 }"].join("\r\n");
+  const script = ["$global:LASTEXITCODE = $null", command, "$silenceOk = $?", `if ($silenceOk) { exit 0 } elseif ($LASTEXITCODE) { exit $LASTEXITCODE }${/\b2>/.test(command) ? " elseif ($LASTEXITCODE -eq 0) { exit 0 }" : ""} else { exit 1 }`].join("\r\n");
   return { file: "powershell.exe", args: ["-NoLogo", "-Command", script] };
 }
 

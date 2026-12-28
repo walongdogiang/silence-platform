@@ -22,8 +22,13 @@ export function runnable(command: string): boolean {
   return command.trim() !== "" && command.length <= MAX_COMMAND && !/[\r\n\t]/.test(command) && !unseen(command);
 }
 
-/** Yellow codes of everyday commands that say all they do. */
-const PLAIN = new Set(["GIT_NETWORK", "PKG_INSTALL"]);
+/**
+ * `git pull --ff-only`, `git fetch origin main`: getting code from a remote the repository already has. By its whole text, not by its code
+ * (`GIT_NETWORK`): that one also covers `git submodule foreach <any command>`, `--upload-pack=<program>`, an address, and a push.
+ */
+function getsCode(command: string): boolean {
+  return /^\s*git\s+(?:pull|fetch)(?:\s+(?:--(?:ff-only|rebase|no-rebase|prune|tags|all|quiet|verbose|autostash)|-[pqv]|\w[\w./-]*))*\s*$/.test(command);
+}
 
 /** `pnpm install`, `npm ci`: what the project already lists. A named package is a new one. */
 function installsListed(command: string): boolean {
@@ -44,7 +49,7 @@ export function judgeRun(command: string, ctx: Pick<RiskCtx, "workspace" | "tain
   const call: ToolCall = { callId: "", name: "shell", kind: "shell", args, cwd: ctx.workspace, raw: { tool: "shell", input: args } };
   if (level === "danger" || v.neverRemember() || impactOf(v, call, false).deletes || outside) return { ask: "always", codes };
   const asks = v.codes.filter((c) => TIER_ORDER[policy().codes[c]?.tier ?? "ask"] >= TIER_ORDER.ask);
-  const plain = asks.every((c) => PLAIN.has(c)) && (!asks.includes("PKG_INSTALL") || installsListed(command));
+  const plain = asks.every((c) => (c === "GIT_NETWORK" && getsCode(command)) || (c === "PKG_INSTALL" && installsListed(command)));
   // A script file is as good as an unknown program: its name says nothing of what it does.
   return { ask: plain && !v.codes.includes("RUN_SCRIPT") ? "run" : "first", codes };
 }

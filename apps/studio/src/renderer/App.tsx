@@ -645,6 +645,7 @@ export function App() {
   };
   /** A chat that is gone for good (deleted, T-192): drop its run and anything it was still waiting on. */
   const forgetSession = (sid: string) => {
+    commandRuns.drop(sid);
     endRunFor(sid);
     setPermFor(sid, null);
     setQuestionFor(sid, null);
@@ -1178,6 +1179,7 @@ export function App() {
           for (const sid of Object.keys(runsRef.current)) handle({ session_id: sid, event: { type: "error", message: t("core.turnLost") } });
           setPerms({});
           setQuestions({});
+          commandRuns.coreGone();
         } else void resync(false); // what the phone had waiting is held now
         return;
       }
