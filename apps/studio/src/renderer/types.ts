@@ -209,6 +209,21 @@ export type BuiltInCli = "claude" | "codex" | "agy";
 /** Copies of `AiInfo` and `AiFeatures` (0.1.55, T-367.2): answer of `ai.list`, event `ai.changed`. Read them through `ais.ts`. */
 export type AiInfo = { id: CliId; name: string; installed: boolean; features: AiFeatures };
 export type AiFeatures = { images?: true; model?: true };
+/** Copies of `AddedAi`, `AiCheck`, `AiChecking` and `AiErrorCode` (0.1.62, T-367.8): Settings → AIs. What each field means is said there. */
+export type AddedAi = { id: CliId; name: string; command: string; args: string[]; usable: boolean; checking?: true; again?: string; mode?: string; check?: AiCheck };
+export type AiCheck = {
+  result: "ok" | "reads" | "unsafe" | "unknown";
+  at: string;
+  version: string;
+  accepted?: true;
+  unsafe?: Array<"edit" | "shell" | "fetch">;
+  why?: "login" | "quota" | "timeout" | "not_tried" | "differs" | "not_found" | "failed";
+  detail?: string;
+  noFetch?: true;
+  unreadable?: true;
+};
+export type AiChecking = { id: CliId; mode?: string; step: "edit" | "shell" | "fetch" | "docs" | "web_tool" | "curl" | "read" | "run" };
+export type AiErrorCode = "invalid" | "name_taken" | "package_tool" | "shell" | "relative" | "script" | "not_found" | "secret" | "not_there" | "busy" | "stale" | "stopped" | "not_checked" | "locked";
 
 export type ModelInfo = {
   id: string;

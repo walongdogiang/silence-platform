@@ -100,6 +100,14 @@ function idFrom(name: string, taken: ReadonlySet<string>): string {
   }
 }
 
+/** A flag and its value as two arguments: only the flag says that the value is a key, so the two are looked at together. */
+const flagValues = (args: string[]): Array<Record<string, string>> =>
+  args.flatMap((a, i) => {
+    const flag = /^--?([\w.-]+)$/.exec(a)?.[1];
+    const value = args[i + 1];
+    return flag && value !== undefined && !value.startsWith("-") ? [{ [/^key$/i.test(flag) ? "access-key" : flag]: value }] : [];
+  });
+
 const sameContent = (a: FileStamp[], b: FileStamp[] = []): boolean => a.length === b.length && a.every((f, i) => f.path === b[i]!.path && f.hash === b[i]!.hash);
 
 /** Stands in the audit for an answer: what was started, and what came out. */
@@ -211,30 +219,42 @@ export class AddedAis {
 
   // ---- what the user does ----------------------------------------------------------------------
 
-  /** Starts nothing: that is `check`. */
-  add(input: { name: unknown; command: unknown; args: unknown }): Promise<AddedAi> {
+  /** Starts nothing: that is `check`. `replaces`: an AI that cannot be used, removed once the new one is found in order. */
+  add(input: { name: unknown; command: unknown; args: unknown; replaces?: unknown }): Promise<AddedAi> {
     return this.serial(async () => {
+      const old = input.replaces === undefined ? undefined : this.entry(String(input.replaces));
+      const inUse = () => old && (this.o.backends[old.id] !== undefined || this.checks.has(old.id));
+      if (inUse()) throw new AiError("busy", `${old!.name} is in use or being checked`);
       const name = typeof input.name === "string" ? input.name.trim() : "";
       const command = typeof input.command === "string" ? input.command.trim() : "";
       const args = input.args ?? [];
       if (!name || !isText(name, 60)) throw new AiError("invalid", "the name must be 1 to 60 characters on one line");
       if (!command || !isText(command, 1000) || !Array.isArray(args) || args.length > 50 || !args.every((a) => isText(a, 2000))) throw new AiError("invalid", "the command must be one program, and its arguments a list of texts on one line each");
       const same = (x: string | undefined) => x?.toLowerCase() === name.toLowerCase();
-      if (this.ais.some((a) => same(a.name)) || Object.values(this.o.backends).some((b) => same(b?.info.name))) throw new AiError("name_taken", `there is an AI called ${name} already`);
-      if (this.ais.length >= MAX_AIS) throw new AiError("invalid", `there are ${MAX_AIS} added AIs already: remove one first`);
+      if (this.ais.some((a) => a !== old && same(a.name)) || Object.values(this.o.backends).some((b) => same(b?.info.name))) throw new AiError("name_taken", `there is an AI called ${name} already`);
+      if (!old && this.ais.length >= MAX_AIS) throw new AiError("invalid", `there are ${MAX_AIS} added AIs already: remove one first`);
+      // Not said again: what stands before the program may be a key.
+      if (/^[A-Za-z_]\w*=/.test(command)) throw new AiError("secret", "the command must begin with the program: set a variable in Windows, not in front of the command");
       const bad = badCommand(command, args as string[]);
       if (bad) throw new AiError(bad, `\`${command}\` cannot be used: ${WHY_NOT[bad]}.`);
       // The command is kept as it is and shown in Settings.
-      if (secretArgs([{ args }]).length) throw new AiError("secret", "an argument looks like a key: set it as an environment variable, or sign in with the AI's own command");
+      if (secretArgs([{ args }, ...flagValues(args as string[])]).length) throw new AiError("secret", "an argument looks like a key: set it as an environment variable, or sign in with the AI's own command");
       if (!(await findProgram(command, this.o.acp?.env))) throw new AiError("not_found", `there is no program \`${command}\` in PATH`);
       const used = [...marksIn(await readFile(this.o.audit.file).catch(() => Buffer.alloc(0))).marks.keys(), ...Object.keys(this.o.backends), ...this.ais.map((a) => a.id), ...this.gone.map((a) => a.id)];
       const entry: Entry = { id: idFrom(name, new Set(used)), name, command, args: args as string[] };
-      await this.log("ai.add", entry.id);
-      this.ais.push(entry);
+      if (inUse()) throw new AiError("busy", `${old!.name} is being checked`);
+      if (old && !this.ais.includes(old)) throw new AiError("not_there", "there is no such added AI");
+      const { ais, gone } = this;
+      // At once: nobody starts a check of the old one any more.
+      this.ais = [...ais.filter((a) => a !== old), entry];
+      if (old) this.gone = [...gone, { id: old.id, name: old.name }];
       try {
+        await this.log("ai.add", entry.id);
+        if (old) await this.log("ai.remove", old.id);
         await this.write();
       } catch (e) {
-        this.ais = this.ais.filter((a) => a !== entry);
+        this.ais = this.ais.flatMap((a) => (a !== entry ? [a] : old ? [old] : []));
+        this.gone = this.gone.filter((g) => g.id !== old?.id);
         throw e;
       }
       this.o.changed(entry.id);
@@ -255,6 +275,14 @@ export class AddedAis {
     this.checks.set(id, { stop, done });
     this.o.changed(id);
     return done.then(() => this.viewOf(a));
+  }
+
+  /** Done once nothing of the check runs any more: the next one can begin. What it saw against the AI still counts. */
+  async cancelCheck(id: string): Promise<void> {
+    this.entry(id);
+    const check = this.checks.get(id);
+    check?.stop.abort();
+    await check?.done.catch(() => undefined);
   }
 
   private async runCheck(a: Entry, signal: AbortSignal, onStep?: (mode: string | undefined, step: CheckStep) => void): Promise<void> {
@@ -281,7 +309,7 @@ export class AddedAis {
       if (mode === undefined) delete a.mode;
       else a.mode = mode;
       a.check = { ...res, at: new Date().toISOString(), files };
-      if (!cut || !against) delete a.again; // else it says more than that the check was cut short
+      if (!cut) delete a.again; // else it says more than that the check was cut short
       await this.settle(a, "ai.check", { result: res.result, version: res.version, ...(mode === undefined ? {} : { mode }), ...(res.unsafe ? { unsafe: res.unsafe } : {}), ...(res.why ? { why: res.why } : {}), ...(res.noFetch ? { noFetch: true } : {}) });
     });
   }

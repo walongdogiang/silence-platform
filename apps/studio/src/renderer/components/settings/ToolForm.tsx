@@ -6,7 +6,7 @@ import type { McpServerView } from "../../types";
 import { Segmented } from "./SettingRow";
 
 /** Its name is the label alone; the hint is read after it. */
-function Field(props: { label: string; hint: string; children: (at: { id: string; "aria-describedby": string }) => ReactNode }) {
+export function Field(props: { label: string; hint: string; children: (at: { id: string; "aria-describedby": string }) => ReactNode }) {
   const id = useId();
   return (
     <div className="tool-field">

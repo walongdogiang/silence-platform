@@ -45,6 +45,9 @@ describe("routeRpc (T-034: core only)", () => {
     expect(rpcError("mcp.check", new Error("x"))).toEqual({ error: "x" });
     expect(rpcError("mcp.check", undefined)).toEqual({ error: "undefined" });
     expect(rpcError("job.start", refused)).toEqual({ error: "it ended" });
+    // Settings → AIs (T-367.8).
+    for (const m of ["accept", "add", "check", "check_cancel", "list", "remove"]) expect(routeRpc(`ai.${m}`, { id: "a" }, true)).toEqual({ to: "core", method: `ai.${m}`, params: { id: "a" } });
+    expect(rpcError("ai.add", refused)).toMatchObject({ code: "ended" });
   });
 
   it("job.start: the picked model mapped, none for Claude's default (T-280.9)", () => {
