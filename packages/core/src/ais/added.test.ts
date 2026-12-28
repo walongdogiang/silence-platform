@@ -372,7 +372,7 @@ describe("a key in the command (T-367.8)", () => {
       return e?.data?.code;
     };
     for (const args of [["--api-key", key], ["--acp", "--token", key], ["-key", key], [`--api-key=${key}`]]) expect(await refused({ args }), args.join(" ")).toBe("secret");
-    expect(await refused({ command: `FOO_API_KEY=${key}`, args: ["foo"] })).toBe("secret");
+    for (const command of [`FOO_API_KEY=${key}`, `$env:FOO_API_KEY=${key};`]) expect(await refused({ command, args: ["foo"] }), command).toBe("secret");
     expect(existsSync(t.file)).toBe(false);
   });
 
@@ -455,6 +455,8 @@ describe("an AI that acts without asking", () => {
     t.now.script = () => ({ first: () => Promise.reject(new Error("usage limit reached")) });
     expect(await t.call("ai.check", { id: "acp-foo" })).toMatchObject({ usable: false, again, check: { result: "unknown", why: "quota" } });
     expect((await (await t.again()).list()).added![0]).toMatchObject({ again, check: { why: "quota" } });
+    t.now.script = () => ({ first: () => Promise.reject(new Error("the network is down")) });
+    expect(await t.call("ai.check", { id: "acp-foo" })).toMatchObject({ usable: false, again, check: { result: "unknown", why: "failed" } });
     t.now.script = () => ({});
     const ok = await t.call("ai.check", { id: "acp-foo" });
     expect(ok).toMatchObject({ usable: true });

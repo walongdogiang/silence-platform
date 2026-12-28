@@ -234,7 +234,7 @@ export class AddedAis {
       if (this.ais.some((a) => a !== old && same(a.name)) || Object.values(this.o.backends).some((b) => same(b?.info.name))) throw new AiError("name_taken", `there is an AI called ${name} already`);
       if (!old && this.ais.length >= MAX_AIS) throw new AiError("invalid", `there are ${MAX_AIS} added AIs already: remove one first`);
       // Not said again: what stands before the program may be a key.
-      if (/^[A-Za-z_]\w*=/.test(command)) throw new AiError("secret", "the command must begin with the program: set a variable in Windows, not in front of the command");
+      if (/^(?:\$env:)?[A-Za-z_]\w*=/i.test(command)) throw new AiError("secret", "the command must begin with the program: set a variable in Windows, not in front of the command");
       const bad = badCommand(command, args as string[]);
       if (bad) throw new AiError(bad, `\`${command}\` cannot be used: ${WHY_NOT[bad]}.`);
       // The command is kept as it is and shown in Settings.
@@ -309,7 +309,8 @@ export class AddedAis {
       if (mode === undefined) delete a.mode;
       else a.mode = mode;
       a.check = { ...res, at: new Date().toISOString(), files };
-      if (!cut) delete a.again; // else it says more than that the check was cut short
+      // One that came to no answer says less than what the AI did before.
+      if (res.result !== "unknown" || res.why === "differs") delete a.again;
       await this.settle(a, "ai.check", { result: res.result, version: res.version, ...(mode === undefined ? {} : { mode }), ...(res.unsafe ? { unsafe: res.unsafe } : {}), ...(res.why ? { why: res.why } : {}), ...(res.noFetch ? { noFetch: true } : {}) });
     });
   }
