@@ -1,6 +1,6 @@
 // `session.changes` (T-372.4): the files a chat changed, over all its turns or the last one.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -91,7 +91,7 @@ describe("changesOf", { timeout: 120_000 }, () => {
     for (const b of [{ type: "user", turn: 2, text: "go" }, { type: "turn_end", turn: 2, stop: "completed" }, { type: "rewind", to_turn: 1, code: true, conversation: false, snap: "rewind-2", files: ["a"] }] as ChatBody[]) await log.append("one", b);
     const kept = await log.truncate("one", 2);
     expect(kept.filter((r) => r.type === "rewind")).toHaveLength(1);
-    expect(kept.find((r) => r.type === "turn_files")).toMatchObject({ files: [{ path: "b" }] });
+    expect(kept.find((r) => r.type === "turn_files")).toMatchObject({ files: [{ path: "a", undone: true }, { path: "b" }] });
     expect([...touchesOf(await log.read("one"), "chat").keys()]).toEqual([]);
   });
 
@@ -105,6 +105,32 @@ describe("changesOf", { timeout: 120_000 }, () => {
     c.say({ type: "rewind_undo", snap: "rewind-1" });
     expect((await c.list()).map((f) => f.path)).toEqual(["a.txt", "b.txt"]);
     expect(await c.file("a.txt")).toMatchObject({ after: "2\n" });
+  });
+
+  it("a second code rewind to a later turn brings back what the first took from the turns before it", async () => {
+    const c = chat();
+    await c.turn(1, { "b.txt": "1\n" });
+    await c.turn(2, { "b.txt": "2\n" });
+    c.say({ type: "rewind", to_turn: 1, code: true, conversation: false, snap: "rewind-1", files: ["b.txt"] });
+    expect(await c.list()).toEqual([]);
+    c.say({ type: "rewind", to_turn: 2, code: true, conversation: false, snap: "rewind-2", files: ["b.txt"] });
+    expect(await c.file("b.txt")).toEqual({ before: "", after: "1\n" });
+    c.say({ type: "rewind_undo", snap: "rewind-2" });
+    expect(await c.list()).toEqual([]);
+    // Turn 3 began without it: going back there brings nothing.
+    await c.turn(3, { "b.txt": "3\n" });
+    c.say({ type: "rewind", to_turn: 3, code: true, conversation: false, snap: "rewind-3", files: ["b.txt"] });
+    expect(await c.list()).toEqual([]);
+  });
+
+  it("the root is spelled like the chat's folder, also from a folder inside the repo", async () => {
+    const c = chat();
+    await c.turn(1, { "sub/a.ts": "1\n" });
+    const link = path.join(tmp("chg-link-"), "repo");
+    symlinkSync(c.root, link, "junction");
+    const slash = (p: string) => p.split(path.sep).join("/");
+    expect(await changesOf([link], "c", c.records, "chat")).toMatchObject({ root: slash(link), files: [{ path: "sub/a.ts" }] });
+    expect((await changesOf([path.join(c.root, "sub")], "c", c.records, "chat")).root).toBe(slash(c.root));
   });
 
   it("a binary file, no snapshots (a fork), and no git", async () => {

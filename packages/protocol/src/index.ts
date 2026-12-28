@@ -761,7 +761,7 @@ export type SessionOverview = {
  */
 export type ChatChanges = { root?: string; files: ChatChangedFile[]; cut?: true; no_git?: true };
 /**
- * `path`: from the repository's top folder (`root`), with `/`. `by: "other"`: a command, the user or another chat, while the AI worked.
+ * `path`: from the repository's top folder (`root`, spelled like the chat's folder), with `/`. `by: "other"`: a command, the user or another chat, while the AI worked.
  * `kept`: `mixed`: may hold changes made between the turns that changed it too; `part`: the first changes are not kept; `gone`: none is (then no line counts).
  */
 export type ChatChangedFile = { path: string; change: "added" | "modified" | "deleted"; by: "tool" | "other"; added?: number; removed?: number; kind?: "symlink" | "mode"; kept?: "mixed" | "part" | "gone" };

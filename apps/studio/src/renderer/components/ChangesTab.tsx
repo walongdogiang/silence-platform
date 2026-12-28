@@ -25,6 +25,8 @@ const SCOPES: { id: ChangesScope; label: MsgKey; tip: MsgKey }[] = [
  */
 export function ChangesTab(props: {
   sessionId: string;
+  /** Folders the edit on the diff card may be in. */
+  roots: (string | undefined)[];
   /** Its project, for a chat whose own folder is gone. */
   workspace: string;
   scope: ChangesScope;
@@ -57,7 +59,7 @@ export function ChangesTab(props: {
   const { mine, others } = useMemo(() => splitChanges(changes?.files ?? []), [changes]);
   const othersOpen = showOthers ?? !mine.length;
 
-  const latestPath = props.latest ? shownPath(props.latest.path, [root]) : "";
+  const latestPath = props.latest ? shownPath(props.latest.path, [root, ...props.roots]) : "";
   const inList = files.find((f) => f.path.toLowerCase() === latestPath.toLowerCase());
   // While a turn runs the list does not have its edits; outside git, or for a file git ignores, it never will.
   const latest = props.latest && props.scope === "chat" && (props.latestIsNew || (changes !== undefined && !inList)) ? props.latest : null;
@@ -112,7 +114,7 @@ export function ChangesTab(props: {
   const kept: MsgKey | null = file?.kept === "mixed" ? "changed.mixed" : file?.kept === "part" ? "changed.part" : null;
 
   let body;
-  if (current === LATEST && latest) body = <DiffPane file={null} fileText="" diff={latest} roots={[root]} language={languageFor(latest.path)} code={props.code} />;
+  if (current === LATEST && latest) body = <DiffPane file={null} fileText="" diff={latest} roots={[root, ...props.roots]} language={languageFor(latest.path)} code={props.code} />;
   else if (file) {
     const say: MsgKey | null =
       file.kept === "gone" ? "changed.gone" : file.kind === "mode" ? "changed.mode" : text === null ? "changed.reading" : text === "failed" ? "changed.failed" : "gone" in text ? "changed.gone" : "binary" in text ? "changed.binary" : "too_big" in text ? "changed.tooBig" : null;

@@ -9,7 +9,7 @@ const f = (path: string, over: Partial<ChatChangedFile> = {}): ChatChangedFile =
 const render = (changes: ChatChanges | undefined, over: Partial<Parameters<typeof ChangesTab>[0]> = {}) =>
   renderToStaticMarkup(
     <LangContext.Provider value="en">
-      <ChangesTab sessionId="s" workspace="D:/p" scope="chat" onScope={() => {}} read={{ changes, failed: false, retry: () => {} }} coreOn running={false} latest={null} latestIsNew={false} pickLatest={false} onPicked={() => {}} code={{ font: "monospace", size: 13 }} onExplain={() => {}} {...over} />
+      <ChangesTab sessionId="s" workspace="D:/p" roots={["D:/p"]} scope="chat" onScope={() => {}} read={{ changes, failed: false, retry: () => {} }} coreOn running={false} latest={null} latestIsNew={false} pickLatest={false} onPicked={() => {}} code={{ font: "monospace", size: 13 }} onExplain={() => {}} {...over} />
     </LangContext.Provider>,
   );
 

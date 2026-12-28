@@ -1,7 +1,7 @@
 // What a chat changed (T-372.4, Studio's Changes tab): the files of all its turns, or of the last one, each compared once,
 // from the start of the first turn that touched it to the end of the last. Read from `chat.jsonl` (which turn touched
 // what) and the turns' snapshots (what was in the files) when asked; nothing is kept.
-import { changedFiles, fileAt, fileDiff, keptSnapshots, repoTop, type SnapshotName } from "../git/snapshot.js";
+import { changedFiles, fileAt, fileDiff, keptSnapshots, repoTop, repoTopAs, type SnapshotName } from "../git/snapshot.js";
 import type { ChatRecord, TurnFile } from "../store/chatLog.js";
 import { undoneFiles } from "../store/undone.js";
 
@@ -20,7 +20,7 @@ export interface ChatChangedFile {
 
 /** Same shape as `ChatChanges` in packages/protocol. */
 export interface ChatChanges {
-  /** What the paths count from. */
+  /** What the paths count from, spelled like the chat's folder. */
   root?: string;
   files: ChatChangedFile[];
   cut?: true;
@@ -50,7 +50,7 @@ export function touchesOf(records: ChatRecord[], scope: ChangesScope): Touches {
     else if (r.type === "turn_files") {
       for (const turns of out.values()) turns.delete(r.turn); // written again: the last one counts
       for (const f of r.files) {
-        if (undone.get(r)?.has(f.path)) continue;
+        if (f.undone || undone.get(r)?.has(f.path)) continue;
         if (!out.has(f.path)) out.set(f.path, new Map());
         out.get(f.path)!.set(r.turn, f);
       }
@@ -124,7 +124,7 @@ const lastTurnOf = (records: ChatRecord[]) => records.reduce((n, r) => (r.type =
 export async function changesOf(folders: string[], chat: string, records: ChatRecord[], scope: ChangesScope): Promise<ChatChanges> {
   const repo = await repoOf(folders);
   if (!repo) return { files: [], no_git: true };
-  const root = (await repoTop(repo))!;
+  const root = (await repoTopAs(repo)) ?? repo;
   const touches = touchesOf(records, scope);
   if (!touches.size) return { root, files: [] };
   const kept = await keptSnapshots(repo, chat);

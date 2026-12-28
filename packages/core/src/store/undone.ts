@@ -2,35 +2,51 @@ import type { ChatRecord } from "./chatLog.js";
 
 /**
  * What code rewinds took back and no undo put in place again: per `turn_files` record, its paths. By record and not by turn,
- * because after a rewind of the conversation the turn numbers are used again.
+ * because after a rewind of the conversation the turn numbers are used again. A rewind to turn k writes a file as it was at
+ * the start of k, so it takes back what turns from k on did, and brings back what an earlier rewind took from turns before k
+ * (one made after k had started: before that, k began without it).
  */
 export function undoneFiles(records: ChatRecord[]): Map<ChatRecord, Set<string>> {
-  const out = new Map<ChatRecord, Set<string>>();
-  const bySnap = new Map<string, Array<[ChatRecord, string]>>();
+  /** With the place of the rewind that took it back. */
+  const out = new Map<ChatRecord, Map<string, number>>();
+  const bySnap = new Map<string, Array<{ rec: ChatRecord; path: string; was: number | undefined }>>();
+  const set = (rec: ChatRecord, path: string, by: number | undefined) => {
+    if (!out.has(rec)) out.set(rec, new Map());
+    if (by === undefined) out.get(rec)!.delete(path);
+    else out.get(rec)!.set(path, by);
+  };
   records.forEach((r, i) => {
     if (r.type === "rewind" && r.code && r.files) {
       const files = new Set(r.files);
-      const took: Array<[ChatRecord, string]> = [];
-      for (const t of records.slice(0, i)) {
-        if (t.type !== "turn_files" || t.turn < r.to_turn) continue;
-        const gone = out.get(t) ?? new Set<string>();
-        for (const f of t.files) if (files.has(f.path) && !gone.has(f.path)) took.push([t, f.path]);
-        out.set(t, gone);
+      const start = records.findIndex((x) => x.type === "user" && x.turn === r.to_turn);
+      const before: Array<{ rec: ChatRecord; path: string; was: number | undefined }> = [];
+      for (const rec of records.slice(0, i)) {
+        if (rec.type !== "turn_files") continue;
+        for (const f of rec.files) {
+          if (!files.has(f.path)) continue;
+          const was = out.get(rec)?.get(f.path);
+          const by = rec.turn >= r.to_turn ? (was ?? i) : was !== undefined && start >= 0 && was > start ? undefined : was;
+          if (by === was) continue;
+          before.push({ rec, path: f.path, was });
+          set(rec, f.path, by);
+        }
       }
-      for (const [t, p] of took) out.get(t)!.add(p);
-      if (r.snap) bySnap.set(r.snap, took);
+      if (r.snap) bySnap.set(r.snap, before);
     } else if (r.type === "rewind_undo") {
-      for (const [t, p] of bySnap.get(r.snap) ?? []) out.get(t)!.delete(p);
+      for (const b of bySnap.get(r.snap) ?? []) set(b.rec, b.path, b.was);
       bySnap.delete(r.snap);
     }
   });
-  return out;
+  return new Map([...out].map(([rec, files]) => [rec, new Set(files.keys())]));
 }
 
-/** `records` with the files `undone` says taken out of their `turn_files`: for a log that loses the rewind records it came from. */
-export function withoutUndone(records: ChatRecord[], undone: ReturnType<typeof undoneFiles>): ChatRecord[] {
+/**
+ * `records` with the files `undone` says marked in their `turn_files`: for a log that loses the rewind records it came from.
+ * Marked, not taken out: the phone asks for a file by its place (`session.turn_diff`).
+ */
+export function markUndone(records: ChatRecord[], undone: ReturnType<typeof undoneFiles>): ChatRecord[] {
   return records.map((r) => {
     const gone = undone.get(r);
-    return r.type === "turn_files" && gone?.size ? { ...r, files: r.files.filter((f) => !gone.has(f.path)) } : r;
+    return r.type === "turn_files" && gone?.size ? { ...r, files: r.files.map((f) => (gone.has(f.path) ? { ...f, undone: true as const } : f)) } : r;
   });
 }

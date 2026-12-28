@@ -57,6 +57,12 @@ export async function repoTop(root: string): Promise<string | null> {
   return (await git(root, ["rev-parse", "--show-toplevel"])) || null;
 }
 
+/** The same folder in the spelling of `root` (git tells long names, links resolved): what the AI's paths and Studio's start with. `/` separated. */
+export async function repoTopAs(root: string): Promise<string | null> {
+  const up = await run(root, ["rev-parse", "--show-cdup"]);
+  return up.ok ? path.resolve(root, up.out).split(path.sep).join("/") : null;
+}
+
 /**
  * Start the temporary index as a copy of the repo's own index, so `git add` re-hashes only files whose
  * stat changed instead of every file (T-178: ~550 ms → ~120 ms on 621 files). The copy's mtime is set

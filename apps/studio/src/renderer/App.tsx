@@ -3905,6 +3905,7 @@ export function App() {
             <ChangesTab
               key={sessionId}
               sessionId={sessionId}
+              roots={diffRoots}
               workspace={workspace}
               scope={changesScope}
               onScope={setChangesScope}

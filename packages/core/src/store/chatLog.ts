@@ -3,7 +3,7 @@
 // Append-only (rewind, T-103.11, rewrites it whole). Tool calls are one summary line; no tool output,
 // no image data, no attached context. Core-side records that are not the conversation (permission
 // decisions, checks, quota) stay in `events.jsonl` (`eventLog.ts`) so a rewind cannot drop them.
-import { undoneFiles, withoutUndone } from "./undone.js";
+import { undoneFiles, markUndone } from "./undone.js";
 import { readdir, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import type { ContextRow } from "../backends/types.js";
@@ -148,6 +148,8 @@ export interface TurnFile {
   kind?: "symlink" | "mode";
   /** Added, but from a commit of before the turn (a pull, another branch, put back): nobody made it here (T-351.2). */
   pulled?: true;
+  /** A code rewind took it back, and its record is not in this log (T-372.4). */
+  undone?: true;
 }
 
 export type ChatRecord = { v: number; seq: number; ts: string } & ChatBody;
@@ -260,7 +262,7 @@ export class ChatLog {
   /**
    * Cut the conversation before user turn `turn` (rewind, T-103.11): drops the `user` record of that
    * turn and every record after it, except chat name and archive flag. Returns the records kept;
-   * what a code rewind among those dropped had taken back leaves the `turn_files` that stay.
+   * what a code rewind among those dropped had taken back is marked in the `turn_files` that stay.
    * Seq goes on from the highest kept one. `then`: records written in the same step, so that the file never has the cut
    * without what says so, whenever the core goes away (T-381).
    */
@@ -271,7 +273,7 @@ export class ChatLog {
       const left = recs.slice(0, cut);
       const known = undoneFiles(left);
       const undone = new Map([...undoneFiles(recs)].map(([r, files]) => [r, new Set([...files].filter((f) => !known.get(r)?.has(f)))]));
-      return [...withoutUndone(left, undone), ...recs.slice(cut).filter((r) => r.type === "title" || r.type === "archived")];
+      return [...markUndone(left, undone), ...recs.slice(cut).filter((r) => r.type === "title" || r.type === "archived")];
     });
   }
 
@@ -312,7 +314,7 @@ export class ChatLog {
   /**
    * Copy the conversation of `from` (before user turn `beforeTurn`, or all of it) to the end of `to`
    * (fork, T-103.11; summaries too, T-103.13). Chat start, CLI links, name, archive flag and rewind records stay with `from`;
-   * what a code rewind took back is left out of the copied `turn_files`.
+   * what a code rewind took back is marked in the copied `turn_files`.
    * Returns the last turn copied (0 = none).
    */
   async copyConversation(from: string, to: string, beforeTurn?: number): Promise<number> {
@@ -322,7 +324,7 @@ export class ChatLog {
       ["user", "assistant", "tool", "turn_end", "turn_files", "new_file", "dispatch", "dispatch_end", "summary", "taint", "compact"].includes(r.type),
     );
     let last = 0;
-    for (const r of withoutUndone(keep, undoneFiles(recs))) {
+    for (const r of markUndone(keep, undoneFiles(recs))) {
       const { v: _v, seq: _s, ts: _t, ...body } = r;
       await this.append(to, body as ChatBody);
       if (r.type === "user") last = Math.max(last, r.turn);
