@@ -178,6 +178,33 @@ describe("replies under an answer (T-390)", () => {
     expect(t.studio.events.filter((e) => e.event.type === "token").map((e) => e.event.text).join("")).toBe("Done.\n\nMerge it?");
   });
 
+  it("go when the AI says more by itself while the checks still run", async () => {
+    const home = tmp("replies-home-");
+    const ws = tmp("replies-ws-");
+    const check = `node -e "setTimeout(() => {}, 1500)"`;
+    mkdirSync(path.join(home, "projects", path.basename(ws)), { recursive: true });
+    writeFileSync(path.join(home, "projects", path.basename(ws), "verify.yaml"), `rules:\n  - when: ['*.txt']\n    run: ${JSON.stringify(check)}\n`);
+    const t = run({ home });
+    const id = await t.create({ workspace: ws });
+    const { hooks } = t.clis.get(id)!;
+    const turn = async (more?: string) => {
+      const checked = () => t.studio.events.filter((e) => e.event.type === "verify").length;
+      const before = checked();
+      await t.say(id, "do it");
+      writeFileSync(path.join(ws, "a.txt"), "x");
+      hooks.emit({ type: "tool.start", callId: "w", name: "write", args: { path: "a.txt" } });
+      hooks.emit({ type: "tool.end", callId: "w", ok: true, output: "", untrusted: false });
+      await t.offer(id, ["Merge"]);
+      const ended = t.end(id);
+      if (more) hooks.emit({ type: "text.delta", text: more });
+      const got = await ended;
+      expect(checked()).toBe(before + 1);
+      return got;
+    };
+    expect((await turn())?.items).toEqual(["Merge"]);
+    expect(await turn("The tests failed. Shall I revert?")).toBeUndefined();
+  }, 60_000);
+
   it("a check that fails takes them away, and the AI is told to offer them again", async () => {
     const home = tmp("replies-home-");
     const ws = tmp("replies-ws-");

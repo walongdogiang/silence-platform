@@ -4930,7 +4930,11 @@ export class SessionManager {
     if (ev.type === "context") return this.noteContext(s, ev);
     if (this.isStepsCall(s, ev) || this.isRepliesCall(s, ev)) return;
     // Claude goes on by itself when a background command ends: what stood under the answer before is not about this one.
-    if (!s.running && (ev.type === "text.delta" || (ev.type === "message" && ev.role === "assistant"))) s.offer = null;
+    // Not `running`: that lasts through the checks and the review, when the CLI is done with what it was sent.
+    if (!s.sent && (ev.type === "text.delta" || (ev.type === "message" && ev.role === "assistant"))) {
+      s.offer = null;
+      s.replies = undefined;
+    }
     if (ev.type === "text.delta" && ev.text) {
       if (s.gapBefore) ev = { ...ev, text: `\n\n${ev.text}` };
       s.gapBefore = false;
