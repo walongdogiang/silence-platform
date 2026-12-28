@@ -6,6 +6,7 @@ export type SettingsSection =
   | "appearance"
   | "chat"
   | "profile"
+  | "ais"
   | "accounts"
   | "tools"
   | "notifications"
@@ -20,6 +21,7 @@ export const SECTIONS: { id: SettingsSection; label: MsgKey }[] = [
   { id: "appearance", label: "settings.appearance" },
   { id: "chat", label: "settings.chat" },
   { id: "profile", label: "settings.profile" },
+  { id: "ais", label: "settings.ais" },
   { id: "accounts", label: "settings.accounts" },
   { id: "tools", label: "settings.tools" },
   { id: "notifications", label: "settings.notifications" },
@@ -85,6 +87,7 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   { id: "chat-review-stats", section: "chat", label: "chat.review.stats", desc: "chat.review.stats.desc", keywords: "review results statistics" },
   { id: "profile-main", section: "profile", label: "profile.main", desc: "set.profile.desc", keywords: "profile silence convention" },
   { id: "profile-skills", section: "profile", label: "profile.skills", desc: "set.profile.desc", keywords: "plugin skill claude cli" },
+  { id: "ais", section: "ais", label: "ais.add", desc: "ais.intro", keywords: "add new ai agent cli command acp model provider check remove gemini opencode" },
   { id: "accounts", section: "accounts", label: "accounts.saved", desc: "accounts.saved.desc", keywords: "account login sign in switch codex claude agy antigravity quota limit" },
   { id: "tools", section: "tools", label: "tools.servers", desc: "tools.intro", keywords: "mcp server tool connector plugin secret program always allow revoke" },
   { id: "notif-permission", section: "notifications", label: "notif.permission", desc: "notif.permission.desc", keywords: "notification approve" },

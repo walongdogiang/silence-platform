@@ -112,7 +112,7 @@ export const TEXT = {
   "pr.many": ["{what} #{n}, {all} in all", "{what} #{n}, có {all} cái"],
 
   // Chat
-  "chat.aiGone": ["{ai} is no longer in 5ilence. Send the next message from Studio, with another AI.", "{ai} không còn trong 5ilence. Hãy gửi tin tiếp theo từ Studio, bằng AI khác."],
+  "chat.aiGone": ["{ai} can't be used now. Send the next message from Studio: it says why, or lets you pick another AI.", "Hiện không dùng được {ai}. Hãy gửi tin tiếp theo từ Studio: ở đó nói lý do, hoặc chọn AI khác."],
   "chat.off": ["Messages from the phone to chats are off. Turn them on in Studio: Settings, Phone.", "Đang tắt nhắn tin vào chat từ điện thoại. Bật trong Studio: Settings, Phone."],
   "chat.next": ["Next turn: {what}", "Lượt sau: {what}"],
   "mode.auto": ["Auto", "Auto"],

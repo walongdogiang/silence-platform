@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Bell, Database, Info, Keyboard, KeyRound, MessageSquare, Palette, Search, Settings2, ShieldCheck, Smartphone, UserRound, Wrench, X } from "lucide-react";
+import { Bell, Bot, Database, Info, Keyboard, KeyRound, MessageSquare, Palette, Search, Settings2, ShieldCheck, Smartphone, UserRound, Wrench, X } from "lucide-react";
 import { withKeys } from "../../appMenu";
 import { useT } from "../../i18n";
 import type { Appearance } from "../../theme/appearance";
@@ -16,6 +16,7 @@ import {
 import { PermissionsSection } from "../PermissionsSection";
 import { AboutSection } from "./AboutSection";
 import { AccountsSection } from "./AccountsSection";
+import { AisSection } from "./AisSection";
 import { AppearanceSection } from "./AppearanceSection";
 import { ChatSection } from "./ChatSection";
 import { DataSection } from "./DataSection";
@@ -32,6 +33,7 @@ const ICONS: Record<SettingsSection, typeof Settings2> = {
   appearance: Palette,
   chat: MessageSquare,
   profile: UserRound,
+  ais: Bot,
   accounts: KeyRound,
   tools: Wrench,
   notifications: Bell,
@@ -50,8 +52,8 @@ const LOWER: SettingsSection[] = ["shortcuts", "about"];
  * applies at once.
  */
 export function SettingsDialog(props: {
-  /** Section to show; `n` changes on every open so the same section can be re-requested. */
-  open: { section: SettingsSection; n: number };
+  /** Section to show; `n` changes on every open so the same section can be re-requested. `ai`: the page of this one in AIs (T-367.8). */
+  open: { section: SettingsSection; n: number; ai?: CliId };
   onClose: () => void;
   appearance: Appearance;
   onAppearance: (next: Appearance) => void;
@@ -72,24 +74,27 @@ export function SettingsDialog(props: {
 }) {
   const t = useT();
   const [section, setSectionState] = useState<SettingsSection>(props.open.section);
+  const [ai, setAi] = useState(props.open.ai);
   const [query, setQuery] = useState("");
   const [flashId, setFlashId] = useState<{ id: string; n: number } | null>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
-  /** A section with pages of its own (Tools): Esc goes back there first, and what is typed there is not lost by a click elsewhere. */
+  /** A section with pages of its own (Tools, AIs): Esc goes back there first, and what is typed there is not lost by a click elsewhere. */
   const inner = useRef<InnerPages | null>(null);
   const leave = (go: () => void) => (inner.current ? inner.current.leave(go) : go());
 
   function setSection(s: SettingsSection) {
     setSectionState(s);
+    setAi(undefined);
     saveSettingsSection(s);
   }
 
   useEffect(() => {
     setSectionState(props.open.section);
+    setAi(props.open.ai);
     saveSettingsSection(props.open.section);
-  }, [props.open.n, props.open.section]);
+  }, [props.open.n, props.open.section, props.open.ai]);
 
   useEffect(() => {
     // Back to where the user was, such as a card that answers to keys.
@@ -254,6 +259,7 @@ export function SettingsDialog(props: {
                 ) : null}
                 {section === "chat" ? <ChatSection prefs={props.prefs} onPrefs={props.onPrefs} /> : null}
                 {section === "profile" ? <ProfileSection workspace={props.workspace} /> : null}
+                {section === "ais" ? <AisSection inner={inner} coreOn={props.coreOn} open={ai} /> : null}
                 {section === "accounts" ? <AccountsSection onSwitched={props.onAccountSwitched} /> : null}
                 {section === "tools" ? <ToolsSection inner={inner} /> : null}
                 {section === "notifications" ? (

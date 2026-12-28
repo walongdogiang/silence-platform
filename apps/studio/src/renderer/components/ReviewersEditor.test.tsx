@@ -39,7 +39,7 @@ describe("ReviewersEditor", () => {
     setAis({ ais: [ai("claude", "Claude")], default: "claude" });
     const out = html([{ cli: "acp-nova", model: "n1" }, { cli: "claude", model: "opus" }]);
     expect(out).toContain('aria-label="Remove Nova"');
-    expect(out.match(/is no longer in 5ilence/g)).toHaveLength(1);
-    expect(out).toContain("Nova is no longer in 5ilence, so it does not review.");
+    expect(out.match(/can&#x27;t be used now/g)).toHaveLength(1);
+    expect(out).toContain("Nova can&#x27;t be used now, so it does not review.");
   });
 });

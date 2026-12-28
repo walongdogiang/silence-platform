@@ -100,7 +100,7 @@ describe("adding an AI (T-367.6)", () => {
     await t.ready();
     await t.add({ name: "Bar" });
     const phone = t.connect("remote");
-    for (const m of ["ai.add", "ai.check", "ai.accept", "ai.remove"]) await expect(phone.call(m, { id: "acp-foo", name: "X", command: program }), m).rejects.toThrow();
+    for (const m of ["ai.add", "ai.check", "ai.check_cancel", "ai.accept", "ai.remove"]) await expect(phone.call(m, { id: "acp-foo", name: "X", command: program }), m).rejects.toThrow();
     const list = await phone.call<List>("ai.list");
     expect(list).toMatchObject({ ais: [{ id: "mine" }, { id: "acp-foo", name: "Foo" }], unavailable: [{ id: "acp-bar", name: "Bar" }] });
     expect(JSON.stringify(list)).not.toContain("foo.exe");
@@ -112,7 +112,7 @@ describe("adding an AI (T-367.6)", () => {
     const code = (more: object) => t.code(t.add(more));
     expect(await Promise.all([code({ name: " " }), code({ name: "a\nb" }), code({ command: "" }), code({ args: "acp" }), code({ args: ["a\nb"] })])).toEqual(Array(5).fill("invalid"));
     expect(await Promise.all([code({ name: "MINE" }), code({ command: "npx", args: ["foo"] }), code({ command: "cmd.exe" }), code({ command: "./foo" }), code({ command: "node", args: ["acp.js"] }), code({ command: "no-such-program-5ilence" }), code({ args: ["--api-key", "ghp_" + "Ab3dEf6hIj9lMn2pQr5tUv8xYz1b"] })])).toEqual(["name_taken", "package_tool", "shell", "relative", "script", "not_found", "secret"]);
-    expect([await t.code(t.call("ai.check", { id: "mine" })), await t.code(t.call("ai.remove", { id: "acp-x" }))]).toEqual(["not_there", "not_there"]);
+    expect([await t.code(t.call("ai.check", { id: "mine" })), await t.code(t.call("ai.remove", { id: "acp-x" })), await t.code(t.call("ai.check_cancel", { id: "acp-x" }))]).toEqual(["not_there", "not_there", "not_there"]);
     expect(existsSync(t.file)).toBe(false);
   });
 
@@ -360,6 +360,73 @@ describe("an AI that says it cannot open web pages (T-367.11)", () => {
   });
 });
 
+describe("a key in the command (T-367.8)", () => {
+  // No known shape, so only the name before it tells.
+  const key = "q7Zp2Lx9Vb4Nc8Rt5Wm3Ks6J";
+
+  it("is refused also as an argument of its own after its flag, or before the program, and is not said again", async () => {
+    const t = core();
+    const refused = async (more: object) => {
+      const e = await t.add(more).then(() => null, (x: { data?: { code?: string }; message: string }) => x);
+      expect(e?.message ?? "").not.toContain(key);
+      return e?.data?.code;
+    };
+    for (const args of [["--api-key", key], ["--acp", "--token", key], ["-key", key], [`--api-key=${key}`]]) expect(await refused({ args }), args.join(" ")).toBe("secret");
+    expect(await refused({ command: `FOO_API_KEY=${key}`, args: ["foo"] })).toBe("secret");
+    expect(existsSync(t.file)).toBe(false);
+  });
+
+  it("but not a flag that names a file, a variable or another flag", async () => {
+    const t = core();
+    expect(await t.add({ args: ["--token-file", "C:\\keys\\one.txt", "--api-key", "--acp", "--token", "$FOO_TOKEN"] })).toMatchObject({ id: "acp-foo" });
+  });
+});
+
+describe("another command for an AI that cannot be used (T-367.8)", () => {
+  it("takes the place of the old one only once it is in order itself", async () => {
+    const t = core({ script: () => ({ edit: "does" }) });
+    await t.ready();
+    expect(await t.code(t.add({ command: "no-such-program-5ilence", replaces: "acp-foo" }))).toBe("not_found");
+    expect((await t.list()).added).toMatchObject([{ id: "acp-foo", check: { result: "unsafe" } }]);
+    expect(await t.add({ args: ["--acp"], replaces: "acp-foo" })).toMatchObject({ id: "acp-foo-2", name: "Foo", args: ["--acp"], usable: false });
+    const list = await t.list();
+    expect([list.added!.map((a) => a.id), list.unavailable]).toEqual([["acp-foo-2"], [{ id: "acp-foo-2", name: "Foo" }, { id: "acp-foo", name: "Foo" }]]);
+    expect((await (await t.again()).list()).added!.map((a) => a.id)).toEqual(["acp-foo-2"]);
+  });
+
+  it("not for one that is in use or being checked, and not without one", async () => {
+    const t = core();
+    await t.ready();
+    expect(await t.code(t.add({ args: ["--acp"], replaces: "acp-foo" }))).toBe("busy");
+    await t.add({ name: "Bar" });
+    t.now.script = () => ({ first: () => new Promise(() => {}) });
+    const checking = t.code(t.call("ai.check", { id: "acp-bar" }));
+    await t.until(() => t.made.at(-1)!.prompts().length, "the check");
+    expect(await t.code(t.add({ name: "Bar", replaces: "acp-bar" }))).toBe("busy");
+    expect(await t.code(t.add({ name: "Baz", replaces: "acp-gone" }))).toBe("not_there");
+    await t.call("ai.check_cancel", { id: "acp-bar" });
+    expect(await checking).toBe("stopped");
+  });
+});
+
+describe("stopping a check (T-367.8)", () => {
+  it("answers once nothing of it runs, keeps the answer of before, and lets the next one begin", async () => {
+    const t = core();
+    await t.ready();
+    t.now.script = () => ({ first: () => new Promise(() => {}) });
+    const checking = t.code(t.call("ai.check", { id: "acp-foo" }));
+    await t.until(() => t.made.at(-1)!.prompts().length, "the check");
+    expect(await t.call("ai.check_cancel", { id: "acp-foo" })).toEqual({ ok: true });
+    expect(t.made.every((m) => m.stopped)).toBe(true);
+    expect((await t.list()).added![0]).toMatchObject({ usable: true, check: { result: "ok" } });
+    expect((await t.list()).added![0]).not.toHaveProperty("checking");
+    expect(await checking).toBe("stopped");
+    t.now.script = () => ({});
+    expect(await t.call("ai.check", { id: "acp-foo" })).toMatchObject({ usable: true });
+    expect(await t.call("ai.check_cancel", { id: "acp-foo" })).toEqual({ ok: true }); // nothing runs
+  });
+});
+
 describe("an AI that acts without asking", () => {
   const breaks = (ai: FakeAi) => ai.update({ sessionUpdate: "tool_call", toolCallId: "b", kind: "execute", status: "completed", rawInput: { command: "git push" } });
 
@@ -375,6 +442,23 @@ describe("an AI that acts without asking", () => {
     expect(await usable(later)).toEqual(["mine"]);
     expect(await later.call("ai.check", { id: "acp-foo" })).toMatchObject({ usable: true });
     expect(await later.say(await later.chat(), "hi")).toBe("completed");
+  });
+
+  it("a check that is cut short does not lose why it is off", async () => {
+    const t = core();
+    await t.ready();
+    const sid = await t.chat();
+    t.now.script = () => ({ first: () => breaks(t.made.at(-1)!) });
+    await t.say(sid, "hi");
+    const { again } = (await t.list()).added![0]!;
+    expect(again).toMatch(/without asking: git push/);
+    t.now.script = () => ({ first: () => Promise.reject(new Error("usage limit reached")) });
+    expect(await t.call("ai.check", { id: "acp-foo" })).toMatchObject({ usable: false, again, check: { result: "unknown", why: "quota" } });
+    expect((await (await t.again()).list()).added![0]).toMatchObject({ again, check: { why: "quota" } });
+    t.now.script = () => ({});
+    const ok = await t.call("ai.check", { id: "acp-foo" });
+    expect(ok).toMatchObject({ usable: true });
+    expect(ok).not.toHaveProperty("again");
   });
 
   it("while it is checked again: the check does not bring it back", async () => {
