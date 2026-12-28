@@ -8,7 +8,7 @@ import { ErrorCard } from "./ErrorCard";
 import { ReviewCard } from "./ReviewCard";
 import { WorktreeCard, type WorktreeView } from "./Worktree";
 
-// One button system for every chat card (T-223): at most one main button (perm-allow), the rest outlined
+// One button system for every chat card (T-223): at most one main button (perm-allow), the rest grey
 // (perm-ghost), the one that destroys work red (danger), and no old .primary / .ghost / .icon-btn.
 const noop = () => {};
 const en = (node: JSX.Element) => renderToStaticMarkup(<LangContext.Provider value="en">{node}</LangContext.Provider>);
@@ -26,7 +26,7 @@ const cards: { name: string; html: string; main: number; ghost: number }[] = [
 
 describe("card buttons", () => {
   for (const c of cards) {
-    it(`${c.name}: ${c.main} main, ${c.ghost} outlined, none of the old kinds`, () => {
+    it(`${c.name}: ${c.main} main, ${c.ghost} grey, none of the old kinds`, () => {
       expect(count(c.html, "perm-allow")).toBe(c.main);
       expect(count(c.html, "perm-ghost")).toBe(c.ghost);
       for (const m of c.html.matchAll(/<button[^>]*class="([^"]*)"/g)) {
@@ -40,7 +40,7 @@ describe("card buttons", () => {
     });
   }
 
-  it("Discard is the only red outlined button and it has a label", () => {
+  it("Discard is the only button with red words and it has a label", () => {
     const html = cards.find((c) => c.name === "worktree merge card")!.html;
     expect(count(html, "danger")).toBe(1);
     expect(html).toMatch(/perm-ghost danger sm[^>]*>Discard</);

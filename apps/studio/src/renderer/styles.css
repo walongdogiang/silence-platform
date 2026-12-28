@@ -751,28 +751,26 @@ body.soft-scroll-dragging {
   height: var(--control-h);
   display: grid;
   place-items: center;
-  border: 1px solid var(--border-subtle);
-  background: var(--surface-3);
+  border: 0;
+  background: transparent;
   border-radius: var(--radius-sm);
   color: var(--text-secondary);
 }
-.icon-btn:hover { background: var(--surface-hover); color: var(--text-primary); }
+.icon-btn:hover:not(:disabled) { background: var(--surface-active); color: var(--text-primary); }
 .icon-btn:disabled { opacity: 0.4; cursor: default; }
 .run-btn {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: var(--control-h);
-  padding: 0 14px;
+  height: var(--control-h-md);
+  padding: 0 10px;
   border: 0;
-  border-radius: 9px;
+  border-radius: 8px;
   background: var(--btn);
   color: var(--on-btn);
-  font-weight: var(--font-weight-semibold);
-  box-shadow: var(--btn-glow);
 }
-.run-btn:hover { background: var(--btn-hover); box-shadow: var(--btn-glow-hover); }
-.run-btn:disabled { opacity: 0.72; box-shadow: none; cursor: default; }
+.run-btn:hover:not(:disabled) { background: var(--btn-hover); }
+.run-btn:disabled { opacity: 0.4; cursor: default; }
 
 .ph-tabs {
   display: flex;
@@ -1645,42 +1643,34 @@ pre { white-space: pre-wrap; margin: 0; font: var(--font-size-base)/var(--line-h
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  height: 30px;
-  padding: 0 12px;
+  height: var(--control-h-md);
+  padding: 0 10px;
   border-radius: 8px;
   border: 0;
-  background: color-mix(in srgb, var(--text-primary) 12%, var(--surface-1));
+  background: var(--btn-2);
   color: var(--text-primary);
   font-size: var(--font-size-base);
-  font-weight: var(--font-weight-medium);
   white-space: nowrap;
   cursor: pointer;
 }
-.perm-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--text-primary) 18%, var(--surface-1)); }
+.perm-btn:hover:not(:disabled) { background: var(--btn-2-hover); }
 .perm-btn:focus-visible { outline: 2px solid var(--text-muted); outline-offset: 2px; }
 .perm-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 /* Small size for cards with small text (error, worktree, diff, review, blocked file; T-223). */
 .perm-btn.sm { height: var(--control-h-md); padding: 0 10px; font-size: var(--font-size-sm); gap: 6px; }
-/* Secondary button: outlined, clearly clickable, quieter than the filled main button. */
-.perm-btn.perm-ghost { background: transparent; color: var(--text-secondary); box-shadow: inset 0 0 0 1px var(--border-strong); }
-.perm-btn.perm-ghost:hover:not(:disabled) { background: var(--surface-3); color: var(--text-primary); }
-.perm-btn.perm-ghost.perm-icon-btn { box-shadow: none; }
+/* Secondary button (.perm-ghost, .perm-deny): the grey fill of .perm-btn. Side action (.perm-quiet): no fill until pointed at. */
+.perm-btn.perm-quiet { background: transparent; color: var(--text-secondary); }
+.perm-btn.perm-quiet:hover:not(:disabled) { background: var(--surface-active); color: var(--text-primary); }
 /* Secondary button that destroys something (Discard worktree); same red as .btn-light.danger (T-223). */
 .perm-btn.perm-ghost.danger { color: var(--error); }
 .perm-btn.perm-ghost.danger:hover:not(:disabled) { color: var(--error); background: var(--surface-active); }
-.perm-btn.perm-allow { background: var(--btn); color: var(--on-btn); font-weight: var(--font-weight-semibold); box-shadow: var(--btn-glow); }
-.perm-btn.perm-allow:hover:not(:disabled) { background: var(--btn-hover); box-shadow: var(--btn-glow-hover); }
-.perm-btn.perm-allow:disabled { box-shadow: none; }
+.perm-btn.perm-allow { background: var(--btn); color: var(--on-btn); }
+.perm-btn.perm-allow:hover:not(:disabled) { background: var(--btn-hover); }
 /* Dangerous command: allowing it is the risky action, so Allow is red (T-221). Deny stays a plain button. */
 .perm-level-danger .perm-btn.perm-allow { background: var(--error); color: var(--on-error); }
-.perm-level-danger { --btn-glow: none; --btn-glow-hover: none; }
 .perm-level-danger .perm-btn.perm-allow:hover:not(:disabled) { background: color-mix(in srgb, var(--error) 85%, var(--text-primary)); }
 .perm-btn kbd { font: inherit; font-size: 11px; line-height: 1; padding: 2px 5px; border-radius: 4px; border: 1px solid color-mix(in srgb, currentColor 35%, transparent); opacity: 0.8; }
 .perm-split { position: relative; display: inline-flex; }
-/* The two halves glow as one, so neither lights the words of the other. */
-.perm-split:has(> .perm-allow:not(:disabled)) { border-radius: 8px; box-shadow: var(--btn-glow); }
-.perm-split:has(> .perm-allow:hover:not(:disabled)) { box-shadow: var(--btn-glow-hover); }
-.perm-split > .perm-btn.perm-allow, .perm-split > .perm-btn.perm-allow:hover:not(:disabled) { box-shadow: none; }
 .perm-split > .perm-allow:not(:only-of-type):first-child { border-radius: 8px 0 0 8px; }
 .perm-split > .perm-caret { border-radius: 0 8px 8px 0; padding: 0 7px; border-left: 1px solid color-mix(in srgb, currentColor 30%, transparent); }
 .perm-scope-menu {
@@ -1895,25 +1885,22 @@ pre { white-space: pre-wrap; margin: 0; font: var(--font-size-base)/var(--line-h
 }
 
 .ghost, .primary {
-  border: 1px solid var(--border-subtle);
-  background: var(--surface-3);
+  min-height: var(--control-h-md);
+  border: 0;
+  background: var(--btn-2);
   border-radius: var(--radius-md);
-  padding: 6px 10px;
+  padding: 3px 10px;
   color: var(--text-primary);
 }
-.ghost:hover { background: var(--surface-hover); }
+.ghost:hover:not(:disabled) { background: var(--btn-2-hover); }
 .primary {
   background: var(--btn);
-  border-color: var(--btn);
   color: var(--on-btn);
-  box-shadow: var(--btn-glow);
-  font-weight: var(--font-weight-semibold);
   display: inline-flex;
   align-items: center;
   gap: 6px;
 }
-.primary:hover { background: var(--btn-hover); box-shadow: var(--btn-glow-hover); }
-.primary:disabled { box-shadow: none; }
+.primary:hover:not(:disabled) { background: var(--btn-hover); }
 .primary:disabled, .ghost:disabled { opacity: 0.4; cursor: not-allowed; }
 
 .placeholder {
@@ -2010,16 +1997,16 @@ pre { white-space: pre-wrap; margin: 0; font: var(--font-size-base)/var(--line-h
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 30px;
+  height: var(--control-h-md);
   padding: 0 10px;
-  border: 1px solid var(--border-ui);
-  border-radius: var(--radius-sm);
-  background: var(--surface-2);
+  border: 0;
+  border-radius: 8px;
+  background: var(--btn-2);
   color: var(--text-primary);
   font-size: var(--font-size-sm);
   cursor: pointer;
 }
-.lightbox-btn:hover { background: var(--surface-hover); }
+.lightbox-btn:hover { background: var(--btn-2-hover); }
 .lightbox-stage {
   flex: 1;
   min-height: 0;
@@ -2572,11 +2559,9 @@ button.ctx-row:hover { color: var(--text-primary); }
   width: 28px; height: 28px; border: 0; border-radius: 999px;
   background: var(--btn); color: var(--on-btn);
   display: grid; place-items: center;
-  box-shadow: var(--btn-glow);
 }
-.send:hover:not(:disabled) { background: var(--btn-hover); box-shadow: var(--btn-glow-hover); }
+.send:hover:not(:disabled) { background: var(--btn-hover); }
 .send:disabled {
-  box-shadow: none;
   opacity: 0.38;
   cursor: default;
 }
@@ -3108,47 +3093,44 @@ button.ctx-row:hover { color: var(--text-primary); }
 /* Settings → Model tabs (NetworkPanel.tsx). */
 /* Save / Cancel / Reset bar, stuck to the bottom of the scrolling page. */
 
-/* Strong buttons: solid white with a glow (main action, never the accent: T-372.2) and light (secondary). Disabled = flat and muted so
+/* Main button: near white (never the accent: T-372.2); secondary: grey fill. Flat, no border. Disabled = muted so
    enabled vs disabled is obvious at a glance. Used by the Model page bar and UnsavedDialog. */
 .btn-solid, .btn-light, .btn-strong, .btn-quiet {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: var(--control-h, 32px);
-  padding: 0 14px;
-  border: 1px solid transparent;
-  border-radius: 9px;
+  height: var(--control-h-md);
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
   font: inherit;
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-semibold);
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-normal);
   cursor: pointer;
-  transition: background 0.15s ease, box-shadow 0.15s ease, transform 0.05s ease, opacity 0.15s ease;
+  transition: background 0.15s ease, transform 0.05s ease, opacity 0.15s ease;
 }
 .btn-solid {
   background: var(--btn);
   color: var(--on-btn);
-  box-shadow: var(--btn-glow);
 }
-.btn-solid:hover:not(:disabled) { background: var(--btn-hover); box-shadow: var(--btn-glow-hover); }
+.btn-solid:hover:not(:disabled) { background: var(--btn-hover); }
 /* Secondary action: quieter than .btn-solid, follows the theme instead of a fixed white. */
 .btn-light {
-  background: var(--surface-2);
-  border-color: var(--border-strong);
+  background: var(--btn-2);
   color: var(--text-primary);
 }
-.btn-light:hover:not(:disabled) { background: var(--surface-hover); }
+.btn-light:hover:not(:disabled) { background: var(--btn-2-hover); }
 .btn-light.danger { color: var(--error); }
 .btn-light.danger:hover:not(:disabled) { background: var(--surface-active); }
 /* The one main action of a list row (Use). */
 .btn-strong {
   background: var(--btn);
   color: var(--on-btn);
-  box-shadow: var(--btn-glow);
 }
-.btn-strong:hover:not(:disabled) { background: var(--btn-hover); box-shadow: var(--btn-glow-hover); }
+.btn-strong:hover:not(:disabled) { background: var(--btn-hover); }
 /* Icon-only side action of a row: no frame until pointed at. */
 .btn-quiet {
-  width: var(--control-h, 32px);
+  width: var(--control-h-md);
   padding: 0;
   justify-content: center;
   background: transparent;
@@ -3161,7 +3143,6 @@ button.ctx-row:hover { color: var(--text-primary); }
 /* Disabled keeps its colours, only dimmed, and keeps its size (no layout jump). */
 .btn-solid:disabled, .btn-light:disabled, .btn-strong:disabled, .btn-quiet:disabled {
   opacity: 0.38;
-  box-shadow: none;
   cursor: not-allowed;
 }
 /* Claude CLI card: account up front, the rest collapsed (CliDetails.tsx). */
@@ -3620,10 +3601,9 @@ mark.find-cur { background: color-mix(in srgb, var(--warning) 36%, transparent);
 .ie-icon:hover:not(:disabled) { background: rgba(255, 255, 255, 0.08); }
 .ie-icon:disabled { opacity: 0.35; cursor: default; }
 .ie-icon.sm { width: 26px; height: 26px; }
-.ie-primary { display: inline-flex; align-items: center; gap: 8px; height: 38px; margin-left: 6px; padding: 0 18px; border: 0; border-radius: 999px; background: #fff; color: #111; font-weight: 600; font-size: var(--font-size-sm); cursor: pointer; }
-/* The editor is dark in both themes, so the glow of the dark theme is written out here. */
-.ie-primary:not(:disabled) { box-shadow: 0 6px 16px rgba(255, 255, 255, 0.22); }
-.ie-primary:hover:not(:disabled) { box-shadow: 0 8px 22px rgba(255, 255, 255, 0.38); }
+.ie-primary { display: inline-flex; align-items: center; gap: 8px; height: 38px; margin-left: 6px; padding: 0 18px; border: 0; border-radius: 999px; background: #efefef; color: #191919; font-size: var(--font-size-base); cursor: pointer; }
+/* The editor is dark in both themes, so the main button of the dark theme is written out here. */
+.ie-primary:hover:not(:disabled) { background: #d7d7d7; }
 .ie-primary:disabled { opacity: 0.6; cursor: progress; }
 .ie-icon:focus-visible, .ie-primary:focus-visible, .ie-tool:focus-visible, .ie-color:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .ie-main { flex: 1; min-height: 0; display: flex; gap: 16px; padding: 0 24px; }
@@ -3778,12 +3758,12 @@ mark.find-cur { background: color-mix(in srgb, var(--warning) 36%, transparent);
 .undo-toast-ico { color: var(--text-muted); }
 .undo-toast-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .undo-toast-btn {
-  flex: none; display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px;
-  border: 1px solid var(--border-strong); border-radius: 7px; background: transparent;
-  color: var(--text-primary); font: inherit; font-weight: var(--font-weight-semibold); cursor: pointer;
+  flex: none; display: inline-flex; align-items: center; gap: 6px; height: var(--control-h-md); padding: 0 10px;
+  border: 0; border-radius: 8px; background: var(--btn-2);
+  color: var(--text-primary); font: inherit; cursor: pointer;
 }
 .undo-toast-secs { min-width: 2ch; text-align: right; font-weight: var(--font-weight-regular, 400); color: var(--text-muted); font-variant-numeric: tabular-nums; }
-.undo-toast-btn:hover { background: var(--surface-hover); }
+.undo-toast-btn:hover { background: var(--btn-2-hover); }
 .undo-toast-close {
   flex: none; display: grid; place-items: center; width: 24px; height: 24px; border: 0; border-radius: 6px;
   background: transparent; color: var(--text-muted); cursor: pointer;

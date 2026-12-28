@@ -287,15 +287,16 @@ Ai review: mỗi chat tự chọn trong menu AI · model · effort → **Review*
 
 Mọi thẻ trong chat dùng chung họ nút `perm-btn` của thẻ xin quyền (T-223); đừng dùng `.primary` / `.ghost` / `.icon-btn` trong thẻ chat.
 
-- **Nút chính:** `perm-btn perm-allow` (nền `--btn` trắng có quầng `--btn-glow`, chữ `--on-btn`; không theo màu nhấn, T-372.2). Tối đa **một** mỗi thẻ. Ví dụ: Retry (thẻ lỗi; không có Retry thì Switch model), Merge into main, Apply, Approve plan.
-- **Nút phụ:** `perm-btn perm-ghost` (viền, nền trong suốt). Ví dụ: Keep branch, Reject, Revise, Right / Wrong, Open in VS Code.
-- **Nút phụ phá huỷ:** `perm-btn perm-ghost danger` (chữ và viền `--error`): chỉ Discard của thẻ worktree. Allow ở lệnh mức danger vẫn đỏ đặc như đã nêu ở Card xin quyền.
+- **Nút chính:** `perm-btn perm-allow` (nền `--btn` trắng, phẳng, chữ `--on-btn`; không theo màu nhấn, T-372.2). Tối đa **một** mỗi thẻ. Ví dụ: Retry (thẻ lỗi; không có Retry thì Switch model), Merge into main, Apply, Approve plan.
+- **Nút phụ:** `perm-btn perm-ghost` (nền xám `--btn-2`, không viền). Ví dụ: Keep branch, Reject, Revise, Right / Wrong, Open in VS Code.
+- **Nút nhẹ:** `perm-btn perm-quiet` (không nền, rê chuột mới có). Chỉ cho việc phụ thêm cạnh nút phụ ở thẻ xin quyền: Deny with a note, xem JSON, mở rộng thẻ.
+- **Nút phụ phá huỷ:** `perm-btn perm-ghost danger` (chữ `--error`, nền xám): chỉ Discard của thẻ worktree. Allow ở lệnh mức danger vẫn đỏ đặc như đã nêu ở Card xin quyền.
 - **Cỡ nhỏ** `sm` cho thẻ chữ nhỏ (lỗi, worktree, diff, review, file bị chặn); thẻ plan, gợi ý mode, xin quyền dùng cỡ thường.
 - `perm-deny` (xám đặc) chỉ cho Deny có phím Esc ở thẻ xin quyền đầy đủ; không chép sang thẻ khác.
 - Nút trong thẻ có chữ. Chỉ icon được ở thanh một dòng (`CoreBanner`, `QuotaBar`, `WorktreeBanner`) và nút mở rộng / thu gọn.
 - Giữ thứ tự nút từng thẻ như cũ (vd Diff: Reject rồi Apply, nút chính bên phải như dialog).
 - Nút khoá (`:disabled`) mờ **và** con trỏ cấm (`not-allowed`). Riêng Send của thẻ câu hỏi dùng `aria-disabled` nên vẫn bấm được để hiện lời nhắc.
-- Dialog modal (`RepoTrustCard`, `ConfirmDialog`…) dùng `btn-solid` / `btn-light` theo cùng ý: một nút chính, nút phụ có viền, nút phá huỷ đỏ. Test: `components/cardButtons.test.tsx`.
+- Dialog modal (`RepoTrustCard`, `ConfirmDialog`…) dùng `btn-solid` / `btn-light` theo cùng ý: một nút chính, nút phụ nền xám, nút phá huỷ đỏ. Test: `components/cardButtons.test.tsx`.
 
 ## Card xin quyền
 
@@ -345,7 +346,7 @@ Claude gọi `AskUserQuestion` (lõi TS, protocol 0.1.22): lõi gửi `question 
 - **Khung:** gọn và trung tính: bo tròn đều 12px, nền `--surface-2` (nổi hơn nền chat) + bóng nhẹ, không viền màu bên trái, không theo accent. Đầu thẻ nhỏ, chữ phụ: icon câu hỏi · "<AI> is asking" (tên AI của lượt; nhiều câu: "<AI> has N questions"); câu hỏi là dòng chữ lớn nhất.
 - **Mỗi câu hỏi** một nhóm: chip `header` (nếu có) · câu hỏi · "pick one or more" khi `multiSelect`. Lựa chọn là các nút dọc (nhãn đậm + mô tả muted), màu trắng/xám theo chữ: nền mờ, chọn = viền sáng + chấm đặc màu chữ: một lựa chọn = radio (bấm lại để bỏ), nhiều lựa chọn = ô tick. Ô **Khác** để tự gõ (một lựa chọn: gõ thì bỏ nút đã chọn).
 - **Phương án khuyến nghị** (protocol 0.1.24, T-171): Claude đánh dấu bằng đuôi "(Recommended)" ở nhãn. Lõi (`markRecommended` trong `backends/claude/toolMap.ts`) bỏ đuôi đó (cả "(Khuyến nghị)", mọi kiểu chữ hoa/thường) và đặt `recommended: true`, chỉ lựa chọn đầu tiên của mỗi câu; bỏ đuôi mà nhãn rỗng hoặc trùng nhãn khác thì giữ nguyên, không đánh dấu. Thẻ đưa phương án đó lên **đầu danh sách** (`shownOptions`, các phương án khác giữ thứ tự của Claude) kèm huy hiệu xám **Recommended** cạnh nhãn (`.q-rec-badge`); **không chọn sẵn** (lỡ `Enter` không thành đồng ý). Claude nhận lại nhãn đã bỏ đuôi.
-- **Chân:** **Gửi `Enter`** (nút chính duy nhất được tô nền, luôn sáng; chưa đủ câu trả lời thì `aria-disabled`, bấm hay `Enter` hiện "Pick an answer first" và đưa focus tới lựa chọn đầu của câu chưa trả lời, không gửi) · **Bỏ qua `Esc`** (nút phụ có viền, nền trong suốt, chữ phụ — cùng kiểu `.perm-ghost` ở thẻ quyền). Gửi `session.answer { answers }` (câu hỏi → nhãn, nhiều nhãn và chữ Khác nối `, `); Bỏ qua gửi `{ cancel: true }`, lõi báo Claude là người dùng bỏ qua.
+- **Chân:** **Gửi `Enter`** (nút chính duy nhất được tô nền, luôn sáng; chưa đủ câu trả lời thì `aria-disabled`, bấm hay `Enter` hiện "Pick an answer first" và đưa focus tới lựa chọn đầu của câu chưa trả lời, không gửi) · **Bỏ qua `Esc`** (nút phụ nền xám `.perm-ghost`). Gửi `session.answer { answers }` (câu hỏi → nhãn, nhiều nhãn và chữ Khác nối `, `); Bỏ qua gửi `{ cancel: true }`, lõi báo Claude là người dùng bỏ qua.
 - Thẻ hiện ra thì focus vào khung thẻ; báo ra desktop như thẻ quyền (chỉ gửi câu hỏi đầu). Lượt kết thúc hay Stop thì gỡ thẻ; lượt kết thúc khi thẻ còn chờ (hoặc trả lời đúng lúc thẻ vừa hết hạn, lõi trả `{ ok: false }`) thì log có dòng "Question closed: the turn ended before you answered." (T-107). Sau khi trả lời, log của lượt có bước **Answered** · <câu trả lời đầu> hoặc **Skipped the question**.
 - Claude tự vào Plan (`EnterPlanMode`): lõi gửi `mode_changed`, menu chế độ của thread đang mở chuyển theo.
 
