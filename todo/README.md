@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-394
+Mã tiếp theo: T-396
 
 ## Now
 
@@ -39,6 +39,7 @@ Mã tiếp theo: T-394
 
 - T-208 `gh issue view`, `gh pr view`, `gh api` đưa chữ người lạ viết (issue, PR, bình luận) vào model mà không taint chat (tầng `logged`, tự chạy). Cần quyết định sản phẩm: taint hết thì gần như mọi chat có PR bị hỏi lại; cân nhắc chỉ taint issue/bình luận của người ngoài repo. Phát sinh T-203 · model: opus
 <!-- Không xếp thứ tự. Việc mới mặc định vào đây. Lên Next chỉ khi giải chỗ đau đã gặp khi dùng Studio trong 2 tuần gần nhất. -->
+- T-395 Nút trả lời nhanh (T-390) có lúc bị từ chối dù vẫn đúng, không gửi nhầm gì: (1) thoát 5ilence ngay khi lượt vừa xong, lúc git chưa chụp xong, nên `turn_stop` và `backfill` không mang `replies`; (2) gửi tin rất nhanh sau câu trả lời rồi về sau rewind về đó, vì `startTurn` xoá `s.offer` trước khi `closeTurn` ghi `turn_end`. Sửa ở `packages/core/src/sessions/manager.ts` (`closeTurn`). AI soát PR 639 nêu, user chọn 2026-12-28 · model: sonnet
 - T-383 Ba lỗi nhỏ ở Studio: tách nhánh một chat cũ thì AI mất trí nhớ, tên chat đã xoá còn trong danh sách khi app bị giết ngay, Ctrl+J không chạy trong terminal; gộp T-373, T-384 · model: opus · [chi tiết](tasks/T-383-studio-small-fixes.md)
 - T-380 Giới hạn token và số vòng cho chat thường: chạm mức thì AI dừng, báo đã làm tới đâu và hỏi có làm tiếp không; lõi tự đếm cho mọi AI (ý tưởng Quorum, user chọn 2026-12-28) · model: opus · [chi tiết](tasks/T-380-chat-limits.md)
 - T-387 Cho thấy cache của chat còn sống hay hết hạn, và báo trước việc làm mất cache (đổi model, đổi tài khoản, quay lại chat dài đã nguội) kèm số token phải đọc lại; có cả trên điện thoại. Đáng làm khi user chat hằng ngày trong 5ilence (user chọn 2026-12-28) · model: opus · [chi tiết](tasks/T-387-cache-notice.md)
