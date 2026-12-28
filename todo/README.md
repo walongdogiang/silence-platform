@@ -37,7 +37,6 @@ Mã tiếp theo: T-398
 
 
 
-- T-394 Thẻ lệnh AI đưa cho user: nút chạy, nút dừng, kết quả ngay trên thẻ; hỏi lại lệnh lạ, chặn lệnh phá hệ thống (user duyệt 2026-12-28) · model: opus · [chi tiết](tasks/T-394-command-card.md)
 - T-396 Thẻ các bước rõ hơn: câu mở đầu, thời gian từng bước, việc đang làm, bấm xem AI đã làm gì thật; dặn AI chia bước tốt hơn (user duyệt 2026-12-28) · model: opus · [chi tiết](tasks/T-396-step-card.md)
 - T-208 `gh issue view`, `gh pr view`, `gh api` đưa chữ người lạ viết (issue, PR, bình luận) vào model mà không taint chat (tầng `logged`, tự chạy). Cần quyết định sản phẩm: taint hết thì gần như mọi chat có PR bị hỏi lại; cân nhắc chỉ taint issue/bình luận của người ngoài repo. Phát sinh T-203 · model: opus
 <!-- Không xếp thứ tự. Việc mới mặc định vào đây. Lên Next chỉ khi giải chỗ đau đã gặp khi dùng Studio trong 2 tuần gần nhất. -->

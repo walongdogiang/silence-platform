@@ -110,7 +110,9 @@ export type SessionEvent =
   | { type: "route"; task_class: string; model_id: string; reason: string; slot?: string; escalated?: boolean }
   /** `baseline_usd`: same tokens on the source's strongest model ("all Opus"). */
   | { type: "cost"; input_tokens: number; output_tokens: number; usd: number; slot?: string; baseline_usd?: number; cache_read_tokens?: number; cache_write_tokens?: number }
-  | { type: "terminal"; data: string }
+  /** `run_id` (0.1.64): output of a command run from a card, `tail` its last lines; else of the chat's shell. */
+  | { type: "terminal"; data: string; run_id?: string; tail?: string[] }
+  | { type: "terminal_exit"; run_id: string; code: number; ms: number; stopped?: true }
   /** Background process (`proc_start`): started, new localhost URL, or ended. `status`: running | stopped | exited <code>. */
   | { type: "proc"; id: string; command: string; status: string; urls: string[] }
   /** Agent's headless browser: address, title, small JPEG frame, totals of console errors / failed requests. Empty `url` = closed. */

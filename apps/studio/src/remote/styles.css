@@ -721,6 +721,40 @@ details[open] > summary > svg {
   margin: 1em 0 0.4em;
   font-size: 17px;
 }
+.cmd {
+  margin: 12px 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+}
+.cmd-line {
+  display: flex;
+  align-items: center;
+  padding: 4px 4px 4px 14px;
+}
+.cmd-line code {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cmd-line .icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+}
+.cmd-ask {
+  padding: 12px 14px;
+  border-top: 1px solid var(--line);
+}
+.cmd-ask p {
+  margin: 0 0 12px;
+}
 .md pre {
   overflow-x: auto;
   padding: 10px 12px;

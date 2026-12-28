@@ -392,6 +392,24 @@ Cú pháp Claude Code: `Bash(npm test:*)` (tiền tố), `Bash(git status)` (đ�
 - Mọi lệnh gọi sau Dừng bị từ chối ngay, không hiện thẻ, model nhận "the user stopped the turn. Do not continue.", audit ghi `stopped: true`. agy sau khi bị ngắt tự trả `CANCELLED` mà không hỏi lõi, nên lượt agy có thể không có dòng audit này. Câu "cho phép" tới sau khi lượt đã kết thúc hoặc bị ngắt cũng thành `CANCELLED` (T-283).
 - AI con (`delegate`, review tự động) cũng vậy (T-205): thẻ đang chờ của con thành "stopped", lệnh sau của con bị từ chối không thẻ, con đang khởi động thì bị dừng luôn. Con đọc cờ Dừng và lượt của thẻ thẳng từ chat cha (`SessionManager.sideView`).
 
+## Lệnh user chạy từ thẻ (T-394)
+
+User bấm nút chạy trên lệnh AI viết trong câu trả lời. Chữ đó có thể do nội dung ngoài xui AI viết ra, nên lõi chấm như lệnh của AI (`terminal/runRisk.ts::judgeRun`, cùng `classify`), giống nhau ở mọi chế độ quyền:
+
+| Lệnh | Bấm chạy thì |
+| --- | --- |
+| Mức an toàn; git qua mạng; cài thư viện đã khai (`pnpm install`, không nêu tên gói) | chạy luôn |
+| Vàng khác, và file script (`RUN_SCRIPT`) | hỏi kèm lý do; đúng lệnh đó trong dự án đó thì lần sau chạy luôn |
+| Đỏ, xoá dữ liệu, mã trong `never_remember` | lần nào cũng hỏi |
+| Chat đã taint và lệnh không chỉ đọc | lần nào cũng hỏi |
+| Chặn cứng | không chạy |
+
+- Chỉ một dòng hiện đủ chữ (không ký tự ẩn, tối đa 4.000 ký tự). Client gửi lại đúng các mã lý do đã hiện (`confirmed`); khác thì hỏi lại. Thư mục khác với thư mục trên thẻ thì không chạy.
+- Lệnh đã nhớ nằm ở `run-commands.json` trong thư mục dữ liệu, chỉ có mã băm.
+- Output không tự tới AI. User bấm nhờ sửa thì 40 dòng cuối được che bí mật và chat bị taint.
+- Mọi lần chạy và lần bị chặn ghi audit `terminal.run`. Chỉ client ở máy gọi được; điện thoại nhờ AI chạy.
+- Đóng hay xoá chat, bỏ worktree, thoát app: dừng cả cây tiến trình, chờ tối đa 5 giây.
+
 ## Taint (nội dung từ ngoài)
 
 Chat bị **taint** khi model đã đọc nội dung có thể chứa prompt injection. Từ đó lệnh shell tầng an toàn và `browser_open_app` thêm mã `TAINTED_CONTEXT` (hỏi; mã này thuộc `never_remember` nên không có "Luôn cho phép").

@@ -182,7 +182,7 @@ export interface SessionManagerOptions {
   /** A card or a plan waits for the user (T-327.4); `still`: it does so now. */
   onWaiting?: (still: () => boolean) => void;
   /** Called after a chat is closed (any reason), e.g. to stop its terminal (roadmap 2.1b). */
-  onClosed?: (sessionId: string) => void;
+  onClosed?: (sessionId: string) => void | Promise<void>;
   log: EventLog;
   /** The chat itself (`chat.jsonl`, ADR 0007 Decision 2). */
   chats: ChatLog;
@@ -1971,6 +1971,19 @@ export class SessionManager {
   }
 
   /**
+   * What a command the user runs from a card of chat `id` is judged by, and where it runs (T-394); also for a chat of an earlier run.
+   * Null: the chat or its folder is not there.
+   */
+  async runContext(id: string): Promise<{ cwd: string; tainted: boolean; chatDir: string; coreDir: string } | null> {
+    const { folder } = await this.folder({ session_id: id });
+    if (!folder) return null;
+    const live = this.sessions.get(id);
+    // Not readable: as if it had read something from outside, so it asks.
+    const tainted = live ? live.tainted : await this.o.chats.state(id).then((x) => x.tainted, () => true);
+    return { cwd: folder, tainted, chatDir: path.dirname(this.o.chats.file(id)), coreDir: this.o.chats.dataDir };
+  }
+
+  /**
    * `session.overview` (T-351.2): where the chat works, the files the AI made and the outside tools its CLI is connected to.
    * Also for a chat of an earlier run; its CLI does not run, so it has no connectors. What a turn just made is written
    * after its `done`: waited for, or the client would miss it.
@@ -3588,6 +3601,7 @@ export class SessionManager {
     // A rewind under way would write the chat again after it is gone (T-381).
     await live?.cutting;
     if (live) await this.closeSession(live, "deleted");
+    else await this.o.onClosed?.(id); // it may still run commands of its cards (T-394)
     const known = await this.backendOf({ session_id: id }).catch(() => null);
     if (!known) return { status: "unknown" };
     if (known.backendSessionId && this.o.deleteBackend) {
@@ -4222,6 +4236,14 @@ export class SessionManager {
   /** The browser tools of chat `s` (T-152.2): its page outlives CLI switches and rewinds. */
   private browserTools(s: Session): CoreTool[] {
     return this.browser.tools({ id: s.id, origins: s.browserOrigins, apps: s.appPaths, workspace: s.cwd, turn: () => s.turn, emit: (ev) => this.emit(s, ev) });
+  }
+
+  /** The user is about to give chat `id` text from outside, such as the output of a command (T-394). */
+  async taintBy(id: string, source: string): Promise<void> {
+    const live = this.sessions.get(id);
+    if (live) return this.taint(live, source);
+    const st = await this.o.chats.state(id);
+    if (!st.tainted) await this.o.chats.append(id, { type: "taint", turn: st.turns, source });
   }
 
   /**
@@ -5624,7 +5646,7 @@ export class SessionManager {
     } finally {
       await this.settle();
       await this.o.log.append(s.id, { type: "session.end", reason });
-      this.o.onClosed?.(s.id);
+      await this.o.onClosed?.(s.id); // a command still running there would hold the folder of a worktree that goes next
       this.pump(); // its slot is free
     }
   }

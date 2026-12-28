@@ -265,6 +265,10 @@ Mất kết nối giữa lúc đẩy thì yêu cầu vẫn có thể tới muộ
 
 Danh sách của T-348 ([status.md](status.md) → Danh sách bước), đã che bí mật. Khi lượt đang chạy, dòng trạng thái là `3/5 · Viết test`, bấm mở cả danh sách (`Steps.tsx`); trang chính ghi `Working · 3/5 · …`. Chờ mạng, chờ chỗ chạy hay có thẻ đang chờ thì hiện điều đó thay cho bước. Lượt xong thì dòng này mất.
 
+## Thẻ lệnh (T-394)
+
+Lệnh AI đưa cho user (khối code một dòng, nhãn shell) là thẻ có nút **Let the AI run it** và Copy (`CommandCard.tsx`). Điện thoại không chạy lệnh: nút hỏi lại rồi gửi AI một tin thường nhờ chạy, nên lệnh đi qua quyền của chat như mọi lệnh của AI. Chỉ có nút khi gửi tin được ngay (như nút trả lời nhanh). `terminal.*` không nằm trong `REMOTE_ALLOW`.
+
 ## Khung chat
 
 - Mở chat: `session.create {reopen_session_id}` rồi `session.history`. Lịch sử là nguồn chính: tải lại khi `done`, khi nối lại và khi app hiện lại; sự kiện trực tiếp chỉ vẽ lượt đang chạy (`chatState.ts`).

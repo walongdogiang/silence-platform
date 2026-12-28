@@ -1154,6 +1154,7 @@ export function ChatPane(props: {
                     workspace={props.workspace}
                     onOpenImage={openImages}
                     streaming={Boolean(turn.live)}
+                    commands={turn.live || !props.sessionId ? undefined : { chat: props.sessionId, turn: String(turn.userAt ?? `n${turn.startLine}`) }}
                     onEditImage={turn.live ? undefined : editImage}
                   />
                   {turn.live ? null : (

@@ -2,7 +2,9 @@ import { useMemo, useRef, type ReactNode } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { looksLikeDiff, parseUnifiedDiffs } from "../unifiedDiff";
+import { commandOf } from "../commandBlock";
 import { CodeBlock, DiffBlock } from "./CodeView";
+import { CommandCard } from "./CommandCard";
 import { parsePathRef } from "../pathRef";
 import { workspaceImageSrc } from "../workspaceImages";
 import { WorkspaceImage } from "./WorkspaceImage";
@@ -49,8 +51,11 @@ export function MarkdownMessage(props: {
   onEditImage?: (target: EditTarget) => void;
   /** Link localhost/127.0.0.1/[::1] mở vào pane Xem trước; Ctrl+click vẫn ra trình duyệt ngoài. */
   onOpenPreview?: (url: string) => void;
+  /** Chat and turn of a finished answer: its commands get a Run button (T-394). Off where nothing may run. */
+  commands?: { chat: string; turn: string };
 }) {
   const { workspace, streaming } = props;
+  const { chat, turn } = props.commands ?? {};
   const t = useT();
   // Parent callbacks are new functions on every render (every streamed token). Keep the latest in a
   // ref and hand stable wrappers to the Markdown tree, so finished messages are not re-parsed
@@ -110,7 +115,7 @@ export function MarkdownMessage(props: {
         if (path) return <WorkspaceImage workspace={workspace} path={path} alt={alt} onOpen={onOpenImage} onEdit={onEditImage} />;
         return <span className="md-img-blocked">{alt ? t("md.imgAlt", { alt }) : t("md.imgBlocked")}</span>;
       },
-      code({ className, children }) {
+      code({ className, children, node }) {
         const text = textOf(children);
         const inline = !className && !text.includes("\n");
         if (!inline) {
@@ -139,6 +144,8 @@ export function MarkdownMessage(props: {
               </>
             );
           }
+          const command = commandOf(lang, text);
+          if (command) return <CommandCard command={command} id={chat && turn ? { chat, block: `${turn}:${node?.position?.start.offset ?? 0}` } : undefined} />;
           return <CodeBlock lang={lang} text={text} />;
         }
         const ref = onOpenFile ? parsePathRef(text) : null;
@@ -170,7 +177,7 @@ export function MarkdownMessage(props: {
     }),
     // `t` changes with the UI language (new function each render): key the memo on its output.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [onOpenFile, onOpenPreview, workspace, onOpenImage, streaming, onEditImage, t("md.imgBlocked")],
+    [onOpenFile, onOpenPreview, workspace, onOpenImage, streaming, onEditImage, chat, turn, t("md.imgBlocked")],
   );
 
   // Same element object → React skips the subtree; only the message whose text changed re-parses.
