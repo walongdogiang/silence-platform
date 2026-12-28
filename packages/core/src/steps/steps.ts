@@ -28,7 +28,7 @@ export const STEPS_HINT = [
   "Do not use it for a question, a small edit or anything you finish in a call or two. The list is for the user to follow: do not repeat it in your text.",
 ].join(" ");
 
-/** For a CLI that forgets the hint (Codex, measured 2026-12-28: 5 of 8 jobs without it), said again with each message. */
+/** For a CLI that forgets the hint (Codex, measured 2026-12-28: 5 of 8 jobs without it, 7 of 8 with it), said again with each message. */
 export const STEPS_NOTE = "If this message asks for work of three or more steps, such as finding a fault, fixing it and testing the fix, call `update_steps` with the whole list before you run or change anything, and again each time you begin the next step. Not for a question or a small edit.";
 
 /** The new list, or what is wrong with the call (told to the AI). */
