@@ -57,9 +57,13 @@ Giao diện sáng có bản riêng của `--success` `--warning` `--error` `--in
 
 Token: `--scroll-size` 6px; `--scroll-thumb-idle` (mờ) / `--scroll-thumb` / `--scroll-thumb-hover`. Thumb `border-radius: 999px`. Electron Windows: tắt `OverlayScrollbar` trong `main` để bo tròn có hiệu lực. Áp dụng `.chat-pane`, `.history-list` (lúc nghỉ dùng `--scroll-thumb`, không dùng bản mờ), panel dưới.
 
+## Cỡ chữ
+
+Phông Segoe UI, không ép khoảng cách chữ (T-397). Chữ của cuộc trò chuyện (câu trả lời, tin của user, ô nhập) 15px, dòng 22px (`--font-size-chat`, `--line-height-chat`), ngang app Claude trên Windows; danh sách, menu, danh sách bước 14px.
+
 ## Icon
 
-`lucide-react`, nét mặc định 2. Menu trái 20px; cột chi tiết, menu nổi và thanh trên 18px. Icon PR (`PrIcon.tsx`) nét 2.5, 15px ở danh sách, 18px ở cột chi tiết; số đi kèm màu xám. Nút cửa sổ (− □ ×) xám, rê chuột mới có nền. Nút bấm tối thiểu 24×24.
+`lucide-react`, nét 1,5px ở mọi cỡ (T-397: luật `svg.lucide` đầu `styles.css`; để nét gốc thì icon 14px chỉ còn 1,2px, nhìn cứng). Cỡ mới ngoài 10–18 và 20 thì thêm một dòng ở đó; icon tự đặt `strokeWidth` khác 2 giữ nét riêng. Nút dưới tin nhắn và nút đính kèm 16px. Menu trái 20px; cột chi tiết, menu nổi và thanh trên 18px. Icon PR (`PrIcon.tsx`) nét 2.5, 15px ở danh sách, 18px ở cột chi tiết; số đi kèm màu xám. Nút cửa sổ (− □ ×) xám, rê chuột mới có nền. Nút bấm tối thiểu 24×24.
 
 ## Tooltip
 
