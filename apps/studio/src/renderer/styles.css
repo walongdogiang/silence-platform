@@ -2742,7 +2742,7 @@ button.ctx-row:hover { color: var(--text-primary); }
 .history-acts > button { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-muted); cursor: pointer; }
 .history-acts > button:hover, .history-item.menu-open .history-more { color: var(--text-primary); background: var(--surface-3); }
 /* The slot gives its place to the buttons; the name only fades earlier, no letter of it moves. */
-.history-item:hover, .history-item.menu-open, .history-item:has(:focus-visible) { padding-right: 62px; }
+.history-item:hover, .history-item.menu-open, .history-item:has(:focus-visible) { padding-right: 34px; }
 .history-item.renaming { padding-right: 10px; }
 :is(.history-item:hover, .history-item.menu-open, .history-item:has(:focus-visible)) > .history-slot { display: none; }
 :is(.history-item:hover, .history-item.menu-open, .history-item:has(:focus-visible)) > .history-acts { opacity: 1; }
