@@ -1,5 +1,5 @@
 // T-372.3: the chats of every project in one list. Two throwaway repos; what a chat's AI works in is read from the core.
-import type { ElectronApplication, Page } from "@playwright/test";
+import type { ElectronApplication, Locator, Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
@@ -10,6 +10,12 @@ import { expect, listArchived, newChatButton, startAgain, test, type Studio } fr
 const list = (win: Page) => win.locator("aside.history-panel");
 const project = (win: Page, name: string) => list(win).getByRole("region", { name, exact: true });
 const row = (win: Page, name: string) => list(win).locator(".history-item").filter({ has: win.locator(".history-open", { hasText: name }) });
+/** Archive or Unarchive through the row's ⋯ menu, the only way from the list. */
+async function archiveRow(target: Locator, item: "Archive" | "Unarchive" = "Archive"): Promise<void> {
+  await target.hover();
+  await target.locator(".history-more").click();
+  await target.page().getByRole("menuitem", { name: new RegExp(`^${item}`) }).click();
+}
 const open = (win: Page, name: string) => row(win, name).locator(".history-open").click();
 const box = (win: Page) => win.getByRole("textbox", { name: /for skills, @ for context/ });
 const card = (win: Page) => win.locator(".chat-card");
@@ -313,7 +319,7 @@ test("names have the room, the PR and the dot stand in one column at every width
   for (const words of ["#1042 Add the login page 1042", "#1038", "Merged", "repo", "Updated"]) await expect(card(win)).toContainText(words);
   await expect(win.locator(".app-tip")).toHaveCount(0);
   await win.screenshot({ path: info.outputPath("card.png"), animations: "disabled" });
-  await row(win, "Faster").getByRole("button", { name: "Archive" }).hover();
+  await row(win, "Faster").locator(".history-more").hover();
   await expect(card(win)).toHaveCount(0);
   // And by the keyboard; Esc puts it away and does nothing else.
   await box(win).focus();
@@ -342,8 +348,7 @@ test("archive from the row: Undo puts the chat back open and pinned; Esc after i
   const notice = win.getByRole("status").filter({ hasText: "Archived “Alpha”" });
 
   // The only chat, and Undo at once: the empty chat that was on its way does not take the front (T-369 for archiving).
-  await row(win, "Alpha").hover();
-  await row(win, "Alpha").getByRole("button", { name: "Archive" }).click();
+  await archiveRow(row(win, "Alpha"));
   await notice.getByRole("button", { name: /Undo/ }).click();
   await win.waitForTimeout(3000);
   await expect(win.getByText("Fake reply: alpha", { exact: true })).toBeVisible();
@@ -355,8 +360,7 @@ test("archive from the row: Undo puts the chat back open and pinned; Esc after i
   await win.getByRole("button", { name: "Send", exact: true }).click();
   const allow = win.getByRole("button", { name: "Allow", exact: true });
   await expect(allow).toBeVisible();
-  await row(win, "Alpha").hover();
-  await row(win, "Alpha").getByRole("button", { name: "Archive" }).click();
+  await archiveRow(row(win, "Alpha"));
   await expect(notice).toBeVisible();
   await expect(row(win, "Alpha")).toHaveCount(0);
   await win.keyboard.press("Escape");
@@ -383,8 +387,7 @@ test("archive from the row: Undo puts the chat back open and pinned; Esc after i
     await win.getByRole("menuitem", { name: /^Mark as/ }).click();
     await denied();
   }
-  await row(win, "Alpha").hover();
-  await row(win, "Alpha").getByRole("button", { name: "Archive", exact: true }).click();
+  await archiveRow(row(win, "Alpha"));
   await notice.getByRole("button", { name: "Close" }).click();
   await denied();
   await listArchived(win);
@@ -393,9 +396,8 @@ test("archive from the row: Undo puts the chat back open and pinned; Esc after i
   await denied();
   // Among search results an archived chat stays, in another place.
   await list(win).getByPlaceholder("Search").fill("alpha");
-  for (const button of ["Unarchive", "Archive"]) {
-    await row(win, "Alpha").hover();
-    await row(win, "Alpha").getByRole("button", { name: button, exact: true }).click();
+  for (const button of ["Unarchive", "Archive"] as const) {
+    await archiveRow(row(win, "Alpha"), button);
     await denied();
   }
   await list(win).getByPlaceholder("Search").fill("");
@@ -453,7 +455,7 @@ test("a name typed in the list: a click elsewhere ends it and keeps the focus th
   await expect(card(win)).toBeVisible();
 
   // Archived, then deleted while its Undo is there: only the delete can be undone.
-  await row(win, "Renamed").getByRole("button", { name: "Archive" }).click();
+  await archiveRow(row(win, "Renamed"));
   await expect(win.getByRole("status").filter({ hasText: "Archived “Renamed”" })).toBeVisible();
   await listArchived(win);
   await row(win, "Renamed").hover();
@@ -529,8 +531,7 @@ test("Retry and Rewind: no other chat can be opened while the core cuts, so noth
   await expect(opening).toHaveCount(0);
   await expect(win.getByRole("main").getByRole("tab", { name: /^Fork · Alpha/ })).toHaveAttribute("aria-selected", "true");
   // Back in Alpha itself; the fork leaves, so its name is one chat's again.
-  await win.locator(".history-item.child").hover();
-  await win.locator(".history-item.child").getByRole("button", { name: "Archive" }).click();
+  await archiveRow(win.locator(".history-item.child"));
   await open(win, "Alpha");
   // The question about the repo's own config stands above the veil and can be answered.
   mkdirSync(path.join(repo, ".claude"));
@@ -545,16 +546,14 @@ test("Retry and Rewind: no other chat can be opened while the core cuts, so noth
   await expect(trust).toHaveCount(0);
   await expect(opening).toHaveCount(0);
   await expect(win.getByRole("main").getByRole("tab", { name: /^Fork · Alpha/ })).toHaveAttribute("aria-selected", "true");
-  await win.locator(".history-item.child").hover();
-  await win.locator(".history-item.child").getByRole("button", { name: "Archive" }).click();
+  await archiveRow(win.locator(".history-item.child"));
   await win.locator(".undo-toast").getByRole("button", { name: "Close" }).click();
   await open(win, "Alpha");
 
   // Nor by Undo of the notice, which lies above everything else.
   await newChat(win);
   await say(win, "delta");
-  await row(win, "Delta").hover();
-  await row(win, "Delta").getByRole("button", { name: "Archive" }).click();
+  await archiveRow(row(win, "Delta"));
   const undo = win.locator(".undo-toast").getByRole("button", { name: /Undo/ });
   await expect(undo).toBeVisible();
   await open(win, "Alpha");

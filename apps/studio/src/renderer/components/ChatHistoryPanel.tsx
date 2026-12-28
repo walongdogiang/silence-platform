@@ -717,7 +717,6 @@ export function ChatHistoryPanel(props: {
           setEditingId(id);
         }}
         onFold={() => fold(chatKey(id))}
-        onArchive={props.onArchive ? () => archive(r.thread) : undefined}
         onMenu={(trigger) => {
           hide();
           if (menu?.id === id) closeMenu(false);

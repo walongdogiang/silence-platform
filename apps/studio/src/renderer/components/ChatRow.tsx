@@ -1,4 +1,4 @@
-import { Archive, ArchiveRestore, ChevronDown, ChevronRight, MoreHorizontal, Pin } from "lucide-react";
+import { ChevronDown, ChevronRight, MoreHorizontal, Pin } from "lucide-react";
 import { useRef, useState } from "react";
 import type { ChatRowData } from "../chatList";
 import { useT } from "../i18n";
@@ -11,7 +11,7 @@ import { PrIcon } from "./PrIcon";
 
 /**
  * One chat in the list (T-372.3): its name with all the room there is, then a slot of one width for the PR and the dot, so
- * these stand in a column at every width of the list. Under the pointer the slot gives its place to Archive and ⋯.
+ * these stand in a column at every width of the list. Under the pointer the slot gives its place to ⋯.
  */
 export function ChatRow(props: {
   row: ChatRowData;
@@ -26,7 +26,6 @@ export function ChatRow(props: {
   onOpen: () => void;
   onRename: () => void;
   onFold: () => void;
-  onArchive?: () => void;
   onMenu: (trigger: HTMLElement) => void;
   /** The pointer or the keyboard is on the row (its element), or not on what the card is about (null). */
   onPoint: (row: HTMLElement | null) => void;
@@ -90,11 +89,6 @@ export function ChatRow(props: {
         </span>
       ) : null}
       <span className="history-acts">
-        {props.onArchive ? (
-          <button type="button" className="history-archive" title={t(thread.archived ? "history.unarchive" : "history.archive")} onClick={props.onArchive}>
-            {thread.archived ? <ArchiveRestore size={18} /> : <Archive size={18} />}
-          </button>
-        ) : null}
         <button
           type="button"
           className="history-more"
