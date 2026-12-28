@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-389
+Mã tiếp theo: T-390
 
 ## Now
 
@@ -45,6 +45,7 @@ Mã tiếp theo: T-389
 - T-388 Cột phải của chat: chọn thông tin nào đáng hiện và bố cục dễ nhìn, tham khảo app Claude, duyệt bản mẫu trước khi code (user chọn 2026-12-28) · blocked-by: T-372 · model: opus · [chi tiết](tasks/T-388-chat-details-content.md)
 - T-010 3.2 Hẹn giờ chạy việc (theo lịch hoặc sự kiện), chạy bù khi máy thức; chạy được trên CLI bất kỳ (Claude, Codex, agy); `/loop` của Claude CLI không chạy bù. Khi thiết kế xét chạy qua việc vắng mặt trong sandbox (T-280). User chọn đưa từ Ideas lên 2026-12-28 · model: opus
 - T-386 Hai lỗi nhỏ ở lõi: bài kiểm AI hiểu nhầm khi AI hết hạn mức, gửi thông báo tới máy chủ MCP có thể chờ mãi; gộp T-385 · model: opus · [chi tiết](tasks/T-386-core-small-fixes.md)
+- T-389 Thẻ "Let {AI} work in this repo?" chỉ rõ file nào vừa đổi khi hỏi lại; nay thẻ liệt kê mọi file vì bản duyệt chỉ lưu mã băm, không lưu danh sách (phát sinh từ T-367.7, user chọn 2026-12-28) · model: opus
 - T-337 Công cụ `Workflow` của Claude chưa có dòng trong `toolMap.ts` nên nếu tài khoản có thì bị hỏi mỗi lần dùng: xem lệnh của AI con trong đó có qua hook không rồi mới bật hay tắt. Phát sinh T-331, user chọn 2026-12-25 · model: opus · [đo ở T-331](tasks/archive/T-331-claude-sdk-update.md)
 - T-328 Khung bản mẫu trong Studio: AI đưa giao diện mẫu bấm thử được ngay cạnh chat, nhiều màn trên một bảng, user chỉ vào chỗ cần sửa rồi bình luận (như khung Artifact của app Claude); gộp T-175 (xem trang AI đang lái, giành lái, chọn phần tử để chỉ cho AI); liên quan T-164 · model: opus · [chi tiết](tasks/T-328-mockup-pane.md)
 - T-287 Trang Away jobs: AI đề xuất 1–5 tiêu chí xong từ yêu cầu, user sửa hoặc đồng ý (thiết kế T-280, mục 8, chưa thuộc việc con nào). Phát sinh T-280.9 · model: opus
