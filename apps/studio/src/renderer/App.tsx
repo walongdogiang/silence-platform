@@ -2668,9 +2668,9 @@ export function App() {
       setImages([]);
       setDraftPick(null);
       setDraftReviewers(null);
+      setPaneChats((m) => setPaneFor(m, "", PANE_DEFAULT_STATE));
     }
     setNoChat(null);
-    setPaneChats((m) => setPaneFor(m, "", PANE_DEFAULT_STATE));
     setStarting(dir);
     const no = ++startNoRef.current;
     // Another chat was opened meanwhile: this one is not missed.

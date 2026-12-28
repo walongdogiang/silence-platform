@@ -223,3 +223,22 @@ test("what is written at a start, before the core is up, stays in the box: also 
     await app.close().catch(() => {});
   }
 });
+
+test("a tool opened at a start, before the core is up, stays open", async ({ studio }) => {
+  test.setTimeout(90_000);
+  await say(studio, "alpha");
+  await studio.app.close();
+  studio.env.SILENCE_E2E_CORE_DELAY_MS = "4000";
+  const app = await startAgain(studio);
+  try {
+    const win = await app.firstWindow();
+    await expect(blankChat(win)).toBeVisible();
+    await win.keyboard.press("Control+Shift+B");
+    const preview = win.getByRole("tab", { name: "Preview", exact: true });
+    await expect(preview).toBeVisible();
+    await expect(win.getByRole("button", { name: /^Worktree:/ })).toBeVisible({ timeout: 30_000 });
+    await expect(preview).toBeVisible();
+  } finally {
+    await app.close().catch(() => {});
+  }
+});
