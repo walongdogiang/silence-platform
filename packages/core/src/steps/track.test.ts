@@ -6,7 +6,7 @@ const S = ["Fix", "Test", "Docs"];
 function setup() {
   let at = 0;
   const cwd = path.resolve("/w");
-  const t = new StepTrack(cwd, () => at);
+  const t = new StepTrack(() => cwd, () => at);
   const go = (s: number) => (at += s * 1000);
   const ms = () => t.view()!.work.map((w) => w && w.ms);
   return { t, go, ms, cwd, set: (current: number, steps = S) => (t.announce(), t.set({ steps, current })) };
@@ -86,8 +86,44 @@ describe("StepTrack: work", () => {
     t.toolStart("1", "write", { path: "a.ts" });
     t.toolEnd("1", false);
     t.toolStart("2", "shell", { command: "curl -H 'Authorization: Bearer sk-ant-api03-abcdefghijklmnopqrstuv'" });
+    t.toolEnd("2", true);
     const w = t.view()!.work[0]!;
     expect(w.files).toEqual([]);
     expect(w.commands[0]!.text).not.toContain("abcdefghijklmnop");
+  });
+
+  it("says nothing of a call that waits for a yes, nor of one that got a no", () => {
+    const { t, set } = setup();
+    set(0);
+    t.toolStart("1", "edit", { path: "a.ts" });
+    t.toolStart("2", "shell", { command: "npm install left-pad" });
+    expect(t.view()!.work[0]).toMatchObject({ files: [], commands: [] });
+    t.refused("2");
+    t.toolEnd("1", false);
+    t.toolEnd("2", false);
+    expect(t.end()!.work[0]).toMatchObject({ files: [], commands: [] });
+  });
+
+  it("keeps what is done after an update that was refused in the step it is on", () => {
+    const { t, set } = setup();
+    set(0);
+    t.announce();
+    t.settle();
+    t.toolStart("1", "shell", { command: "pnpm test" });
+    t.toolEnd("1", true);
+    set(1);
+    // Told only after it ran, and the turn ends.
+    t.announce();
+    t.toolStart("2", "edit", { path: "b.ts" });
+    t.toolEnd("2", true);
+    expect(t.end()!.work).toMatchObject([{ commands: [{ text: "pnpm test", ok: true }] }, { files: ["b.ts"] }, null]);
+  });
+
+  it("takes two steps with the same words for two", () => {
+    const { t, go, set } = setup();
+    set(1);
+    go(5);
+    set(2, ["Fix", "Test", "Docs", "Test"]);
+    expect(t.end()!.work.map((w) => w && w.ms)).toEqual([null, 5000, 0, null]);
   });
 });

@@ -30,7 +30,7 @@ export type TerminalRuns = { runs: Array<TerminalRun & { output: string; tail: s
 /**
  * The AI's list of steps (`steps` event, `session.history`). Since 0.1.65 (T-396) `intro`, one sentence of the AI above it, and `work`: what the
  * core measured per step, null = the AI was never in it. `ms`: its time without waits for the user; the current one runs on from `since`
- * (epoch ms). `files`, `commands`: what was done in it, not for the phone. The event comes once more when the turn ends.
+ * (epoch ms). `files`, `commands`: what was done in it, once it ended, without what the user or a rule refused; not for the phone. The event comes once more when the turn ends.
  */
 export type StepWork = { ms: number; since?: number; files?: string[]; commands?: Array<{ text: string; ok?: boolean }> };
 export type StepsView = { steps: string[]; current: number; intro?: string; work: Array<StepWork | null> };

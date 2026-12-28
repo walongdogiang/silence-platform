@@ -57,7 +57,8 @@ function Work({ work }: { work: StepWork }) {
 export function StepsCard({ line, phase, doing }: { line: StepsLine; phase: RunPhase | null; doing?: string }) {
   const t = useT();
   const total = line.steps.length;
-  const work = line.work ?? [];
+  // No clock runs on after the turn. A core that went away never said so, and the list is saved with the chat.
+  const work = (line.work ?? []).map((w) => (w && !phase ? { ...w, since: undefined } : w));
   const now = useNow(phase === "working" && work.some((w) => w?.since !== undefined));
   const state = (i: number) => (i < line.current ? "done" : i === line.current ? "now" : "next");
   const said = { done: t("steps.done"), now: t(phase === "awaiting_permission" ? "run.waiting" : phase === "awaiting_answer" ? "history.waitingQuestion" : phase ? "steps.now" : "steps.unfinished"), next: t("steps.next") };

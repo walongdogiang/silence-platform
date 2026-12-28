@@ -73,7 +73,7 @@ describe("phoneEvent", () => {
 describe("the steps and the files of a turn (T-327.7)", () => {
   it("masks the steps, wherever they go", () => {
     const step = "Set password=hunter2hunter2";
-    const work = [{ ms: 5, since: 9, files: ["a.ts"], commands: [{ text: "x" }] }];
+    const work = [{ ms: 5, since: 9, files: ["a.ts"], commands: [{ text: "x", ok: true }] }];
     const masked = { steps: ["Set [REDACTED]"], current: 0, intro: "Set [REDACTED]", work: [{ ms: 5, since: 9 }] };
     expect(phoneEvent({ type: "steps", steps: [step], current: 0, intro: step, work })).toEqual({ type: "steps", ...masked });
     const states = { chats: [{ session_id: "a", state: "running" as const, steps: { current: 0, total: 1, text: step } }], cards: [] };

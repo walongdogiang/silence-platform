@@ -3897,6 +3897,7 @@ export class SessionManager {
     }
     // A denied call never gets `tool.start`, so keep its name and summary for the `tool.end` record (T-111).
     if (d.action === "deny") {
+      s.steps?.refused(call.callId);
       s.toolNames.set(call.callId, call.name);
       try {
         s.toolSummaries.set(call.callId, loggedSummary(call.name, call.args));
@@ -4249,7 +4250,7 @@ export class SessionManager {
   /** `update_steps` (T-348): the new list goes to the clients. A call that lands after the turn would redraw a finished one. */
   private updateSteps(s: Session, args: Record<string, unknown>): StepList | string {
     if (!s.running || s.aborted) return "The turn is over: nothing is shown.";
-    const track = (s.steps ??= new StepTrack(s.cwd));
+    const track = (s.steps ??= new StepTrack(() => s.cwd));
     const next = nextSteps(args, track.list);
     if (typeof next === "string") return next;
     this.emit(s, { type: "steps", ...track.set(next) });
@@ -5067,11 +5068,12 @@ export class SessionManager {
   private isStepsCall(s: Session, ev: BackendEvent): boolean {
     if (ev.type === "tool.start" && ev.name === STEPS_TOOL) {
       s.toolNames.set(ev.callId, ev.name);
-      (s.steps ??= new StepTrack(s.cwd)).announce();
+      (s.steps ??= new StepTrack(() => s.cwd)).announce();
     } else if (ev.type !== "tool.end" || s.toolNames.get(ev.callId) !== STEPS_TOOL) return false;
     else {
       s.toolNames.delete(ev.callId);
       s.toolSummaries.delete(ev.callId);
+      s.steps?.settle();
       if (!ev.ok) this.emit(s, { type: "tool_end", call_id: ev.callId, name: STEPS_TOOL, ok: false, output: ev.output });
     }
     return true;

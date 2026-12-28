@@ -76,7 +76,7 @@ async function setup(mode: "agent" | "ask" = "agent") {
     await expect.poll(() => events.at(-1)?.type).toBe("permission");
     const before = events.length;
     const card = events.at(-1) as Extract<ClientEvent, { type: "permission" }>;
-    return { before, yes: async () => (await c.call("session.permission", { session_id: sid, request_id: card.request_id, decision: "allow_once" }), await d) };
+    return { before, callId, no: async () => (await c.call("session.permission", { session_id: sid, request_id: card.request_id, decision: "deny" }), await d), yes: async () => (await c.call("session.permission", { session_id: sid, request_id: card.request_id, decision: "allow_once" }), await d) };
   };
   return { prompt, call, tool, ask, end, shown, events, records, core };
 }
@@ -135,6 +135,20 @@ describe("update_steps in a chat (T-348)", () => {
     expect(last).toMatchObject({ intro: "I fix it and test it.", current: 1, work: [{ files: ["a.ts"], commands: [] }, { files: [], commands: [{ text: "pnpm test", ok: false }] }] });
     expect(last.work[1]).not.toHaveProperty("since");
     expect(t.events.at(-1)!.type).toBe("done");
+  });
+
+  it("counts an update it refused as no step, and a command the user refused as not run (T-396)", async () => {
+    const t = await setup();
+    await t.prompt("two things");
+    await t.call({ steps: ["fix", "test"], current: "1" });
+    expect((await t.call({ current: "4" })).text).toMatch(/from 1 to 2/);
+    t.tool("e1", "edit", { path: "a.ts" });
+    const { callId, no } = await t.ask("npm install left-pad");
+    expect((await no()).action).toBe("deny");
+    t.tool(callId, "shell", { command: "npm install left-pad" }, false); // Codex tells of it all the same
+    await t.end();
+    const last = t.events.filter((e) => e.type === "steps").at(-1)!;
+    expect(last.work).toMatchObject([{ files: ["a.ts"], commands: [] }, null]);
   });
 
   it("tells the clients when the clock stops for a card and when it goes on (T-396)", async () => {

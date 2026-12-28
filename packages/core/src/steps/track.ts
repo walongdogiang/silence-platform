@@ -14,8 +14,8 @@ export interface StepWork {
   since?: number;
   /** Files it wrote, below the chat's folder where they are in it. */
   files: string[];
-  /** Commands it ran; `ok` missing: no end seen. */
-  commands: Array<{ text: string; ok?: boolean }>;
+  /** Commands that ended. */
+  commands: Array<{ text: string; ok: boolean }>;
 }
 
 /** The `steps` event and what a client that comes later gets. `work`: per step, null = it was never in it. */
@@ -41,9 +41,12 @@ export class StepTrack {
   /** Calls after the last `update_steps` was announced and before it ran: they came in one message with it, so they are the new step's. */
   private beside: Call[] | null = null;
   private readonly calls = new Map<string, Call>();
+  /** Calls the user or a rule said no to. They end like a failed one, but nothing ran. */
+  private readonly denied = new Set<string>();
 
   constructor(
-    private readonly cwd: string,
+    /** The chat's folder: it can move to a worktree within the turn. */
+    private readonly cwd: () => string,
     private readonly now: () => number = Date.now,
   ) {}
 
@@ -53,16 +56,28 @@ export class StepTrack {
 
   /** An `update_steps` call was announced. */
   announce(): void {
-    this.beside = [];
+    this.beside ??= [];
+  }
+
+  /** That call ended. If it set no list (refused, or told only after it ran), the calls beside it belong to the step it is on. */
+  settle(): void {
+    const beside = this.beside;
+    this.beside = null;
+    if (beside && this.told) this.at(this.told.current)?.calls.push(...beside);
   }
 
   set(next: StepList): StepsView {
     const was = this.told;
     this.stop();
     if (was && was.steps.join("\n") !== next.steps.join("\n")) {
-      // A new plan: a step that kept its words keeps what was done in it.
+      // A new plan: a step that kept its words keeps what was done in it. Two with the same words are two steps.
       const old = this.work;
-      this.work = next.steps.map((s) => old[was.steps.indexOf(s)]);
+      const taken = new Set<number>();
+      this.work = next.steps.map((s) => {
+        const i = was.steps.findIndex((w, k) => w === s && !taken.has(k));
+        taken.add(i);
+        return old[i];
+      });
     }
     const beside = this.beside ?? [];
     this.beside = null;
@@ -90,6 +105,10 @@ export class StepTrack {
     if (call) call.ok = ok;
   }
 
+  refused(id: string): void {
+    this.denied.add(id);
+  }
+
   /** A card of the user's is open, or none is any more. The view when that stops or starts the clock, for the clients. */
   waiting(on: boolean): StepsView | undefined {
     if (on === this.waits) return undefined;
@@ -102,6 +121,7 @@ export class StepTrack {
   /** The turn is over: the last step stops too. */
   end(): StepsView | undefined {
     this.stop();
+    this.settle();
     return this.view();
   }
 
@@ -113,9 +133,9 @@ export class StepTrack {
       work: list.steps.map((_s, i) => {
         const w = this.work[i];
         if (!w) return null;
-        // A file whose change was refused or failed was not written.
-        const files = [...new Set(w.calls.filter((c) => c.ok !== false).flatMap((c) => c.files))].slice(0, MAX_SHOWN);
-        const commands = w.calls.flatMap((c) => (c.command ? [{ text: c.command, ...(c.ok === undefined ? {} : { ok: c.ok }) }] : [])).slice(-MAX_SHOWN);
+        // Only what was seen to end: Codex and the ACP agents tell of a call before the user is asked for it.
+        const files = [...new Set(w.calls.filter((c) => c.ok).flatMap((c) => c.files))].slice(0, MAX_SHOWN);
+        const commands = w.calls.flatMap((c) => (c.command && c.ok !== undefined && !this.denied.has(c.id) ? [{ text: c.command, ok: c.ok }] : [])).slice(-MAX_SHOWN);
         return { ms: w.ms, ...(i === list.current && this.since !== undefined ? { since: this.since } : {}), files, commands };
       }),
     };
@@ -140,7 +160,7 @@ export class StepTrack {
   }
 
   private shown(p: string): string {
-    const rel = path.relative(this.cwd, path.resolve(this.cwd, p));
+    const rel = path.relative(this.cwd(), path.resolve(this.cwd(), p));
     return (rel && !rel.startsWith("..") && !path.isAbsolute(rel) ? rel : p).replaceAll("\\", "/");
   }
 }

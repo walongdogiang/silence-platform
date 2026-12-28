@@ -78,6 +78,12 @@ describe("what 5ilence measured (T-396)", () => {
     expect(h).toContain("step-mark paused");
   });
 
+  it("runs no clock on once the turn is over, also when the core never said that it stopped", () => {
+    const line = { kind: "steps" as const, steps, current: 1, work: [{ ms: 60_000 }, { ms: 5000, since: Date.now() - 50_000_000 }, null] };
+    const html = renderToStaticMarkup(<StepsCard line={line} phase={null} />);
+    expect([...html.matchAll(/class="steps-time">([^<]+)</g)].map((m) => m[1])).toEqual(["2/3 · 1m", "1m", "5s"]);
+  });
+
   it("a list saved before has neither", () => {
     expect(card(1, "working")).not.toContain("steps-time");
     expect(card(1, "working")).not.toContain("steps-head");

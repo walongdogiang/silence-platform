@@ -143,7 +143,7 @@ Thẻ viền mảnh ở cuối lượt, dưới câu trả lời, trên các th�
 - **Dòng đầu:** một câu của AI nói nó sắp làm gì (`intro`, có thể không có), bên phải là `3/5 · 18m`: bước đang làm và tổng thời gian đã đo.
 - **Giờ của từng bước** ở lề phải, dưới 1 giây thì không ghi. Lõi đo (`steps/track.ts`), không phải AI khai: bước bị nhảy qua không có giờ, quay lại bước cũ thì cộng tiếp, lúc chờ user bấm duyệt hay trả lời thì đồng hồ dừng, hết lượt thì dừng hẳn. Danh sách đổi giữa chừng thì bước giữ nguyên chữ giữ giờ và việc đã làm.
 - **Dòng dưới bước đang làm:** việc AI đang làm lúc này (`Editing i18n.ts`), `Waiting for your approval`, hoặc câu hỏi đang chờ. Lượt đã xong mà chat còn lệnh chạy nền: `Still running in the background: …`.
-- **Bấm vào một bước** (chỉ bước có sửa file hay chạy lệnh): file đã sửa, lệnh đã chạy và `passed` / `failed`. Cũng do lõi ghi. File sửa hỏng hay bị từ chối thì không kể. Mũi tên chỉ hiện khi rê chuột hoặc focus, đứng trước giờ để cột giờ thẳng hàng.
+- **Bấm vào một bước** (chỉ bước có sửa file hay chạy lệnh): file đã sửa, lệnh đã chạy và `passed` / `failed`. Cũng do lõi ghi. Chỉ kể việc đã kết thúc: file sửa hỏng, lệnh bị từ chối hay còn chờ duyệt thì không kể. Mũi tên chỉ hiện khi rê chuột hoặc focus, đứng trước giờ để cột giờ thẳng hàng.
 
 | Bước | Icon | Chữ |
 | --- | --- | --- |
