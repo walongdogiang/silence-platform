@@ -105,6 +105,10 @@ describe("scanForUnknown (T-367.7)", () => {
     expect(await names(ws)).toEqual([".foo/a", ".foo/fake/hooks.json"]);
   });
 
+  it("the stores of other version control do not count", async () => {
+    expect(await names(repo({ ".jj/repo/op": "1", ".hg/store": "1", ".svn/wc.db": "1", ".foo/a": "1" }, false))).toEqual([".foo/a"]);
+  });
+
   it("follows links, and ends in a circle", async () => {
     const ws = repo({ "real/hooks.json": "{}" });
     symlinkSync(path.join(ws, "real"), path.join(ws, ".foo"), "junction");
@@ -118,7 +122,7 @@ describe("scanForUnknown (T-367.7)", () => {
     const r = await scan(ws);
     expect(r.items.at(-1)).toMatchObject({ kind: "invalid", detail: expect.stringContaining("more than 5000 files") });
     expect(await asksAgain(ws, () => put(ws, { ".zzz/hooks.json": "2" }))).toBe(true);
-    expect(await asksAgain(ws, () => put(ws, { ".aaa/f999": "longer" }))).toBe(true);
+    expect(await asksAgain(ws, () => put(ws, { ".aaa/f999": "2" }))).toBe(true);
   }, 60_000);
 
   it("the files a known AI declares are still there behind the gate of its accounts", () => {

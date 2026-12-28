@@ -11,13 +11,12 @@ import { levels, type RepoItem } from "./review.js";
 /** Files of AIs and MCP that have no dot in front. */
 const NAMED = new Set(["mcp.json", "mcp_config.json", "opencode.json", "opencode.jsonc", "crush.json", "gemini-extension.json"]);
 /** Nothing an AI would start is in these, and some change with every commit. */
-const NEVER = new Set([".git", "node_modules", ".gitignore", ".gitattributes", ".editorconfig"]);
+const NEVER = new Set([".git", ".jj", ".hg", ".svn", "node_modules", ".gitignore", ".gitattributes", ".editorconfig"]);
 /** Looks like configuration: noted also when git ignores it. */
 const CONFIG = /mcp|hook|^settings|^config\./i;
 const isConfig = (name: string) => CONFIG.test(name) || NAMED.has(name.toLowerCase());
+/** So many are read; of the others name, size and time are watched. The walk itself has no limit: what it did not reach could change unseen. */
 const MAX_FILES = 5000;
-/** The walk ends here, whatever is left. */
-const MAX_WALK = 50_000;
 /** Read in pieces, and with its line ends as they are. */
 const BIG = 2_000_000;
 
@@ -58,12 +57,10 @@ async function askGit(top: string, entries: string[]): Promise<Known> {
 const real = async (p: string) => key(await realpath(p).catch(() => path.resolve(p)));
 
 /** Files worth noting below the dot entries of `dirs`, those that look like configuration first. */
-async function collect(entries: string[], known: Known): Promise<{ files: string[]; cut: boolean }> {
+async function collect(entries: string[], known: Known): Promise<string[]> {
   const files: string[] = [];
   const seen = new Set<string>();
-  let walked = 0;
   const walk = async (p: string, inIgnored: boolean): Promise<void> => {
-    if (walked++ >= MAX_WALK) return;
     const name = path.basename(p).toLowerCase();
     if (NEVER.has(name)) return;
     const st = await stat(p).catch(() => null);
@@ -81,7 +78,7 @@ async function collect(entries: string[], known: Known): Promise<{ files: string
   };
   for (const e of entries) await walk(e, false);
   const first = (f: string) => (isConfig(path.basename(f)) ? 0 : 1);
-  return { files: files.sort((a, b) => first(a) - first(b) || (a < b ? -1 : 1)), cut: walked >= MAX_WALK };
+  return files.sort((a, b) => first(a) - first(b) || (a < b ? -1 : 1));
 }
 
 /** What is in a file; the line ends of text do not count, as a worktree of the same commit may have others. */
@@ -118,7 +115,7 @@ export async function anyItems(ws: string): Promise<RepoItem[]> {
     for (const n of (await readdir(dir).catch(() => [] as string[])).sort()) if (n.startsWith(".") || NAMED.has(n.toLowerCase())) entries.push(path.join(dir, n));
   }
   const known = await askGit(top, entries.filter((e) => !NEVER.has(path.basename(e).toLowerCase())));
-  const { files, cut } = await collect(entries, known);
+  const files = await collect(entries, known);
   const rel = (p: string) => path.relative(ws, p).split(path.sep).join("/");
   const items: RepoItem[] = [];
   const read = files.slice(0, MAX_FILES);
@@ -137,9 +134,13 @@ export async function anyItems(ws: string): Promise<RepoItem[]> {
     );
   }
   const left = files.slice(MAX_FILES);
-  if (left.length || cut) {
-    const sizes = await Promise.all(left.map(async (f) => [rel(f), (await stat(f).catch(() => null))?.size ?? -1]));
-    items.push({ kind: "invalid", file: ".", name: "files", detail: `more than ${cut ? MAX_WALK : MAX_FILES} files: of the others only name and size are watched${cut ? ", or nothing" : ""}`, digest: createHash("sha256").update(JSON.stringify(sizes)).digest("hex") });
+  if (left.length) {
+    const h = createHash("sha256");
+    for (let i = 0; i < left.length; i += 64) {
+      const facts = await Promise.all(left.slice(i, i + 64).map(async (f) => [rel(f), await stat(f).then((s) => [s.size, s.mtimeMs], () => null)]));
+      h.update(JSON.stringify(facts));
+    }
+    items.push({ kind: "invalid", file: ".", name: "files", detail: `more than ${MAX_FILES} files: of the others only name, size and time are watched`, digest: h.digest("hex") });
   }
   return items;
 }
