@@ -2,6 +2,7 @@
 // be sent, and trying again when the network is down. `<dataDir>/push.json` holds it all, next to `remote.json`.
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { retry } from "../store/retry.js";
 import { newKeys, type Notice, type PushKeys, type PushPhone, readPhone, sendPush } from "./webPush.js";
 
 /** Waits between tries, the last one again and again until `GIVE_UP_MS`. */
@@ -200,6 +201,6 @@ export class Push {
     await mkdir(this.o.dataDir, { recursive: true });
     const tmp = `${this.file}.${process.pid}.tmp`;
     await writeFile(tmp, `${JSON.stringify(s, null, 2)}\n`, { mode: 0o600 });
-    await rename(tmp, this.file);
+    await retry(() => rename(tmp, this.file));
   }
 }

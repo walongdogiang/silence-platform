@@ -9,9 +9,10 @@ import { AGY_ACCOUNT_FILE, AGY_FILE_LOGIN, AGY_SESSION_FILE, AGY_TOKEN_FILE } fr
 import { claudeEnv } from "../backends/claude/env.js";
 import { LoginNeeded } from "../backends/types.js";
 import { findTools } from "../jobs/tools.js";
+import { retry } from "../store/retry.js";
 import { ClaudeHomes } from "./claudeHome.js";
 import { LoginRefused } from "./login.js";
-import { replace, retry } from "./vault.js";
+import { replace } from "./vault.js";
 
 export interface Identity {
   /** Stable id of the account (not a secret): saves a login back into the right entry. */

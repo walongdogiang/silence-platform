@@ -3,6 +3,7 @@
 import { execFile } from "node:child_process";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { retry } from "../store/retry.js";
 
 /** `PrInfo` / `PrState` / `PrChecks` of `packages/protocol` (the core keeps its own copy, like `SessionEvent`). */
 export type PrState = "open" | "merged" | "closed";
@@ -536,7 +537,7 @@ export class PrWatch {
         await mkdir(path.dirname(this.o.file), { recursive: true });
         const tmp = `${this.o.file}.${process.pid}.tmp`;
         await writeFile(tmp, body);
-        await rename(tmp, this.o.file);
+        await retry(() => rename(tmp, this.o.file));
       })
       .catch(() => undefined);
   }

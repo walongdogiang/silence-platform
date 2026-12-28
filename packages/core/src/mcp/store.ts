@@ -3,7 +3,8 @@
 import { randomBytes } from "node:crypto";
 import { mkdir, open, readFile, rename, rm } from "node:fs/promises";
 import path from "node:path";
-import { retry, type Vault } from "../accounts/vault.js";
+import type { Vault } from "../accounts/vault.js";
+import { retry } from "../store/retry.js";
 import { McpError, type McpServer } from "./types.js";
 
 const LABEL = "5ilence:mcp-servers:1";

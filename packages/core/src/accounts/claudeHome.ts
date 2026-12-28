@@ -7,7 +7,8 @@ import { appendFile, cp, lstat, mkdir, readdir, readFile, realpath, rm, stat, sy
 import os from "node:os";
 import path from "node:path";
 import { LoginNeeded } from "../backends/types.js";
-import { replace, retry } from "./vault.js";
+import { retry } from "../store/retry.js";
+import { replace } from "./vault.js";
 
 export const CLAUDE_ACCOUNTS_DIR = ".claude-accounts";
 /** Says which core made the folder: another core (a test copy of Studio) never removes it. */

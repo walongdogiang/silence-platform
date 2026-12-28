@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, open, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -324,6 +324,17 @@ describe("PrWatch", () => {
     expect(await tick(day + 6 * 60_000)).toBe(false); // quiet: 15 min
     expect(await tick(day + 16 * 60_000)).toBe(true);
     w.stop();
+  });
+
+  it.skipIf(process.platform !== "win32")("keeps a PR linked while something else has the file open", async () => {
+    const w = mk({ file, gh });
+    await w.link("s1", firstPrUrl(URL1)!);
+    await w.settle();
+    const reader = await open(file, "r");
+    setTimeout(() => void reader.close(), 150);
+    await w.link("s1", firstPrUrl(URL2)!);
+    await w.settle();
+    expect(await readFile(file, "utf8")).toContain(URL2);
   });
 
   it("moves a chat's PRs to its new id", async () => {
