@@ -5,6 +5,7 @@ import path from "node:path";
 import { CORE_TOOL_SERVER, type ToolCall } from "../types.js";
 import type { AcpToolCall } from "../shared/acp/protocol.js";
 import { isTaskTyping } from "./limited.js";
+import type { AgySharedCall, SharedServers } from "./sharedMcp.js";
 
 export type { AcpToolCall };
 export { callOutput } from "../shared/acp/protocol.js";
@@ -42,6 +43,8 @@ export function plainPath(p: string): string {
 export interface AgyCoreTools {
   server: string;
   has(name: string): boolean;
+  /** The user's shared MCP servers (T-379.4). */
+  shared?: Pick<SharedServers, "has" | "hasTool" | "call">;
 }
 
 /** agy's own key added to every MCP call's arguments up to 1.5.x (not sent to the MCP server). */
@@ -79,6 +82,16 @@ function coreCall(t: AcpToolCall, core: AgyCoreTools | undefined): { name: strin
 export function coreToolOf(t: AcpToolCall, core: AgyCoreTools | undefined): string | undefined {
   return coreCall(t, core)?.name;
 }
+
+const toShared = (t: AcpToolCall, core: AgyCoreTools | undefined) => isGateway(t) && core?.shared?.has(str(t.rawInput?.ServerName)) === true;
+
+function sharedCall(t: AcpToolCall, core: AgyCoreTools | undefined): AgySharedCall | undefined {
+  const { ServerName, ToolName, Arguments } = t.rawInput ?? {};
+  return toShared(t, core) ? core!.shared!.call(str(ServerName), str(ToolName), Arguments ?? {}) : undefined;
+}
+
+/** A call to a shared server that has no such tool, or without arguments that can be read: nothing to ask the user about. */
+export const badSharedCall = (t: AcpToolCall, core: AgyCoreTools | undefined): boolean => toShared(t, core) && !sharedCall(t, core);
 
 /** Text from a server or tool name, safe inside a tool name. */
 const clean = (v: unknown, max = 64) => str(v).replace(/[^\w.-]/g, "_").slice(0, max) || "?";
@@ -148,6 +161,8 @@ export function neutral(t: AcpToolCall, core?: AgyCoreTools): { kind: ToolCall["
   const input = t.rawInput ?? {};
   const own = coreCall(t, core);
   if (own) return { kind: "agent", ...own };
+  const shared = sharedCall(t, core);
+  if (shared) return { kind: "mcp", name: `mcp__${shared.server}__${shared.tool}`, args: shared.args };
   if (isGateway(t)) return foreignMcp(t);
   const p = callPath(t);
   switch (t.kind) {
@@ -188,6 +203,8 @@ const slashed = (p: unknown) => str(p).replace(/\\/g, "/");
 /** `session/request_permission` → ToolCall for `decide`. */
 export function permissionCall(t: AcpToolCall, cwd: string, core?: AgyCoreTools): ToolCall {
   const n = neutral(t, core);
+  const shared = sharedCall(t, core);
+  if (shared) return { callId: str(t.toolCallId), ...n, raw: { tool: n.name, input: n.args }, mcp: { server: shared.server, tool: shared.tool, readOnly: false, shared: shared.id }, cwd };
   // A core tool keeps the name Claude and Codex give it (`mcp__silence__<name>`): rules, permission
   // cards and the Ask check (`askModeAllows`) rely on it, never on agy's per-chat server name.
   const own = coreToolOf(t, core);

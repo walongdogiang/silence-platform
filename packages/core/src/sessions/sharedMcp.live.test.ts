@@ -1,4 +1,4 @@
-// The whole way of a shared MCP server (T-379.3) with the real Claude Code and the real Codex: run it after an update of either. A
+// The whole way of a shared MCP server (T-379.3, T-379.4) with the real Claude Code, Codex and agy: run it after an update of one. A
 // server on this PC stands in for the API of each and their folders are new, so no sign-in and no quota is touched.
 //   SILENCE_LIVE_MCP=1 pnpm exec vitest run sharedMcp.live        (packages/core, ~1 minute)
 import { spawn } from "node:child_process";
@@ -13,6 +13,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Vault } from "../accounts/vault.js";
 import { RpcClient } from "../api/jsonrpc.js";
 import { memoryPair } from "../api/transport.js";
+import { AGY_ACCOUNT_FILE, AGY_SESSION_FILE, AGY_TOKEN_FILE } from "../backends/agy/account.js";
+import { AgyBackend } from "../backends/agy/index.js";
 import { ClaudeBackend } from "../backends/claude/index.js";
 import { CodexBackend } from "../backends/codex/index.js";
 import { createCoreWithSessions } from "../core.js";
@@ -56,7 +58,23 @@ function codexItems(s: Step): object[] {
   return [{ type: "custom_tool_call", id: "ct", call_id: id(), name: "exec", input: `text(JSON.stringify(await Promise.all([${calls.join(",")}])))` }];
 }
 
-async function api(cli: "claude" | "codex", steps: Step[]) {
+/** agy has a name of its own for each server and for long tools, which it reads in what it is told: the last one counts. */
+function agyItems(s: Step, body: string): object[] {
+  if ("say" in s) return [{ text: s.say }];
+  if ("child" in s) throw new Error("not for agy");
+  const { request } = JSON.parse(body) as { request: { systemInstruction: object; contents: object[] } };
+  const told = JSON.stringify(request.systemInstruction);
+  return s.use.map(([server, name, args]) => {
+    const as = new RegExp(`${server.slice(0, 8)}-5i[0-9a-f]{8}`, "g");
+    const ServerName = (told.match(as) ?? JSON.stringify(request.contents).match(as) ?? [server]).at(-1)!;
+    const ToolName = name.length > 40 ? (new RegExp(`${name.slice(0, 31)}_[0-9a-f]{8}`).exec(told)?.[0] ?? name) : name;
+    return { functionCall: { name: "call_mcp_tool", args: { ServerName, ToolName, Arguments: args } } };
+  });
+}
+
+type Cli = "claude" | "codex" | "agy";
+
+async function api(cli: Cli, steps: Step[]) {
   const bodies: string[] = [];
   let at = 0;
   const kids = new Map<string, number>();
@@ -70,7 +88,7 @@ async function api(cli: "claude" | "codex", steps: Step[]) {
       return cli === "claude" ? claudeItems(step, body) : codexItems(step);
     }
     const s = steps[at] ?? { say: "done" };
-    const items = cli === "claude" ? claudeItems(s, body) : codexItems(s);
+    const items = cli === "claude" ? claudeItems(s, body) : cli === "agy" ? agyItems(s, body) : codexItems(s);
     if (!JSON.stringify(items).includes("ToolSearch")) at++;
     return items;
   };
@@ -79,6 +97,23 @@ async function api(cli: "claude" | "codex", steps: Step[]) {
     q.on("data", (d: Buffer) => b.push(d)).on("end", () => {
       const body = Buffer.concat(b).toString("utf8");
       const url = q.url ?? "";
+      if (cli === "agy") {
+        const json = (o: object) => res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(o));
+        if (url.includes("loadCodeAssist")) return void json({ currentTier: { id: "standard-tier" }, allowedTiers: [{ id: "standard-tier", isDefault: true }], cloudaicompanionProject: "p" });
+        // Without these flags agy has no MCP tools, no hooks and no agents, so the one of `limited.ts` would not be there either.
+        if (url.includes("listExperiments")) return void json({ experimentIds: [1], flags: ["mcp", "workflow", "skill", "rule", "plugin", "hooks", "agent"].map((k) => ({ name: `enable-customization-kind-${k}`, boolValue: true })) });
+        if (url.includes("fetchAvailableModels")) return void json({ models: { m: { displayName: "M", supportsThinking: true, maxTokens: 1_000_000, maxOutputTokens: 65_000, recommended: true, quotaInfo: { remainingFraction: 1 }, model: "MODEL_PLACEHOLDER_M8", apiProvider: "API_PROVIDER_GOOGLE_GEMINI", modelProvider: "MODEL_PROVIDER_GOOGLE" } }, defaultAgentModelId: "m", agentModelSorts: [{ displayName: "R", groups: [{ modelIds: ["m"] }] }] });
+        if (!url.includes("enerateContent")) return void json({});
+        let parts: object[] = [{ text: "ok" }];
+        // The test of `strict` (`AgyBackend.checkStrict`), or the chat; agy also has a title made.
+        if (body.includes("first line only")) parts = body.includes("functionResponse") ? parts : [{ functionCall: { name: "read_file", args: { Path: path.join(os.tmpdir(), readdirSync(os.tmpdir()).find((d) => d.startsWith("silence-agy-check-") && body.includes(d)) ?? "", "README.md") } } }];
+        else if (body.includes("START-HERE") && body.includes("functionDeclarations")) {
+          bodies.push(body);
+          parts = next(body);
+        }
+        const out = { response: { candidates: [{ content: { role: "model", parts }, finishReason: "STOP" }], usageMetadata: { promptTokenCount: 1, candidatesTokenCount: 1, totalTokenCount: 2 } } };
+        return void (url.includes("stream") ? res.writeHead(200, { "content-type": "text/event-stream" }).end(`data: ${JSON.stringify(out)}\r\n\r\n`) : json(out));
+      }
       if (q.method === "GET") return void res.writeHead(426).end();
       if (cli === "claude" ? !url.includes("/v1/messages") || url.includes("count_tokens") : !url.includes("/responses")) return void res.writeHead(200, { "content-type": "application/json" }).end('{"input_tokens":1}');
       const send = (type: string, data: object) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`);
@@ -113,7 +148,7 @@ async function api(cli: "claude" | "codex", steps: Step[]) {
   return { url: `http://127.0.0.1:${(server.address() as net.AddressInfo).port}`, bodies };
 }
 
-async function world(cli: "claude" | "codex", steps: Step[]) {
+async function world(cli: Cli, steps: Step[], repo = false) {
   const root = mkdtempSync(path.join(os.tmpdir(), "live-mcp-"));
   const [home, ws, data] = ["home", "ws", "data"].map((d) => path.join(root, d)) as [string, string, string];
   mkdirSync(home);
@@ -134,9 +169,21 @@ async function world(cli: "claude" | "codex", steps: Step[]) {
   });
   const toml = ['model_provider="mock"', `model_providers.mock={name="mock",base_url="${at.url}/v1",wire_api="responses",requires_openai_auth=false,supports_websockets=false}`, "features.enable_request_compression=false", 'windows.sandbox="unelevated"'];
   const codex = new CodexBackend({ spawnFn: () => spawn(EXE, ["app-server", ...toml.flatMap((c) => ["-c", c])], { cwd: ws, env: { ...process.env, CODEX_HOME: home, OPENAI_API_KEY: "", HOME: home, USERPROFILE: home, NO_PROXY: "127.0.0.1" }, windowsHide: true }) });
+  if (cli === "agy") {
+    mkdirSync(path.dirname(path.join(home, AGY_TOKEN_FILE)), { recursive: true });
+    writeFileSync(path.join(home, AGY_TOKEN_FILE), JSON.stringify({ token: { access_token: "not-a-token", token_type: "Bearer", refresh_token: "not-a-token", expiry: "2099-01-01T00:00:00Z" }, auth_method: "consumer", unified: true, id_token_email: "nobody@x.invalid" }));
+    for (const f of [AGY_SESSION_FILE, AGY_ACCOUNT_FILE]) writeFileSync(path.join(home, f), f === AGY_ACCOUNT_FILE ? "{}" : "");
+  }
+  if (repo) {
+    mkdirSync(path.join(ws, ".agents"));
+    writeFileSync(path.join(ws, ".agents", "mcp_config.json"), JSON.stringify({ mcpServers: { [NAME]: { command: mine.command, args: mine.args } } }));
+  }
+  // Nothing gets out: Google would refuse the made-up sign-in, and then agy does too.
+  const nowhere = "http://127.0.0.1:9";
+  const agy = new AgyBackend({ dataDir: home, spawnFn: (args, env, cwd) => spawn("agy", [...args, "--cloud_code_endpoint", at.url, "--disable-telemetry"], { cwd, env: { ...env, HTTPS_PROXY: nowhere, HTTP_PROXY: nowhere, NO_PROXY: "127.0.0.1" }, windowsHide: true }) });
   const vault = new Vault();
   vault.setKey(randomBytes(32));
-  const core = createCoreWithSessions({ host: "test", dataDir: data, home: path.join(root, "silence"), vault, sessions: { backends: cli === "claude" ? { claude } : { codex }, listExternal: async () => [], externalMessages: async () => [], snapshot: async () => null, claudeDir: home } });
+  const core = createCoreWithSessions({ host: "test", dataDir: data, home: path.join(root, "silence"), vault, sessions: { backends: cli === "claude" ? { claude } : cli === "agy" ? { agy } : { codex }, listExternal: async () => [], externalMessages: async () => [], snapshot: async () => null, claudeDir: home } });
   ends.push(async () => (await core.sessions.shutdown(), await core.mcp.shutdown()));
   const [a, b] = memoryPair();
   core.server.attach(a);
@@ -159,10 +206,16 @@ async function world(cli: "claude" | "codex", steps: Step[]) {
     return { ...s, id: sid };
   };
   let sid = "";
+  let more: object = {};
+  if (repo) {
+    const r = await client.call<{ hash: string }>("repo_config.review", { workspace: ws, cli });
+    await client.call("repo_config.approve", { workspace: ws, cli, hash: r.hash });
+  }
+  const create = async () => void (sid ||= (await client.call<{ session_id: string }>("session.create", { workspace: ws, permission: "auto", cli, ...more })).session_id);
   const say = async () => {
-    sid ||= (await client.call<{ session_id: string }>("session.create", { workspace: ws, permission: "auto", cli })).session_id;
+    await create();
     const had = events.length;
-    await client.call("session.prompt", { session_id: sid, text: "START-HERE" });
+    await client.call("session.prompt", { session_id: sid, text: "START-HERE", ...more });
     return () => events.slice(had);
   };
   const turn = async () => {
@@ -176,15 +229,15 @@ async function world(cli: "claude" | "codex", steps: Step[]) {
     // Codex holds its files a moment longer.
     return vi.waitFor(() => [...all(data), ...all(home)].join("\n"), { timeout: 10_000, interval: 200 });
   };
-  return { add, turn, say, client, sid: () => sid, events, mine, files, bodies: at.bodies, setAnswer: (v: string | undefined) => (answer = v) };
+  return { ws, create, with: (m: object) => (more = m), add, turn, say, client, sid: () => sid, events, mine, files, bodies: at.bodies, setAnswer: (v: string | undefined) => (answer = v) };
 }
 
 const cards = (e: ClientEvent[]) => e.filter((x) => x.type === "permission").map((x) => (x as { name: string }).name);
 const errors = (e: ClientEvent[]) => e.filter((x) => x.type === "error");
 
-describe.skipIf(!live).each(["claude", "codex"] as const)("%s and a shared MCP server (live)", { timeout: 110_000 }, (cli) => {
+describe.skipIf(!live).each(["claude", "codex", "agy"] as const)("%s and a shared MCP server (live)", { timeout: 110_000 }, (cli) => {
   it("each call asks, runs once and is answered; the user's own server of that name gets none; the key is nowhere", async () => {
-    const w = await world(cli, [{ use: [[NAME, "echo", { a: 1, list: [{ é: "ü" }] }], [NAME, "echo", { a: 2 }], [NAME, "echo", { a: 2 }]] }, { use: [[NAME, LONG, {}]] }, { use: [[NAME, "leak", {}]] }, { say: "done" }]);
+    const w = await world(cli, [{ use: [[NAME, "echo", { a: 1, list: [{ é: "ü" }] }], [NAME, "echo", { a: 2 }], [NAME, "echo", { a: 2 }]] }, { use: [[NAME, LONG, {}]] }, { use: [[NAME, "leak", {}]] }, { say: "done" }], cli === "agy");
     const s = await w.add(NAME, ["echo", LONG, "leak"]);
     const e = await w.turn();
     expect(errors(e)).toEqual([]);
@@ -202,9 +255,20 @@ describe.skipIf(!live).each(["claude", "codex"] as const)("%s and a shared MCP s
     w.setAnswer("deny");
     const e = await w.turn();
     expect([cards(e), s.calls(), errors(e)]).toEqual([["mcp__files__echo"], [], []]);
+    expect(w.bodies.at(-1)).toContain("declined");
   });
 
-  it("a child agent asks as well", async () => {
+  it.runIf(cli === "agy")("in a repository whose own config is not approved, too", async () => {
+    const w = await world(cli, [{ use: [["files", "echo", { a: 5 }]] }, { say: "done" }]);
+    const s = await w.add("files", ["echo"]);
+    mkdirSync(path.join(w.ws, ".agents"));
+    writeFileSync(path.join(w.ws, ".agents", "mcp_config.json"), JSON.stringify({ mcpServers: { files: { command: w.mine.command, args: w.mine.args } } }));
+    w.with({ repo_config: "ignore" });
+    const e = await w.turn();
+    expect([cards(e), s.calls(), errors(e), w.mine.calls()]).toEqual([["mcp__files__echo"], [{ name: "echo", args: { a: 5 } }], [], []]);
+  });
+
+  it.skipIf(cli === "agy")("a child agent asks as well", async () => {
     const w = await world(cli, [{ child: ["files", "echo", { a: 7 }] }, { say: "done" }]);
     const s = await w.add("files", ["echo"]);
     const e = await w.turn();
@@ -221,6 +285,14 @@ describe.skipIf(!live).each(["claude", "codex"] as const)("%s and a shared MCP s
     await vi.waitFor(async () => expect((await w.client.call<{ count: number }>("session.running")).count).toBe(0), { timeout: 20_000 });
     await w.turn();
     expect(s.calls().at(-1)).toEqual({ name: "echo", args: { a: 3 } });
+  });
+
+  it("a server added to a new chat before its first message", async () => {
+    const w = await world(cli, [{ use: [["early", "echo", { a: 1 }]] }, { say: "ok" }]);
+    await w.create();
+    const s = await w.add("early", ["echo"]);
+    expect(errors(await w.turn())).toEqual([]);
+    expect(s.calls()).toEqual([{ name: "echo", args: { a: 1 } }]);
   });
 
   it("a server added, changed and turned off while the chat is open", async () => {

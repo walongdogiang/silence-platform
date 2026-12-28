@@ -13,7 +13,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { coreDataDir } from "../../sessions/personal.js";
-import type { Backend, BackendHooks, BackendModel, Capabilities, HistoryItem, Mode, SessionHandle, StartOptions, UserMessage } from "../types.js";
+import type { Backend, BackendHooks, BackendModel, Capabilities, Effort, HistoryItem, Mode, SessionHandle, StartOptions, UserMessage } from "../types.js";
 import { CannotResume, CliNotFoundError, LoginNeeded, OutOfQuota } from "../types.js";
 import { onPath } from "../shared/onPath.js";
 import { BRIDGE } from "../shared/pipe.js";
@@ -27,7 +27,8 @@ import { beganLimited, ensureTaskGuard, fired, isTaskLook, isTaskTyping, limited
 import { toAgyHistory } from "./history.js";
 import { isOwnFile } from "./ownFiles.js";
 import { lastRetry, noCapacity, RetryWatch } from "./retryLog.js";
-import { breaksStrict, callFiles, coreToolOf, hasReservedName, isUntrusted, permissionCall, shown, type AgyCoreTools } from "./toolMap.js";
+import { SharedServers } from "./sharedMcp.js";
+import { badSharedCall, breaksStrict, callFiles, coreToolOf, hasReservedName, isUntrusted, permissionCall, shown, type AgyCoreTools } from "./toolMap.js";
 
 /** Starts `agy` with `args` in folder `cwd` (agy treats its own working folder as a workspace too). */
 export type AgySpawnFn = (args: string[], env: NodeJS.ProcessEnv, cwd: string) => RpcProcess;
@@ -86,6 +87,7 @@ export const AGY_CAPABILITIES: Capabilities = {
   images: true,
   externalSessions: false,
   planTool: false,
+  sharedMcp: true,
   // Not `historyTellsEnd`: its history does not say why it stopped, and reading it starts agy in a folder whose config the user may not have approved.
 };
 
@@ -113,6 +115,9 @@ const OFFERS_MS = 15_000;
 const STOP_MS = 5_000;
 /** Time what a repository planted gets to start, after agy asked its first question. */
 const PLANTED_MS = 1_500;
+
+/** agy 1.6.4 takes 0.2 s to load a session again. */
+const RELOAD_MS = 20_000;
 
 /** Sent back to agy for a call refused by `hasReservedName`. */
 const RESERVED_NAME_REASON = "its MCP server's name starts with \"_\", which with this agy version gives a tool name reserved for 5ilence; rename the server or update agy";
@@ -385,6 +390,15 @@ class AgySession extends AcpSession {
   private worked = false;
   /** How agy names the core tools (T-152.5). */
   private core: AgyCoreTools | undefined;
+  private shared: SharedServers | undefined;
+  /** agy loads the session again with other shared servers: no message before it is done. */
+  private reloading: Promise<void> | undefined;
+  /** Stop came while a message waited for that. */
+  private stopped = false;
+  /** That failed: only a new process has the servers of now. */
+  private reopen = false;
+  /** The agent of `limited.ts` has to be told of the servers again. */
+  private tellTools = true;
 
   constructor(
     private readonly backend: AgyBackend,
@@ -427,13 +441,14 @@ class AgySession extends AcpSession {
       }
       if (s.resume && !this.backend.away && beganLimited(this.dir, s.resume.backendSessionId) !== this.limited)
         throw new CannotResume(`this conversation began with${this.limited ? "" : "out"} the repository's own configuration, and agy keeps it that way`);
-      const common = { cwd: s.cwd, mcpServers: await this.coreServers() };
+      const common = { cwd: s.cwd, mcpServers: await this.openServers() };
       let res: Record<string, unknown> | undefined;
       if (s.resume) res = await this.loadSession(s.resume.backendSessionId, common);
       else {
         res = await this.newSession(common);
         if (this.limited) markLimited(this.dir, this.sessionId);
       }
+      this.shared?.taken();
       const models = (res?.models ?? {}) as { currentModelId?: unknown };
       this.model = str(models.currentModelId) || "agy";
       this.readConfig(res, CONFIG, this.images);
@@ -447,6 +462,7 @@ class AgySession extends AcpSession {
     } catch (e) {
       this.pipe?.close();
       this.rpc.close();
+      this.shared?.close();
       throw this.signedOut(errMsg(e)) ?? (e instanceof Error ? e : new Error(String(e)));
     }
     this.emit({ type: "ready", backendSessionId: this.sessionId, model: this.model, tools: (s.coreTools ?? []).map((t) => t.name), backendVersion: version, auth: { source: "agy" } });
@@ -459,23 +475,81 @@ class AgySession extends AcpSession {
     return offered.length && offered.every((c) => this.commands.includes(c)) ? undefined : "agy does not leave the repository's own configuration out: it runs another agent than 5ilence asked for";
   }
 
-  /** `mcpServers` for `session/new` / `session/load`: the core tool bridge, when the chat has core tools. */
-  private async coreServers(): Promise<unknown[]> {
+  /** The pipe of the core tools and the shared MCP servers, and what goes with the session. */
+  private async openServers(): Promise<unknown[]> {
     const tools = this.start.coreTools ?? [];
-    if (!tools.length) return [];
+    const mcp = this.backend.away ? undefined : this.start.mcp;
+    if (!tools.length && !mcp) return [];
     const pipe = new CoreToolPipe(tools, this.backend.coreToolWaitMs);
     await pipe.listen();
     this.pipe = pipe;
     const server = coreServerName(this.start.sessionId);
-    this.core = { server, has: (n) => pipe.has(n) };
-    return [
-      {
-        name: server,
-        command: process.execPath,
-        args: [AGY_BRIDGE],
-        env: Object.entries(pipe.env).map(([name, value]) => ({ name, value })),
-      },
-    ];
+    this.shared = mcp && new SharedServers(mcp, pipe, this.dir, server);
+    this.core = { server, has: (n) => pipe.has(n), ...(this.shared ? { shared: this.shared } : {}) };
+    return this.servers();
+  }
+
+  /** `mcpServers` for `session/new` / `session/load`. */
+  private servers(): unknown[] {
+    const env = Object.entries(this.pipe!.env).map(([name, value]) => ({ name, value }));
+    return [{ name: this.core!.server, command: process.execPath, args: [AGY_BRIDGE], env }, ...(this.shared?.configs() ?? [])];
+  }
+
+  /** The user added, changed or turned off a shared MCP server. In the process that runs: a new one would end agy's background commands. */
+  async syncMcp(): Promise<void> {
+    if (this.reloading) await this.reloading.catch(() => {}); // of a message that was stopped before it went out
+    if (this.reopen || this.closed || !this.shared?.changed()) return;
+    this.reloading = this.reload();
+    this.reloading.catch(() => {}); // `send` tells
+    await this.reloading;
+  }
+
+  private async reload(): Promise<void> {
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<never>((_, no) => (timer = setTimeout(() => no(new Error("agy did not take the changed MCP servers in time. Send the message again.")), RELOAD_MS)));
+    try {
+      await Promise.race([this.takeServers(), late]);
+    } catch (e) {
+      // Until agy has answered, what it says is taken for the replay of the conversation; or it is on another model.
+      this.reopen = true;
+      throw e;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  private async takeServers(): Promise<void> {
+    // agy reads the repository's config again: `prompt` tells the user when it is not approved.
+    if (this.start.repoConfigOk && !(await this.start.repoConfigOk().catch(() => false))) return;
+    const [model, effort] = [this.config.get(CONFIG.model), this.config.get(CONFIG.effort)];
+    let res: Record<string, unknown> | undefined;
+    try {
+      res = await this.loadSession(this.sessionId, { cwd: this.start.cwd, mcpServers: this.servers() });
+    } catch (e) {
+      // The message goes out with the servers agy has; the core refuses those that are gone.
+      this.reopen = true;
+      console.warn(`[core] agy did not take the changed MCP servers: ${errMsg(e)}`);
+      return;
+    }
+    this.shared!.taken();
+    this.tellTools = true;
+    if (Array.isArray(res?.configOptions)) this.readConfig(res, CONFIG, this.images);
+    if (model) await this.setModel(model, effort as Effort | undefined);
+  }
+
+  /** No prompt goes out while agy loads the session: it would take the answer for the replay. */
+  private async reloaded(): Promise<void> {
+    while (this.reloading) {
+      const now = this.reloading;
+      await now.finally(() => {
+        if (this.reloading === now) this.reloading = undefined;
+      });
+      if (this.closed) throw new Error("agy ended while it took the changed MCP servers. Send the message again.");
+    }
+  }
+
+  outdated(): boolean {
+    return this.reopen;
   }
 
   // ---- what agy asks for and runs ----------------------------------------------------------------
@@ -486,7 +560,11 @@ class AgySession extends AcpSession {
     if (!away && isTaskLook(t) && options.some((o) => o.kind === "allow_once")) return selectOption(options, "allow_once");
     const coreName = coreToolOf(t, this.core);
     if (coreName) return this.askCore(coreName, permissionCall(t, this.start.cwd, this.core), options);
-    const call = permissionCall(t, this.start.cwd);
+    const call = permissionCall(t, this.start.cwd, this.core);
+    if (badSharedCall(t, this.core)) {
+      this.denied.push({ text: `${call.name}: this MCP server has no such tool, or its arguments are not an object` });
+      return selectOption(options, "reject_once");
+    }
     if (hasReservedName(t)) {
       this.denied.push({ text: `${call.name}: ${RESERVED_NAME_REASON}` });
       return selectOption(options, "reject_once");
@@ -654,16 +732,21 @@ class AgySession extends AcpSession {
   }
 
   async compact(): Promise<void> {
+    if (this.reloading) await this.reloaded();
     this.beginTurn();
     this.compacting = true;
     this.prompt("/compact");
   }
 
   async send(msg: UserMessage): Promise<void> {
+    this.stopped = false;
+    if (this.reloading) await this.reloaded();
     this.beginTurn();
+    if (this.stopped) return this.endTurn("interrupted");
     // 5ilence's instructions lead the first message (no ACP system prompt field the adapter relies on).
-    const tools = this.limited && this.core ? toolsNote(this.dir, this.core.server, [...(this.start.coreTools ?? []).map((t) => t.name), WAIT_TOOL]) : "";
-    const intro = this.firstPrompt ? [this.start.systemAppend, tools].filter(Boolean).join("\n\n") : "";
+    const servers = this.limited && this.core && (this.firstPrompt || this.tellTools) ? [[this.core.server, [...(this.start.coreTools ?? []).map((t) => t.name), WAIT_TOOL]] as const, ...(this.shared?.names() ?? [])] : [];
+    const intro = [this.firstPrompt ? this.start.systemAppend : "", ...servers.map(([server, names]) => toolsNote(this.dir, server, [...names]))].filter(Boolean).join("\n\n");
+    this.tellTools = false;
     const text = intro ? `${intro}\n\n---\n\n${msg.text}` : msg.text;
     this.firstPrompt = false;
     this.prompt(text, msg.images);
@@ -677,8 +760,14 @@ class AgySession extends AcpSession {
     // The core enforces Ask/Plan through `decide`; agy's own modes are not used (plan mode writes plan files).
   }
 
+  override async interrupt(): Promise<void> {
+    this.stopped = true;
+    return super.interrupt();
+  }
+
   override async close(): Promise<void> {
     clearInterval(this.retryPoll);
-    return super.close();
+    await super.close();
+    this.shared?.close();
   }
 }

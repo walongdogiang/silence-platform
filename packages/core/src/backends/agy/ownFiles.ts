@@ -1,5 +1,5 @@
 // The two files in agy's own folder that this chat's agy uses without a card (T-255, T-262): the plan it writes for its
-// conversation, and the description of one of the chat's core tools, read before the call. agy asks for these too
+// conversation, and the description of one of the chat's core tools or shared MCP tools, read before the call. agy asks for these too
 // (`strict`), and its folder is core data: everything else in there (`settings.json` with `strict`, MCP, skills, other
 // conversations) stays closed (`risk/classify.ts::inCoreData`). Unsure = no. docs/security/permissions.md → File riêng của agy.
 import { lstatSync, realpathSync } from "node:fs";
@@ -27,9 +27,10 @@ export function isOwnFile(t: AcpToolCall, own: AgyOwn): boolean {
   const { Path: named, ...rest } = t.rawInput ?? {};
   const writes = t.kind === "edit" && WRITE_TOOLS.has(t.name ?? "");
   if (typeof named !== "string" || (!writes && !(t.kind === "read" && t.name === "read_file"))) return false;
-  const folder = writes ? own.conversation : (own.core?.server ?? "");
-  const name = slashed(named).split("/").at(-1)!;
-  const known = writes ? PLAN_NAME.test(name) : name.endsWith(".json") && !!own.core?.has(name.slice(0, -".json".length));
+  const [above, name] = ["", ...slashed(named).split("/")].slice(-2) as [string, string];
+  const folder = writes ? own.conversation : own.core?.shared?.has(above) ? above : (own.core?.server ?? "");
+  const tool = name.slice(0, -".json".length);
+  const known = writes ? PLAN_NAME.test(name) : name.endsWith(".json") && (folder === own.core?.server ? own.core.has(tool) : own.core?.shared?.hasTool(folder, tool) === true);
   if (!known || !/^[\w-]+$/.test(folder)) return false;
   const names = ["antigravity-cli", writes ? "brain" : "mcp", folder, name];
   // Compared as written, nothing resolved: `..`, a relative path or another spelling is no match. Letter case counts on

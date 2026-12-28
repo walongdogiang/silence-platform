@@ -44,7 +44,7 @@ User khai một máy chủ MCP trong Settings một lần; chat nào, tài kho�
 - Biết token của pipe không đủ để gọi: lõi chỉ chạy khi có **vé** do `decide` để lại, gắn với pipe của chat, máy chủ, số bản, công cụ và **toàn bộ** tham số (không phụ thuộc thứ tự khoá; bỏ `toolSummary` của agy ở cả hai phía nếu công cụ không khai nó). Không gắn mã lời gọi: agy không gửi mã, Codex chỉ đoán được (`codex/index.ts`). Một lần từ chối huỷ mọi vé giống hệt chưa dùng; vé có hạn giờ. Dùng một lần; lõi chạy bản tham số trong vé.
 - Vé mất khi lời gọi kết thúc (nếu biết mã), khi bấm Dừng và khi đóng chat; quyết định tới muộn thì bỏ. Không xoá theo lượt: AI con chạy nền của Claude sống lâu hơn lượt. Sửa hay xoá máy chủ → mọi vé cũ hỏng.
 - Lõi tự taint chat và ghi audit lúc cầu gọi về, không trông vào AI báo: lệnh shell của AI có thể dùng mất vé trước.
-- **agy:** (tên này AI đọc được, nên mỗi lần mở chat phải so với cấu hình agy của repo) mỗi máy chủ mang tên riêng theo chat, không đoán được (như `coreServerName`), lõi đổi ngược về tên thật; bị từ chối thì trả từ chối thật cho agy, không trả `allow_once` như công cụ lõi. Nếu không, máy chủ cùng tên do repo khai sẽ chạy lời gọi user vừa từ chối. Phải có bảng riêng cho ra `kind: "mcp"`, `mcp__máy-chủ__công-cụ`, `untrusted`; hôm nay máy chủ lạ thành `other` nên không dùng được đường đó.
+- **agy:** mỗi máy chủ mang tên ngẫu nhiên, mới mỗi lần mở hay nạp lại (T-379.4: thay cho so với cấu hình agy của repo), lõi đổi ngược về tên thật; bị từ chối thì trả từ chối thật cho agy, không trả `allow_once` như công cụ lõi. Nếu không, máy chủ cùng tên do repo khai sẽ chạy lời gọi user vừa từ chối. Phải có bảng riêng cho ra `kind: "mcp"`, `mcp__máy-chủ__công-cụ`, `untrusted`; hôm nay máy chủ lạ thành `other` nên không dùng được đường đó.
 - **Codex:** ép `default_tools_approval_mode = "prompt"`; thiếu `tool_params` coi là `{}` (công cụ không tham số), vé chặn mọi tham số khác.
 - **Trùng tên** (đổi ở T-379.3): Codex nhận tên riêng cho từng chat, như agy, nên không bao giờ trộn với máy chủ của user hay plugin; Claude từ chối tên của máy chủ chung khi `mcp_server.source` không phải của lõi.
 
@@ -69,7 +69,7 @@ User khai một máy chủ MCP trong Settings một lần; chat nào, tài kho�
 - [x] T-379.1 Lõi: kho niêm, client MCP, che khoá, duyệt công cụ, RPC `mcp.*` · [chi tiết](T-379.1-mcp-store.md)
 - [x] T-379.2 Mã rủi ro `SECRET_ARG` cho tham số giống khoá: mọi MCP, công cụ lạ, tải trang · [chi tiết](T-379.2-mcp-secret-arg.md)
 - [x] T-379.3 Cầu và vé, đưa cho Claude và Codex · [chi tiết](T-379.3-mcp-claude-codex.md)
-- [ ] T-379.4 agy (đã có cầu)
+- [x] T-379.4 agy (đã có cầu) · [chi tiết](T-379.4-mcp-agy.md)
 - [x] T-379.5 Settings → Tools; xem và thu hồi "Always allow"; Connectors của Claude; ADR 0007 Decision 9 · [chi tiết](T-379.5-mcp-settings.md)
 - [ ] T-379.6 AI thêm qua ACP · blocked-by: T-367.9
 
@@ -78,7 +78,7 @@ User khai một máy chủ MCP trong Settings một lần; chat nào, tài kho�
 - [ ] Token giả không xuất hiện trong file nào của lõi, nhật ký, audit, sự kiện, dòng lệnh và biến môi trường của AI — kiểm: test quét toàn bộ thư mục dữ liệu và tiến trình giả
 - [x] Gọi thẳng vào pipe bằng token của cầu, không có vé → bị từ chối — kiểm: test
 - [x] Sửa hay tráo file danh sách → máy chủ không chạy — kiểm: `mcp.test.ts` → đạt (T-379.1)
-- [ ] agy: từ chối lời gọi khi repo có máy chủ cùng tên → không máy chủ nào chạy — kiểm: test và chạy thật
+- [x] agy: từ chối lời gọi khi repo có máy chủ cùng tên → không máy chủ nào chạy — kiểm: test và chạy thật
 - [ ] Từng AI: deny, ask, allow, Ask, Plan, `unattended` đúng; allow `mcp__silence` không mở máy chủ nào — kiểm: test theo từng adapter
 
 ## Nhật ký
