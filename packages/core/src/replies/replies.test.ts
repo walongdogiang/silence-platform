@@ -49,6 +49,8 @@ describe("what stands under the last answer", () => {
     expect(offerIn([user(1), end(1, "a")])?.id).toBe("a");
     expect(offerIn([user(1), end(1, "a"), user(2)])).toBeNull();
     expect(offerIn([user(1), end(1, "a"), user(2), end(2)])).toBeNull();
+    // Claude went on by itself (a background command ended).
+    expect(offerIn([user(1), end(1, "a"), { ...at, type: "assistant", turn: 1, cli: "claude", text: "The tests failed." }])).toBeNull();
     expect(offerIn([user(1), end(1, "a"), user(2, { undelivered: true }), end(2)])?.id).toBe("a");
   });
 });

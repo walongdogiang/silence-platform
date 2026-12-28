@@ -163,12 +163,16 @@ describe("replies under an answer (T-390)", () => {
   });
 
   it("also when the call was refused", async () => {
-    const t = run();
+    const home = tmp("replies-home-");
+    writeFileSync(path.join(home, "permissions.yaml"), "deny:\n  - mcp__silence__suggest_replies\n");
+    const t = run({ home });
     const id = await t.create();
     await t.say(id, "do it");
     const { hooks } = t.clis.get(id)!;
-    hooks.emit({ type: "text.delta", text: "Done." });
-    expect((await t.offer(id, ["Merge"], "agent-1")).d.action).toBe("deny");
+    hooks.emit({ type: "text.delta", text: "Do" });
+    await t.offer(id, ["Merge"], "agent-1"); // of a sub-agent: the main one is in the middle of a word
+    hooks.emit({ type: "text.delta", text: "ne." });
+    expect((await t.offer(id, ["Merge"])).d.action).toBe("deny");
     hooks.emit({ type: "text.delta", text: "Merge it?" });
     await t.end(id);
     expect(t.studio.events.filter((e) => e.event.type === "token").map((e) => e.event.text).join("")).toBe("Done.\n\nMerge it?");
@@ -244,6 +248,20 @@ describe("a click (T-390)", () => {
     expect((await t.phone.call<{ waiting: unknown[] }>("session.history", { session_id: id })).waiting).toEqual([]);
     expect(await click(t.phone, "Keep it", now.id, 3)).toBe("ok");
     expect(t.sent.at(-1)).toBe("Keep it");
+  });
+
+  it("is refused once the AI said more by itself, and no screen offers it any more", async () => {
+    const t = run();
+    const id = await t.create();
+    const { id: reply_to } = await t.asks(id);
+    const { hooks } = t.clis.get(id)!;
+    hooks.emit({ type: "text.delta", text: "The tests failed. Shall I revert?" });
+    hooks.emit({ type: "message", role: "assistant", content: "The tests failed. Shall I revert?" } as never);
+    expect(await t.end(id)).toBeUndefined();
+    for (const by of [t.studio, t.phone]) expect(await failed(by.call("session.prompt", { session_id: id, text: "Merge", reply_to, request_id: uuid(1) }))).toBe("reply_over");
+    const recs = (await t.records(id, t.phone)).filter((r) => r.type !== "tool");
+    expect(recs.at(-1)!.replies).toBeUndefined();
+    expect(t.sent).toEqual(["do it"]);
   });
 
   it("that another message overtook does not wait in line", async () => {

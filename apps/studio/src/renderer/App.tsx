@@ -82,7 +82,7 @@ import { aiName, isGone, OLD_CHAT_AI, getAis, setAis, useAis, whyNotSend } from 
 import { forkPick, needsModelList, promptPick, threadPick, usualPick, withCli, type ChatPick } from "./chatPick";
 import { diffFor, type ChatDiff } from "./chatDiff";
 import { useRemote } from "./components/RemotePanel";
-import { isReplyOver, withoutClick } from "./replies";
+import { isReplyOver, withoutClick, withoutOffer } from "./replies";
 import { putSteps } from "./steps";
 import { TitleBar } from "./components/TitleBar";
 import { askText } from "./remote";
@@ -1272,9 +1272,9 @@ export function App() {
       };
       if (ev.type === "token") {
         setLines((xs) => {
-          let base = xs;
+          let base = withoutOffer(xs);
           if (tr.thoughtAt) {
-            base = sealThoughtMs(xs, tr.thoughtAt);
+            base = sealThoughtMs(base, tr.thoughtAt);
             tr.thoughtAt = 0;
           }
           const last = base[base.length - 1];

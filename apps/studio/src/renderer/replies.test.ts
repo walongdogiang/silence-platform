@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { syncLines } from "./coreSync";
 import type { ChatLine } from "./models";
 import { linesOfRecords } from "./openedChat";
-import { isReplyOver, offerOf, withoutClick } from "./replies";
+import { isReplyOver, offerOf, withoutClick, withoutOffer } from "./replies";
 
 const replies = { id: "a", items: ["Merge", "Not yet"] };
 const user = (text = "x"): ChatLine => ({ kind: "user", text });
@@ -25,6 +25,15 @@ describe("replies under the last answer (T-390)", () => {
     expect(offerOf(linesOfRecords(records))).toEqual(replies);
     // The page was closed before it saved the end of the turn.
     expect(offerOf(syncLines([{ kind: "user", text: "x", at: Date.parse("2026-12-28T10:00:00Z") }], records, Date.parse("2026-12-28T11:00:00Z")))).toEqual(replies);
+  });
+
+  it("go when the AI says more by itself after its turn", () => {
+    const turn = [user(), worked({ replies }), answer];
+    expect(withoutOffer(turn)).toEqual([user(), worked(), answer]);
+    const next = [...turn, user()];
+    expect(withoutOffer(next)).toBe(next);
+    const records = [{ type: "user", text: "x" }, { type: "assistant", text: "Merge it?" }, { type: "turn_end", stop: "completed", replies }, { type: "assistant", text: "The tests failed." }];
+    expect(offerOf(linesOfRecords(records))).toBeUndefined();
   });
 
   it("a refused click leaves the chat as it was, without the buttons", () => {

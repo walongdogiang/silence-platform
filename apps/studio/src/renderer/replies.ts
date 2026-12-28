@@ -14,6 +14,17 @@ export function offerOf(lines: ChatLine[]): ReplyOffer | undefined {
   return worked?.kind === "worked" && !turn.some((l) => l.kind === "error") ? worked.replies : undefined;
 }
 
+/** The AI said more after its turn (Claude, when a background command ends): the buttons were about the answer before. */
+export function withoutOffer(lines: ChatLine[]): ChatLine[] {
+  for (let i = lines.length - 1; i >= 0 && lines[i]!.kind !== "user"; i--) {
+    const l = lines[i]!;
+    if (l.kind !== "worked" || !l.replies) continue;
+    const { replies: _over, ...rest } = l;
+    return [...lines.slice(0, i), rest, ...lines.slice(i + 1)];
+  }
+  return lines;
+}
+
 /**
  * The refused click leaves nothing: without the message drawn for it (`said`; the core counts the messages it has, so one more here would
  * move a later rewind) and without the buttons. What came in meanwhile stays.

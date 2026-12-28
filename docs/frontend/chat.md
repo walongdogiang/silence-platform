@@ -357,6 +357,7 @@ Câu trả lời kết thúc mà cần user chọn hay đồng ý thì có 1–4
 
 - **Hiện khi:** đúng lượt cuối (`offerOf`), chat rảnh, không có thẻ quyền, câu hỏi hay plan, không có tin của điện thoại đang chờ, AI và thư mục của chat còn dùng được. Còn sau khi tải lại trang, mở lại chat, fork.
 - **Vẽ:** cuối đoạn chat, khung viền mảnh bo góc, tự xuống hàng. Câu khuyên đứng đầu là nút chính (`perm-allow`), còn lại nút phụ (`perm-ghost`). Chữ thường, hiện đủ, dài thì xuống dòng, không cắt: chữ trên nút là chữ gửi đi.
+- **AI tự nói thêm sau lượt** (Claude, khi một lệnh nền xong): nút của câu trước mất ngay, lõi cũng từ chối (`withoutOffer`, `offerIn`).
 - **Bấm là gửi ngay** như một tin user gõ; chữ và ảnh đang soạn trong ô còn nguyên, focus về ô nhập. Cả hàng khoá sau lần bấm đầu. Không duyệt thẻ nào, không đổi chế độ.
 - **Bàn phím:** `Tab` tới được, có viền focus, nhãn nhóm "Quick replies"; không tự lấy focus, không phím tắt.
 - **Nút đã cũ** (điện thoại vừa gửi trước, chat đã rewind): lõi trả `reply_over`. `withoutClick` gỡ tin vừa vẽ và hàng nút, chỗ đó ghi "That reply was not sent: the chat has moved on since." tới tin kế; không có Retry, không đổ chữ vào ô.

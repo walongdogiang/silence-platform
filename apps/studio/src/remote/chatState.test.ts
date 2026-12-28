@@ -36,6 +36,7 @@ describe("phone chat view (T-015.2)", () => {
     expect(applyEvent(v, { type: "token", text: "a turn of Studio" }).offer).toBeUndefined();
     expect(applyEvent(v, { type: "waiting", messages: [] }).offer).toBe(replies);
     expect(fromHistory({ records, running: true, questions: [] }).offer).toBeUndefined();
+    expect(fromHistory({ records: [...records, { type: "assistant", text: "The tests failed." }], running: false, questions: [] }).offer).toBeUndefined();
     expect(fromHistory({ records: [...records, { type: "user", text: "no" }], running: false, questions: [] }).offer).toBeUndefined();
     expect(fromHistory({ records: [...records, { type: "user", text: "no" }, { type: "turn_end" }], running: false, questions: [] }).offer).toBeUndefined();
   });

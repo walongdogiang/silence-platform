@@ -226,7 +226,7 @@ export function fromHistory(h: History, prev: ChatView = EMPTY_VIEW): ChatView {
     opensAs: h.opens_as,
     steps: h.running ? h.steps : undefined,
     cut: h.running ? undefined : h.cut,
-    offer: h.running ? undefined : h.records.filter((r) => r.type === "user" || r.type === "turn_end").at(-1)?.replies,
+    offer: h.running ? undefined : h.records.filter((r) => r.type === "user" || r.type === "assistant" || r.type === "turn_end").at(-1)?.replies,
   };
 }
 

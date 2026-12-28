@@ -20,7 +20,12 @@ export function linesOfRecords(records: ChatRecordLite[]): ChatLine[] {
       lines.push({ kind: "user", text: r.text ?? "", ...(at ? { at } : {}), ...(r.images ? { imageCount: r.images } : {}) });
     } else if (r.type === "assistant" && r.text) {
       if (reply) reply.text += `\n\n${r.text}`;
-      else lines.push((reply = { kind: "token", text: r.text }));
+      else {
+        // Said after the end of the turn: its buttons were about what came before.
+        const last = lines.at(-1);
+        if (last?.kind === "worked") delete last.replies;
+        lines.push((reply = { kind: "token", text: r.text }));
+      }
     } else if (r.type === "turn_end") {
       if (reply) lines.push({ kind: "worked", ms: asked && at > asked ? at - asked : 0, at, ...(r.replies ? { replies: r.replies } : {}) });
       reply = null;

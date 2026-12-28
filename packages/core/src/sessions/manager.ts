@@ -3844,7 +3844,10 @@ export class SessionManager {
       return { action: "deny", reason: STOPPED_REASON, interrupt: true };
     }
     if (call.kind === "agent" && call.name === STEPS_TOOL && call.parentCallId) return deny(STEPS_MAIN_ONLY, "policy");
-    if (call.kind === "agent" && call.name === REPLIES_TOOL && call.parentCallId) return deny(REPLIES_MAIN_ONLY, "policy");
+    if (call.kind === "agent" && call.name === REPLIES_TOOL) {
+      if (call.parentCallId) return deny(REPLIES_MAIN_ONLY, "policy");
+      this.gap(s); // here, as a refused call has no start
+    }
     // 1. A deny rule wins over everything, Bypass included.
     if (rule?.behavior === "deny") {
       this.fileBlocked(s, call, `denied by your rule ${rule.text}`, "rule");
@@ -4484,7 +4487,7 @@ export class SessionManager {
       }
     }
     if (context) await this.chatNow(s, context);
-    await this.chatNow(s, { type: "turn_end", turn, stop, ...(ref ? { ref } : {}), ...(checksFailed ? { checks: "failed" as const } : {}), ...(replies ? { replies } : {}) });
+    await this.chatNow(s, { type: "turn_end", turn, stop, ...(ref ? { ref } : {}), ...(checksFailed ? { checks: "failed" as const } : {}), ...(replies && s.offer?.id === replies.id ? { replies } : {}) });
   }
 
   /** Files changed this turn: snapshot diff, or the paths the agent wrote/edited when there is no git. */
@@ -4926,6 +4929,8 @@ export class SessionManager {
     if (s.compacting && !this.compactEvent(s, ev)) return;
     if (ev.type === "context") return this.noteContext(s, ev);
     if (this.isStepsCall(s, ev) || this.isRepliesCall(s, ev)) return;
+    // Claude goes on by itself when a background command ends: what stood under the answer before is not about this one.
+    if (!s.running && (ev.type === "text.delta" || (ev.type === "message" && ev.role === "assistant"))) s.offer = null;
     if (ev.type === "text.delta" && ev.text) {
       if (s.gapBefore) ev = { ...ev, text: `\n\n${ev.text}` };
       s.gapBefore = false;
@@ -4963,7 +4968,6 @@ export class SessionManager {
       return true;
     }
     if (ev.type !== "tool.end" || s.toolNames.get(ev.callId) !== REPLIES_TOOL) return false;
-    this.gap(s); // a refused call has no start
     s.toolNames.delete(ev.callId);
     s.toolSummaries.delete(ev.callId);
     return true;

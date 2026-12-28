@@ -56,12 +56,12 @@ export function repliesTool(offer: (args: Record<string, unknown>) => string[] |
   };
 }
 
-/** What stands under the last answer of a chat, from its records. A message no AI got (T-269) changes nothing. */
+/** What stands under the last answer of a chat, from its records. A message no AI got (T-269) changes nothing; what the AI said by itself after the turn does. */
 export function offerIn(chat: ChatRecord[]): Offer | null {
   const unsent = new Set(chat.flatMap((r) => (r.type === "user" && r.undelivered ? [r.turn] : [])));
   for (let i = chat.length - 1; i >= 0; i--) {
     const r = chat[i]!;
-    if ((r.type !== "turn_end" && r.type !== "user") || unsent.has(r.turn)) continue;
+    if ((r.type !== "turn_end" && r.type !== "user" && r.type !== "assistant") || unsent.has(r.turn)) continue;
     return (r.type === "turn_end" && r.replies) || null;
   }
   return null;
