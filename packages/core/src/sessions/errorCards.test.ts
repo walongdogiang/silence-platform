@@ -10,6 +10,7 @@ import { CliNotFoundError, LoginNeeded, OutOfQuota, type Backend, type BackendEr
 import { createCoreWithSessions } from "../core.js";
 import type { ClientEvent } from "./manager.js";
 import { fakeInfo } from "../testing/fakeInfo.js";
+import { allowing } from "../testing/allowRepo.js";
 
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
 
@@ -53,7 +54,7 @@ function setup(clis: string[], dataDir = tmp("cards-data-")) {
   const core = createCoreWithSessions({ host: "test", dataDir, home: tmp("cards-home-"), sessions: { backends, listExternal: async () => [], snapshot: async () => null, claudeDir: tmp("cards-claude-") } });
   const [a, b] = memoryPair();
   core.server.attach(a);
-  const client = new RpcClient(b);
+  const client = allowing(new RpcClient(b));
   const events: Array<{ sid: string; ev: ClientEvent }> = [];
   const waiters: Array<{ sid: string; go: () => void }> = [];
   client.onNotification((method, params) => {

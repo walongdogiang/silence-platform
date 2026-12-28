@@ -9,7 +9,7 @@ const review: RepoReview = {
     { kind: "mcp", file: ".mcp.json", name: "db", detail: "npx -y db-mcp" },
   ],
 };
-const needsReview = () => Object.assign(new Error("review"), { code: REPO_CONFIG_REVIEW, data: { review } });
+const needsReview = (more: Partial<RepoReview> = {}) => Object.assign(new Error("review"), { code: REPO_CONFIG_REVIEW, data: { review: { ...review, ...more } } });
 
 describe("reviewFromError", () => {
   it("reads the review from the core error and ignores other errors", () => {
@@ -55,18 +55,58 @@ describe("callReviewed", () => {
     await expect(callReviewed(fakeCore().call, async () => ({ choice: "cancel" }), "session.create", {})).rejects.toThrow(REVIEW_CANCELLED);
   });
 
-  it("offers ignore only at create", async () => {
+  it("offers ignore only when the core says that the AI can do without", async () => {
     const ask = vi.fn(async () => ({ choice: "cancel" as const }));
-    await callReviewed(fakeCore().call, ask, "session.prompt", {}).catch(() => undefined);
-    await callReviewed(fakeCore().call, ask, "session.create", {}).catch(() => undefined);
-    expect(ask.mock.calls.map((c) => (c as unknown[])[1])).toEqual([false, true]);
+    for (const can_skip of [false, true, undefined]) {
+      const call = async () => {
+        throw needsReview({ can_skip });
+      };
+      await callReviewed(call, ask, "session.create", {}).catch(() => undefined);
+    }
+    expect(ask.mock.calls.map((c) => (c as unknown[])[1])).toEqual([false, true, false]);
+  });
+
+  it("a card shown again because the files changed keeps its choices", async () => {
+    let n = 0;
+    const call = async () => {
+      n++;
+      if (n === 1) throw needsReview({ can_skip: true });
+      if (n === 2) throw needsReview({ hash: "new", can_skip: false });
+      return "ok";
+    };
+    const ask = vi.fn(async (r: RepoReview) => ({ choice: r.hash === "new" ? ("ignore" as const) : ("approve" as const) }));
+    expect(await callReviewed(call, ask, "session.create", {})).toBe("ok");
+    expect(ask.mock.calls.map((c) => (c as unknown[])[1])).toEqual([true, true]);
+  });
+
+  it("files that changed while the card was open are shown again, with the approval of what was seen last, and not for ever (T-367.7)", async () => {
+    const calls: [string, Record<string, unknown>][] = [];
+    let n = 0;
+    const core = (changes: number) => async (m: string, p: Record<string, unknown>) => {
+      calls.push([m, p]);
+      if (n++ < changes) throw needsReview({ hash: `h${n}`, cli: "acp-foo" });
+      return "ok";
+    };
+    const ask = vi.fn(async (_review: RepoReview) => ({ choice: "approve" as const }));
+    expect(await callReviewed(core(2), ask, "session.prompt", { text: "hi" })).toBe("ok");
+    expect(ask.mock.calls.map((c) => c[0].hash)).toEqual(["h1", "h2"]);
+    expect(calls).toEqual([
+      ["session.prompt", { text: "hi" }],
+      ["repo_config.approve", { workspace: "D:/repo", hash: "h1", cli: "acp-foo" }],
+      ["repo_config.approve", { workspace: "D:/repo", hash: "h2", cli: "acp-foo" }],
+      ["session.prompt", { text: "hi" }],
+    ]);
+    n = 0;
+    ask.mockClear();
+    await expect(callReviewed(core(99), ask, "session.prompt", {})).rejects.toMatchObject({ code: REPO_CONFIG_REVIEW });
+    expect(ask).toHaveBeenCalledTimes(3);
   });
 
   it("offers it to agy with a message too: its files are only read when it takes a turn (T-326)", async () => {
     const calls: unknown[] = [];
     const call = async (_m: string, params: Record<string, unknown>) => {
       calls.push(params);
-      if (calls.length === 1) throw Object.assign(new Error("review"), { code: REPO_CONFIG_REVIEW, data: { review: { ...review, cli: "agy" } } });
+      if (calls.length === 1) throw Object.assign(new Error("review"), { code: REPO_CONFIG_REVIEW, data: { review: { ...review, cli: "agy", can_skip: true } } });
     };
     const ask = vi.fn(async () => ({ choice: "ignore" as const }));
     await callReviewed(call, ask, "session.prompt", { text: "hi" });

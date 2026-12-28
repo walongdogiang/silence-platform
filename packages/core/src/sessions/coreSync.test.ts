@@ -9,6 +9,7 @@ import { CLAUDE_CAPABILITIES } from "../backends/claude/index.js";
 import type { Backend, BackendHooks, SessionHandle, StartOptions } from "../backends/types.js";
 import { createCoreWithSessions } from "../core.js";
 import { ChatLog } from "../store/chatLog.js";
+import { SETTINGS_FILES } from "../repoConfig/review.js";
 
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
 /** For an AI that hangs: enough for all that does not, on a slow machine too. */
@@ -32,6 +33,7 @@ function run(o: { hangs?: true; dataDir?: string; hold?: Hold; revertTo?: Sessio
       name: id,
       version: "0",
       capabilities: CLAUDE_CAPABILITIES,
+      repoConfig: SETTINGS_FILES,
     },
     start: async (opts, h) => {
       const i = started.length;

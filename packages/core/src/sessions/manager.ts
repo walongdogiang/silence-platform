@@ -54,7 +54,7 @@ import { type CutOff, CutOffs } from "./cutOff.js";
 import { activeSummaries, buildDelta, cutOffNote, lostWorkNote, summaryInput } from "./delta.js";
 import { CONTINUE_TAG, splitContinueText, splitTrigger } from "./split.js";
 import { linkPersonalToCli, loadPersonal, projectName, silenceHome, type Personal } from "./personal.js";
-import { scanRepoConfig, type RepoApprovals, type RepoReview } from "../repoConfig/review.js";
+import { type RepoApprovals, type RepoFiles, type RepoReview, scanForUnknown, scanRepoConfig } from "../repoConfig/review.js";
 import { CHAT_SYSTEM, CHILD_SYSTEM, childPrompt, delegateTool, DIFF_MAX_CHARS, MAX_DELEGATES_PER_TURN, parseDelegateArgs, SUMMARY_MAX_CHARS, SUMMARY_SYSTEM, summaryPrompt, workspaceDiff, wrapResult, type DelegateArgs } from "../delegate/delegate.js";
 import { catalog, type CatalogModel } from "../models/catalog.js";
 import { BrowserService, type BrowserFrameEvent } from "../browser/tools.js";
@@ -467,12 +467,12 @@ interface Session {
   /** Files the last failed check covered: a fix round checks them again even when the fix put
    *  them back as they were at the turn's start (the git snapshot then reports no change). */
   verifyFiles: string[];
-  /** The backend loads the repo's own config (approved, or nothing to review). agy: see `agyOff`. */
+  /** The backend loads the repo's own config (approved, or nothing to review). An AI with files of its own: see `ownOff`. */
   projectConfig: boolean;
   /** Hash of the repo config the session started with (empty when none). */
   configHash: string;
-  /** agy has files of its own, reviewed by themselves: it runs without them, for as long as the chat is open (T-326). */
-  agyOff?: true;
+  /** An AI that can leave its files out at any time (agy) runs without them, for as long as the chat is open (T-326). */
+  ownOff?: true;
   /** `delegate` calls in this user turn (ADR 0007: at most MAX_DELEGATES_PER_TURN). */
   delegates: number;
   /** Child sessions running for this chat's `delegate` calls (stopped with the chat's turn). */
@@ -861,11 +861,17 @@ export class SessionManager {
     const personal = await loadPersonal(this.o.home, cwd, this.cliDir());
     const resume = reopen ? reopen.backendSessionId : str(p.resume_backend_session);
     const unattended = p.unattended === true;
-    const review = await scanRepoConfig(cwd, backendId);
+    const files = this.repoFiles(backendId);
+    // Nothing is started for an AI that is gone, so there is nothing to ask: the chat can be read.
+    const review = gone ? { workspace: path.resolve(cwd), hash: "", items: [] } : await this.scan(cwd, backendId, true);
     let projectConfig = true;
-    if (p.repo_config === "ignore") projectConfig = false;
-    else if (!(await this.o.approvals.isApproved(review.workspace, review.hash))) {
+    if (p.repo_config === "ignore" && files) projectConfig = false;
+    else if (!(await this.approvedAs(review, cwd, backendId, review.unknown ? await this.mainFolder(cwd) : undefined))) {
       if (!unattended) throw reviewNeeded(review);
+      if (!files) {
+        this.watchedOnly({ unattended }, backendId);
+        throw this.notAllowedHere(backendId);
+      }
       projectConfig = false; // nobody to ask: run without the repo's hooks, MCP servers and CLAUDE.md
     }
 
@@ -882,8 +888,10 @@ export class SessionManager {
       if (want === "on") worktree = await createWorktree(root, personal.projectName ?? path.basename(root), "forced", this.o.worktreeBase);
     }
     const workCwd = worktree && root ? path.join(worktree.path, await repoPrefix(cwd)) : path.resolve(cwd);
-    // agy's files are looked at in the chat's own folder with each message: do not ask twice (T-326).
-    if (worktree) await this.approveCopy(cwd, await scanRepoConfig(workCwd, "agy"), "agy");
+    // These files are looked at in the chat's own folder with each message: do not ask twice (T-326).
+    if (worktree) for (const [f, cli] of this.knownFiles()) if (f.skip === "any") await this.approveCopy(cwd, await this.scan(workCwd, cli), cli);
+    // An unknown AI and a worktree with something that was not approved (T-367.7): asked about with the first message. Asked now, each try would make another worktree.
+    const held = Boolean(worktree) && !gone && !files && !(await this.approvedAs(await this.scan(workCwd, backendId), workCwd, backendId, cwd));
     // A chat reopened or forked inside a worktree 5ilence made keeps its banner and merge card (T-166).
     const split = Boolean(worktree);
     if (!worktree && root) worktree = (await restoreWorktree(cwd, (dir) => this.worktreeRecord(dir), this.o.worktreeBase)) ?? undefined;
@@ -901,10 +909,10 @@ export class SessionManager {
       ...(effort && effort !== ("auto" as string) ? { effort } : {}),
       pick: { ...(model ? { model } : {}), ...(effort && effort !== ("auto" as string) ? { effort } : {}) },
       unattended,
-      // A chat that starts with agy was only asked about agy's files.
-      projectConfig: projectConfig || backendId === "agy",
-      configHash: projectConfig && backendId !== "agy" ? review.hash : "",
-      ...(backendId === "agy" && !projectConfig ? { agyOff: true as const } : {}),
+      // A chat that starts with an AI that has files of its own was only asked about those.
+      projectConfig: projectConfig || files?.skip !== "start",
+      configHash: projectConfig && files?.skip === "start" ? review.hash : "",
+      ...(files?.skip === "any" && !projectConfig ? { ownOff: true as const } : {}),
       clients: new Set<CallContext>(ctx && !this.gone.has(ctx) ? [ctx] : []),
       pending: new Map(),
       cardGen: 0,
@@ -969,12 +977,12 @@ export class SessionManager {
       await this.chatNow(s, { type: "chat.start", cwd: s.cwd, backend: backendId, mode, ...(model ? { model } : {}) });
     }
     if (review.hash) {
-      this.track(this.o.audit.append({ session: id, kind: "repo_config", detail: { hash: review.hash, items: review.items.length, loaded: projectConfig, by: p.repo_config === "ignore" ? "user" : projectConfig ? "approved" : "unattended" } }));
+      this.track(this.o.audit.append({ session: id, kind: "repo_config", detail: { hash: review.hash, items: review.items.length, loaded: projectConfig, by: projectConfig ? "approved" : p.repo_config === "ignore" ? "user" : "unattended" } }));
     }
     let lost: string | undefined;
     try {
       const at = str(p.at_message_id);
-      if (gone) {
+      if (gone || held) {
         s.handle = closedHandle;
         s.reopen = true;
       } else s.handle = await this.startHandle(s, resume ? { backendSessionId: resume, fork: p.fork === true, ...(at ? { atMessageId: at } : {}) } : undefined, reopen || own.fork ? this.cutMs : (this.o.cutMs ?? OPEN_MS));
@@ -1029,32 +1037,87 @@ export class SessionManager {
     }
   }
 
-  /** Whether `cli` loads the repo's own config in this chat. */
+  /** The files of a repository `cli` runs things from; undefined: nobody knows (T-367.7). */
+  private repoFiles(cli: string): RepoFiles | undefined {
+    return this.ais.get(cli)?.info.repoConfig;
+  }
+
+  /** Each kind of files the AIs of this core declare, with one AI that reads them. */
+  private knownFiles(): Map<RepoFiles, string> {
+    const out = new Map<RepoFiles, string>();
+    for (const id of this.ais.ids()) {
+      const f = this.repoFiles(id);
+      if (f && !out.has(f)) out.set(f, id);
+    }
+    return out;
+  }
+
+  /** What the repository in `cwd` holds for `cli`. `opening`: the chat is being opened, when each known AI can still do without. */
+  private async scan(cwd: string, cli: string, opening = false): Promise<RepoReview> {
+    const files = this.repoFiles(cli);
+    const review = files ? await scanRepoConfig(cwd, files) : await scanForUnknown(cwd, cli);
+    return { ...review, cli, ai: this.ais.name(cli), can_skip: files ? opening || files.skip === "any" : false };
+  }
+
+  /** Whether `cli` loads the repo's own config in this chat. An unknown AI always does: it is not started unless that is approved. */
   private loadsConfig(s: Session, cli = s.backend): boolean {
-    return cli === "agy" ? !s.agyOff : s.projectConfig;
+    const files = this.repoFiles(cli);
+    return !files || (files.skip === "any" ? !s.ownOff : s.projectConfig);
   }
 
-  private async configApproved(cwd: string, cli: string): Promise<boolean> {
-    const review = await scanRepoConfig(cwd, cli);
-    return this.o.approvals.isApproved(review.workspace, review.hash);
+  /** The folder of the main checkout that `cwd`, in a worktree of 5ilence, is a copy of. */
+  private async mainFolder(cwd: string, worktree?: WorktreeInfo): Promise<string | undefined> {
+    const wt = worktree ?? (await restoreWorktree(cwd, (dir) => this.worktreeRecord(dir), this.o.worktreeBase));
+    return wt ? path.join(wt.root, await repoPrefix(cwd)) : undefined;
   }
 
-  /** Before agy takes a turn (T-326): what the repo would run in it is approved, or agy runs without the repo's config from here on. */
-  private async reviewAgy(s: Session, ignore: boolean): Promise<void> {
-    if (s.agyOff) return;
-    const review = await scanRepoConfig(s.cwd, "agy");
+  /** Whether `review` of `cwd` is approved. For an unknown AI a worktree goes by what is approved in its main checkout, `main`, when it has nothing else. */
+  private async approvedAs(review: RepoReview, cwd: string, cli: string, main?: string): Promise<boolean> {
+    if (await this.o.approvals.isApproved(review.workspace, review.hash)) return true;
+    return Boolean(review.unknown && main && !samePath(main, cwd)) && this.approveCopy(main!, review, cli);
+  }
+
+  private async configApproved(s: Session, cli: string): Promise<boolean> {
+    const { cwd, worktree } = s;
+    const review = await this.scan(cwd, cli);
+    return this.approvedAs(review, cwd, cli, review.unknown && worktree ? await this.mainFolder(cwd, worktree) : undefined);
+  }
+
+  /** `chat`: the one that hands it work. In a worktree only a yes for that folder helps, which the user can give in that chat alone. */
+  private notAllowedHere(cli: string, chat?: Session): RpcFailure {
+    const name = this.ais.name(cli);
+    const how = chat?.worktree ? `pick ${name} for a message in this chat, which works in a worktree of its own,` : `open a chat with ${name} in this project`;
+    return new RpcFailure(ErrorCodes.InvalidRequest, `${name} was not allowed to work in this project yet, and 5ilence cannot tell what it would run from it. The user has to ${how} and allow it.`);
+  }
+
+  /** Before an AI of this chat runs: what the repo would run in it is approved. Else the user is asked, or it goes on without where that was chosen. */
+  private async reviewRepo(s: Session, cli: string, ignore: boolean): Promise<void> {
+    const files = this.repoFiles(cli);
+    if (!files) {
+      if (await this.configApproved(s, cli)) return;
+      this.watchedOnly(s, cli);
+      throw s.unattended ? this.notAllowedHere(cli) : reviewNeeded(await this.scan(s.cwd, cli));
+    }
+    if (files.skip === "any") await this.reviewOwn(s, cli, ignore);
+    else await this.reviewConfig(s, cli);
+  }
+
+  /** Before an AI with files of its own takes a turn (T-326): they are approved, or it runs without them from here on. */
+  private async reviewOwn(s: Session, cli: string, ignore: boolean): Promise<void> {
+    if (s.ownOff) return;
+    const review = await this.scan(s.cwd, cli);
     if (await this.o.approvals.isApproved(review.workspace, review.hash)) return;
     if (!ignore && !s.unattended) throw reviewNeeded(review);
-    s.agyOff = true;
+    s.ownOff = true;
     // The process that is open has the repo's config: the turn opens another one.
-    if (s.backend === "agy") s.reopen = true;
-    this.track(this.o.audit.append({ session: s.id, kind: "repo_config", detail: { cli: "agy", hash: review.hash, items: review.items.length, loaded: false, by: ignore ? "user" : "unattended" } }));
+    if (s.backend === cli) s.reopen = true;
+    this.track(this.o.audit.append({ session: s.id, kind: "repo_config", detail: { cli, hash: review.hash, items: review.items.length, loaded: false, by: ignore ? "user" : "unattended" } }));
   }
 
   /** The repo config may have changed since the session started (the agent or a pull edited it). */
   private async reviewConfig(s: Session, cli: string): Promise<void> {
     if (!s.projectConfig) return;
-    const review = await scanRepoConfig(s.cwd, cli);
+    const review = await this.scan(s.cwd, cli);
     if (review.hash === s.configHash) return;
     if (!(await this.o.approvals.isApproved(review.workspace, review.hash))) throw reviewNeeded(review);
     s.configHash = review.hash;
@@ -1078,7 +1141,12 @@ export class SessionManager {
     /** It did not come in time. */
     let gaveUp = false;
     const stop = new AbortController();
-    const open = async () => (this.watchedOnly(s, cli), this.known(cli)).start(
+    const open = async () => {
+      // Every way to start the chat's AI comes by here: an unknown one never runs in a repository it was not allowed in (T-367.7).
+      if (this.ais.get(cli) && !this.repoFiles(cli)) await this.reviewRepo(s, cli, false);
+      return start();
+    };
+    const start = async () => (this.watchedOnly(s, cli), this.known(cli)).start(
       {
         sessionId: s.id,
         cwd: s.cwd,
@@ -1086,7 +1154,7 @@ export class SessionManager {
         ...(s.model ? { model: s.model } : {}),
         ...(s.effort ? { effort: s.effort } : {}),
         ...(resume ? { resume } : {}),
-        ...(this.loadsConfig(s) ? { repoConfigOk: () => this.configApproved(s.cwd, s.backend) } : { projectConfig: false }),
+        ...(this.loadsConfig(s) ? { repoConfigOk: () => this.configApproved(s, s.backend) } : { projectConfig: false }),
         coreTools: [delegateTool((args) => this.runDelegate(s, args, cli), this.ais, cli), stepsTool((args) => this.updateSteps(s, args)), ...(this.ais.can(cli, "browserTools") ? this.browserTools(s) : [])].map((t) => this.tainting(s, t)),
         systemAppend: CHAT_SYSTEM,
         // The chat's own mode: the user may change it while the CLI starts. Nobody is there to see a search of an unattended chat.
@@ -1236,7 +1304,7 @@ export class SessionManager {
   }
 
   /** Nobody is there to see what it reads (the user's word, 2026-12-27), or that it opens a page after all (2026-12-28). */
-  private watchedOnly(s: Session, cli: string): void {
+  private watchedOnly(s: Pick<Session, "unattended">, cli: string): void {
     if (s.unattended && this.ais.can(cli, "readsUnasked")) throw new RpcFailure(ErrorCodes.InvalidRequest, `${this.ais.name(cli)} reads files without asking, so it does not work while nobody is watching`);
     if (s.unattended && this.ais.can(cli, "webUnchecked")) throw new RpcFailure(ErrorCodes.InvalidRequest, `${this.ais.name(cli)} was not seen to ask before it opens web pages, so it does not work while nobody is watching`);
   }
@@ -1619,6 +1687,17 @@ export class SessionManager {
     const file = this.o.chats.file(s.id);
     const input = from <= to ? summaryInput(records, from, to, file) : "";
     if (!input) throw new RpcFailure(ErrorCodes.InvalidParams, "no turns to summarize there");
+    // An unknown AI cannot sum up without the repo's config, as the others do (T-367.7).
+    this.known(s.backend);
+    if (!this.repoFiles(s.backend)) {
+      // No turn starts while the files are looked at.
+      s.starting = true;
+      try {
+        await this.reviewRepo(s, s.backend, false);
+      } finally {
+        s.starting = false;
+      }
+    }
 
     s.running = true;
     s.turnCli = undefined;
@@ -1654,7 +1733,13 @@ export class SessionManager {
     await s.handle.close().catch(() => undefined);
     s.backendSessionId = undefined;
     s.linked = undefined;
-    s.handle = await this.startHandle(s);
+    try {
+      s.handle = await this.startHandle(s);
+    } catch (e) {
+      if (!(e instanceof RpcFailure && e.code === REPO_CONFIG_REVIEW)) throw e;
+      // The files changed while it summed up (T-367.7): the summary is there, the next message asks and starts the AI.
+      await this.dropAi(s);
+    }
     this.track(this.o.audit.append({ session: s.id, kind: "session.summarize", detail: { range, from_turn: from, to_turn: to, cli: s.backend, chars: summary.length, instructions: Boolean(instructions) } }));
     return { ok: true, summary, from_turn: from, to_turn: to };
   }
@@ -1675,8 +1760,7 @@ export class SessionManager {
     s.aborted = false;
     try {
       // The repository's hooks run on a compaction too, so its config is checked as before a turn.
-      if (s.backend === "agy") await this.reviewAgy(s, false);
-      else await this.reviewConfig(s, s.backend);
+      await this.reviewRepo(s, s.backend, false);
       s.running = true;
     } finally {
       s.starting = false;
@@ -2061,8 +2145,7 @@ export class SessionManager {
       images = parseImages(p.images);
       s.userText = promptText(text, images.length);
       s.userImages = images;
-      if (cli === "agy") await this.reviewAgy(s, p.repo_config === "ignore");
-      else await this.reviewConfig(s, cli);
+      await this.reviewRepo(s, cli, p.repo_config === "ignore");
       s.rules = await this.rulesFor(s.project, s.cwd, this.localDir(s));
       // Count before marking this session as running, or it would take its own slot.
       full = !line && this.activeCount() >= this.maxConcurrent;
@@ -2506,13 +2589,16 @@ export class SessionManager {
       const to = path.join(wt.path, await repoPrefix(from));
       const bid = await this.backendIdOf(s);
       await this.adoptRepoConfig(s, from, to);
+      // The worktree has something that was not approved: an unknown AI waits there for the user's word (T-367.7).
+      const held = !this.repoFiles(s.backend) && !(await this.approvedAs(await this.scan(to, s.backend), to, s.backend, from));
       // Close first (as `resumeRepaired`): the old CLI must not write the transcript while the new one resumes it.
       await s.handle.close().catch(() => undefined);
       s.cwd = to;
       s.worktree = wt;
       moved = true;
       let resumed = Boolean(bid);
-      try {
+      if (held) await this.dropAi(s);
+      else try {
         s.handle = await this.startHandle(s, bid ? { backendSessionId: bid, fork: false } : undefined);
       } catch {
         resumed = false;
@@ -2545,6 +2631,13 @@ export class SessionManager {
         this.finishTurn(s, "interrupted");
         return;
       }
+      if (held) {
+        s.sent = false;
+        const message = `This chat moved to its own worktree, where files that ${this.ais.name(s.backend)} may take its configuration from are not the ones you allowed. Send a message to look at them.`;
+        this.emit(s, { type: "error", message, error: { code: "unsupported", retryable: false, detail: message } });
+        this.finishTurn(s, "error");
+        return;
+      }
       let text = splitContinueText({ from, to: s.cwd, dirty });
       // A new CLI session knows nothing yet: the chat so far goes first (tag first, so rewind skips it).
       if (!resumed) {
@@ -2571,7 +2664,7 @@ export class SessionManager {
 
   /** Approve `there`, the config in a worktree of `from`, when it has nothing that was not approved in `from`. */
   private async approveCopy(from: string, there: RepoReview, cli: string): Promise<boolean> {
-    const main = await scanRepoConfig(from, cli);
+    const main = await this.scan(from, cli);
     const known = new Set(main.items.map((i) => JSON.stringify(i)));
     if (!(await this.o.approvals.isApproved(main.workspace, main.hash)) || !there.items.every((i) => known.has(JSON.stringify(i)))) return false;
     if (there.hash) await this.o.approvals.approve(there.workspace, there.hash);
@@ -2584,17 +2677,17 @@ export class SessionManager {
    * worktree lacks `.claude/settings.local.json`); otherwise the CLI there starts without repo config.
    */
   private async adoptRepoConfig(s: Session, from: string, to: string): Promise<void> {
-    // Claude's files and agy's: another AI of this chat may work in the worktree too.
-    for (const cli of ["claude", "agy"]) {
+    // The files of each AI: another one of this chat may work in the worktree too.
+    for (const [files, cli] of this.knownFiles()) {
       if (!this.loadsConfig(s, cli)) continue;
-      const mine = (cli === "agy") === (s.backend === "agy");
-      const there = await scanRepoConfig(to, cli);
+      const mine = files === this.repoFiles(s.backend);
+      const there = await this.scan(to, cli);
       if (await this.approveCopy(from, there, cli)) {
-        if (cli !== "agy") s.configHash = there.hash;
+        if (files.skip === "start") s.configHash = there.hash;
         continue;
       }
       if (!mine) continue; // asked about when that AI takes a turn
-      if (cli === "agy") s.agyOff = true;
+      if (files.skip === "any") s.ownOff = true;
       else {
         s.projectConfig = false;
         s.configHash = "";
@@ -2789,7 +2882,9 @@ export class SessionManager {
   async reviewRepoConfig(params: unknown): Promise<RepoReview & { approved: boolean }> {
     const ws = str(obj(params).workspace);
     if (!ws) throw new RpcFailure(ErrorCodes.InvalidParams, "workspace is required");
-    const review = await scanRepoConfig(ws, str(obj(params).cli));
+    const cli = str(obj(params).cli) ?? (await this.ais.pick());
+    this.known(cli);
+    const review = await this.scan(ws, cli);
     return { ...review, approved: await this.o.approvals.isApproved(review.workspace, review.hash) };
   }
 
@@ -2798,13 +2893,15 @@ export class SessionManager {
     const p = obj(params);
     const ws = str(p.workspace);
     if (!ws) throw new RpcFailure(ErrorCodes.InvalidParams, "workspace is required");
-    // The hash says whose files were reviewed: Claude's or agy's.
-    const [claude, agy] = await Promise.all([scanRepoConfig(ws), scanRepoConfig(ws, "agy")]);
-    const review = p.hash && p.hash === agy.hash ? agy : claude;
-    if (!claude.hash && !agy.hash) return { ok: true };
-    if (p.hash !== review.hash) throw new RpcFailure(REPO_CONFIG_REVIEW, "the repo config changed since it was reviewed", { review });
+    const cli = str(p.cli);
+    if (cli) this.known(cli);
+    // A client that does not say for which AI: the hash tells which of the known files were reviewed.
+    const all = await Promise.all((cli ? [cli] : [...this.knownFiles().values()]).map((id) => this.scan(ws, id)));
+    if (all.every((x) => !x.hash)) return { ok: true };
+    const review = all.find((x) => x.hash && x.hash === p.hash);
+    if (!review) throw new RpcFailure(REPO_CONFIG_REVIEW, "the repo config changed since it was reviewed", { review: all[0] });
     await this.o.approvals.approve(review.workspace, review.hash);
-    await this.o.audit.append({ session: "", kind: "repo_config.approve", path: review.workspace, detail: { hash: review.hash, items: review.items } });
+    await this.o.audit.append({ session: "", kind: "repo_config.approve", path: review.workspace, detail: { cli: review.cli, hash: review.hash, items: review.items } });
     return { ok: true };
   }
 
@@ -4170,9 +4267,14 @@ export class SessionManager {
         else resolve(last);
       };
       // Nobody was asked about the files of this AI yet when it is not the chat's own: without an approval it runs without them.
-      const approved = this.loadsConfig(s, o.cli) ? this.configApproved(s.cwd, o.cli) : Promise.resolve(false);
+      const approved = this.loadsConfig(s, o.cli) ? this.configApproved(s, o.cli) : Promise.resolve(false);
+      const mayRun = (ok: boolean): Backend => {
+        this.watchedOnly(s, o.cli);
+        if (!ok && !this.repoFiles(o.cli)) throw this.notAllowedHere(o.cli, s);
+        return backend;
+      };
       approved
-        .then((ok) => (this.watchedOnly(s, o.cli), backend).start(
+        .then((ok) => mayRun(ok).start(
           {
             sessionId: `${s.id}~${id}`,
             cwd: s.cwd,
@@ -4182,7 +4284,7 @@ export class SessionManager {
             ...(o.model ? { model: o.model, ...(o.effort ? { effort: o.effort } : {}) } : s.model && o.cli === s.backend ? { model: s.model } : {}),
             systemAppend: o.systemAppend,
             limits: { maxTurns: o.maxTurns },
-            ...(ok ? { repoConfigOk: () => this.configApproved(s.cwd, o.cli) } : { projectConfig: false }),
+            ...(ok ? { repoConfigOk: () => this.configApproved(s, o.cli) } : { projectConfig: false }),
           },
           {
             decide: o.decide,
@@ -5559,7 +5661,7 @@ function phoneMessage(p: { text: unknown; images?: unknown; request_id?: unknown
 }
 
 function reviewNeeded(review: RepoReview): RpcFailure {
-  return new RpcFailure(REPO_CONFIG_REVIEW, `the repo config of ${review.workspace} runs commands outside tool calls and needs review`, { review });
+  return new RpcFailure(REPO_CONFIG_REVIEW, review.unknown ? `${review.ai} was not allowed to work in ${review.workspace} yet, or files it may take its configuration from changed` : `the repo config of ${review.workspace} runs commands outside tool calls and needs review`, { review });
 }
 
 

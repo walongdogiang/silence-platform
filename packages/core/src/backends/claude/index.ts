@@ -12,6 +12,7 @@ import {
   type SDKMessage,
   type SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
+import { SETTINGS_FILES } from "../../repoConfig/review.js";
 import { CORE_TOOL_SERVER, type Backend, type BackendEvent, type BackendHooks, type BackendModel, type Capabilities, type Connector, type ContextSnapshot, type Decision, type Effort, type HistoryItem, type Mode, type SessionHandle, type StartOptions, type UserMessage } from "../types.js";
 import { toHistory } from "./history.js";
 import type { TranscriptMessage } from "../../metrics/metrics.js";
@@ -75,7 +76,7 @@ export const CLAUDE_CAPABILITIES: Capabilities = {
 const SDK_VERSION = "0.3.358";
 
 export class ClaudeBackend implements Backend {
-  readonly info = { id: "claude", name: "Claude", about: "Anthropic Claude Code", version: SDK_VERSION, capabilities: CLAUDE_CAPABILITIES };
+  readonly info = { id: "claude", name: "Claude", about: "Anthropic Claude Code", version: SDK_VERSION, capabilities: CLAUDE_CAPABILITIES, repoConfig: SETTINGS_FILES };
 
   // No `installed`: the SDK brings its own Claude Code.
   readonly fallbackModels = FALLBACK_MODELS;

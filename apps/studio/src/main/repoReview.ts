@@ -15,8 +15,13 @@ export interface RepoReview {
   workspace: string;
   hash: string;
   items: RepoItem[];
-  /** Set when these are the files agy reads (T-326); otherwise Claude's. */
+  /** The AI that would read these files, and its name. */
   cli?: string;
+  ai?: string;
+  /** The AI can also work without them. */
+  can_skip?: boolean;
+  /** Nobody knows what this AI runs from a repo (T-367.7): `items` are all files that may set that up. */
+  unknown?: true;
 }
 
 /** The review attached to a core error, or null when the error is something else. */
@@ -35,7 +40,7 @@ export interface ReviewAnswer {
   cancelText?: string;
 }
 
-/** Sent to the renderer on `silence-repo-review`. `atCreate`: "run without repo config" is offered (at create, and to agy with any message). */
+/** Sent to the renderer on `silence-repo-review`. `atCreate`: "run without repo config" is offered (the core says when: `can_skip`). */
 export interface ReviewRequest {
   id: string;
   review: RepoReview;
@@ -91,22 +96,36 @@ export class ReviewBroker {
 
 type Call = (method: string, params: Record<string, unknown>) => Promise<unknown>;
 
-/** Call the core; when it asks for a repo config review (1.6), ask the user and retry once. */
+/** Cards for one call: files that change while a card is open are shown again, but not for ever. */
+const MAX_CARDS = 3;
+
+/** Call the core; when it asks for a repo config review (1.6), ask the user and send the call again. */
 export async function callReviewed(
   call: Call,
   ask: (review: RepoReview, atCreate: boolean) => Promise<ReviewAnswer>,
   method: string,
   params: Record<string, unknown>,
 ): Promise<unknown> {
-  try {
-    return await call(method, params);
-  } catch (err) {
-    const review = reviewFromError(err);
-    if (!review) throw err;
-    const answer = await ask(review, method === "session.create" || review.cli === "agy");
-    if (answer.choice === "cancel") throw new Error(answer.cancelText ?? REVIEW_CANCELLED);
-    if (answer.choice === "ignore") return call(method, { ...params, repo_config: "ignore" });
-    await call("repo_config.approve", { workspace: review.workspace, hash: review.hash });
-    return call(method, params);
+  let approve: Record<string, unknown> | undefined;
+  let canSkip = false;
+  for (let cards = 0; ; cards++) {
+    let approving = false;
+    try {
+      if (approve) {
+        approving = true;
+        await call("repo_config.approve", approve);
+        approving = false;
+      }
+      return await call(method, params);
+    } catch (err) {
+      const review = reviewFromError(err);
+      if (!review || cards >= MAX_CARDS) throw err;
+      // A refused approval does not know what it was for: the choices of the card before stay.
+      if (!approving) canSkip = review.can_skip === true;
+      const answer = await ask(review, canSkip);
+      if (answer.choice === "cancel") throw new Error(answer.cancelText ?? REVIEW_CANCELLED);
+      if (answer.choice === "ignore") return call(method, { ...params, repo_config: "ignore" });
+      approve = { workspace: review.workspace, hash: review.hash, ...(review.cli ? { cli: review.cli } : {}) };
+    }
   }
 }

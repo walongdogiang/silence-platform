@@ -4,12 +4,13 @@
 // Claude Code trusts the folder without asking. Before a session loads project settings, the core
 // lists those items and asks the user once per content hash.
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { appendJsonl, readJsonl } from "../store/jsonl.js";
-import { agyItems } from "./agy.js";
+import { anyItems } from "./any.js";
 
-export type RepoItemKind = "hook" | "mcp" | "env" | "helper" | "plugin" | "command" | "agent" | "invalid";
+export type RepoItemKind = "hook" | "mcp" | "env" | "helper" | "plugin" | "command" | "agent" | "file" | "invalid";
 
 export interface RepoItem {
   kind: RepoItemKind;
@@ -28,8 +29,21 @@ export interface RepoReview {
   /** sha256 of the items; empty string when there is nothing to review. */
   hash: string;
   items: RepoItem[];
-  /** Set when these are the files agy reads (`agy.ts`); otherwise Claude's. */
-  cli?: "agy";
+  /** The AI that would read them, when the review was made for one. */
+  cli?: string;
+  /** Its name for the user. */
+  ai?: string;
+  /** The AI can also work without them, from here on. */
+  can_skip?: boolean;
+  /** Nobody knows what this AI loads by itself: `items` are all files that may be configuration (`any.ts`). */
+  unknown?: true;
+}
+
+/** The files an AI takes its configuration from. An adapter that knows them says so in `info.repoConfig`; without it the AI is unknown. */
+export interface RepoFiles {
+  scan(ws: string): Promise<RepoItem[]>;
+  /** When the user may choose to go on without them: only as the chat opens, or with any message. */
+  skip: "start" | "any";
 }
 
 /** Settings keys that run a program, change credentials/env, or pull in code (plugins, MCP). */
@@ -168,13 +182,19 @@ export function hashItems(items: RepoItem[]): string {
   return createHash("sha256").update(JSON.stringify(canon)).digest("hex");
 }
 
-/** List what the project config would run when `cli` works in the folder. Read-only; never executes anything. */
-export async function scanRepoConfig(workspace: string, cli?: string): Promise<RepoReview> {
-  const ws = path.resolve(workspace);
-  if (cli === "agy") {
-    const items = await agyItems(ws);
-    return { workspace: ws, hash: hashItems(items), items, cli };
+/** The chat's folder and those above it, up to the one with `.git`; outside a repository only the chat's. */
+export function levels(ws: string): string[] {
+  const out = [ws];
+  for (let dir = ws; ; ) {
+    if (existsSync(path.join(dir, ".git")) || existsSync(path.join(dir, ".jj"))) return out;
+    const up = path.dirname(dir);
+    if (up === dir) return [ws];
+    out.push((dir = up));
   }
+}
+
+/** What Claude Code would run from the project's own config. */
+async function settingsFiles(ws: string): Promise<RepoItem[]> {
   const items: RepoItem[] = [];
   // `.claude/settings.local.json` is loaded too (settingSources `local`, like a terminal): it may
   // come with the repo or from another tool, so what it would run is reviewed the same way.
@@ -185,7 +205,24 @@ export async function scanRepoConfig(workspace: string, cli?: string): Promise<R
   const mcp = await readText(path.join(ws, ".mcp.json"));
   if (mcp !== null) items.push(...mcpItems(".mcp.json", mcp));
   items.push(...(await shellCommandItems(ws, "commands")), ...(await shellCommandItems(ws, "skills")));
+  return items;
+}
+
+/** The files of Claude Code. Codex goes with them: its own folder is never loaded. */
+export const SETTINGS_FILES: RepoFiles = { scan: settingsFiles, skip: "start" };
+
+/** List what the project config would run when an AI that reads `files` works in the folder. Read-only; never executes anything. */
+export async function scanRepoConfig(workspace: string, files: RepoFiles = SETTINGS_FILES): Promise<RepoReview> {
+  const ws = path.resolve(workspace);
+  const items = await files.scan(ws);
   return { workspace: ws, hash: hashItems(items), items };
+}
+
+/** The same for an AI nobody described. The hash is never empty and is of this AI only: nothing found does not mean nothing is loaded. */
+export async function scanForUnknown(workspace: string, ai: string): Promise<RepoReview> {
+  const ws = path.resolve(workspace);
+  const items = await anyItems(ws);
+  return { workspace: ws, hash: createHash("sha256").update(JSON.stringify([ai, hashItems(items)])).digest("hex"), items, unknown: true };
 }
 
 interface ApprovalRecord {

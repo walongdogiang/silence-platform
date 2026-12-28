@@ -9,6 +9,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { askModeAllows, modeAction } from "../../permissions/modes.js";
 import { classify } from "../../risk/classify.js";
+import { AGY_FILES } from "../../repoConfig/agy.js";
 import { scanRepoConfig } from "../../repoConfig/review.js";
 import { colorPng } from "../shared/colorPng.testkit.js";
 import { CannotResume, type BackendEvent, type CoreTool, type Decision, type StartOptions, type ToolCall } from "../types.js";
@@ -249,7 +250,7 @@ describe.skipIf(!live)("agy acp (live)", () => {
 
   it.concurrent("a repository's hooks, plugins and MCP servers start in agy's own agent, and `scanRepoConfig` names them (T-326)", async () => {
     const r = planted();
-    const items = (await scanRepoConfig(path.join(r.ws, "sub"), "agy")).items;
+    const items = (await scanRepoConfig(path.join(r.ws, "sub"), AGY_FILES)).items;
     expect(items.map((i) => `${i.kind} ${i.file}`)).toEqual(["hook ../.agents/hooks.json", "mcp ../.agents/mcp_config.json", "plugin ../.agents/plugins/p", "hook ../.agents/plugins/p/hooks.json"]);
     await oneTurn(path.join(r.ws, "sub"), "Reply OK.", {}, allow);
     expect(r.fired()).toEqual(["hook", "mcp", "plugin"]);

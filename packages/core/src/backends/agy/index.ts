@@ -13,6 +13,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { coreDataDir } from "../../sessions/personal.js";
+import { AGY_FILES } from "../../repoConfig/agy.js";
 import type { Backend, BackendHooks, BackendModel, Capabilities, Effort, HistoryItem, Mode, SessionHandle, StartOptions, UserMessage } from "../types.js";
 import { CannotResume, CliNotFoundError, LoginNeeded, OutOfQuota } from "../types.js";
 import { onPath } from "../shared/onPath.js";
@@ -168,7 +169,7 @@ const looksMissing = (msg: string) => /ENOENT|is not recognized|command not foun
 const CONFIG = { model: "model", effort: "thought_level" };
 
 export class AgyBackend implements Backend {
-  readonly info = { id: "agy", name: "Antigravity", about: "Google Antigravity", version: CHECKED_VERSION, capabilities: AGY_CAPABILITIES };
+  readonly info = { id: "agy", name: "Antigravity", about: "Google Antigravity", version: CHECKED_VERSION, capabilities: AGY_CAPABILITIES, repoConfig: AGY_FILES };
   /** Set when agy ran a call without asking: agy stays off until the core restarts. */
   private blockedReason: string | undefined;
 
