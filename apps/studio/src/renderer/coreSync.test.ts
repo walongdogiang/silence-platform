@@ -152,6 +152,15 @@ describe("syncLines (T-381)", () => {
     }
   });
 
+  it("what the AI's program said of an error is filled in when the card for it was not saved", () => {
+    const recs: ChatRecordLite[] = [{ type: "user", ts: ts(0), text: "a" }, { type: "assistant", ts: ts(1), text: "You've hit your limit", notice: true }, { type: "turn_end", ts: ts(2), stop: "quota" }];
+    const got = syncLines([user("a", 0), planning], recs, LATER);
+    expect(texts(got)).toEqual(["a", "You've hit your limit"]);
+    expect(syncLines(got, recs, LATER)).toBe(got);
+    const card: ChatLine[] = [user("a", 0), planning, { kind: "error", message: "usage limit reached" }];
+    expect(syncLines(card, recs, LATER)).toBe(card);
+  });
+
   it("a message that never reached the core does not get the answer of the one above it", () => {
     const xs: ChatLine[] = [...shown("a", 0), user("b", 10), planning, { kind: "error", message: "failed" }];
     expect(syncLines(xs, turn("a", 0), LATER)).toBe(xs);

@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-385
+Mã tiếp theo: T-387
 
 ## Now
 
@@ -44,6 +44,8 @@ Mã tiếp theo: T-385
 - T-380 Giới hạn token và số vòng cho chat thường: chạm mức thì AI dừng, báo đã làm tới đâu và hỏi có làm tiếp không; lõi tự đếm cho mọi AI (ý tưởng Quorum, user chọn 2026-12-28) · model: opus · [chi tiết](tasks/T-380-chat-limits.md)
 - T-010 3.2 Hẹn giờ chạy việc (theo lịch hoặc sự kiện), chạy bù khi máy thức; chạy được trên CLI bất kỳ (Claude, Codex, agy); `/loop` của Claude CLI không chạy bù. Khi thiết kế xét chạy qua việc vắng mặt trong sandbox (T-280). User chọn đưa từ Ideas lên 2026-12-28 · model: opus
 - T-384 Xoá chat xong mà app bị giết ngay thì tên chat đã xoá còn nằm trong danh sách: lõi đã xoá, nhưng danh sách Studio lưu (`localStorage`) chưa kịp xuống đĩa. `session.sync` báo thêm các mã trong `known` mà lõi đã xoá, Studio bỏ chúng khỏi danh sách; chat lõi chưa từng có thì giữ. Phát sinh T-381, user chọn 2026-12-28 · blocked-by: T-381 · model: sonnet
+- T-385 Gửi thông báo tới máy chủ MCP có thể chờ mãi: trên Node 20, `AbortSignal.any([…, AbortSignal.timeout(ms)])` mất hạn chờ vì bộ đếm bị dọn khỏi bộ nhớ (đo 1/200 còn chạy). Còn ở `packages/core/src/mcp/client.ts` → `notify`; sửa như `ais/check.ts` (`AbortController` + `setTimeout`), kèm luật hoặc test chặn cách viết này. Phát sinh T-367.11, user chọn 2026-12-28 · model: sonnet
+- T-386 Bài kiểm AI hiểu nhầm khi AI hết hạn mức: agy báo hết hạn mức bằng câu trả lời thường, nên `ais/check.ts` ghi `not_tried` thay vì `quota`; kiểm lại đúng lúc đó thì AI đang dùng được mất kết quả cũ. Nhận ra câu báo hết hạn mức (đã có `errorCode` cho lỗi) mà không nhầm câu trả lời thường. Phát sinh T-367.11, user chọn 2026-12-28 · model: opus
 - T-373 Ctrl+J (và phím tắt khác của app ghi `inTerminal`) không chạy khi con trỏ đang trong terminal: đo 2026-12-27 thì Ctrl+J không đóng khung công cụ, xterm có vẻ nuốt phím trước `App.tsx → onKey`. Thêm e2e đỏ trước (`e2e/terminal.spec.ts`). Phát sinh T-372.2, user chọn 2026-12-27 · type fix, size S · model: sonnet
 - T-337 Công cụ `Workflow` của Claude chưa có dòng trong `toolMap.ts` nên nếu tài khoản có thì bị hỏi mỗi lần dùng: xem lệnh của AI con trong đó có qua hook không rồi mới bật hay tắt. Phát sinh T-331, user chọn 2026-12-25 · model: opus · [đo ở T-331](tasks/archive/T-331-claude-sdk-update.md)
 - T-328 Khung bản mẫu trong Studio: AI đưa giao diện mẫu bấm thử được ngay cạnh chat, nhiều màn trên một bảng, user chỉ vào chỗ cần sửa rồi bình luận (như khung Artifact của app Claude); gộp T-175 (xem trang AI đang lái, giành lái, chọn phần tử để chỉ cho AI); liên quan T-164 · model: opus · [chi tiết](tasks/T-328-mockup-pane.md)
