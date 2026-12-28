@@ -145,6 +145,7 @@ describe("an unknown AI in a repository (T-367.7)", () => {
     expect(later.foo.made).toHaveLength(0);
     const without = setup({ dataDir: t.dataDir, home: t.home, without: true });
     await without.client.call("session.create", { workspace: ws, reopen_session_id: sid });
+    await expect(without.client.call("session.summarize", { session_id: sid, keep_user_turns: 0, text: "one", range: "from" })).rejects.toThrow(/unknown backend/);
     await later.allow(review);
     await later.create(ws, { reopen_session_id: sid });
     await later.turn(sid, "again");
@@ -167,6 +168,11 @@ describe("an unknown AI in a repository (T-367.7)", () => {
     const tool = t.claudes[0]!.coreTools!.find((x) => x.name === "delegate")!;
     expect((await tool.run({ goal: "review", cli: "acp-bar" })).text).toMatch(/Bar was not allowed to work in this project yet[^]*open a chat with Bar/);
     expect(t.bar.made).toHaveLength(0);
+    // In a worktree a yes for the main checkout may not be enough.
+    const apart = await t.create(ws, { backend: "claude", permission: "bypass", worktree: "on" });
+    await t.ask(apart.session_id, "go");
+    const there = t.claudes.at(-1)!.coreTools!.find((x) => x.name === "delegate")!;
+    expect((await there.run({ goal: "review", cli: "acp-bar" })).text).toMatch(/pick Bar for a message in this chat/);
   });
 
   it("a chat made with a worktree: not asked again when it has nothing new; else asked with the first message, about the same folder each time", async () => {

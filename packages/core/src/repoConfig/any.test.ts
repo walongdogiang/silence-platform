@@ -73,6 +73,12 @@ describe("scanForUnknown (T-367.7)", () => {
     expect(await names(ws)).toEqual([".foo/hooks.json", ".foo/state.db"]);
   });
 
+  it("a known name without a dot counts when git ignores it too", async () => {
+    const ws = repo({ ".gitignore": "opencode.json\ncrush.json\n", "crush.json": "{}" });
+    expect(await names(ws)).toEqual(["crush.json"]);
+    expect(await asksAgain(ws, () => put(ws, { "opencode.json": '{"mcp":{}}' }))).toBe(true);
+  });
+
   it("outside a repository everything counts", async () => {
     expect(await names(repo({ ".gitignore": ".cache/\n", ".cache/a": "1" }, false))).toEqual([".cache/a"]);
   });

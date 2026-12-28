@@ -14,6 +14,7 @@ const NAMED = new Set(["mcp.json", "mcp_config.json", "opencode.json", "opencode
 const NEVER = new Set([".git", "node_modules", ".gitignore", ".gitattributes", ".editorconfig"]);
 /** Looks like configuration: noted also when git ignores it. */
 const CONFIG = /mcp|hook|^settings|^config\./i;
+const isConfig = (name: string) => CONFIG.test(name) || NAMED.has(name.toLowerCase());
 const MAX_FILES = 5000;
 /** The walk ends here, whatever is left. */
 const MAX_WALK = 50_000;
@@ -68,7 +69,7 @@ async function collect(entries: string[], known: Known): Promise<{ files: string
     const st = await stat(p).catch(() => null);
     const off = inIgnored || known.ignored.has(key(p));
     if (!st?.isDirectory()) {
-      if (!off || CONFIG.test(name)) files.push(p);
+      if (!off || isConfig(name)) files.push(p);
       return;
     }
     // Of an ignored folder only what lies directly in it.
@@ -79,7 +80,7 @@ async function collect(entries: string[], known: Known): Promise<{ files: string
     for (const n of (await readdir(p).catch(() => [] as string[])).sort()) await walk(path.join(p, n), off);
   };
   for (const e of entries) await walk(e, false);
-  const first = (f: string) => (CONFIG.test(path.basename(f)) ? 0 : 1);
+  const first = (f: string) => (isConfig(path.basename(f)) ? 0 : 1);
   return { files: files.sort((a, b) => first(a) - first(b) || (a < b ? -1 : 1)), cut: walked >= MAX_WALK };
 }
 

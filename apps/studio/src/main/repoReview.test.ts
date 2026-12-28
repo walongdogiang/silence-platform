@@ -66,6 +66,19 @@ describe("callReviewed", () => {
     expect(ask.mock.calls.map((c) => (c as unknown[])[1])).toEqual([false, true, false]);
   });
 
+  it("a card shown again because the files changed keeps its choices", async () => {
+    let n = 0;
+    const call = async () => {
+      n++;
+      if (n === 1) throw needsReview({ can_skip: true });
+      if (n === 2) throw needsReview({ hash: "new", can_skip: false });
+      return "ok";
+    };
+    const ask = vi.fn(async (r: RepoReview) => ({ choice: r.hash === "new" ? ("ignore" as const) : ("approve" as const) }));
+    expect(await callReviewed(call, ask, "session.create", {})).toBe("ok");
+    expect(ask.mock.calls.map((c) => (c as unknown[])[1])).toEqual([true, true]);
+  });
+
   it("files that changed while the card was open are shown again, with the approval of what was seen last, and not for ever (T-367.7)", async () => {
     const calls: [string, Record<string, unknown>][] = [];
     let n = 0;

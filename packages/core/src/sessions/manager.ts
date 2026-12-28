@@ -1083,8 +1083,11 @@ export class SessionManager {
     return this.approvedAs(review, cwd, cli, review.unknown && worktree ? await this.mainFolder(cwd, worktree) : undefined);
   }
 
-  private notAllowedHere(cli: string): RpcFailure {
-    return new RpcFailure(ErrorCodes.InvalidRequest, `${this.ais.name(cli)} was not allowed to work in this project yet, and 5ilence cannot tell what it would run from it. The user has to open a chat with ${this.ais.name(cli)} in this project and allow it.`);
+  /** `chat`: the one that hands it work. In a worktree only a yes for that folder helps, which the user can give in that chat alone. */
+  private notAllowedHere(cli: string, chat?: Session): RpcFailure {
+    const name = this.ais.name(cli);
+    const how = chat?.worktree ? `pick ${name} for a message in this chat, which works in a worktree of its own,` : `open a chat with ${name} in this project`;
+    return new RpcFailure(ErrorCodes.InvalidRequest, `${name} was not allowed to work in this project yet, and 5ilence cannot tell what it would run from it. The user has to ${how} and allow it.`);
   }
 
   /** Before an AI of this chat runs: what the repo would run in it is approved. Else the user is asked, or it goes on without where that was chosen. */
@@ -1685,6 +1688,7 @@ export class SessionManager {
     const input = from <= to ? summaryInput(records, from, to, file) : "";
     if (!input) throw new RpcFailure(ErrorCodes.InvalidParams, "no turns to summarize there");
     // An unknown AI cannot sum up without the repo's config, as the others do (T-367.7).
+    this.known(s.backend);
     if (!this.repoFiles(s.backend)) await this.reviewRepo(s, s.backend, false);
 
     s.running = true;
@@ -4252,7 +4256,7 @@ export class SessionManager {
       const approved = this.loadsConfig(s, o.cli) ? this.configApproved(s, o.cli) : Promise.resolve(false);
       const mayRun = (ok: boolean): Backend => {
         this.watchedOnly(s, o.cli);
-        if (!ok && !this.repoFiles(o.cli)) throw this.notAllowedHere(o.cli);
+        if (!ok && !this.repoFiles(o.cli)) throw this.notAllowedHere(o.cli, s);
         return backend;
       };
       approved

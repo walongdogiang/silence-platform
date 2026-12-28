@@ -107,14 +107,22 @@ export async function callReviewed(
   params: Record<string, unknown>,
 ): Promise<unknown> {
   let approve: Record<string, unknown> | undefined;
+  let canSkip = false;
   for (let cards = 0; ; cards++) {
+    let approving = false;
     try {
-      if (approve) await call("repo_config.approve", approve);
+      if (approve) {
+        approving = true;
+        await call("repo_config.approve", approve);
+        approving = false;
+      }
       return await call(method, params);
     } catch (err) {
       const review = reviewFromError(err);
       if (!review || cards >= MAX_CARDS) throw err;
-      const answer = await ask(review, review.can_skip === true);
+      // A refused approval does not know what it was for: the choices of the card before stay.
+      if (!approving) canSkip = review.can_skip === true;
+      const answer = await ask(review, canSkip);
       if (answer.choice === "cancel") throw new Error(answer.cancelText ?? REVIEW_CANCELLED);
       if (answer.choice === "ignore") return call(method, { ...params, repo_config: "ignore" });
       approve = { workspace: review.workspace, hash: review.hash, ...(review.cli ? { cli: review.cli } : {}) };
