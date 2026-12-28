@@ -159,7 +159,7 @@ export function UserMessage(props: {
                 disabled={!props.text.trim()}
                 onClick={copy}
               >
-                {copied ? <Check size={14} /> : <Copy size={14} />}
+                {copied ? <Check size={16} /> : <Copy size={16} />}
               </button>
             </span>
           )}

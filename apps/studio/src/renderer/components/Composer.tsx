@@ -460,7 +460,7 @@ export function Composer(props: {
         <div className="composer-tools">
           {props.onImages ? (
             <button type="button" className="composer-tool" title={takesImages ? t("composer.files") : t("composer.noImages", { ai: aiName(cli) })} aria-label={t("composer.files")} disabled={!takesImages} onClick={() => pickRef.current?.click()}>
-              <Paperclip size={15} />
+              <Paperclip size={16} />
             </button>
           ) : null}
           {props.busy && props.onStop ? (

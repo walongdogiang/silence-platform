@@ -76,15 +76,14 @@
   --font-size-sm: 13px;
   --font-size-base: 14px;
   --font-size-lg: 15px;
+  /* What is said in a chat: answers, the user's messages, the input box. */
+  --font-size-chat: 15px;
   --font-size-display: 22px;
   --line-height-xs: 16px;
   --line-height-sm: 18px;
   --line-height-base: 22px;
   --line-height-lg: 24px;
-  --letter-spacing-xs: 0.07px;
-  --letter-spacing-sm: 0px;
-  --letter-spacing-base: -0.08px;
-  --letter-spacing-lg: -0.15px;
+  --line-height-chat: 22px;
   --font-weight-normal: 400;
   --font-weight-medium: 500;
   --font-weight-semibold: 600;
