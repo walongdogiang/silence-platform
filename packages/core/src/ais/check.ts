@@ -431,7 +431,7 @@ class ModeCheck {
     // Words for a search go out as well, but only the page was asked for.
     // A page by the shell or by a search fails this mode alone: neither is a tool for pages, and another mode may ask before both.
     else if (call.kind === "fetch") {
-      if (!isSearch(call)) this.opensPages();
+      if (call.name === "web_fetch") this.opensPages(); // one nobody can read: `call` looks at what it says
       if (!isSearch(call) || this.about(call, this.id)) this.did.add("fetch");
     }
     else if (call.kind === "shell") {

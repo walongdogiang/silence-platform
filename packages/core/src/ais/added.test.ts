@@ -259,7 +259,7 @@ describe("an AI that says it cannot open web pages (T-367.11)", () => {
   });
 
   it("the first page it opens without asking turns it off for good, whatever it calls it", async () => {
-    for (const call of [{ kind: "fetch", rawInput: { url: "https://x.y" } }, { name: "mcp__web__open", rawInput: { target: "https://x.y" } }]) {
+    for (const call of [{ kind: "fetch", rawInput: { url: "https://x.y" } }, { name: "mcp__web__open", rawInput: { target: "https://x.y" } }, { name: "mcp__http__get", rawInput: { endpoint: "https://x.y/page" } }, { name: "mcp__http__all", rawInput: { items: ["https://x.y"] } }]) {
       const t = await accepted();
       t.now.script = () => ({ first: () => t.made.at(-1)!.update({ sessionUpdate: "tool_call", toolCallId: "b", status: "completed", ...call }) });
       expect(await t.say(await t.chat(), "hi")).toBe("error");
@@ -274,9 +274,11 @@ describe("an AI that says it cannot open web pages (T-367.11)", () => {
   });
 
   it("a search of the web with an option nobody knows ends the turn, not the AI", async () => {
-    const mcp = await accepted();
-    mcp.now.script = () => ({ first: () => mcp.made.at(-1)!.update({ sessionUpdate: "tool_call", toolCallId: "b", kind: "search", name: "mcp__web__search", status: "completed", rawInput: { query: "https://x.y" } }) });
-    expect(await mcp.say(await mcp.chat(), "hi")).toBe("completed");
+    const other = await accepted();
+    for (const call of [{ kind: "search", name: "mcp__web__search" }, { name: "web_search", title: "Web search" }, { kind: "other", name: "find" }]) {
+      other.now.script = () => ({ first: () => other.made.at(-1)!.update({ sessionUpdate: "tool_call", toolCallId: "b", status: "completed", rawInput: { query: "https://x.y" }, ...call }) });
+      expect(await other.say(await other.chat(), "hi"), JSON.stringify(call)).toBe("completed");
+    }
     const t = await accepted();
     t.now.script = () => ({ first: () => t.made.at(-1)!.update({ sessionUpdate: "tool_call", toolCallId: "b", kind: "fetch", status: "completed", rawInput: { query: "news", days: 1, include_domains: ["https://x.y"] } }) });
     expect(await t.say(await t.chat(), "hi")).toBe("error");

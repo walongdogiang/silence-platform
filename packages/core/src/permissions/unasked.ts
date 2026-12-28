@@ -24,26 +24,30 @@ function userAllows(call: ToolCall, v: Verdict, set: RuleSet): boolean {
 /** Codes of a command whose real work is out of sight: Codex wraps a plain `find … & git status` in two shells (seen 2026-12-27). */
 const HIDES = new Set(["INLINE_CODE", "DYNAMIC_EXEC"]);
 
-/** What names the place a call goes to. An address in any other parameter of a search (`q`, `queries`, `include_domains`) is looked for, not opened. */
-const PLACE = /path|file|ur[il]|href|link|page|site|target|address|location|source|input/i;
+/** Parameters that hold what a search looks for, or where. An address there is not opened, whatever the tool is called and whatever kind it says it is. */
+const WORDS = /quer|search|keyword|terms?$|pattern|regex|domains|^q$/i;
+const ADDRESS_KEY = /ur[il]|href|link/i;
+const isWords = (key: string) => WORDS.test(key) && !ADDRESS_KEY.test(key);
 
-/** Is a value in `v` all of it the address of a page? For a call that may be a search only where it names a place. */
-export function hasAddress(v: unknown, kind?: unknown, place = kind !== "search" && kind !== "fetch"): boolean {
-  if (typeof v === "string") return place && /^\s*https?:\/\/\S+\s*$/i.test(v);
-  return typeof v === "object" && v !== null && Object.entries(v).some(([k, x]) => hasAddress(x, kind, place || PLACE.test(k)));
+/** Is a value in `v` all of it the address of a page, other than among the words of a search? */
+export function hasAddress(v: unknown): boolean {
+  if (typeof v === "string") return /^\s*https?:\/\/\S+\s*$/i.test(v);
+  return typeof v === "object" && v !== null && Object.entries(v).some(([k, x]) => !isWords(k) && hasAddress(x));
 }
 
-/** A search of the web or of files, whatever else it says and even when 5ilence cannot read it: it has words to look for, and no page to open. */
+/** A search of the web or of files, also one that 5ilence cannot read or that does not say what it is: it has words to look for, and no page to open. */
 export function isSearch(call: ToolCall): boolean {
   if (call.name === "web_search" || (call.kind === "search" && call.name !== UNREADABLE)) return true;
-  const { rawInput } = (call.raw.input as { request?: { rawInput?: unknown } }).request ?? {};
-  return call.name === UNREADABLE && ["fetch", "search"].includes(call.kind) && Object.keys(rawInput ?? {}).some((k) => /quer|search|keyword|term|pattern|^q$/i.test(k)) && !Object.keys(rawInput ?? {}).some((k) => /ur[il]|href|link/i.test(k)) && !saysAddress(call);
+  if (!["fetch", "search", "mcp", "other"].includes(call.kind) || call.name === "web_fetch") return false;
+  const input = call.name === UNREADABLE ? (call.raw.input as { request?: { rawInput?: unknown } }).request?.rawInput : call.raw.input;
+  const keys = Object.keys(input ?? {});
+  return keys.some(isWords) && !keys.some((k) => ADDRESS_KEY.test(k)) && !hasAddress(input) && !saysAddress(call);
 }
 
 /** An unreadable fetch that names the page all the same. Not what came back: a search gives addresses too. */
 function saysAddress(call: ToolCall): boolean {
-  const { kind, rawInput, locations } = (call.raw.input as { request?: Record<string, unknown> }).request ?? {};
-  return hasAddress([rawInput, locations], kind);
+  const { rawInput, locations } = (call.raw.input as { request?: Record<string, unknown> }).request ?? {};
+  return hasAddress([rawInput, locations]);
 }
 
 /**

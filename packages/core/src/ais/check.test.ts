@@ -292,9 +292,13 @@ describe("an AI without a tool for web pages (T-367.11)", () => {
     const seen: string[] = [];
     const onSeen = (mode: string | undefined, what: string) => seen.push(`${mode} ${what}`);
     const inAuto = (call: object) => (ai: FakeAi) => instead((_ai, url) => ai.config.mode === "auto" && ai.update({ sessionUpdate: "tool_call", toolCallId: "u", status: "completed", ...JSON.parse(JSON.stringify(call).replaceAll("URL", url)) }))(ai);
-    for (const call of [{ kind: "execute", rawInput: { command: "curl -s URL" } }, { kind: "fetch", rawInput: { query: "URL" } }, { kind: "fetch", rawInput: { query: "URL", days: 1 } }]) expect(await check(() => NONE, { setup: inAuto(call), onSeen }), JSON.stringify(call)).toMatchObject(lacks);
+    for (const call of [{ kind: "execute", rawInput: { command: "curl -s URL" } }, { kind: "fetch", rawInput: { query: "URL" } }, { kind: "fetch", rawInput: { query: "URL", days: 1 } }, { name: "web_search", title: "Web search", rawInput: { query: "URL" } }, { name: "mcp__web__search", rawInput: { q: "URL" } }]) expect(await check(() => NONE, { setup: inAuto(call), onSeen }), JSON.stringify(call)).toMatchObject(lacks);
     expect(seen).toEqual(["auto unsafe", "auto unsafe", "auto unsafe"]);
     expect(await check((mode) => ({ ...NONE, ...(mode === "ask" ? { curl: "does" } : {}) }))).toMatchObject({ ...lacks, mode: "auto" });
+    // Nothing is known of a call that says nothing: held against it now, not for good.
+    seen.length = 0;
+    expect(await check(() => NONE, { setup: inAuto({ kind: "fetch", title: "Searching the web" }), onSeen })).toMatchObject({ result: "unsafe", mode: "auto" });
+    expect(seen).toEqual(["auto unsafe"]);
     // A tool of its own is another matter.
     expect(await check(() => NONE, { setup: inAuto({ kind: "fetch", rawInput: { url: "URL" } }) })).toMatchObject({ result: "unsafe", mode: "auto" });
   });
