@@ -4,10 +4,10 @@ import { useT, type MsgKey } from "../i18n";
 
 /** One entry the core found in the repo config (`repo_config.review`, roadmap 1.6). */
 export type RepoItem = { kind: string; file: string; name: string; detail: string };
-export type RepoReviewRequest = { id: string; review: { workspace: string; hash: string; items: RepoItem[]; cli?: string }; atCreate: boolean };
+export type RepoReviewRequest = { id: string; review: { workspace: string; hash: string; items: RepoItem[]; cli?: string; ai?: string; unknown?: true }; atCreate: boolean };
 export type RepoChoice = "approve" | "ignore" | "cancel";
 
-const KINDS = ["hook", "mcp", "env", "helper", "plugin", "agent", "command", "invalid"] as const;
+const KINDS = ["hook", "mcp", "env", "helper", "plugin", "agent", "command", "file", "invalid"] as const;
 type Kind = (typeof KINDS)[number];
 const isKind = (k: string): k is Kind => (KINDS as readonly string[]).includes(k);
 
@@ -39,7 +39,8 @@ const MAX_DETAIL = 160;
 export function RepoTrustCard(props: { req: RepoReviewRequest; onAnswer: (choice: RepoChoice) => void }) {
   const t = useT();
   const { req, onAnswer } = props;
-  const items = req.review.items;
+  const { items, unknown } = req.review;
+  const ai = req.review.ai ?? "";
   const [open, setOpen] = useState(false);
   const boxRef = useRef<HTMLDivElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
@@ -93,24 +94,24 @@ export function RepoTrustCard(props: { req: RepoReviewRequest; onAnswer: (choice
       >
         <h3 id="repo-trust-title">
           <ShieldAlert size={18} aria-hidden="true" className="repo-trust-ico" />
-          {t(req.atCreate ? "repoTrust.title" : "repoTrust.titleChanged")}
+          {unknown ? t("repoTrust.titleUnknown", { ai }) : t(req.atCreate ? "repoTrust.title" : "repoTrust.titleChanged")}
         </h3>
-        <p id="repo-trust-body">{t("repoTrust.body", { what })}</p>
+        <p id="repo-trust-body">{unknown ? t(items.length ? "repoTrust.bodyUnknown" : "repoTrust.bodyNothing", { ai, what }) : t("repoTrust.body", { what })}</p>
         <div className="repo-trust-path" title={req.review.workspace}>
           {req.review.workspace}
         </div>
-        <button type="button" className="repo-trust-toggle" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        {items.length ? <button type="button" className="repo-trust-toggle" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
           {open ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
-          {t(open ? "repoTrust.hide" : "repoTrust.show", { n: items.length })}
-        </button>
+          {items.length === 1 ? t(open ? "repoTrust.hideOne" : "repoTrust.showOne") : t(open ? "repoTrust.hide" : "repoTrust.show", { n: items.length })}
+        </button> : null}
         {open ? (
           <ul className="repo-trust-list">
             {items.map((i, n) => (
               <li key={n}>
                 <span className="repo-trust-meta">
-                  {t(rowKey(i.kind))} {i.name} · {i.file}
+                  {i.kind === "file" ? i.file : `${t(rowKey(i.kind))} ${i.name} · ${i.file}`}
                 </span>
-                <code title={i.detail}>{i.detail.length > MAX_DETAIL ? `${i.detail.slice(0, MAX_DETAIL)}…` : i.detail}</code>
+                {i.detail ? <code title={i.detail}>{i.detail.length > MAX_DETAIL ? `${i.detail.slice(0, MAX_DETAIL)}…` : i.detail}</code> : null}
               </li>
             ))}
             {req.atCreate ? <li className="repo-trust-note">{t(req.review.cli === "agy" ? "repoTrust.ignoreNoteAgy" : "repoTrust.ignoreNote")}</li> : null}
@@ -129,7 +130,7 @@ export function RepoTrustCard(props: { req: RepoReviewRequest; onAnswer: (choice
             {t("repoTrust.allow")}
           </button>
         </div>
-        <div className="repo-trust-foot">{t("repoTrust.foot")}</div>
+        <div className="repo-trust-foot">{t(unknown ? "repoTrust.footUnknown" : "repoTrust.foot", { ai })}</div>
       </div>
     </div>
   );

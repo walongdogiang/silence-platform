@@ -51,6 +51,30 @@ describe("RepoTrustCard", () => {
   });
 });
 
+describe("RepoTrustCard for an AI nobody described (T-367.7)", () => {
+  const files = [".foo/hooks.json", ".env"].map((file) => ({ kind: "file", file, name: file, detail: "" }));
+  const of = (items: RepoReviewRequest["review"]["items"]) => render("en", { id: "rv1", review: { workspace: "D:\\repo", hash: "h", items, cli: "acp-foo", ai: "Foo", unknown: true }, atCreate: false });
+
+  it("names the AI, says how many files, and offers only Cancel and Allow", () => {
+    const html = of(files);
+    expect(html).toContain("Let Foo work in this repo?");
+    expect(html).toContain("5ilence cannot tell which, but 2 files may set them up.");
+    expect(html).toContain("Show 2 items");
+    expect(html).not.toContain("Run without repo config");
+    expect(html.match(/<button[^>]*class="btn-(light|solid)"/g)).toHaveLength(2);
+  });
+
+  it("one file is one item", () => {
+    expect(of(files.slice(1))).toContain("Show 1 item<");
+  });
+
+  it("nothing found: says so, with no list to open", () => {
+    const html = of([]);
+    expect(html).toContain("does not know every place Foo looks");
+    expect(html).not.toMatch(/Show 0 items/);
+  });
+});
+
 describe("RepoTrustCard rows", () => {
   it("labels each row by kind without a count", () => {
     expect(translate("en", "repoTrust.row.hook")).toBe("Hook");

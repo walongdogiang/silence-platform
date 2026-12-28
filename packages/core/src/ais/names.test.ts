@@ -16,16 +16,7 @@ const ALLOWED: Record<string, string> = {
   "core.ts::jobCli": "away jobs: three AIs, Claude when an old client names none",
   "store/chatLog.ts::OLD_RECORD_CLI": "records from when Claude was the only AI",
   "risk/skills.ts::skillDirs": "a fixed table on purpose: an AI that is not in it has no folder",
-  "repoConfig/review.ts::RepoReview": "T-367.7",
-  "repoConfig/review.ts::scanRepoConfig": "T-367.7",
   "sessions/manager.ts::import": "`claudeOneShot`: T-367.10",
-  "sessions/manager.ts::open": "repo config: T-367.7",
-  "sessions/manager.ts::loadsConfig": "repo config: T-367.7",
-  "sessions/manager.ts::reviewAgy": "repo config: T-367.7",
-  "sessions/manager.ts::compact": "repo config: T-367.7",
-  "sessions/manager.ts::prompt": "repo config: T-367.7",
-  "sessions/manager.ts::adoptRepoConfig": "repo config: T-367.7",
-  "sessions/manager.ts::approveRepoConfig": "repo config: T-367.7",
 };
 
 function files(dir = ""): string[] {

@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
-import { hookItems, mcpItems, type RepoItem } from "./review.js";
+import { hookItems, levels, mcpItems, type RepoFiles, type RepoItem } from "./review.js";
 
 /** agy reads all four, in the chat's folder and in each one above it up to the top of the repository. */
 const FOLDERS = [".agents", ".agent", "_agents", "_agent"];
@@ -20,17 +20,6 @@ const cut = (s: string) => (s.length > MAX_DETAIL ? `${s.slice(0, MAX_DETAIL)}â€
 /** Line ends do not count: a worktree of the same commit may have others. */
 const text = (b: Buffer) => b.toString("utf8").replace(/^\uFEFF/, "").replace(/\r\n/g, "\n");
 const sha = (parts: string[]) => createHash("sha256").update(JSON.stringify(parts)).digest("hex");
-
-/** The chat's folder and those above it, up to the one with `.git`; outside a repository only the chat's. */
-function levels(ws: string): string[] {
-  const out = [ws];
-  for (let dir = ws; ; ) {
-    if (existsSync(path.join(dir, ".git")) || existsSync(path.join(dir, ".jj"))) return out;
-    const up = path.dirname(dir);
-    if (up === dir) return [ws];
-    out.push((dir = up));
-  }
-}
 
 /** Every file below `dir` (links followed), without `node_modules` and `.git`. */
 async function filesIn(dir: string, out: string[] = []): Promise<string[]> {
@@ -154,3 +143,6 @@ export async function agyItems(ws: string): Promise<RepoItem[]> {
   }
   return scan.items;
 }
+
+/** agy reads them with every message, and the core can keep it from that at any time (`backends/agy/limited.ts`). */
+export const AGY_FILES: RepoFiles = { scan: agyItems, skip: "any" };

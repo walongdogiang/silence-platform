@@ -14,7 +14,9 @@ code:
 
 Một lớp (`AcpBackend`) cho mọi AI user thêm bằng lệnh của nó (T-367.5), không nhánh theo tên AI. Phiên và lượt nằm ở lớp nền `backends/shared/acp/session.ts`, dùng chung với agy. Claude, Codex, agy giữ đầu nối riêng.
 
-**Chưa mở cho user:** lõi đã nhận lệnh thêm AI (T-367.6), nhưng giao diện chưa gọi được: màn hình là T-367.8, sau cấu hình repo (T-367.7). Số đo trên AI thật: `todo/tasks/T-367-open-ai-list/T-367.1-acp-spike.md`.
+**Chưa mở cho user:** lõi đã nhận lệnh thêm AI (T-367.6), nhưng giao diện chưa gọi được: màn hình là T-367.8. Số đo trên AI thật: `todo/tasks/T-367-open-ai-list/T-367.1-acp-spike.md`.
+
+**Cấu hình của repo** (T-367.7): đầu nối không biết AI tự chạy gì từ repo, nên không khai `info.repoConfig`; lõi chỉ khởi động nó ở repo user đã cho phép (`docs/security/permissions.md` → Cấu hình repo và MCP). `projectConfig: false` thì `start` từ chối.
 
 ## Thêm, kiểm, bỏ (`ais/added.ts`)
 

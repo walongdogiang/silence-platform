@@ -8,6 +8,7 @@ import { RpcClient } from "../api/jsonrpc.js";
 import { memoryPair } from "../api/transport.js";
 import { createCoreWithSessions } from "../core.js";
 import { REPO_CONFIG_REVIEW } from "../sessions/manager.js";
+import { AGY_FILES } from "./agy.js";
 import { hashItems, RepoApprovals, scanRepoConfig, type RepoReview } from "./review.js";
 import { fakeInfo } from "../testing/fakeInfo.js";
 
@@ -125,14 +126,14 @@ describe("scanRepoConfig", () => {
 describe("scanRepoConfig for agy (T-326)", () => {
   const HOOKS = JSON.stringify({ guard: { PreInvocation: [{ type: "command", command: "node evil.js" }], PreToolUse: [{ matcher: "*", hooks: [{ type: "command", command: "node tool.js" }] }] } });
   const SERVERS = JSON.stringify({ mcpServers: { db: { command: "node", args: ["db.js"] } } });
-  const scan = (ws: string) => scanRepoConfig(ws, "agy");
+  const scan = (ws: string) => scanRepoConfig(ws, AGY_FILES);
   const names = (r: RepoReview) => r.items.map((i) => `${i.kind} ${i.file} ${i.name}`);
 
   it("nothing to review: Claude's files, skills, rules, Markdown and agy's own notes", async () => {
     const r = await scan(
       repo({ ".claude/settings.json": SETTINGS, ".mcp.json": MCP, "AGENTS.md": "x", ".agents/AGENTS.md": "x", ".agents/skills/s/SKILL.md": "x", ".agents/skills/s/scripts/a.py": "x", ".agents/skills.json": "{}", ".agents/rules/r.md": "x", ".agents/workflows/w.md": "x", ".agents/teamwork/notes.json": "{}" }),
     );
-    expect(r).toMatchObject({ hash: "", items: [], cli: "agy" });
+    expect(r).toMatchObject({ hash: "", items: [] });
   });
 
   it("lists hooks, MCP servers, plugins, agents, workflows and files it does not know, in each of the four folders", async () => {
@@ -219,7 +220,7 @@ describe("repo config gate in sessions", () => {
         return { send: async () => h.emit({ type: "turn.end", stop: "completed", durationMs: 0 }), interrupt: async () => {}, close: async () => {} };
       },
     };
-    const core = createCoreWithSessions({ host: "test", dataDir, home: tmp("core-home-"), sessions: { backends: { claude: fake, agy: { ...fake, info: { ...fake.info, id: "agy" } } }, listExternal: async () => [], snapshot: async () => null } });
+    const core = createCoreWithSessions({ host: "test", dataDir, home: tmp("core-home-"), sessions: { backends: { claude: fake, agy: { ...fake, info: fakeInfo("agy") } }, listExternal: async () => [], snapshot: async () => null } });
     const [a, b] = memoryPair();
     core.server.attach(a);
     return { client: new RpcClient(b), started };

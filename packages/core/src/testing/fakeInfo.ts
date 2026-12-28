@@ -4,11 +4,14 @@ import { AGY_CAPABILITIES } from "../backends/agy/index.js";
 import { CLAUDE_CAPABILITIES } from "../backends/claude/index.js";
 import { CODEX_CAPABILITIES } from "../backends/codex/index.js";
 import type { Backend, Capabilities } from "../backends/types.js";
+import { AGY_FILES } from "../repoConfig/agy.js";
+import { type RepoFiles, SETTINGS_FILES } from "../repoConfig/review.js";
 
 const NAMES: Record<string, string> = { claude: "Claude", codex: "Codex", agy: "Antigravity" };
 const KNOWN: Record<string, Capabilities> = { claude: CLAUDE_CAPABILITIES, codex: CODEX_CAPABILITIES, agy: AGY_CAPABILITIES };
+const FILES: Record<string, RepoFiles> = { claude: SETTINGS_FILES, codex: SETTINGS_FILES, agy: AGY_FILES };
 
 export function fakeInfo(id: string, over: Partial<Capabilities> = {}): Backend["info"] {
   const { decide: _d, planTool: _p, ...known } = KNOWN[id] ?? ({} as Capabilities);
-  return { id, name: NAMES[id] ?? id, version: "0", capabilities: { ...known, ...over } as Capabilities };
+  return { id, name: NAMES[id] ?? id, version: "0", capabilities: { ...known, ...over } as Capabilities, ...(FILES[id] ? { repoConfig: FILES[id] } : {}) };
 }

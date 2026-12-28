@@ -16,6 +16,7 @@ import { stdioServer, TOOLS } from "../mcp/fakeServer.testkit.js";
 import type { McpCheckResult, McpServerView } from "../mcp/types.js";
 import { fakeInfo } from "../testing/fakeInfo.js";
 import type { ClientEvent } from "./manager.js";
+import { allowing, allowRepo } from "../testing/allowRepo.js";
 
 vi.setConfig({ testTimeout: 40_000 });
 /** The core writes some things behind the turn, and other chats share this machine. */
@@ -47,7 +48,7 @@ async function setup(o: { settings?: object; mcp?: true; git?: true; tools?: unk
   ends.push(async () => (await core.sessions.shutdown(), await core.mcp.shutdown()));
   const [a, b] = memoryPair();
   core.server.attach(a);
-  const client = new RpcClient(b);
+  const client = allowing(new RpcClient(b));
   const events: ClientEvent[] = [];
   const cards: Card[] = [];
   const how = { answer: "allow_once" };
@@ -59,6 +60,7 @@ async function setup(o: { settings?: object; mcp?: true; git?: true; tools?: unk
     cards.push(e);
     void client.call("session.permission", { session_id, request_id: e.request_id, decision: how.answer });
   });
+  await allowRepo(client, ws, "acp-bar");
   const mcp = stdioServer(srv, o.tools);
   let id = "";
   if (o.mcp) {
@@ -201,6 +203,7 @@ describe("a shared MCP server", () => {
 
   it("nobody there: the AI does not get them", async () => {
     const t = await setup({ mcp: true });
+    await allowRepo(t.client, t.ws, "acp-foo");
     const c = await t.chat({ unattended: true, permission: "bypass" });
     expect(givenTo(c.ai)).toHaveLength(1);
   });

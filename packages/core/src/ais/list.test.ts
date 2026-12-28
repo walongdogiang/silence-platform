@@ -12,6 +12,7 @@ import { createCoreWithSessions } from "../core.js";
 import { startCliOf } from "../store/chatLog.js";
 import { fakeInfo } from "../testing/fakeInfo.js";
 import { AiList } from "./list.js";
+import { allowing } from "../testing/allowRepo.js";
 
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
 const ai = (id: string, more: Partial<Backend> = {}): Backend => ({ info: fakeInfo(id), start: async () => Promise.reject(new Error("not used")), ...more });
@@ -84,7 +85,7 @@ function core(ids: string[], o: { dataDir?: string; more?: Partial<Backend>; cap
   const connect = (origin: "local" | "remote" = "local") => {
     const [a, b] = memoryPair();
     c.server.attach(a, origin === "remote" ? { origin, allow: REMOTE_ALLOW } : {});
-    const client = new RpcClient(b);
+    const client = allowing(new RpcClient(b));
     const told: unknown[] = [];
     let done = () => {};
     client.onNotification((method, p) => {

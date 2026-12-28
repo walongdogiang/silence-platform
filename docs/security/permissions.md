@@ -460,6 +460,14 @@ Repo clone về có thể mang theo thứ chạy lệnh ngay khi mở chat (hook
   - **Trước mỗi tin gửi cho agy**, kể cả tin lõi tự gửi giữa lượt, lõi quét lại: agy đọc lại các file này theo từng tin. Đổi mà chưa duyệt thì không gửi, lượt kết thúc bằng lỗi, tin kế của user hiện thẻ.
   - **`manage_task`** gõ chữ vào lệnh đang chạy mà không hỏi: hook của lõi (`<thư mục agy>/config/hooks.json`) bắt nó hỏi; xem và tắt lệnh thì tự chạy. Bị từ chối thì lượt dừng và lệnh đang chờ bị tắt. Hook hỏng thì agy cho qua, nên gõ mà chưa hỏi thì dừng lượt và chặn agy như `strict`.
   - **Còn hở:** trong một lượt, AI tự ghi `.agents/hooks.json` rồi gọi AI con của agy thì chưa đo xem AI con có nạp hook đó không. Ở Auto thì không hơn quyền sẵn có (AI vốn tự chạy được script trong workspace); ở Accept edits thì hơn.
+- **AI lạ** (T-367.7, user duyệt 2026-12-28): AI không khai nó tự chạy gì từ repo (`info.repoConfig` trống), tức mọi AI thêm qua ACP. Lõi không ép được nó bỏ qua cấu hình, nên **chưa cho phép thì không khởi động**; không có "chạy không nạp".
+  - **Hỏi một lần cho mỗi AI ở mỗi repo**, kể cả repo không có gì đáng ngờ, vì lõi không biết AI đó đọc file nào. File được theo dõi mà đổi, thêm hay mất thì hỏi lại; lõi quét lại trước mỗi tin gửi cho AI.
+  - **Theo dõi** (`repoConfig/any.ts::anyItems`), từ thư mục chat lên gốc repo: mọi file và thư mục mở đầu bằng dấu chấm, cùng `mcp.json`, `mcp_config.json`, `opencode.json(c)`, `crush.json`, `gemini-extension.json`. Thẻ và audit chỉ có đường dẫn, không có nội dung.
+  - **Không tính:** `.git`, `node_modules`, `.github/workflows`, `.gitignore`, `.gitattributes`, `.editorconfig`; checkout khác của chính repo; file git bỏ qua và không track, trừ tên giống cấu hình (`mcp`, `hook`, `settings…`, `config.…`; trong thư mục bị bỏ qua chỉ xét file nằm ngay trong nó). Ngoài git thì tính hết. `permissions` trong `.claude/settings.local.json` không track cũng không tính, vì lõi ghi "Always allow" vào đó.
+  - **Quá 5000 file:** phần còn lại chỉ theo tên và cỡ; thẻ có một mục nói vậy.
+  - **Chốt** ở `startHandle` (mọi đường mở AI của chat) và `runSide` (AI được giao việc, AI soát). Được giao việc mà chưa cho phép: không chạy, AI chính được báo user cần mở một chat với AI đó. Không người trông: từ chối.
+  - **Worktree:** không có gì khác bản đang được duyệt ở checkout chính thì không hỏi lại. Có thứ khác thì AI không khởi động ở đó, tin kế hiện thẻ.
+  - **Còn hở:** AI tự ghi cấu hình rồi nạp trong cùng một lượt; file git bỏ qua có tên lạ; cấu hình ở thư mục con sâu hơn thư mục chat; script ngoài thư mục dấu chấm mà cấu hình gọi tới; cấu hình không dấu chấm mà lõi chưa biết tên. Ba loại cuối chỉ được hỏi ở lần cho phép đầu.
 - Mỗi lệnh gọi MCP (của repo hay của user) vẫn qua Risk Engine (`MCP_CALL`) và taint chat; ngoại lệ Codex còn lại (máy chủ không ghi đè được) ở mục **CLI gửi yêu cầu duyệt về lõi**.
 
 ### Máy chủ MCP dùng chung (T-379.3, user duyệt 2026-12-28)
