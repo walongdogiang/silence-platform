@@ -53,7 +53,7 @@ describe("StepsCard (T-348)", () => {
 });
 
 describe("what 5ilence measured (T-396)", () => {
-  const work = [{ ms: 360_000, files: ["a.ts", "b.ts"], commands: [{ text: "pnpm test", ok: false }] }, { ms: 5000 }, null];
+  const work = [{ ms: 360_000, files: ["a.ts", "b.ts"], commands: [{ text: "pnpm test", ok: false }, { text: "pnpm dev" }] }, { ms: 5000 }, null];
   const html = (phase: RunPhase | null, doing?: string) =>
     renderToStaticMarkup(
       <LangContext.Provider value="en">
@@ -74,6 +74,7 @@ describe("what 5ilence measured (T-396)", () => {
     const h = html(null);
     expect(h).toContain("Edited a.ts, b.ts");
     expect(h).toMatch(/Ran pnpm test<span class="bad"> failed/);
+    expect(h).toContain("<div>Started pnpm dev in the background</div>");
     expect(h.match(/class="steps-more"/g)).toHaveLength(1);
     expect(h).toContain("step-mark paused");
   });

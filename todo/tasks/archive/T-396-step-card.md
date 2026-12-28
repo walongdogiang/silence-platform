@@ -73,3 +73,10 @@ Nhìn thẻ là biết AI đang làm gì, mất bao lâu, và đã làm gì th�
 - Đồng hồ ở client tính tiếp từ `since`, nên lõi phải gửi lại sự kiện `steps` khi thẻ duyệt mở và đóng; thiếu thì giờ chờ bị cộng vào bước.
 - Mũi tên của bước đứng trước giờ, không thì cột giờ lệch.
 - Kèm một lỗi nhỏ của T-394 mà lần soát cuối nêu: lệnh bấm chạy đúng lúc chat đang đóng bị quên và chạy tiếp (`terminal/runs.ts`).
+
+### 2026-12-28 · bàn giao (hết hạn mức) · PR #648 chờ merge
+
+- PR 646 (T-394) đã merge, CI của `main` xanh. Code của T-396 đã xong, việc đã đóng trong nhánh.
+- AI soát PR 648 lần 1: 6 lỗi, đã sửa. Lần 2: 1 lỗi nặng (lệnh Claude chạy nền bị ghi `passed`), đã sửa và thử với Claude thật; chưa được soát lại.
+- Bước kế, ở worktree `T-396`: `node scripts/pr-merge.mjs 648 --wait --session <id>`. Không có file rủi ro cao. Còn lỗi thì sửa, không thì tự merge.
+- Sau merge: release T-396, xoá thư mục ảnh mẫu `5ilence-worktrees/T-396-handoff`, nhắc user mục (user) và Phát sinh (thanh 8% của thẻ duyệt plan).

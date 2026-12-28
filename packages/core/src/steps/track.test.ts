@@ -104,6 +104,14 @@ describe("StepTrack: work", () => {
     expect(t.end()!.work[0]).toMatchObject({ files: [], commands: [] });
   });
 
+  it("does not say how a command in the background ended", () => {
+    const { t, set } = setup();
+    set(0);
+    t.toolStart("1", "shell", { command: "pnpm test" });
+    t.toolEnd("1", true, true);
+    expect(t.end()!.work[0]!.commands).toEqual([{ text: "pnpm test" }]);
+  });
+
   it("keeps what is done after an update that was refused in the step it is on", () => {
     const { t, set } = setup();
     set(0);

@@ -40,7 +40,7 @@ function Work({ work }: { work: StepWork }) {
       {work.files?.length ? <div>{t("steps.edited", { files: work.files.join(", ") })}</div> : null}
       {work.commands?.map((c, i) => (
         <div key={i}>
-          {t("steps.ran", { command: c.text })}
+          {t(c.ok === undefined ? "steps.started" : "steps.ran", { command: c.text })}
           {c.ok === undefined ? null : <span className={c.ok ? "ok" : "bad"}> {t(c.ok ? "steps.ok" : "steps.failed")}</span>}
         </div>
       ))}

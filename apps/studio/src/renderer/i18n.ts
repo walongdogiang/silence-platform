@@ -570,6 +570,7 @@ const en = {
   "steps.what": "What was done in this step",
   "steps.edited": "Edited {files}",
   "steps.ran": "Ran {command}",
+  "steps.started": "Started {command} in the background",
   "steps.ok": "passed",
   "steps.failed": "failed",
   "verify.label": "Checks",

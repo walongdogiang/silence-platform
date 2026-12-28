@@ -14,8 +14,8 @@ export interface StepWork {
   since?: number;
   /** Files it wrote, below the chat's folder where they are in it. */
   files: string[];
-  /** Commands that ended. */
-  commands: Array<{ text: string; ok: boolean }>;
+  /** Commands that ended; `ok` missing: it was started in the background, and how it ended comes later (`background` event). */
+  commands: Array<{ text: string; ok?: boolean }>;
 }
 
 /** The `steps` event and what a client that comes later gets. `work`: per step, null = it was never in it. */
@@ -26,6 +26,7 @@ interface Call {
   files: string[];
   command?: string;
   ok?: boolean;
+  background?: boolean;
 }
 interface Step {
   ms: number;
@@ -100,9 +101,9 @@ export class StepTrack {
     else if (this.told) this.at(this.told.current)?.calls.push(call);
   }
 
-  toolEnd(id: string, ok: boolean): void {
+  toolEnd(id: string, ok: boolean, background = false): void {
     const call = this.calls.get(id);
-    if (call) call.ok = ok;
+    if (call) Object.assign(call, { ok, background });
   }
 
   refused(id: string): void {
@@ -134,8 +135,8 @@ export class StepTrack {
         const w = this.work[i];
         if (!w) return null;
         // Only what was seen to end: Codex and the ACP agents tell of a call before the user is asked for it.
-        const files = [...new Set(w.calls.filter((c) => c.ok).flatMap((c) => c.files))].slice(0, MAX_SHOWN);
-        const commands = w.calls.flatMap((c) => (c.command && c.ok !== undefined && !this.denied.has(c.id) ? [{ text: c.command, ok: c.ok }] : [])).slice(-MAX_SHOWN);
+        const files = [...new Set(w.calls.filter((c) => c.ok && !this.denied.has(c.id)).flatMap((c) => c.files))].slice(0, MAX_SHOWN);
+        const commands = w.calls.flatMap((c) => (c.command && c.ok !== undefined && !this.denied.has(c.id) ? [{ text: c.command, ...(c.background ? {} : { ok: c.ok }) }] : [])).slice(-MAX_SHOWN);
         return { ms: w.ms, ...(i === list.current && this.since !== undefined ? { since: this.since } : {}), files, commands };
       }),
     };

@@ -5186,7 +5186,7 @@ export class SessionManager {
         return { type: "tool_start", call_id: ev.callId, name: ev.name, input: withTarget(ev.name, ev.args, s.backend) };
       case "tool.end":
         if (!ev.ok) s.edits.delete(ev.callId);
-        s.steps?.toolEnd(ev.callId, ev.ok);
+        s.steps?.toolEnd(ev.callId, ev.ok, ev.background);
         if (ev.untrusted) this.taint(s, s.toolNames.get(ev.callId) || "tool");
         this.linkPr(s, ev.callId, ev.output);
         return { type: "tool_end", call_id: ev.callId, name: s.toolNames.get(ev.callId) ?? "", ok: ev.ok, output: ev.output };

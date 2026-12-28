@@ -255,7 +255,8 @@ export type BackendEvent =
   /** `notice`: the CLI's own words for an error that has an `error` event too; never streamed (T-381). */
   | { type: "message"; role: "assistant" | "user"; content: unknown; messageId: string; notice?: true }
   | { type: "tool.start"; callId: string; name: string; args: Record<string, unknown> }
-  | { type: "tool.end"; callId: string; ok: boolean; output: string; files?: string[]; untrusted: boolean }
+  /** `background`: the command goes on by itself, so `ok` only says that it was started (Claude). */
+  | { type: "tool.end"; callId: string; ok: boolean; output: string; files?: string[]; untrusted: boolean; background?: true }
   | { type: "usage"; inputTokens: number; outputTokens: number; cacheRead: number; cacheWrite: number; usd: number; usdKind: "exact" | "estimate" | "none"; model: string }
   | { type: "quota"; status: "ok" | "warning" | "exhausted"; resetsAt?: number; utilization?: number; window?: string }
   /** The CLI cannot reach its API, or it is overloaded, and tries again (Claude, T-306); `null` = that is over. */
