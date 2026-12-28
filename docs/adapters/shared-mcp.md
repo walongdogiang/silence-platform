@@ -1,5 +1,5 @@
 ---
-description: Máy chủ MCP dùng chung (T-379) — kho niêm, client MCP của lõi, che khoá, duyệt danh sách công cụ, RPC `mcp.*`, đưa cho Claude và Codex bằng vé dùng một lần, màn Settings → Tools, giới hạn.
+description: Máy chủ MCP dùng chung (T-379) — kho niêm, client MCP của lõi, che khoá, duyệt danh sách công cụ, RPC `mcp.*`, đưa cho Claude, Codex và agy bằng vé dùng một lần, màn Settings → Tools, giới hạn.
 type: spec
 code:
   - packages/core/src/mcp/servers.ts
@@ -12,10 +12,11 @@ code:
   - packages/core/src/backends/shared/pipe.ts
   - packages/core/src/backends/claude/sharedMcp.ts
   - packages/core/src/backends/codex/sharedMcp.ts
+  - packages/core/src/backends/agy/sharedMcp.ts
 ---
 # Máy chủ MCP dùng chung
 
-TL;DR: user khai một máy chủ MCP một lần trong Studio; chỉ lõi giữ khoá và nối tới máy chủ, AI không được đưa khoá. Thiết kế chung và lý do: [T-379](../../todo/tasks/T-379-shared-mcp/README.md). **Đã có:** kho, client, RPC (T-379.1), chat Claude và Codex gọi được (T-379.3), màn Settings → Tools (T-379.5). **Chưa có:** agy (T-379.4), AI thêm qua ACP (T-379.6).
+TL;DR: user khai một máy chủ MCP một lần trong Studio; chỉ lõi giữ khoá và nối tới máy chủ, AI không được đưa khoá. Thiết kế chung và lý do: [T-379](../../todo/tasks/T-379-shared-mcp/README.md). **Đã có:** kho, client, RPC (T-379.1), chat Claude, Codex (T-379.3) và agy (T-379.4) gọi được, màn Settings → Tools (T-379.5). **Chưa có:** AI thêm qua ACP (T-379.6).
 
 ## Kho
 
@@ -63,7 +64,7 @@ AI tới máy chủ bằng đường riêng của nó, và đường đó tự n
 - **Vé:** dùng một lần, hạn 10 phút, so tham số bằng `canonical`. Không gắn mã lời gọi: Codex không nói mã lúc hỏi. Từ chối một lời gọi thì huỷ mọi vé giống hệt.
 - **Mất vé:** lời gọi kết thúc, Dừng, rewind, đóng hay mở lại AI. Dừng và đóng còn huỷ lời gọi đang chạy; máy chủ có thể đã làm xong, và câu trả cho AI nói vậy. "Cho phép" tới sau khi Dừng không để vé.
 - **Quyền:** [permissions.md](../security/permissions.md) → Máy chủ MCP dùng chung.
-- **Ai không có:** chat không người trông, AI phụ do lõi mở, việc vắng mặt, agy và AI thêm qua ACP (chưa làm). Ask và Plan vẫn thấy công cụ, `decide` từ chối.
+- **Ai không có:** chat không người trông, AI phụ do lõi mở, việc vắng mặt, AI thêm qua ACP (chưa làm). Ask và Plan vẫn thấy công cụ, `decide` từ chối.
 - **Kho không mở được, pipe không mở được** → chat mở như thường, không có máy chủ dùng chung.
 - Adapter chỉ nhận hai hàm (`SharedMcp`: `servers`, `call`), không nhận đối tượng giữ kho: `StartOptions` có thể bị ghi ra nhật ký.
 - Resource trong câu trả lời: AI nhận chữ của nó, hoặc một dòng nói lõi không mở được.
@@ -74,6 +75,16 @@ AI tới máy chủ bằng đường riêng của nó, và đường đó tự n
 | Tên với AI | Tên thật | `<tên>-5i<12 chữ hex>`, riêng từng chat: Codex trộn khai báo trùng tên với `config.toml` của user. Thẻ, luật, nhật ký, lịch sử ghi tên thật. 4 chữ cuối kiểm phần trước, nên máy chủ của user có tên trông giống vậy vẫn giữ tên trong lịch sử (`withoutAlias`) |
 | Trùng tên với máy chủ của user hay repo | Claude nạp cả hai; lời gọi tới cái không phải của lõi bị từ chối kèm lý do | Không đụng nhau |
 | Danh sách đổi khi chat đang mở | Trước tin kế: `setMcpServers`; cùng tên mà đổi công cụ thì `tools/list_changed`. Không mở lại, việc chạy nền còn nguyên | Mở lại hội thoại trước tin kế (`outdated`), nhưng chờ khi còn lệnh chạy nền |
+
+**agy** (`agy/sharedMcp.ts`, T-379.4; đo trên 1.6.4 thật):
+
+- **Đường đi:** cầu như Codex, trên cùng pipe với công cụ lõi, mỗi máy chủ một token. Đọc mô tả công cụ không hỏi ([permissions.md](../security/permissions.md) → File riêng của agy).
+- **Tên:** `<8 ký tự đầu>-5i<8 hex>`, **ngẫu nhiên mỗi lần mở hay nạp lại**. Máy chủ do repo khai mà trùng tên và có sẵn lúc mở phiên thì agy gọi máy chủ của repo; tên ngẫu nhiên thì repo không biết trước. Thêm vào repo khi phiên đang mở thì agy không nạp. Thẻ, luật, nhật ký ghi tên thật; mô tả công cụ mở đầu bằng `[MCP server <tên thật>]` để AI phân biệt.
+- **Công cụ tên dài hơn 40 ký tự** mang tên ngắn có mã băm: agy lặng lẽ bỏ công cụ khi `mcp_<máy chủ>_<công cụ>` quá 64 ký tự.
+- **`toolSummary`:** agy thêm vào tham số lúc hỏi, bỏ đi lúc gọi. Lõi bỏ ở cả hai lúc, trừ khi công cụ khai nó; nếu không, vé không khớp.
+- **Từ chối** trả `reject_once` thật (công cụ lõi thì trả "cho" rồi từ chối trong cầu): agy kết thúc prompt, lý do đi ở prompt kế.
+- **Quá 150 giây:** AI nhận mã rồi gọi `core_wait` của máy chủ lõi (agy tự huỷ sau 3 phút).
+- **Danh sách đổi:** trước tin kế, `session/load` ngay trong tiến trình đang chạy (~0,2 giây) với tên mới; lệnh nền của agy còn nguyên. Phải đổi tên vì agy giữ danh sách công cụ cũ của tên đã biết. agy từ chối nạp thì tin vẫn đi, tin sau mở tiến trình mới; quá 20 giây thì báo lỗi để user gửi lại.
 
 ## "Always allow"
 
@@ -102,8 +113,10 @@ Cách dùng và từng trạng thái: [layout.md](../frontend/layout.md) → Set
 - Hai lời gọi giống hệt cùng lúc, một bị từ chối: cái kia có thể bị từ chối theo.
 - Codex: mỗi máy chủ là một tiến trình cầu (~46 MB, đo bằng Node) cho mỗi chat, và thêm một cho mỗi AI con.
 - Codex: máy chủ riêng của user trùng tên vẫn chạy, và thẻ của nó trông giống thẻ của máy chủ dùng chung.
+- agy: token của cầu nằm trong lịch sử hội thoại của nó (`conversations/*.db`), chết cùng pipe. Khoá của máy chủ không có ở đó.
+- agy: sau khi nạp lại, nó có thể gọi tên cũ còn trong hội thoại, bị báo lỗi rồi xem lại danh sách. Lịch sử đọc lại từ agy (lõi chết giữa lượt) hiện tên riêng.
 - Thẻ MCP không cho phép được từ điện thoại, chỉ từ chối.
 
 ## Kiểm thật
 
-`SILENCE_LIVE_MCP=1 pnpm exec vitest run sharedMcp.live` (trong `packages/core`, ~1 phút, không tốn hạn mức): Claude Code và Codex thật, API giả trên máy này. Chạy sau mỗi lần nâng phiên bản. Đo 2026-12-28 với Agent SDK 0.3.358, Codex 0.178.0.
+`SILENCE_LIVE_MCP=1 pnpm exec vitest run sharedMcp.live` (trong `packages/core`, ~1 phút, không tốn hạn mức; thêm `-t agy` để chỉ chạy một AI): Claude Code, Codex và agy thật, API giả trên máy này. Chạy sau mỗi lần nâng phiên bản. Đo 2026-12-28 với Agent SDK 0.3.358, Codex 0.178.0, agy 1.6.4. API giả của agy phải trả các cờ `enable-customization-kind-*` ở `listExperiments`: thiếu chúng thì agy không có công cụ MCP, hook hay agent hạn chế.

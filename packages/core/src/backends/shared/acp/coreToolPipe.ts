@@ -11,7 +11,7 @@
 // still running after `waitMs` is parked: the answer says so, and `core_wait {id}` waits again.
 import { randomBytes } from "node:crypto";
 import { coreToolSchema } from "../coreToolSchema.js";
-import { LocalPipe } from "../pipe.js";
+import { LocalPipe, type PipeTools } from "../pipe.js";
 import type { CoreTool, CoreToolImage } from "../../types.js";
 
 /** Tool agy calls to keep waiting for a parked call. Runs nothing new, so it is not judged again. */
@@ -52,7 +52,7 @@ export class CoreToolPipe {
   private readonly pipe = new LocalPipe("agy");
   readonly token = this.pipe.add({ list: () => this.list(), call: (tool, args) => this.call(tool, args) });
   private readonly tickets = new Map<string, Tickets>();
-  private readonly parked = new Map<string, Promise<Result>>();
+  private readonly parked = new Map<string, Promise<object>>();
 
   constructor(
     private readonly tools: CoreTool[],
@@ -66,6 +66,16 @@ export class CoreToolPipe {
   /** The variables its bridge is started with. */
   get env(): Record<string, string> {
     return this.pipe.env(this.token);
+  }
+
+  /** Lets the bridge of another server in by the same pipe; the variables to start it with. */
+  serve(tools: PipeTools): Record<string, string> {
+    return this.pipe.env(this.pipe.add(tools));
+  }
+
+  /** What a call of another server gives, or the word to ask for it with `core_wait` of the server `core`. */
+  park(run: Promise<object>, core: string): Promise<object> {
+    return this.waitFor(randomBytes(6).toString("hex"), run, ` of the MCP server ${core}`);
   }
 
   has(name: string): boolean {
@@ -123,7 +133,7 @@ export class CoreToolPipe {
       const id = typeof rawArgs.id === "string" ? rawArgs.id : "";
       const p = this.parked.get(id);
       if (!p) return { text: `no running 5ilence call with id ${JSON.stringify(id)} (it finished and was read, or the turn ended)`, isError: true };
-      return this.waitFor(id, p);
+      return (await this.waitFor(id, p)) as Result;
     }
     const tool = this.tools.find((t) => t.name === name);
     if (!tool) return { text: `unknown tool ${name}`, isError: true };
@@ -137,7 +147,7 @@ export class CoreToolPipe {
     return this.waitFor(randomBytes(6).toString("hex"), run);
   }
 
-  private async waitFor(id: string, p: Promise<Result>): Promise<Result> {
+  private async waitFor<T extends object>(id: string, p: Promise<T>, of = ""): Promise<T | Result> {
     let timer: NodeJS.Timeout | undefined;
     const late = new Promise<null>((resolve) => (timer = setTimeout(() => resolve(null), this.waitMs)));
     const r = await Promise.race([p, late]);
@@ -147,6 +157,6 @@ export class CoreToolPipe {
       return r;
     }
     this.parked.set(id, p);
-    return { text: `still running (id ${id}). Call ${WAIT_TOOL} with {"id":"${id}"} to wait for its result; do not call the tool again.` };
+    return { text: `still running (id ${id}). Call ${WAIT_TOOL}${of} with {"id":"${id}"} to wait for its result; do not call the tool again.` };
   }
 }

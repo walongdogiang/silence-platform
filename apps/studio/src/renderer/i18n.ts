@@ -1451,7 +1451,7 @@ const en = {
   "settings.accounts": "Accounts",
   "settings.tools": "Tools",
   "tools.servers": "MCP servers",
-  "tools.intro": "Give a server once, and your Claude and Codex chats can use its tools. Keys stay in 5ilence: no AI and no project file gets them.",
+  "tools.intro": "Give a server once, and your Claude, Codex and Antigravity chats can use its tools. Keys stay in 5ilence: no AI and no project file gets them.",
   "tools.add": "Add server",
   "tools.empty": "No servers yet. Add one to give your chats more tools, such as a database or an issue tracker.",
   "tools.noKey": "Shared servers are off: Windows secure storage is not available, so 5ilence can't encrypt their keys.",
