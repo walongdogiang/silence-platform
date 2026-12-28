@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-391
+Mã tiếp theo: T-392
 
 ## Now
 
@@ -63,6 +63,7 @@ Mã tiếp theo: T-391
 <!-- [kit]: tối đa 1 PR mỗi tuần, gom nhiều mục vào một PR; chỉ làm mục tiết kiệm được thời gian đo được (vd /context trước và sau). -->
 
 - T-374 [kit] Test màn hình trên CI đỏ chập chờn: còn ca `main` a5c2ff48, nhóm phone, lượt CI 52113005510 lần 1, chưa đọc được log nên chưa biết test nào. Ca kẹt ở `fixtures.ts:128` đã sửa 2026-12-27 (`Ctrl+O` bấm trước khi giao diện vẽ xong nên mất). Thêm ca `split.spec.ts:58` (dòng nhắc `cd` trong terminal không hiện sau 20 giây), nhóm studio-2, PR 627, lượt CI 52252767808 lần 1; chạy lại thì xanh, ở máy xanh. Tìm nguyên nhân, không nới hạn chờ. User chọn 2026-12-27 Thêm ca `core-exit.spec.ts:7`, nhóm studio-1, PR 630, lượt CI của 41fcfa82: nút Continue không hiện sau 30 giây; ở máy đang tải nặng thì đỏ 1 trong 2 lần nhưng ở bước khác (Studio không thấy lõi đã tắt trong 20 giây). · model: opus
+- T-391 [kit] Test `ai-list.spec.ts` (ca "an AI the core lists") lúc xanh lúc đỏ, có thể làm CI của việc khác đỏ oan: test tắt ngang Studio sau 7 giây, còn trang có thể mất hơn 16 giây mới ghi xuống đĩa (`coreSync.ts`), nên chat khôi phục từ lõi không biết AI của lượt cũ. Đo ở máy 2026-12-28 trên `main` 9933f02a: đỏ 1 / xanh 4 (dòng 91). Xem cả lỗi thật phía sau: sau khi app bị tắt ngang, chat mất tên AI (phát sinh từ T-367.8, user chọn 2026-12-28) · model: sonnet
 - T-375 [kit] Sửa bốn lỗi của cổng merge PR (`pr-merge.mjs`, `pr-review.mjs`): đọc nhầm lượt CI cũ, báo sai nguyên nhân khi AI soát hỏng, chặn nhầm PR gỡ lỗi, soát quá 2 vòng mà không hỏi user; gộp T-371, T-360, T-368 · model: opus · [chi tiết](tasks/T-375-merge-gate.md)
 - T-300 Codex không biết vì sao một lần sửa file hay chạy lệnh bị từ chối (luật deny, chặn cứng): `packages/core/src/backends/codex/index.ts` chỉ trả `decline`, Codex hiểu là user từ chối. T-274 đã gửi lý do qua `turn/steer` (`tellWhy`), nhưng chỉ cho ca file đổi trong lúc thẻ chờ; xét mở cho các ca còn lại mà không khiến Codex thử lại lệnh bị cấm. Phát sinh T-274 · model: opus
 - T-301 Kiểm agy thật khi có lại hạn mức (khoảng 2027-01-01) và sửa chỗ hỏng: trước hết là bảo mật, công cụ tìm chữ của agy có thể đọc `.env` mà không hỏi (T-356); rồi 3 ca file đổi lúc thẻ chờ, số context và nút nén phiên; gộp T-346, T-356 · model: opus · [chi tiết](tasks/T-301-agy-live-checks.md)
