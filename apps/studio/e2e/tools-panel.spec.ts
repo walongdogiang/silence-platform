@@ -3,7 +3,7 @@
 import { writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Page } from "@playwright/test";
-import { expect, newChatButton, showFiles, test } from "./fixtures";
+import { expect, more, newChatButton, showFiles, test } from "./fixtures";
 
 const pane = (win: Page) => win.getByRole("region", { name: "Panel", exact: true });
 const tab = (win: Page, name: string) => pane(win).getByRole("tab", { name, exact: true });
@@ -89,8 +89,7 @@ test("tabs belong to the chat, are kept, and close to their neighbour; Files kee
 
   // Output is no tool of its own: the log opens it.
   await expect(tool(win, "Output")).toHaveCount(0);
-  await win.getByRole("menubar").getByRole("button", { name: "Help", exact: true }).click();
-  await win.getByRole("menuitem", { name: /Logs?|Output/ }).click();
+  await more(win, "Show log");
   await expect(tab(win, "Output")).toHaveAttribute("aria-selected", "true");
 });
 

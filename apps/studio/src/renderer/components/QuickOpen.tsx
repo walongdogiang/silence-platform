@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { MessageSquare, Search } from "lucide-react";
 import { useT } from "../i18n";
-import { shortcutLabel } from "../appMenu";
-import { quickChats, quickCommands, type QuickCmd } from "../quickOpen";
+import { shortcutLabel, type MenuCmd } from "../appMenu";
+import { quickChats, quickCommands } from "../quickOpen";
 import { shownTitle } from "./ChatHistoryPanel";
 import type { ChatThread } from "../models";
 
 /**
- * Ctrl+K quick open (T-224): type to find a chat of this folder or one of four commands, Enter runs it.
+ * Ctrl+K quick open (T-224): type to find a chat of this folder or a command by its name, Enter runs it.
  * One list (chats, then commands) with a single highlighted row; arrows wrap, Esc / click outside / Ctrl+K close.
  */
 export function QuickOpen(props: {
@@ -15,11 +15,15 @@ export function QuickOpen(props: {
   workspace: string;
   activeId: string;
   onOpenChat: (id: string) => void;
-  onCommand: (cmd: QuickCmd) => void;
+  /** Commands that do something now. */
+  commands: MenuCmd[];
+  onCommand: (cmd: MenuCmd) => void;
   onClose: () => void;
 }) {
   const tr = useT();
   const { threads, workspace, activeId, onOpenChat, onCommand, onClose } = props;
+  /** As it was when the box opened: a row must not change under the highlight. */
+  const [can] = useState(props.commands);
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -29,7 +33,7 @@ export function QuickOpen(props: {
     () => quickChats(threads, workspace, activeId, query, (t) => shownTitle(t.title, tr)),
     [threads, workspace, activeId, query, tr],
   );
-  const commands = useMemo(() => quickCommands(query, Boolean(workspace), tr), [query, workspace, tr]);
+  const commands = useMemo(() => quickCommands(query, can, tr), [query, can, tr]);
   const rows = [
     ...chats.map((c) => ({ key: "chat:" + c.id, run: () => onOpenChat(c.id) })),
     ...commands.map((c) => ({ key: "cmd:" + c.cmd, run: () => onCommand(c.cmd) })),
@@ -87,12 +91,6 @@ export function QuickOpen(props: {
     return () => window.removeEventListener("keydown", onKey, true);
   }, [onClose]);
 
-  const keysOf: Record<QuickCmd, string | undefined> = {
-    newChat: shortcutLabel("newChat"),
-    settings: shortcutLabel("settings"),
-    terminal: shortcutLabel("terminal"),
-    preview: shortcutLabel("togglePreview"),
-  };
   const empty = rows.length === 0;
 
   return (
@@ -147,7 +145,7 @@ export function QuickOpen(props: {
                 onClick={() => run(i)}
               >
                 <span className="quick-label">{c.label}</span>
-                {keysOf[c.cmd] ? <small className="quick-keys">{keysOf[c.cmd]}</small> : null}
+                {shortcutLabel(c.cmd) ? <small className="quick-keys">{shortcutLabel(c.cmd)}</small> : null}
               </div>
             );
           })}

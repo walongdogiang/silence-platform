@@ -94,12 +94,6 @@ function makeRepo(root: string): string {
   return repo;
 }
 
-/**
- * Get exactly one chat and return its composer. Opening a workspace starts a chat by itself
- * (App.tsx openWorkspace), so wait for that one; click New chat only when none came (after a window
- * reload, or the core failed to create it). Clicking while the app's own chat is still on its way
- * makes two chats, and the second one takes the front (seen on CI).
- */
 /** Open the file tree: the Files tab of the pane (Ctrl+Shift+F), without the file that may cover it (T-372.4). */
 export async function showFiles(win: Page): Promise<Locator> {
   const files = win.getByRole("complementary", { name: "Explorer" });
@@ -110,10 +104,7 @@ export async function showFiles(win: Page): Promise<Locator> {
   return files;
 }
 
-/**
- * The chat list's "New chat" button. Scoped to the list and exact: an untitled chat's tab is also named
- * "New chat", and its close button "Close New chat" (T-222).
- */
+/** The chat list's "New chat" button. Exact: a project's own + is "New chat in <project>". */
 export function newChatButton(win: Page): Locator {
   return win.locator("aside.history-panel").getByRole("button", { name: "New chat", exact: true });
 }
@@ -124,20 +115,24 @@ export async function listArchived(win: Page, on = true): Promise<void> {
   await win.getByRole("menuitemcheckbox", { name: on ? "Archived chats" : "Active chats" }).click();
 }
 
+/** The screen of a chat without a message. */
+export const blankChat = (win: Page): Locator => win.getByText("How do you want to start?");
+
+/** Name of the open chat, in the head of the conversation (T-372.5). */
+export const chatName = (win: Page): Locator => win.locator(".chat-head h1");
+
+/** An item of More, in the chat list. */
+export async function more(win: Page, item: string | RegExp): Promise<void> {
+  await win.locator("aside.history-panel").getByRole("button", { name: "More", exact: true }).click();
+  await win.getByRole("menu", { name: "More" }).getByRole("menuitem", { name: item }).click();
+}
+
+/** The message box of the chat that is open. Opening a folder, and a start with none, opens a new chat by itself. */
 export async function openNewChat(win: Page): Promise<Locator> {
-  const main = win.getByRole("main");
-  const tabs = main.getByRole("tab");
   const composer = win.getByRole("textbox", { name: /for skills, @ for context/ });
-  const came = await tabs.first().waitFor({ timeout: 10_000 }).then(
-    () => true,
-    () => false,
-  );
-  if (!came) {
-    await newChatButton(win).click();
-    await expect(tabs.first()).toBeVisible({ timeout: 20_000 });
-  }
-  await expect(composer).toBeVisible({ timeout: 10_000 });
-  await expect(tabs).toHaveCount(1);
+  await expect(composer).toBeVisible({ timeout: 30_000 });
+  // Its session is there: a new chat can choose its worktree then, one with messages has its details.
+  await expect(win.getByRole("button", { name: /^Worktree:/ }).or(win.locator(".chat-details"))).toBeVisible({ timeout: 30_000 });
   return composer;
 }
 

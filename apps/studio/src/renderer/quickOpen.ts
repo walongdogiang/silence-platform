@@ -1,11 +1,12 @@
 import { foldText } from "./chatSearch";
 import { chatStarted } from "./components/ChatHistoryPanel";
+import { CMD_LABEL, type MenuCmd } from "./appMenu";
 import type { MsgKey } from "./i18n";
 import type { ChatThread } from "./models";
 
 /**
  * Ctrl+K quick open (T-224, `docs/frontend/layout.md` → Quick open): the chats of the open folder and a
- * few commands, filtered by the typed text. Pure; `components/QuickOpen.tsx` draws it.
+ * commands, filtered by the typed text. Pure; `components/QuickOpen.tsx` draws it.
  */
 
 /** Chats listed while the box is empty. */
@@ -37,20 +38,13 @@ export function quickChats(
   return ordered.map((t) => ({ id: t.id, title: title(t), archived: Boolean(t.archived) }));
 }
 
-export type QuickCmd = "newChat" | "settings" | "terminal" | "preview";
-export type QuickCommand = { cmd: QuickCmd; label: string };
+export type QuickCommand = { cmd: MenuCmd; label: string };
 
-const COMMANDS: { cmd: QuickCmd; label: MsgKey }[] = [
-  { cmd: "newChat", label: "menu.newChat" },
-  { cmd: "settings", label: "menu.settings" },
-  { cmd: "terminal", label: "panel.terminal" },
-  { cmd: "preview", label: "shell.previewMenu" },
-];
+/** Listed while the box is empty; the others come up by name. */
+const USUAL: MenuCmd[] = ["newChat", "settings", "terminal", "togglePreview"];
 
-/** Commands whose name contains the query (all of them when it is empty). New Chat needs an open folder. */
-export function quickCommands(query: string, hasWorkspace: boolean, label: (k: MsgKey) => string): QuickCommand[] {
+/** Commands whose name contains the query. `can`: those that do something now (`appMenu.ts::commandsFor`). */
+export function quickCommands(query: string, can: MenuCmd[], label: (k: MsgKey) => string): QuickCommand[] {
   const q = foldText(query.trim());
-  return COMMANDS.filter((c) => c.cmd !== "newChat" || hasWorkspace)
-    .map((c) => ({ cmd: c.cmd, label: label(c.label) }))
-    .filter((c) => !q || foldText(c.label).includes(q));
+  return (q ? can : USUAL.filter((c) => can.includes(c))).map((cmd) => ({ cmd, label: label(CMD_LABEL[cmd]) })).filter((c) => !q || foldText(c.label).includes(q));
 }

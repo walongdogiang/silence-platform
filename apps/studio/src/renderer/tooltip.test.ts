@@ -25,8 +25,8 @@ describe("parseTip", () => {
 
   it("pulls a trailing shortcut out of the label", () => {
     expect(parseTip("Toggle Panel (Ctrl+J)", notes)).toEqual({ label: "Toggle Panel", keys: ["Ctrl", "J"] });
-    expect(parseTip(withKeys(translator("en")("shell.togglePanel"), "togglePanel"), notes)).toEqual({
-      label: "Toggle Panel",
+    expect(parseTip(withKeys(translator("en")("shell.tools"), "togglePanel"), notes)).toEqual({
+      label: "Tools: changes, preview, terminal, files",
       keys: ["Ctrl", "J"],
     });
   });

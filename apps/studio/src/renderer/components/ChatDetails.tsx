@@ -29,11 +29,15 @@ export function ChatDetails(props: {
   return (
     <aside className="chat-details" aria-label={tr("details.title")}>
       <ColumnGrip edge="left" label={tr("details.resize")} title={tr("shell.resizeColumn")} width={props.width} onResize={props.onResize} onReset={props.onReset} />
+      {/* The strip under the window's corner: it moves the window. */}
+      <div className="col-head" />
+      <div className="chat-details-body">
       {hasOverview(props.overview, props.changes.prs) ? (
         <ChatOverview overview={props.overview} changes={{ ...props.changes, ago: (ts) => relativeTime(ts, now) }} onOpenOutput={props.onOpenOutput} onStopTask={props.onStopTask} />
       ) : (
         <p className="hint">{tr("details.empty")}</p>
       )}
+      </div>
     </aside>
   );
 }

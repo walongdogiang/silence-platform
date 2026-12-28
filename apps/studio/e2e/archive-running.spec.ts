@@ -43,8 +43,8 @@ test("a turn runs: every way to archive asks first; Cancel changes nothing", asy
   await ask(win).getByRole("button", { name: "Cancel" }).click();
   await expect(stop).toBeVisible();
 
-  // The menu of the tab, by its key.
-  await win.getByRole("main").getByRole("tab").first().click({ button: "right" });
+  // The menu in the head of the conversation, by its key.
+  await win.getByRole("main").getByRole("button", { name: "Chat actions" }).click();
   await win.keyboard.press("a");
   await ask(win).getByRole("button", { name: "Stop and archive" }).click();
   await expect(archived(win)).toBeVisible({ timeout: 20_000 });

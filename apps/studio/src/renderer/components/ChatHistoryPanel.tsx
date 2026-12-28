@@ -6,15 +6,18 @@ import {
   Folder,
   ListFilter,
   MessagesSquare,
-  PanelTop,
+  Moon,
+  MoreHorizontal,
+  PanelLeft,
   Plus,
   Search,
-  SlidersHorizontal,
+  Settings,
   Sparkles,
-  Trash2,
   TerminalSquare,
   X,
 } from "lucide-react";
+import logo from "../assets/logo.png";
+import { shortcutLabel, withKeys } from "../appMenu";
 import type { ChatAttention, ChatDot as Dot } from "../attention";
 import { ChatDot } from "./ChatDot";
 import {
@@ -37,19 +40,15 @@ import {
   findChats,
   folderName,
   foldsOver,
-  holdStatus,
-  LIST_KEY,
-  loadList,
   projectNames,
-  projectOrder,
   STATUS_LABEL,
   type ChatGroup,
   type ChatRowData,
   type GroupBy,
-  type Held,
   type ListInput,
   type Show,
 } from "../chatList";
+import type { ChatListState } from "../chatListState";
 import { activityAt } from "../threadActivity";
 import { DeleteChatDialog } from "./DeleteChatDialog";
 import { SoftScroll } from "./SoftScroll";
@@ -57,19 +56,7 @@ import type { PrInfo } from "../types";
 import { ColumnGrip } from "./ColumnGrip";
 import { ChatCard } from "./ChatCard";
 import { ChatRow } from "./ChatRow";
-import {
-  archiveItem,
-  attachPrItem,
-  detachPrItems,
-  ChatMenu,
-  copyMarkdownItem,
-  copySessionIdItem,
-  forkItem,
-  openPrItems,
-  pinItem,
-  renameItem,
-  type MenuItem,
-} from "./chatMenu";
+import { chatActions, ChatMenu, copyText, type ChatDoes, type MenuItem } from "./chatMenu";
 
 export const HISTORY_KEY = "silence.chat.history";
 
@@ -416,7 +403,16 @@ function useCard(panelRef: RefObject<HTMLElement>) {
   return { card, point, hide };
 }
 
-export function ChatHistoryPanel(props: {
+export function ChatHistoryPanel(props: ChatDoes & {
+  /** Hide the column. */
+  onHide: () => void;
+  /** Chats of every project that wait for the user, and the way to the next one: seen wherever the list is scrolled to. */
+  waiting: number;
+  onNextWaiting: () => void;
+  /** Away jobs page (T-280.9); absent when the core is not running. `unseen`: jobs that ended and were not opened yet. */
+  jobs?: { open: boolean; running: boolean; unseen: number; onToggle: () => void };
+  /** Items of the More menu. `mark`: why it has a dot (a phone wants to connect, or cannot). */
+  more: { items: MenuItem[]; mark?: string };
   /** Column width in px; the user drags the right edge (`ColumnGrip`). */
   width: number;
   onResize: (width: number) => void;
@@ -426,8 +422,8 @@ export function ChatHistoryPanel(props: {
   /** Chats of every folder. */
   threads: ChatThread[];
   activeId: string;
-  /** Folder of the project at the top (`App.tsx::topProject`); missing = the open one. */
-  top?: string;
+  /** Grouping, folds and order: App's, so that they hold while the column is hidden (`chatListState.ts`). */
+  list: ChatListState;
   /** A chat opened from outside the list: its row is unfolded and scrolled to, once per `n`. */
   reveal?: { id: string; n: number } | null;
   /** The dot of each chat, by thread id (`attention.ts::chatDots`). */
@@ -439,18 +435,9 @@ export function ChatHistoryPanel(props: {
   /** `dir`: the project whose + was clicked; missing = the open one. */
   onNewChat: (dir?: string) => void;
   onSelect: (id: string) => void;
-  onDelete: (id: string) => void;
   /** A turn or a background command runs in it: Delete says so (T-351.5). */
   isRunning?: (id: string) => boolean;
-  onRename: (id: string, title: string) => void;
-  onPin?: (id: string, pinned: boolean) => void;
-  onMarkUnread?: (id: string, unread: boolean) => void;
-  onArchive?: (id: string, archived: boolean) => void;
-  onOpenInTab?: (id: string) => void;
-  onFork?: (id: string) => void;
-  /** Đang chạy lượt: Fork tạm khoá (như Fork Chat trong hội thoại). */
-  forkDisabled?: boolean;
-  onCustomize: () => void;
+  onSettings: () => void;
   /** Sessions made in Claude desktop / terminal (TS core, roadmap 1.10); opened read-only. */
   external?: { items: ExternalItem[]; openId?: string; onOpen: (item: ExternalItem) => void };
   /** Search the chats' messages (core `session.search`, T-180); missing = the core is off, titles only. */
@@ -459,25 +446,17 @@ export function ChatHistoryPanel(props: {
   onOpenHit?: (threadId: string, hit: SearchHit, query: string) => void;
   /** PRs each chat opened, by thread id, most important first (`prBadge.ts::prsByThread`, T-101). */
   prs?: Record<string, PrInfo[]>;
-  /** ⋯ → Open PR #n: the PR's page. */
-  onOpenPr?: (url: string) => void;
-  /** ⋯ → Attach PR… (T-194): attach a PR opened outside the chat; missing = the core is off. */
-  onAttachPr?: (id: string) => void;
-  /** ⋯ → Detach PR #n (T-259): take that PR off the chat at once; missing = the core is off. */
-  onDetachPr?: (id: string, url: string) => void;
 }) {
   const tr = useT();
-  const { threads, workspace, activeId } = props;
+  const { threads, workspace, activeId, list } = props;
   const dots = props.dots ?? NO_DOTS;
   const panelRef = useRef<HTMLElement>(null);
   const [q, setQ] = useState("");
   const searching = Boolean(q.trim());
   const msgs = useMessageSearch(props.searchMessages, threads, q);
   const [show, setShow] = useState<Show>("active");
-  const [list, setList] = useState(() => loadList(typeof localStorage === "undefined" ? null : localStorage.getItem(LIST_KEY)));
-  /** Groups shown in full, until the list is drawn anew. */
-  const [long, setLong] = useState<ReadonlySet<string>>(new Set());
   const [menu, setMenu] = useState<{ id: string; anchor: DOMRect; trigger: HTMLElement } | null>(null);
+  const [more, setMore] = useState<{ anchor: DOMRect; trigger: HTMLElement } | null>(null);
   const [filter, setFilter] = useState<{ anchor: DOMRect; trigger: HTMLElement } | null>(null);
   /** Chat đang chờ xác nhận xoá; `trigger` = nút ⋯ để trả focus khi huỷ. */
   const [delTarget, setDelTarget] = useState<{ id: string; trigger: HTMLElement } | null>(null);
@@ -492,55 +471,22 @@ export function ChatHistoryPanel(props: {
 
   // ---- what is listed ----
 
-  const orderRef = useRef<string[]>([]);
-  orderRef.current = projectOrder(orderRef.current, threads.filter(chatStarted), props.top || workspace);
-  const heldRef = useRef<Held>();
-  const dotsBefore = useRef(dots);
-  heldRef.current = holdStatus(heldRef.current, activeId, dotsBefore.current, dots);
-  dotsBefore.current = dots;
-  const input: ListInput = {
-    threads,
-    // Archived chats have no status to go by.
-    by: show === "archived" ? "project" : list.by,
-    archived: show === "archived",
-    dots,
-    activeId,
-    workspace,
-    order: orderRef.current,
-    folded: new Set(list.folded),
-    long,
-    held: heldRef.current,
-  };
+  // Archived chats have no status to go by.
+  const input: ListInput = show === "archived" ? { ...list.input, by: "project", archived: true } : list.input;
   const groups = searching || show === "external" ? [] : chatGroups(input);
   const found = searching ? findChats(threads, q, (t) => shownTitle(t.title, tr)) : null;
   const foundGroups = found ? chatGroups({ ...input, threads: found.active, by: "project", archived: false, workspace: "", folded: NOTHING, long: EVERYTHING }) : [];
 
-  function saveList(next: typeof list) {
-    // Folds of chats that are gone go too.
-    const known = new Set(threads.map((t) => chatKey(t.id)));
-    const kept = { ...next, folded: next.folded.filter((k) => !k.startsWith("c:") || known.has(k)) };
-    setList(kept);
-    localStorage.setItem(LIST_KEY, JSON.stringify(kept));
-  }
-  const fold = (key: string) => saveList({ ...list, folded: list.folded.includes(key) ? list.folded.filter((k) => k !== key) : [...list.folded, key] });
-  function toggleLong(key: string) {
-    setLong((s) => {
-      const next = new Set(s);
-      if (!next.delete(key)) next.add(key);
-      return next;
-    });
-  }
-
-  // A chat opened by F8, the chip or a notice: show its row, whatever is folded or filtered.
+  // A chat opened by F8 or a notice: show its row, whatever is folded or filtered.
   const revealed = useRef(props.reveal?.n ?? 0);
   const [scrollTo, setScrollTo] = useState("");
   useEffect(() => {
     if (!props.reveal || props.reveal.n === revealed.current) return;
     revealed.current = props.reveal.n;
-    const over = foldsOver({ ...input, by: list.by, archived: false }, props.reveal.id);
+    const over = foldsOver(list.input, props.reveal.id);
     setShow("active");
     setQ("");
-    if (over.some((k) => list.folded.includes(k))) saveList({ ...list, folded: list.folded.filter((k) => !over.includes(k)) });
+    if (over.some((k) => list.folded.includes(k))) list.save({ by: list.by, folded: list.folded.filter((k) => !over.includes(k)) });
     setScrollTo(props.reveal.id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.reveal]);
@@ -593,71 +539,18 @@ export function ChatHistoryPanel(props: {
     setMenu(null);
   }
 
-  function copy(id: string, text: string) {
-    void navigator.clipboard
-      ?.writeText(text)
-      .then(() => setCopiedId(id))
-      .catch(() => {});
-  }
-
   function menuItems(t: ChatThread): MenuItem[] {
-    const done = (fn: () => void) => () => {
-      closeMenu(true);
-      fn();
-    };
-    /** These move the row, which can take the focus from it. */
-    const moves = (fn: () => void) =>
-      done(() => {
-        nextFocus.current = { next: t.id };
+    return chatActions(t, tr, { ...props, onArchive: props.onArchive ? () => archive(t) : undefined }, {
+      wrap: (fn, refocus = true) => () => {
+        closeMenu(refocus);
+        // Pin and unread move the row, which can take the focus from it.
+        if (refocus) nextFocus.current = { next: t.id };
         fn();
-      });
-    const items: MenuItem[] = [];
-    // Tabs are those of the open project.
-    if (props.onOpenInTab && t.workspace === workspace)
-      items.push(
-        {
-          id: "tab",
-          label: tr("history.openInTab"),
-          icon: <PanelTop size={18} />,
-          run: done(() => props.onOpenInTab?.(t.id)),
-        },
-        "divider",
-      );
-    if (props.onPin && !t.archived)
-      items.push(pinItem(t, tr, moves(() => props.onPin?.(t.id, !t.pinned))));
-    if (props.onMarkUnread)
-      items.push({
-        id: "unread",
-        label: tr(t.unread ? "history.markRead" : "history.markUnread"),
-        icon: <CircleDot size={18} />,
-        kbd: "U",
-        run: moves(() => props.onMarkUnread?.(t.id, !t.unread)),
-      });
-    items.push(renameItem(tr, done(() => setEditingId(t.id))));
-    if (props.onFork) items.push(forkItem(tr, props.forkDisabled, done(() => props.onFork?.(t.id))));
-    if (props.onOpenPr) items.push(...openPrItems(props.prs?.[t.id], tr, (url) => done(() => props.onOpenPr?.(url))));
-    if (props.onAttachPr) items.push(attachPrItem(t, tr, done(() => props.onAttachPr?.(t.id))));
-    if (props.onDetachPr) items.push(...detachPrItems(props.prs?.[t.id], tr, (url) => done(() => props.onDetachPr?.(t.id, url))));
-    items.push(
-      "divider",
-      copyMarkdownItem(tr, done(() => copy(t.id, threadMarkdown({ title: shownTitle(t.title, tr), lines: t.lines })))),
-      copySessionIdItem(t, tr, done(() => copy(t.id, t.sessionId))),
-      "divider",
-    );
-    if (props.onArchive) items.push(archiveItem(t, tr, done(() => archive(t))));
-    items.push({
-      id: "delete",
-      label: `${tr("history.deleteShort")}…`,
-      icon: <Trash2 size={18} />,
-      kbd: "D",
-      danger: true,
-      run: () => {
-        const trigger = menu?.trigger;
-        closeMenu(false);
-        if (trigger) setDelTarget({ id: t.id, trigger });
       },
+      rename: () => setEditingId(t.id),
+      copy: (what) => void copyText(what === "id" ? t.sessionId : threadMarkdown({ title: shownTitle(t.title, tr), lines: t.lines })).then((ok) => ok && setCopiedId(t.id)),
+      remove: () => menu && setDelTarget({ id: t.id, trigger: menu.trigger }),
     });
-    return items;
   }
 
   function filterItems(): MenuItem[] {
@@ -668,7 +561,7 @@ export function ChatHistoryPanel(props: {
       nextFocus.current = { filter: true };
       fn();
     };
-    const by = (v: GroupBy, label: MsgKey, icon: ReactNode): MenuItem => ({ id: v, label: tr(label), icon, checked: list.by === v, run: pick(() => saveList({ ...list, by: v })) });
+    const by = (v: GroupBy, label: MsgKey, icon: ReactNode): MenuItem => ({ id: v, label: tr(label), icon, checked: list.by === v, run: pick(() => list.save({ by: v, folded: list.folded })) });
     const what = (v: Show, label: MsgKey, icon: ReactNode): MenuItem => ({ id: v, label: tr(label), icon, checked: show === v, run: pick(() => setShow(v)) });
     return [
       by("project", "chats.byProject", <Folder size={18} />),
@@ -716,13 +609,13 @@ export function ChatHistoryPanel(props: {
           hide();
           setEditingId(id);
         }}
-        onFold={() => fold(chatKey(id))}
+        onFold={() => list.fold(chatKey(id))}
         onMenu={(trigger) => {
           hide();
           if (menu?.id === id) closeMenu(false);
           else setMenu({ id, anchor: trigger.getBoundingClientRect(), trigger });
         }}
-        onPoint={(el) => point(id, menu || filter ? null : el)}
+        onPoint={(el) => point(id, menu || filter || more ? null : el)}
       />
     );
   }
@@ -751,7 +644,7 @@ export function ChatHistoryPanel(props: {
     return (
       <section key={g.key} aria-label={name}>
         <div className="history-head">
-          <button type="button" className="history-head-name" title={g.path} aria-expanded={!g.folded} onClick={() => fold(g.key)}>
+          <button type="button" className="history-head-name" title={g.path} aria-expanded={!g.folded} onClick={() => list.fold(g.key)}>
             <span>{name}</span>
             {g.folded ? <ChevronRight size={14} aria-hidden /> : <ChevronDown size={14} aria-hidden />}
           </button>
@@ -766,7 +659,7 @@ export function ChatHistoryPanel(props: {
         {g.rows.map(row)}
         {!g.folded && !g.rows.length ? <p className="hint">{tr("history.empty")}</p> : null}
         {g.more || g.long ? (
-          <button type="button" className="history-long" onClick={() => toggleLong(g.key)}>
+          <button type="button" className="history-long" onClick={() => list.toggleLong(g.key)}>
             {g.more ? tr("chats.showMore", { count: g.more }) : tr("chats.showLess")}
           </button>
         ) : null}
@@ -774,26 +667,61 @@ export function ChatHistoryPanel(props: {
     );
   }
 
-  const cardThread = card && !menu && !filter && !editingId ? threads.find((t) => t.id === card.id) : undefined;
+  const cardThread = card && !menu && !filter && !more && !editingId ? threads.find((t) => t.id === card.id) : undefined;
   const cardRow = cardThread && [...groups, ...foundGroups].flatMap((g) => g.rows).find((r) => r.thread.id === cardThread.id);
   const own = cardThread && dots[cardThread.id];
+  const jobsNote = props.jobs?.running ? tr("shell.jobsRunning") : props.jobs?.unseen ? tr("shell.jobsDone", { n: props.jobs.unseen }) : "";
 
   return (
     <aside ref={panelRef} className="history-panel" aria-label={tr("history.title")} style={{ width: props.width }}>
       <ColumnGrip edge="right" label={tr("history.resize")} title={tr("shell.resizeColumn")} width={props.width} onResize={props.onResize} onReset={props.onReset} />
+      <div className="col-head history-top">
+        <img src={logo} alt="5ilence" width={26} height={26} draggable={false} />
+        <span className="col-head-space" />
+        {props.waiting ? (
+          <button type="button" className="waiting-pill" title={withKeys(tr("shell.nextWaiting"), "nextNeedingYou")} onClick={props.onNextWaiting}>
+            <span className="history-dot waiting" aria-hidden />
+            {tr("attention.waiting", { n: props.waiting })}
+          </button>
+        ) : null}
+        <button type="button" className="chrome-icon" title={withKeys(tr("shell.hideAgents"), "toggleAgents")} onClick={props.onHide}>
+          <PanelLeft size={18} />
+        </button>
+      </div>
       <SoftScroll className="history-list" deps={[groups.map((g) => `${g.key} ${g.rows.length} ${g.more}`).join(), q, show, msgs, threads.length, props.external?.items.length]}>
         <div className="history-scroll">
           <button type="button" className="history-action" disabled={!workspace} onClick={() => props.onNewChat()}>
-            <Sparkles size={20} />
-            {tr("history.newChat")}
+            <Sparkles size={20} aria-hidden />
+            <span>{tr("history.newChat")}</span>
+            <small aria-hidden>{shortcutLabel("newChat")}</small>
           </button>
           <label className="history-action history-search">
             <Search size={20} />
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr("history.search")} />
           </label>
-          <button type="button" className="history-action" onClick={props.onCustomize}>
-            <SlidersHorizontal size={20} />
-            {tr("history.customize")}
+          {props.jobs ? (
+            <button type="button" className={`history-action${props.jobs.open ? " on" : ""}`} aria-pressed={props.jobs.open} aria-label={[tr("menu.jobs"), jobsNote].filter(Boolean).join(": ")} title={tr("shell.jobsTip")} onClick={props.jobs.onToggle}>
+              <Moon size={20} aria-hidden />
+              <span>{tr("menu.jobs")}</span>
+              {jobsNote ? <small>{jobsNote}</small> : null}
+            </button>
+          ) : null}
+          <button
+            type="button"
+            data-more=""
+            className={`history-action${more ? " on" : ""}`}
+            aria-label={tr("shell.more")}
+            title={props.more.mark ?? tr("shell.moreTip")}
+            aria-haspopup="menu"
+            aria-expanded={Boolean(more)}
+            onMouseDown={(e) => {
+              if (more) e.stopPropagation();
+            }}
+            onClick={(e) => setMore(more ? null : { anchor: e.currentTarget.getBoundingClientRect(), trigger: e.currentTarget })}
+          >
+            <MoreHorizontal size={20} aria-hidden />
+            <span>{tr("shell.more")}</span>
+            {props.more.mark ? <span className="history-dot waiting" role="img" aria-label={props.more.mark} /> : null}
           </button>
           <div className="history-chats">
             {searching ? null : show !== "active" ? (
@@ -847,6 +775,35 @@ export function ChatHistoryPanel(props: {
           </div>
         </div>
       </SoftScroll>
+      <div className="history-foot">
+        <button type="button" className="history-action" title={withKeys(tr("shell.settings"), "settings")} aria-label={tr("shell.settings")} onClick={props.onSettings}>
+          <Settings size={20} aria-hidden />
+          <span>{tr("shell.settings")}</span>
+        </button>
+      </div>
+      {more ? (
+        <ChatMenu
+          anchor={more.anchor}
+          label={tr("shell.more")}
+          items={props.more.items.map((x) =>
+            x === "divider"
+              ? x
+              : {
+                  ...x,
+                  run: () => {
+                    // What it opens takes the focus; else it stays here, not on nothing.
+                    more.trigger.focus();
+                    setMore(null);
+                    x.run();
+                  },
+                },
+          )}
+          onClose={(refocus) => {
+            if (refocus) more.trigger.focus();
+            setMore(null);
+          }}
+        />
+      ) : null}
       {menu && menuThread && (
         <ChatMenu anchor={menu.anchor} items={menuItems(menuThread)} onClose={closeMenu} />
       )}

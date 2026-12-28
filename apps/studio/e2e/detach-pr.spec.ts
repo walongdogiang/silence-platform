@@ -1,9 +1,10 @@
-// T-259: ⋯ → Detach PR #n takes a PR off one chat at once, and it stays off after Studio starts again.
+// T-259, T-372.5: Detach, in the ⋯ of a PR in the chat's details, takes it off that chat at once, and it stays off after Studio
+// starts again. The ⋯ of the chat only attaches.
 // The PRs are written into the core's prs.json while Studio is closed; they are merged, so `gh` is never asked.
 import { _electron as electron, type ElectronApplication, type Page } from "@playwright/test";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { expect, newChatButton, studioDir, test, type Studio } from "./fixtures";
+import { blankChat, expect, newChatButton, studioDir, test, type Studio } from "./fixtures";
 
 const pr = (repo: string, number: number, sessions: string[]) => ({
   url: `https://github.com/${repo}/pull/${number}`,
@@ -37,13 +38,20 @@ async function openMenu(win: Page, title: string) {
   return win.getByRole("menu").getByRole("menuitem", { name: /PR/ });
 }
 
+/** ⋯ of PR `number` in the details of the chat. */
+async function detach(win: Page, title: string, number: number) {
+  await rowOf(win, title).locator(".history-open").click();
+  await win.getByRole("complementary", { name: "Chat details" }).getByRole("button", { name: `Actions for #${number}` }).click();
+  await win.getByRole("menuitem", { name: "Detach from this chat" }).click();
+}
+
 test("Detach PR takes one PR off one chat, also after a restart", async ({ studio }) => {
   test.setTimeout(150_000);
   const ids: string[] = [];
   for (const [i, text] of ["alpha", "bravo", "charlie"].entries()) {
     if (i) {
       await newChatButton(studio.win).click();
-      await expect(studio.win.getByRole("main").getByRole("tab")).toHaveCount(i + 1);
+      await expect(blankChat(studio.win)).toBeVisible();
     }
     await studio.win.getByRole("textbox", { name: /for skills, @ for context/ }).fill(text);
     await studio.win.getByRole("button", { name: "Send", exact: true }).click();
@@ -64,15 +72,9 @@ test("Detach PR takes one PR off one chat, also after a restart", async ({ studi
     await expect(rowOf(win, "alpha").getByRole("img", { name: /3 PRs/ })).toBeVisible();
     await expect(await openMenu(win, "charlie")).toHaveText(["Attach PR…"]);
     await win.keyboard.press("Escape");
-    await expect(await openMenu(win, "bravo")).toHaveText(["Open PR #12", "Attach PR…", "Detach PR #12"]);
+    await expect(await openMenu(win, "bravo")).toHaveText(["Attach PR…"]);
     await win.keyboard.press("Escape");
-
-    // By number; PRs that share one show their repo.
-    const items = await openMenu(win, "alpha");
-    await expect(items).toHaveText([/^Open PR #\d+$/, "Attach PR…", "Detach PR acme/app#7", "Detach PR me/app#7", "Detach PR #12"]);
-    await items.filter({ hasText: "Detach PR #12" }).click();
-    await expect(win.getByRole("menu")).toHaveCount(0);
-    await expect(win.getByRole("dialog")).toHaveCount(0);
+    await detach(win, "alpha", 12);
     await expect(rowOf(win, "alpha").getByRole("img", { name: /2 PRs/ })).toBeVisible();
     await expect(rowOf(win, "bravo").getByRole("img", { name: /^#12 / })).toBeVisible();
 
@@ -82,7 +84,7 @@ test("Detach PR takes one PR off one chat, also after a restart", async ({ studi
     ({ app, win } = await reopen(studio));
     await expect(rowOf(win, "bravo").getByRole("img", { name: /^#12 / })).toBeVisible();
     await expect(rowOf(win, "alpha").getByRole("img", { name: /2 PRs/ })).toBeVisible();
-    await (await openMenu(win, "bravo")).filter({ hasText: "Detach" }).click();
+    await detach(win, "bravo", 12);
     await expect(rowOf(win, "bravo").getByRole("img", { name: /#12/ })).toHaveCount(0);
   } finally {
     await app.close().catch(() => {});

@@ -71,9 +71,9 @@ Nhãn trong file này ghi bản tiếng Anh; UI hiện theo ngôn ngữ đã ch�
 
 ## Tiêu đề thread và lịch sử
 
-- Chat chưa gửi tin nào chỉ hiện ở tab, chưa vào lịch sử. New Agent khi đang ở chat trống thì dùng lại chat đó. Chat đã gửi tin rồi tua lại hết (Rewind) vẫn là chat đã dùng (`ChatThread.started`, T-156): vẫn ở lịch sử, đóng tab rồi mở lại được (còn "Undo rewind"), New Agent không dùng lại nó, công tắc worktree không hiện lại.
+- Chat chưa gửi tin nào chưa vào lịch sử. New Agent khi đang ở chat trống thì dùng lại chat đó. Chat đã gửi tin rồi tua lại hết (Rewind) vẫn là chat đã dùng (`ChatThread.started`, T-156): vẫn ở lịch sử, đóng tab rồi mở lại được (còn "Undo rewind"), New Agent không dùng lại nó, công tắc worktree không hiện lại.
 - Tiêu đề tạm (`titleSource: "auto"`): 80 ký tự đầu của tin user (`titleFrom`; trước T-372.3 là 48, tên cũ bị cắt như vậy được nối lại khi mở app), **viết hoa chữ đầu** (cả chữ có dấu: "sửa" → "Sửa"), phần còn lại giữ nguyên.
-- Chat chưa có tin nào: không vào lịch sử/Search (`ChatHistoryPanel` lọc `lines.length > 0`), chỉ hiện ở tab. Tạo thread mới thì bỏ các thread trống cũ.
+- Chat chưa có tin nào: không vào lịch sử/Search (`ChatHistoryPanel` lọc `lines.length > 0`). Tạo thread mới thì bỏ các thread trống cũ.
 - **Search tìm cả trong tin nhắn** (T-180): ô Search tìm tên + dòng xem trước của chat ở **mọi dự án**, không phân biệt dấu, không theo menu lọc (chat lưu trữ và phiên Claude desktop / terminal ở nhóm riêng, T-372.3). Khi lõi chạy và từ khoá ≥ 2 ký tự, chờ 250 ms sau phím cuối rồi gọi `session.search` với mọi chat đã bắt đầu (kể cả lưu trữ; câu trả lời cho từ khoá cũ bị bỏ). Kết quả hiện ở nhóm **Messages (n)** dưới các nhóm dự án: tên chat (kèm tên dự án khi không phải dự án đang mở), nhãn `You` / `AI`, đoạn trích (tối đa 3 dòng) với chỗ khớp trong `<mark>`; đoạn trích của AI không có ký hiệu Markdown (`**`, `` ` ``, `#`, link chỉ còn chữ), đọc như trong chat. Trạng thái: "Searching messages…", "No messages match", "Couldn't search messages", "Showing the first 50 matches". Khớp cả cụm, không phân biệt hoa thường và dấu ("sua loi" khớp "Sửa lỗi"); không tìm output tool, tóm tắt, phiên Claude desktop/terminal. Bấm một hit = bấm dòng lịch sử của chat đó (chat lưu trữ được bỏ lưu trữ), rồi `ChatPane` cuộn một lần tới lượt của tin user số `msg`, đưa đoạn chữ chứa từ khoá vào giữa màn hình và viền copper lượt đó ~2 s (`search-hit`); không thấy trong lượt đó thì tìm cả chat. Logic: `renderer/chatSearch.ts`; lõi: `packages/core/src/store/chatSearch.ts`.
 - **Chat trên lõi TS** (T-032.1): Claude tự đặt tên mọi phiên (như trong terminal), nên `chat.title` của chat lõi được main chuyển thành `session.title` — lõi đọc tên Claude (`getSessionInfo`: `customTitle`, hoặc `summary` khi khác câu đầu), không gọi model, hỏi lại tối đa 3 lần cách 3 s; chưa có tên → `{ title: "" }`, giữ tên tạm. Mọi chat lấy tên này; Settings không còn công tắc tự đặt tên chat (gỡ ở T-251 vì không còn tác dụng).
 - Đổi tên tay: double-click tiêu đề trong lịch sử → Enter lưu, Esc huỷ → `titleSource: "user"`; AI không ghi đè. Chat lõi: renderer gọi thêm `session.rename` → lõi `renameSession` của Claude (cùng tên trong `claude --resume`); chat chưa có lượt nào → `{ synced: false }`, chỉ đổi trong Studio; lỗi → `[warn]` Output. `session.rename` luôn sang lõi (kể cả chat của lần chạy trước): lõi tra event log.
@@ -235,11 +235,11 @@ Trong lúc lượt còn live, dòng summary là run pulse `Working · 1m 12s · 
 - Nút "Retry" chỉ ở lượt cuối và không hiện khi AI của chat đang hết hạn mức (`outNow`). Mã có lời riêng: theo bảng trên; mã khác: chỉ khi `retryable`; lỗi không có `error` (phía Studio: main hoặc renderer, thường tạm thời) thì luôn có. Không auto-retry. Thử lại gửi lại **tin user của chính lượt lỗi, kèm ảnh**, và dọn bản trùng trong composer. Retry sau `auth_required` chạy trên tiến trình CLI mới nên đọc được đăng nhập mới (`docs/adapters/protocol.md`).
 - Sau lỗi: `busy` tắt; prompt và ảnh vừa gửi được trả lại composer nếu đang trống và user còn ở thread đó. Copy: `renderer/errorCopy.ts`.
 
-## Đổi tab khi lượt đang chạy
+## Đổi chat khi lượt đang chạy
 
-- Một lượt mỗi lúc; lượt thuộc session đã gửi (`runSessionRef` trong `App.tsx`). Đổi tab / New chat giữa lượt: lượt chạy tiếp, sự kiện (`token`, bước, `done`, `error`) ghi vào thread của nó trong `threads`, không đổ sang chat đang xem và không bị bỏ.
-- Thread đang chạy giữ chấm "running/waiting" ở lịch sử dù không mở; xong/lỗi/chờ duyệt khi đang ở tab khác → chấm unread.
-- Card quyền gắn `session_id`: chỉ hiện ở thread của nó, đổi tab không xoá (lượt không treo vì mất card). Plan chưa duyệt cũng đi theo session.
+- Một lượt mỗi lúc; lượt thuộc session đã gửi (`runSessionRef` trong `App.tsx`). Đổi chat / New chat giữa lượt: lượt chạy tiếp, sự kiện (`token`, bước, `done`, `error`) ghi vào thread của nó trong `threads`, không đổ sang chat đang xem và không bị bỏ.
+- Thread đang chạy giữ chấm "running/waiting" ở lịch sử dù không mở; xong/lỗi/chờ duyệt khi đang ở chat khác → chấm unread.
+- Card quyền gắn `session_id`: chỉ hiện ở thread của nó, đổi chat không xoá (lượt không treo vì mất card). Plan chưa duyệt cũng đi theo session.
 - Thread khác: composer khoá trong lúc lượt chạy nền; pulse/Stop chỉ hiện ở thread đang chạy.
 
 ## Thẻ Diff

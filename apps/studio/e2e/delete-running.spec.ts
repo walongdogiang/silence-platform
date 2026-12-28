@@ -1,4 +1,4 @@
-import { expect, openNewChat, startAgain, test } from "./fixtures";
+import { blankChat, expect, openNewChat, startAgain, test } from "./fixtures";
 
 // T-192: deleting a chat in the middle of a turn must not leave its "running" state behind.
 // Seen from outside: Studio keeps the computer awake while any chat runs (Settings → Notifications),
@@ -49,8 +49,8 @@ test("deleting a running chat says so and ends its run at once; Undo brings back
   await toast.hover(); // holds its countdown
   await expect.poll(awake, { timeout: 15_000 }).toBe(0);
   await expect(toast).toBeVisible();
-  // The blank chat that takes its place comes a moment later, and to the front.
-  await expect(win.getByRole("main").getByRole("tab", { name: "New chat" })).toBeVisible();
+  // A new chat takes its place.
+  await expect(blankChat(win)).toBeVisible();
 
   // Undo: the chat is back with the turn ended, and goes on.
   await toast.getByRole("button", { name: /Undo/ }).click();

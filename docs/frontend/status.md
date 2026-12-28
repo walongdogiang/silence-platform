@@ -8,7 +8,7 @@ code:
   - apps/studio/src/renderer/components/ChatHistoryPanel.tsx
   - apps/studio/src/renderer/contextUsage.ts
   - apps/studio/src/renderer/attention.ts
-  - apps/studio/src/renderer/components/AttentionChip.tsx
+  - apps/studio/src/renderer/components/WindowCorner.tsx
 ---
 # Chỉ báo trạng thái phiên
 
@@ -120,7 +120,7 @@ Theo pha (`runPhase`):
 
 - **Tròn vàng `!`** = chờ duyệt: thẻ quyền, plan, điện thoại xin ghép, việc chạy nền cần bạn xem.
 - **Bong bóng vàng `?`** = AI hỏi: thẻ câu hỏi, việc chạy nền dừng để hỏi.
-- Dùng ở: dòng trạng thái và bước của lượt, danh sách bước, chip trên TitleBar, Away jobs, nút Remote control.
+- Dùng ở: dòng trạng thái và bước của lượt, danh sách bước, Away jobs.
 - Chỉ hình có màu (`--attention`), chữ bên cạnh giữ màu chữ. Đứng yên, `aria-hidden`; chỗ dùng phải có chữ, tooltip hoặc nhãn.
 - Bàn tay (`Hand`) chỉ còn là chế độ quyền Manual (`PermModeMenu.tsx`).
 
@@ -169,24 +169,23 @@ Trạng thái mỗi chat, xét từ trên xuống:
 | `running` | Có lượt đang chạy (kể cả đang xếp hàng) | "Running" (chỉ lúc đang chạy: hết lượt thì `title` về `undefined` và `TooltipLayer` xoá tip, T-231, T-247) |
 | `new` | Cờ `unread` (chat nền xong / lỗi, hoặc tự đánh dấu chưa đọc), không phải chat đang mở, không lưu trữ | "Done, not opened yet", hoặc lý do hỏng |
 
-- Chat bị ngắt khi 5ilence biến mất giữa lượt (T-359): thẻ thông tin của chat ghi **Interrupted** tới khi có tin mới trong chat. Lần đầu biết thì chat được đánh dấu `unread`, nên chip đếm vào `new` (dòng phụ "Interrupted") tới khi mở. Dải và nút: [composer.md](composer.md) → Chat bị ngắt giữa chừng.
+- Chat bị ngắt khi 5ilence biến mất giữa lượt (T-359): thẻ thông tin của chat ghi **Interrupted** tới khi có tin mới trong chat. Lần đầu biết thì chat được đánh dấu `unread`, nên đếm vào `new` tới khi mở. Dải và nút: [composer.md](composer.md) → Chat bị ngắt giữa chừng.
 - Thẻ plan theo từng chat (`plans`), gửi tin mới trong chat đó (gõ ở Studio hay từ điện thoại) thì thẻ đóng: tin mới là câu trả lời bằng lời cho plan.
-- Mở chat bằng bất kỳ đường nào (bấm, đóng tab, xoá chat, tự chọn tab) đều xoá `unread`.
-- **Chip trên TitleBar** (`AttentionChip.tsx`, đầu `chrome-right`): `2 waiting · 1 running · 3 new` cho **mọi dự án** (T-372.3). Phần bằng 0 ẩn; tất cả bằng 0 thì ẩn chip. "Waiting" đứng đầu bằng một dấu: `?` khi mọi chat đang chờ đều là câu hỏi, còn lại `!`. Nút có `aria-label` đủ chữ ("Chats that need you: …"), `aria-haspopup="menu"`; không `aria-live`.
-- Bấm chip → danh sách dùng lại `ChatMenu` (vị trí cố định, Esc, bấm ngoài, ↑↓, `role="menu"` nên Xem trước tự ẩn): tối đa 8 chat, waiting → running → new rồi mới nhất trước; mỗi dòng: chấm, tên chat, dòng phụ là câu hỏi hoặc thời gian tương đối, chat ở dự án khác thì kèm tên dự án phía trước ("shop · Which color?"). Bấm dòng → mở chat, thư mục đổi theo. F8 đi qua mọi chat đang chờ, không chỉ 8 dòng này.
+- Mở chat bằng bất kỳ đường nào (bấm, Ctrl+Tab, Undo, lúc mở app) đều xoá `unread`.
+- **Nút n waiting** ở đầu cột chat (T-372.5): số chat đang chờ của **mọi dự án**, chỉ hiện khi có. Ở đầu cột nên cuộn hay lọc danh sách vẫn thấy, và không đẩy dòng nào. Bấm → chat chờ kế tiếp, như F8. Cột chat ẩn thì nút hiện cột mang chấm vàng, chú thích ghi số chat.
 
 ### Chấm của danh sách chat (T-372.2)
 
-`attention.ts → dotOf` / `chatDots`, vẽ bằng `ChatDot.tsx`; lịch sử và danh sách của chip dùng chung, không nơi nào tự dựng. Chấm tròn 6px, `role="img"`, có nhãn; chú thích ở danh sách của chip, còn ở dòng chat thì thẻ thông tin nói thay. Nhiều điều cùng đúng thì lấy điều đầu tiên:
+`attention.ts → dotOf` / `chatDots`, vẽ bằng `ChatDot.tsx`; không nơi nào tự dựng. Chấm tròn 6px, `role="img"`, có nhãn; ở dòng chat thì thẻ thông tin nói thay chú thích. Nhiều điều cùng đúng thì lấy điều đầu tiên:
 
 | Chấm | Khi nào | Màu |
 | --- | --- | --- |
 | Chờ bạn | `waiting` ở bảng trên | `--attention` |
 | Hỏng | PR của chat xung đột hoặc CI hỏng (đỏ tới khi PR ổn, kể cả chat đang mở; chat lưu trữ thì không). Hoặc chat chưa mở mà lượt cuối kết thúc bằng lỗi, kiểm tra không đạt, hay bị ngắt | `--error` |
 | Đang chạy | `running` | `--state-run`, nhấp nháy 1,3 giây xuống 20% (đứng yên khi giảm chuyển động) |
-| Xong, chưa mở | `new`; mở chat thì tắt. Cũng là dấu của "Mark as unread" (chú thích "Unread") trên chat đang mở hoặc đã lưu trữ, chip không đếm | `--state-done` |
+| Xong, chưa mở | `new`; mở chat thì tắt. Cũng là dấu của "Mark as unread" (chú thích "Unread") trên chat đang mở hoặc đã lưu trữ | `--state-done` |
 
-Không có gì để báo thì chỗ chấm để trống, tên vẫn thẳng hàng. Chip vẫn đếm `waiting/running/new`: PR hỏng không vào số đếm, chat đang chạy có CI đỏ vẫn nằm trong "running".
+Không có gì để báo thì chỗ chấm để trống, tên vẫn thẳng hàng. Nút n waiting chỉ đếm chat chờ: PR hỏng không vào số đếm.
 
 ## Huy hiệu PR ở lịch sử (T-101)
 

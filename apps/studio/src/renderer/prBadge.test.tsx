@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { ChatHistoryPanel } from "./components/ChatHistoryPanel";
+import { TestPanel } from "./components/testPanel";
 import { LangContext, translator } from "./i18n";
 import type { ChatThread } from "./models";
 import { prKind, prsByThread, prTip, PR_TONE, sortPrs } from "./prBadge";
@@ -72,7 +72,7 @@ describe("ChatHistoryPanel PR badge", () => {
   const render = (prs?: Record<string, PrInfo[]>) =>
     renderToStaticMarkup(
       <LangContext.Provider value="en">
-        <ChatHistoryPanel width={220} onResize={() => {}} onReset={() => {}} workspace="D:/w" threads={[thread("a")]} activeId="" prs={prs} onNewChat={noop} onSelect={noop} onDelete={noop} onRename={noop} onCustomize={noop} />
+        <TestPanel threads={[thread("a")]} activeId="" prs={prs} />
       </LangContext.Provider>,
     );
 

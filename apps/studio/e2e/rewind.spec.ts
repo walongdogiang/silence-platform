@@ -1,6 +1,6 @@
 import { writeFileSync } from "node:fs";
 import path from "node:path";
-import { expect, test } from "./fixtures";
+import { expect, newChatButton, test } from "./fixtures";
 
 // T-148: after rewinding the whole chat, "Undo rewind" must be fully visible without scrolling.
 test("Undo rewind is fully visible and works after rewinding the whole chat", async ({ studio }) => {
@@ -23,11 +23,11 @@ test("Undo rewind is fully visible and works after rewinding the whole chat", as
   await expect(undo).toBeVisible({ timeout: 20_000 });
   await expect(undo).toBeInViewport({ ratio: 1 });
 
-  // T-156: the chat, now empty, stays in the sidebar; closed and opened again, "Undo rewind" is still there.
+  // T-156: the chat, now empty, stays in the sidebar; left and opened again, "Undo rewind" is still there.
   const row = win.locator(".history-list .history-open");
   await expect(row).toHaveCount(1);
   await expect(win.getByText("No chats yet.")).toHaveCount(0);
-  await win.getByRole("button", { name: /^Close / }).click();
+  await newChatButton(win).click();
   await expect(undo).toHaveCount(0);
   await row.click();
   await expect(undo).toBeVisible({ timeout: 20_000 });

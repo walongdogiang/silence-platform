@@ -127,122 +127,38 @@ body.soft-scroll-dragging {
    --details-w and --pane-w are set inline (silence.shell.detailsWidth, paneWidth); the pane takes the place of the details. */
 .app.details-open .shell { grid-template-columns: minmax(0, 1fr) var(--details-w); }
 .app.pane-open .shell { grid-template-columns: minmax(0, 1fr) var(--pane-w, 520px); }
-/* Chat Workspace hidden or pane maximized: the pane takes the whole width. */
-.app.view-hidden.pane-open .shell,
+/* Pane maximized: it takes the whole width. */
 .app.pane-open.pane-max .shell { grid-template-columns: minmax(0, 1fr); }
-.app.view-hidden.pane-open .workspace,
 .app.pane-max .workspace { display: none; }
 
-.app-chrome {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex: none;
-  height: 36px;
-  padding: 0;
-  position: relative;
-  -webkit-app-region: drag;
-  user-select: none;
-  border-bottom: 1px solid var(--border-subtle);
-  background: var(--app-bg);
-}
-.app-chrome .no-drag { -webkit-app-region: no-drag; }
-.chrome-left,
-.chrome-right {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  flex: none;
-  z-index: 2;
-}
-.chrome-left { padding-left: 8px; gap: 0; }
-.chrome-right { margin-left: auto; }
-.app-chrome .mark {
-  width: 24px;
-  height: 24px;
-  border-radius: var(--radius-xs);
-  margin-right: 6px;
-  padding: 0;
-  overflow: hidden;
-  background: transparent;
-  box-shadow: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-.app-chrome .mark img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-  pointer-events: none;
-}
-.app-chrome .mark:disabled {
-  opacity: 0.35;
-  cursor: default;
-}
-.chrome-menu {
-  display: flex;
-  align-items: center;
-  gap: 0;
-  margin-right: 4px;
-}
-.chrome-nav {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  margin-left: 16px;
-}
-.chrome-menu-item { position: relative; }
-.chrome-menu-item > button {
-  height: 24px;
-  padding: 0 7px;
-  border: 0;
-  border-radius: var(--radius-xs);
-  background: transparent;
-  color: var(--text-primary);
-  font-size: var(--font-size-sm);
-  opacity: 0.88;
-}
-.chrome-menu-item > button:hover,
-.chrome-menu-item > button.on {
-  background: var(--surface-hover);
-  color: var(--text-primary);
-}
-.chrome-drop {
-  position: absolute;
-  top: 100%;
-  left: 0;
-  min-width: 180px;
-  padding: 4px;
-  border: 1px solid var(--border-ui);
-  border-radius: var(--radius-md);
-  background: var(--surface-2);
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.35);
-  z-index: 50;
-}
-.chrome-drop button {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  width: 100%;
-  text-align: left;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text-primary);
-  min-height: var(--row-h);
-  padding: 0 10px;
-  font-size: var(--font-size-base);
-}
-.chrome-drop button:hover:not(:disabled) { background: var(--surface-hover); }
-.chrome-drop button:disabled { color: var(--text-muted); cursor: default; }
-/* Title bar menus (T-217): check column, label, shortcut right-aligned, separators. */
-.chrome-drop { min-width: 260px; }
-.chrome-check { width: 14px; flex: none; display: grid; place-items: center; color: var(--text-secondary); }
-.chrome-label { flex: 1; white-space: nowrap; }
-.chrome-keys { flex: none; padding-left: 24px; color: var(--text-muted); font-size: var(--font-size-xs, 11px); white-space: nowrap; }
-.chrome-sep { height: 1px; margin: 4px 6px; background: var(--border-ui); }
+/* One row on top (T-372.5): each column has a head of its own, all of one height, and they move the window. The window's corner
+   (WindowCorner.tsx) lies over the head of the outermost column, which leaves --corner-w free. */
+.app { --head-h: 44px; --corner-w: 194px; }
+.app.pane-open { --corner-w: 122px; }
+.col-head { flex: none; display: flex; align-items: center; gap: 4px; height: var(--head-h); padding: 0 8px; user-select: none; -webkit-app-region: drag; }
+.col-head-space { flex: 1; min-width: 0; }
+/* What lies in or over a head takes the clicks itself. */
+.col-head :is(button, input, .chat-name), .column-grip, .corner button,
+:is([role="dialog"], [role="alertdialog"], [role="menu"], [aria-modal="true"]), .undo-toast, .unsaved-backdrop, .set-backdrop, .quick-backdrop { -webkit-app-region: no-drag; }
+/* The areas count in the order of the page, not by what lies on top: a dialog drawn in one column lost its clicks to the head of the
+   next. While one is open, or a menu, no head moves the window. */
+:root:has([aria-modal="true"], [role="menu"]) .col-head { -webkit-app-region: no-drag; }
+.corner { position: absolute; top: 0; right: 0; z-index: 40; display: flex; align-items: center; gap: 4px; height: var(--head-h); }
+.corner .win-btns { margin-left: 4px; }
+.chat-head { padding-left: 12px; }
+.app:not(.details-open):not(.pane-open) .chat-head { padding-right: var(--corner-w); }
+/* 48px of the head stay free to move the window by. */
+.chat-head::after { content: ""; flex: 1 0 48px; }
+.chat-head h1 { min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-size-base); line-height: 24px; font-weight: var(--font-weight-semibold); color: var(--text-primary); }
+.chat-head-project { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); }
+.chat-head .history-rename { flex: 0 1 340px; min-width: 0; }
+.chat-head > .chrome-icon { flex: none; }
+.show-chats { position: relative; flex: none; margin-left: -6px; }
+.chrome-dot { position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--attention); }
+.waiting-pill { flex: none; display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 9px; border: 0; border-radius: var(--radius-md); background: var(--surface-active); color: var(--text-primary); font-size: var(--font-size-xs); font-variant-numeric: tabular-nums; white-space: nowrap; cursor: pointer; }
+.waiting-pill:hover { background: var(--surface-hover); }
+/* A job that ended and was not looked at yet, in the list of Away jobs. */
+.chrome-jobs-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--info); }
 .chrome-icon {
   width: 30px;
   height: 30px;
@@ -256,47 +172,13 @@ body.soft-scroll-dragging {
 .chrome-icon:hover:not(:disabled) { background: var(--surface-hover); color: var(--text-primary); }
 .chrome-icon.on, .chrome-icon.on:hover:not(:disabled) { background: var(--surface-active); color: var(--text-primary); }
 .chrome-icon:disabled { opacity: 0.35; cursor: default; }
-.chrome-evals.running { width: auto; display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; color: var(--accent-text); }
-/* Attention chip (T-177): "2 waiting · 1 running · 3 new"; "waiting" leads with a yellow WaitMark (T-329). */
-.attention-chip { width: auto; display: inline-flex; align-items: center; gap: 4px; padding: 0 8px; font-size: var(--font-size-xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.attention-part { display: inline-flex; align-items: center; gap: 4px; }
-.attention-part.waiting { color: var(--text-primary); font-weight: var(--font-weight-medium); }
 /* Waiting for you (WaitMark.tsx): a filled shape (its first element) with its sign on top. Stands still. */
 .wait-mark { flex: none; stroke: var(--on-attention); stroke-width: 2.6; }
 .wait-mark > :first-child { fill: var(--attention); stroke: var(--attention); }
-.attention-sep { color: var(--text-muted); }
-.attention-menu { min-width: 260px; max-width: 340px; }
-.attention-menu .msg-menu-desc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.attention-menu .history-menu-item > .history-dot { margin-top: 7px; }
-.chrome-evals-chip { font-size: var(--font-size-xs, 11px); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.chrome-title {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-medium);
-  color: var(--text-primary);
-  opacity: 0.82;
-  pointer-events: none;
-  max-width: 36%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-/* No room for both in a small window: which chats wait goes before the folder's name (it is in the details too). */
-@media (max-width: 1240px) { .app-chrome:has(.attention-chip) .chrome-title { display: none; } }
-.chrome-split {
-  width: 1px;
-  height: 16px;
-  flex: none;
-  margin: 0 4px;
-  background: var(--border-ui);
-}
 .win-btns { display: flex; height: 100%; flex: none; -webkit-app-region: no-drag; }
 .win-btns button {
-  width: 40px;
-  height: 36px;
+  width: 38px;
+  height: var(--head-h);
   display: grid;
   place-items: center;
   border: 0;
@@ -321,111 +203,6 @@ body.soft-scroll-dragging {
   position: relative;
 }
 
-.chat-tabs {
-  flex: none;
-  min-width: 0;
-  height: 35px;
-  display: flex;
-  align-items: stretch;
-  border-bottom: 1px solid var(--border-subtle);
-  background: var(--app-bg);
-}
-.chat-tab-list {
-  display: flex;
-  flex: 1;
-  min-width: 0;
-  overflow-x: auto;
-  overflow-y: hidden;
-}
-.chat-tab-list::-webkit-scrollbar { height: 0; }
-.chat-tab {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 26px;
-  align-items: center;
-  flex: 0 1 160px;
-  min-width: 96px;
-  max-width: 200px;
-  height: 100%;
-  border-right: 1px solid var(--border-subtle);
-}
-.chat-tab.active,
-.chat-tab.active:hover {
-  background: var(--workspace);
-  box-shadow: inset 0 -1px 0 var(--workspace);
-}
-.chat-tab:hover { background: var(--surface-hover); }
-.chat-tab-open {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  height: 100%;
-  padding: 0 8px;
-  border: 0;
-  background: transparent;
-  color: var(--text-muted);
-  text-align: left;
-  font-size: var(--font-size-sm);
-}
-.chat-tab.active .chat-tab-open { color: var(--text-primary); }
-.chat-tab-rename {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-  padding: 0 8px;
-}
-.chat-tab-rename input {
-  min-width: 0;
-  width: 100%;
-  font: inherit;
-  font-size: var(--font-size-base);
-  color: var(--text-primary);
-  background: transparent;
-  border: 1px solid var(--accent);
-  border-radius: var(--radius-xs);
-  padding: 1px 4px;
-  outline: none;
-}
-.chat-tab-open svg { flex: none; color: var(--text-muted); }
-.chat-tab.active .chat-tab-open svg { color: var(--text-secondary); }
-.chat-tab-open span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.chat-tab-close {
-  width: 24px;
-  height: 24px;
-  display: grid;
-  place-items: center;
-  border: 0;
-  border-radius: var(--radius-xs);
-  background: transparent;
-  color: var(--text-muted);
-  opacity: 0;
-}
-.chat-tab:hover .chat-tab-close,
-.chat-tab.active .chat-tab-close,
-.chat-tab-close:focus-visible { opacity: 1; }
-.chat-tab-close:hover { color: var(--text-primary); background: var(--surface-3); }
-.chat-tab-new {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 28px;
-  height: 28px;
-  margin: auto 6px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text-muted);
-}
-.chat-tab-new:hover:not(:disabled) {
-  background: var(--surface-hover);
-  color: var(--text-primary);
-}
-.chat-tab-new:disabled { opacity: 0.45; cursor: default; }
 
 .sidebar {
   position: relative;
@@ -2584,11 +2361,11 @@ button.ctx-row:hover { color: var(--text-primary); }
   min-height: 0;
   display: flex;
   flex-direction: column;
-  padding: 8px;
   background: var(--surface-1);
   border-left: 1px solid var(--border-ui);
 }
-.chat-details > .hint { margin: 4px 8px; }
+.chat-details-body { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0 8px 8px; }
+.chat-details-body > .hint { margin: 4px 8px; }
 /* Drag handle on a column's inner edge (ColumnGrip). */
 .column-grip { position: absolute; top: 0; bottom: 0; width: 7px; cursor: col-resize; z-index: 2; touch-action: none; outline: none; }
 .column-grip.right { right: -4px; }
@@ -2614,6 +2391,12 @@ button.ctx-row:hover { color: var(--text-primary); }
   color: var(--text-primary);
 }
 .history-action:disabled { opacity: 0.45; cursor: default; }
+.history-action.on { background: var(--surface-active); }
+.history-action > span:not(.history-dot) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.history-action > svg { flex: none; }
+.history-action > small { flex: none; color: var(--text-muted); font-size: var(--font-size-xs); }
+.history-top > img { display: block; margin-left: 4px; }
+.history-foot { flex: none; padding: 6px 8px; border-top: 1px solid var(--border-subtle); }
 /* Without it Chromium takes its own grey, too faint on dark (T-372.2). */
 ::placeholder { color: var(--text-muted); opacity: 1; }
 .history-search { color: var(--text-muted); }
@@ -2626,8 +2409,8 @@ button.ctx-row:hover { color: var(--text-primary); }
   color: var(--text-primary);
   font-size: var(--font-size-base);
 }
-/* The whole column scrolls, New chat and Search too; the bar has a gutter of its own beside the rows. */
-.history-scroll { padding: 8px 10px 6px 8px; }
+/* All between the head and the foot scrolls, New chat and Search too; the bar has a gutter of its own beside the rows. */
+.history-scroll { padding: 2px 10px 6px 8px; }
 .history-scroll, .history-chats { display: flex; flex-direction: column; gap: 1px; }
 .history-chats { margin-top: 10px; }
 .history-chats > :first-child .history-group:first-child { padding-top: 6px; }
@@ -2742,7 +2525,7 @@ button.ctx-row:hover { color: var(--text-primary); }
 /* The chat is being cut in the core: nothing behind takes a click, the notices (1100) neither (T-372.3). */
 .busy-veil { position: fixed; inset: 0; z-index: 9000; display: grid; place-items: center; outline: none; cursor: progress; }
 /* An AI that never answers must not lock the window: it can still be put away or closed. */
-.app:has(.busy-veil) .chrome-right { z-index: 9002; pointer-events: none; }
+.app:has(.busy-veil) .corner { z-index: 9002; pointer-events: none; }
 .app:has(.busy-veil) .win-btns { pointer-events: auto; }
 .busy-veil > span { padding: 10px 16px; border: 1px solid var(--border-ui); border-radius: var(--radius-lg); background: var(--surface-2); color: var(--text-primary); font-size: var(--font-size-sm); box-shadow: 0 14px 36px rgba(0, 0, 0, 0.35); }
 /* Card beside the list (T-372.3): what a row has no room for. Takes no clicks. */
@@ -2984,18 +2767,13 @@ button.ctx-row:hover { color: var(--text-primary); }
 .side-panel.hidden { display: none; }
 /* The native Preview page covers everything right of the column edge: the grip sits left of it. */
 .side-panel > .column-grip.left { left: -7px; }
-.side-tabs {
-  display: flex;
-  align-items: center;
-  flex: none;
-  height: 40px;
-  padding: 0 8px;
-  gap: 2px;
-}
+.side-tabs { gap: 2px; padding-right: var(--corner-w); container-type: inline-size; }
 .side-tablist { display: flex; align-items: center; gap: 2px; min-width: 0; flex: 1; }
 .side-tablist-in { display: flex; align-items: center; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .side-tablist-in::-webkit-scrollbar { display: none; }
 .side-tablist-in > button {
+  display: inline-flex;
+  align-items: center;
   flex: none;
   white-space: nowrap;
   height: 28px;
@@ -3008,6 +2786,12 @@ button.ctx-row:hover { color: var(--text-primary); }
 }
 .side-tablist-in > button:hover { background: var(--surface-hover); color: var(--text-primary); }
 .side-tablist-in > button.active { background: var(--surface-active); color: var(--text-primary); }
+.side-tablist-in > button > svg { display: none; }
+@container (max-width: 372px) {
+  .side-tablist-in > button:not(.active) { padding: 0 7px; }
+  .side-tablist-in > button:not(.active) > svg { display: block; }
+  .side-tablist-in > button:not(.active) > span { display: none; }
+}
 .side-tab-icon {
   width: 26px;
   height: 26px;
@@ -3787,9 +3571,9 @@ mark.find-cur { background: color-mix(in srgb, var(--warning) 36%, transparent);
 .unsaved-dialog p { margin: 0 0 16px; font-size: var(--font-size-sm); color: var(--text-secondary); line-height: var(--line-height-base); }
 .unsaved-actions { display: flex; justify-content: flex-end; gap: 8px; }
 /* Xoá chat (DeleteChatDialog.tsx): tên chat nổi bật, "Lưu trữ thay vì xoá" đẩy sang trái. */
-/* Toast "Đã xoá · Hoàn tác" (UndoToast.tsx): giữa trên cùng, bấm được, thanh đếm ngược ở đáy. */
+/* Toast "Đã xoá · Hoàn tác" (UndoToast.tsx): giữa hàng trên cùng (không đè lên tin nhắn), bấm được, thanh đếm ngược ở đáy. */
 .undo-toast {
-  left: 0; right: 0; bottom: auto; top: 52px; margin-inline: auto; width: max-content;
+  left: 0; right: 0; bottom: auto; top: 2px; margin-inline: auto; width: max-content;
   z-index: 1100; gap: 10px; padding: 8px 8px 10px 14px; overflow: hidden;
   max-width: min(460px, calc(100vw - 32px));
   pointer-events: auto;
@@ -4045,15 +3829,9 @@ mark.find-cur { background: color-mix(in srgb, var(--warning) 36%, transparent);
   font-size: var(--font-size-sm);
 }
 .set-input:focus { outline: none; border-color: var(--accent); }
-/* Remote control (T-345): the title bar's popover and the head of Settings → Phone. */
-.chrome-remote { position: relative; }
-.chrome-remote-dot { position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: 99px; }
-.chrome-remote-dot.on { background: var(--success); }
-.chrome-remote-dot.warn { background: var(--warning); }
-.chrome-remote-ask { position: absolute; top: 1px; right: 1px; display: inline-flex; }
+/* Remote control (T-345): the popover (its place is inline) and the head of Settings → Phone. */
 .remote-pop {
   position: fixed;
-  right: 12px;
   z-index: 950;
   width: 320px;
   padding: 16px;
@@ -4526,10 +4304,6 @@ mark.find-cur { background: color-mix(in srgb, var(--warning) 36%, transparent);
 .field.new-pick { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px; }
 
 /* Away jobs page (T-280.9, docs/frontend/jobs.md): list on the left, a new job or one job on the right. */
-.chrome-jobs { position: relative; }
-.chrome-jobs.running { color: var(--info); }
-.chrome-jobs-dot { width: 7px; height: 7px; border-radius: 99px; background: var(--info); flex: none; }
-.chrome-jobs .chrome-jobs-dot { position: absolute; top: 4px; right: 4px; }
 .jobs-page { display: flex; flex-direction: column; height: 100%; min-height: 0; container-type: inline-size; }
 .jobs-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 240px minmax(0, 1fr); }
 .jobs-list { min-height: 0; overflow: auto; padding: 12px 8px; border-right: 1px solid var(--border-subtle); display: flex; flex-direction: column; gap: 10px; }

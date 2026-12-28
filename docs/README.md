@@ -84,7 +84,7 @@ Mục lục chi tiết UI: [frontend/README.md](frontend/README.md).
 
 | File | Mục đích | Khi nào đọc |
 | --- | --- | --- |
-| [frontend/layout.md](frontend/layout.md) | Shell TitleBar, Chat Workspace, panel | Sửa khung cửa sổ / layout |
+| [frontend/layout.md](frontend/layout.md) | Hàng trên cùng, các cột, lệnh và phím, khung công cụ | Sửa khung cửa sổ / layout |
 | [frontend/chat.md](frontend/chat.md) | Hội thoại Cursor-like, Copy, checkpoint | Sửa ChatPane / hợp đồng tin nhắn |
 | [frontend/composer.md](frontend/composer.md) | Ô nhập, mode, Auto, tools | Sửa Composer |
 | [frontend/status.md](frontend/status.md) | Chỉ báo phiên (elapsed, token, chờ duyệt, gộp Read, duyệt plan 4 nút, description lệnh, rail, todo, background) | Sửa run pulse / bước narrate / duyệt plan / session rail / task list |

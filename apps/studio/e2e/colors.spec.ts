@@ -16,9 +16,9 @@ test("waiting keeps its own colour under every accent, accent text follows the t
   await studio.send("question");
   const card = win.getByRole("dialog", { name: "Claude is asking you" });
   await expect(card).toBeVisible();
-  const waiting = win.locator(".attention-part.waiting");
+  const waiting = win.locator(".msg-pulse");
   const shape = waiting.locator("svg.lucide-message-circle-question > :first-child");
-  await expect(waiting).toHaveText("1 waiting");
+  await expect(win.getByRole("button", { name: "1 waiting" })).toBeVisible();
   await expect(shape).toHaveCount(1);
   const badge = card.locator(".q-rec-badge");
   await expect(badge).toBeVisible();

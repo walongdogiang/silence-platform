@@ -1,4 +1,4 @@
-import { expect, test } from "./fixtures";
+import { chatName, expect, test } from "./fixtures";
 
 // T-342: a message of images only is sent. The fake AI answers with the text it got: the placeholder, never a blank.
 const PNG_1X1 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==";
@@ -20,5 +20,5 @@ test("an image without text is sent and answered", async ({ studio }) => {
   // The next message goes on as usual, and names the chat.
   await studio.send("what is it");
   await expect(main.getByText("Fake reply: what is it")).toBeVisible();
-  await expect(main.getByRole("tab", { name: /What is it/ })).toBeVisible();
+  await expect(chatName(win)).toHaveText("What is it");
 });

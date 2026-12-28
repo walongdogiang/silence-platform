@@ -1,4 +1,4 @@
-import { expect, newChatButton, test } from "./fixtures";
+import { blankChat, expect, newChatButton, test } from "./fixtures";
 import type { Page } from "@playwright/test";
 
 // T-231: once a turn has ended, the history list must not show the chat as running, in any way a turn can end.
@@ -23,7 +23,7 @@ test("a chat that ends while another chat is open stops showing Running", async 
   await studio.send("later");
   await expect(runningDot(win)).toHaveCount(1);
   await newChatButton(win).click();
-  await expect(win.getByRole("main").getByRole("tab")).toHaveCount(2);
+  await expect(blankChat(win)).toBeVisible();
   // The first chat is still running in the background, then ends on its own.
   await expect(runningDot(win)).toHaveCount(1);
   await expectIdle(win);
@@ -57,7 +57,7 @@ test("a chat that split into its own worktree ends: the other chat's list shows 
   await win.getByRole("button", { name: "Allow", exact: true }).click();
   await expect(win.getByText("Fake reply: installed.", { exact: true })).toBeVisible();
   await newChatButton(win).click();
-  await expect(win.getByRole("main").getByRole("tab")).toHaveCount(2);
+  await expect(blankChat(win)).toBeVisible();
   await expectIdle(win);
 });
 
