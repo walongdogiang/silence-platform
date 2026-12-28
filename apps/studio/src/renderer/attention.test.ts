@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chatAttention, chatDots, type AttentionInput } from "./attention";
+import { chatAttention, chatDots, sinceLast, type AttentionInput } from "./attention";
 import type { ChatLine, ChatThread } from "./models";
 import { startRun } from "./runStatus";
 import type { PrInfo } from "./types";
@@ -138,5 +138,29 @@ describe("chatDots (T-372.2)", () => {
 
   it("chats of every project have their dot (T-372.3)", () => {
     expect(states(input([thread("a", { unread: true, workspace: "D:/other" })]))).toEqual({ a: "done" });
+  });
+});
+
+describe("sinceLast (T-372.15)", () => {
+  it("what waits, failed or is done and was not opened, of every project; most urgent first, then newest; five at most", () => {
+    const t = [
+      thread("seen", { updatedAt: 99 }),
+      thread("runs", { updatedAt: 98 }),
+      thread("done", { unread: true, updatedAt: 5 }),
+      thread("newer", { unread: true, updatedAt: 6, workspace: "D:/site" }),
+      thread("bad", { unread: true, updatedAt: 1, lines: [{ kind: "error", message: "x" }] as ChatLine[] }),
+      thread("asks", { updatedAt: 2 }),
+      thread("away", { unread: true, archived: true, updatedAt: 97 }),
+    ];
+    const dots = chatDots(input(t, { runs: { "s-runs": startRun(0), "s-asks": startRun(0) }, questions: { "s-asks": question("s-asks", "Which?") as never } }), {});
+    expect(sinceLast(t, dots).map((r) => [r.thread.id, r.dot.state, r.project])).toEqual([
+      ["asks", "waiting", "w"],
+      ["bad", "failed", "w"],
+      ["newer", "done", "site"],
+      ["done", "done", "w"],
+    ]);
+    const many = Array.from({ length: 9 }, (_, i) => thread(`t${i}`, { unread: true, updatedAt: i }));
+    expect(sinceLast(many, chatDots(input(many), {})).map((r) => r.thread.id)).toEqual(["t8", "t7", "t6", "t5", "t4"]);
+    expect(sinceLast([], {})).toEqual([]);
   });
 });

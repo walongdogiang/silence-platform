@@ -67,6 +67,12 @@ Gợi ý đổi sang Agent ở Ask do renderer tự hiện (`looksLikeEditReques
   - Đăng nhập của terminal (agy, Claude) cũng là một nút khi không phải nó đang dùng, đứng cuối trong 3 nút (T-227.3, `otherAccounts`).
 - Trong lúc AI của chat đang hết, thẻ lỗi không có nút Retry.
 
+### Vòng hạn mức (T-372.15)
+
+- Ở đáy cột chat, cạnh Settings (`QuotaRing.tsx`, `renderer/quotaUse.ts`): phần trăm đã dùng của AI ở chat đang mở, theo **lần báo gần nhất** của nó; chú thích kèm giờ đặt lại. Bấm ra danh sách mọi AI.
+- Từ 80% vàng, hết thì đỏ. Chưa báo, đã qua giờ đặt lại, hoặc báo không kèm số: vòng trống, không ghi số ("No recent report"). Hết mà không có số thì vòng đỏ, ghi "Limit reached". Báo không nói giờ đặt lại thì chỉ tin trong 5 giờ.
+- Lưu ở khoá riêng `silence.quotaUse`: mọi mục trong `silence.quota` đều bị coi là AI đã hết. Đổi tài khoản thì xoá số của AI đó.
+
 ### Lõi dừng (T-155)
 
 - Tiến trình lõi thoát ngoài ý muốn → main báo ngay (`core_state`). Mọi lượt đang chạy kết thúc bằng thẻ lỗi **The core stopped during this turn.** (prompt trả về ô nhập như lỗi thường, rồi rời đi khi dải "bị ngắt" hiện, để không gửi trùng); mọi thẻ duyệt / câu hỏi biến mất (thuộc lõi đã chết).

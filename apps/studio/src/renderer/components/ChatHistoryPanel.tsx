@@ -22,7 +22,6 @@ import type { ChatAttention, ChatDot as Dot } from "../attention";
 import { ChatDot } from "./ChatDot";
 import {
   useEffect,
-  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -32,13 +31,10 @@ import { translate, useT, type MsgKey, type T } from "../i18n";
 import type { ExternalItem } from "./ExternalSessionView";
 import type { ChatLine, ChatThread } from "../models";
 import { addReplyBlock } from "../replyText";
-import { foldText, hitRows, messageQuery, MSG_SEARCH_DEBOUNCE_MS, searchScope, type SearchHit, type SearchResult } from "../chatSearch";
 import { folderKey, sameSpelling } from "../chatFolder";
 import {
   chatGroups,
   chatKey,
-  findChats,
-  folderName,
   foldsOver,
   projectNames,
   STATUS_LABEL,
@@ -216,24 +212,23 @@ export function relativeTime(ts: number, now: number): string {
   return `${Math.round(hr / 24)}d`;
 }
 
-/** Outside sessions, by project, newest first; `q` = the text of the Search box: then one group, none without a match. */
-export function ExternalList(props: { external?: { items: ExternalItem[]; openId?: string; onOpen: (item: ExternalItem) => void }; q?: string }) {
+/** Outside sessions, by project, newest first. */
+export function ExternalList(props: { external?: { items: ExternalItem[]; openId?: string; onOpen: (item: ExternalItem) => void } }) {
   const tr = useT();
   const { external } = props;
-  const text = foldText(props.q?.trim() ?? "");
-  const items = (external?.items ?? []).filter((x) => !text || foldText(`${x.title} ${x.workspace}`).includes(text));
-  if (!external || !items.length) return text ? null : <p className="hint">{tr("chats.noExternal")}</p>;
+  const items = external?.items ?? [];
+  if (!external || !items.length) return <p className="hint">{tr("chats.noExternal")}</p>;
   const names = projectNames(items.map((x) => x.workspace));
   const groups = new Map<string, ExternalItem[]>();
   for (const x of items) {
-    const key = text ? "" : folderKey(x.workspace);
+    const key = folderKey(x.workspace);
     groups.set(key, [...(groups.get(key) ?? []), x]);
   }
   return (
     <>
       {[...groups].map(([key, xs]) => (
         <section key={key} className="history-external">
-          <span className="history-group">{key ? names.get(key) : tr("history.external", { count: xs.length })}</span>
+          <span className="history-group">{names.get(key)}</span>
           {xs.slice(0, 50).map((x) => (
             <button
               key={x.backend_session_id}
@@ -244,7 +239,6 @@ export function ExternalList(props: { external?: { items: ExternalItem[]; openId
             >
               <TerminalSquare size={13} aria-hidden="true" />
               <span className="history-title">{x.title || tr("external.untitled")}</span>
-              {key ? null : <small className="history-ext-where">{folderName(x.workspace)}</small>}
             </button>
           ))}
         </section>
@@ -253,99 +247,7 @@ export function ExternalList(props: { external?: { items: ExternalItem[]; openId
   );
 }
 
-type MsgSearch =
-  | { status: "off" }
-  | { status: "loading"; query: string }
-  | { status: "error"; query: string }
-  | { status: "done"; query: string; rows: { hit: SearchHit; thread: ChatThread }[]; truncated: boolean };
-
-/**
- * Message search behind the history's Search box (T-180): waits `MSG_SEARCH_DEBOUNCE_MS` after the last
- * key, searches the started chats of every project (archived too), drops answers to an older query.
- */
-function useMessageSearch(
-  search: ((query: string, ids: string[]) => Promise<SearchResult>) | undefined,
-  threads: ChatThread[],
-  q: string,
-): MsgSearch {
-  const query = search ? messageQuery(q) : "";
-  const [state, setState] = useState<MsgSearch>({ status: "off" });
-  const scope = useMemo(() => searchScope(threads), [threads]);
-  const scopeRef = useRef(scope);
-  scopeRef.current = scope;
-  // App may pass a new function each render: keep the latest without re-running the search.
-  const searchRef = useRef(search);
-  searchRef.current = search;
-  const on = Boolean(search);
-  // Re-search when the chats in scope change (a new chat, one deleted), not on every message of the open chat.
-  const scopeKey = useMemo(() => [...scope.keys()].sort().join(","), [scope]);
-  useEffect(() => {
-    const run = searchRef.current;
-    if (!query || !on || !run) {
-      setState({ status: "off" });
-      return;
-    }
-    let live = true;
-    setState((s) => (s.status === "done" && s.query === query ? s : { status: "loading", query }));
-    const id = window.setTimeout(() => {
-      const ids = [...scopeRef.current.keys()];
-      run(query, ids)
-        .then((r) => {
-          if (!live) return;
-          setState({ status: "done", query, rows: hitRows(r.hits ?? [], scopeRef.current), truncated: Boolean(r.truncated) });
-        })
-        .catch(() => {
-          if (live) setState({ status: "error", query });
-        });
-    }, MSG_SEARCH_DEBOUNCE_MS);
-    return () => {
-      live = false;
-      window.clearTimeout(id);
-    };
-  }, [query, on, scopeKey]);
-  return state;
-}
-
-/** "Messages" group: one row per hit, the match highlighted (T-180); one of another project says which. */
-function MessageHits(props: { state: MsgSearch; workspace: string; onOpen?: (threadId: string, hit: SearchHit, query: string) => void }) {
-  const tr = useT();
-  const s = props.state;
-  if (s.status === "off") return null;
-  const rows = s.status === "done" ? s.rows : [];
-  return (
-    <section className="history-hits" aria-label={tr("history.messages")}>
-      <span className="history-group">{s.status === "done" && rows.length ? tr("history.messagesCount", { count: rows.length }) : tr("history.messages")}</span>
-      {s.status === "loading" ? <p className="hint">{tr("history.searchingMessages")}</p> : null}
-      {s.status === "error" ? <p className="hint">{tr("history.searchFailed")}</p> : null}
-      {s.status === "done" && !rows.length ? <p className="hint">{tr("history.noMessageHits")}</p> : null}
-      {rows.map(({ hit, thread }, i) => (
-        <button
-          key={`${hit.session_id}:${hit.msg}:${hit.role}:${i}`}
-          type="button"
-          className="history-hit"
-          onClick={() => props.onOpen?.(thread.id, hit, s.query)}
-        >
-          <span className="history-hit-head">
-            <strong>{shownTitle(thread.title, tr)}</strong>
-            {thread.workspace === props.workspace ? null : <small>{folderName(thread.workspace)}</small>}
-            <small>{tr(hit.role === "user" ? "history.hitYou" : "history.hitAi")}</small>
-          </span>
-          <span className="history-hit-text">
-            {hit.before}
-            <mark>{hit.match}</mark>
-            {hit.after}
-          </span>
-        </button>
-      ))}
-      {s.status === "done" && s.truncated ? <p className="hint">{tr("history.hitsTruncated", { count: rows.length })}</p> : null}
-    </section>
-  );
-}
-
 const NO_DOTS: Record<string, Dot> = {};
-const NOTHING: ReadonlySet<string> = new Set();
-/** Every group in full: search results are not cut. */
-const EVERYTHING = { has: () => true } as unknown as ReadonlySet<string>;
 
 /** How long the pointer or the focus rests on a row before its card shows. */
 const CARD_DELAY_MS = 350;
@@ -438,12 +340,12 @@ export function ChatHistoryPanel(props: ChatDoes & {
   /** A turn or a background command runs in it: Delete says so (T-351.5). */
   isRunning?: (id: string) => boolean;
   onSettings: () => void;
+  /** Beside Settings: how much of its limit the open chat's AI has used (`QuotaRing.tsx`). */
+  ring?: ReactNode;
   /** Sessions made in Claude desktop / terminal (TS core, roadmap 1.10); opened read-only. */
   external?: { items: ExternalItem[]; openId?: string; onOpen: (item: ExternalItem) => void };
-  /** Search the chats' messages (core `session.search`, T-180); missing = the core is off, titles only. */
-  searchMessages?: (query: string, sessionIds: string[]) => Promise<SearchResult>;
-  /** A message hit was clicked: open its chat and scroll to it. */
-  onOpenHit?: (threadId: string, hit: SearchHit, query: string) => void;
+  /** The Search box (Ctrl+K, `QuickOpen.tsx`). */
+  onSearch: () => void;
   /** PRs each chat opened, by thread id, most important first (`prBadge.ts::prsByThread`, T-101). */
   prs?: Record<string, PrInfo[]>;
 }) {
@@ -451,9 +353,6 @@ export function ChatHistoryPanel(props: ChatDoes & {
   const { threads, workspace, activeId, list } = props;
   const dots = props.dots ?? NO_DOTS;
   const panelRef = useRef<HTMLElement>(null);
-  const [q, setQ] = useState("");
-  const searching = Boolean(q.trim());
-  const msgs = useMessageSearch(props.searchMessages, threads, q);
   const [show, setShow] = useState<Show>("active");
   const [menu, setMenu] = useState<{ id: string; anchor: DOMRect; trigger: HTMLElement } | null>(null);
   const [more, setMore] = useState<{ anchor: DOMRect; trigger: HTMLElement } | null>(null);
@@ -473,9 +372,7 @@ export function ChatHistoryPanel(props: ChatDoes & {
 
   // Archived chats have no status to go by.
   const input: ListInput = show === "archived" ? { ...list.input, by: "project", archived: true } : list.input;
-  const groups = searching || show === "external" ? [] : chatGroups(input);
-  const found = searching ? findChats(threads, q, (t) => shownTitle(t.title, tr)) : null;
-  const foundGroups = found ? chatGroups({ ...input, threads: found.active, by: "project", archived: false, workspace: "", folded: NOTHING, long: EVERYTHING }) : [];
+  const groups = show === "external" ? [] : chatGroups(input);
 
   // A chat opened by F8 or a notice: show its row, whatever is folded or filtered.
   const revealed = useRef(props.reveal?.n ?? 0);
@@ -485,7 +382,6 @@ export function ChatHistoryPanel(props: ChatDoes & {
     revealed.current = props.reveal.n;
     const over = foldsOver(list.input, props.reveal.id);
     setShow("active");
-    setQ("");
     if (over.some((k) => list.folded.includes(k))) list.save({ by: list.by, folded: list.folded.filter((k) => !over.includes(k)) });
     setScrollTo(props.reveal.id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -619,7 +515,6 @@ export function ChatHistoryPanel(props: ChatDoes & {
       />
     );
   }
-  const plain = (t: ChatThread) => row({ thread: t, child: false, kids: 0, folded: false, dot: dots[t.id] });
 
   const filterButton = (
     <button
@@ -668,7 +563,7 @@ export function ChatHistoryPanel(props: ChatDoes & {
   }
 
   const cardThread = card && !menu && !filter && !more && !editingId ? threads.find((t) => t.id === card.id) : undefined;
-  const cardRow = cardThread && [...groups, ...foundGroups].flatMap((g) => g.rows).find((r) => r.thread.id === cardThread.id);
+  const cardRow = cardThread && groups.flatMap((g) => g.rows).find((r) => r.thread.id === cardThread.id);
   const own = cardThread && dots[cardThread.id];
   const jobsNote = props.jobs?.running ? tr("shell.jobsRunning") : props.jobs?.unseen ? tr("shell.jobsDone", { n: props.jobs.unseen }) : "";
 
@@ -688,17 +583,18 @@ export function ChatHistoryPanel(props: ChatDoes & {
           <PanelLeft size={18} />
         </button>
       </div>
-      <SoftScroll className="history-list" deps={[groups.map((g) => `${g.key} ${g.rows.length} ${g.more}`).join(), q, show, msgs, threads.length, props.external?.items.length]}>
+      <SoftScroll className="history-list" deps={[groups.map((g) => `${g.key} ${g.rows.length} ${g.more}`).join(), show, threads.length, props.external?.items.length]}>
         <div className="history-scroll">
           <button type="button" className="history-action" disabled={!workspace} onClick={() => props.onNewChat()}>
             <Sparkles size={20} aria-hidden />
             <span>{tr("history.newChat")}</span>
             <small aria-hidden>{shortcutLabel("newChat")}</small>
           </button>
-          <label className="history-action history-search">
-            <Search size={20} />
-            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr("history.search")} />
-          </label>
+          <button type="button" className="history-action" aria-haspopup="dialog" onClick={props.onSearch}>
+            <Search size={20} aria-hidden />
+            <span>{tr("menu.quickOpen")}</span>
+            <small aria-hidden>{shortcutLabel("quickOpen")}</small>
+          </button>
           {props.jobs ? (
             <button type="button" className={`history-action${props.jobs.open ? " on" : ""}`} aria-pressed={props.jobs.open} aria-label={[tr("menu.jobs"), jobsNote].filter(Boolean).join(": ")} title={tr("shell.jobsTip")} onClick={props.jobs.onToggle}>
               <Moon size={20} aria-hidden />
@@ -724,7 +620,7 @@ export function ChatHistoryPanel(props: ChatDoes & {
             {props.more.mark ? <span className="history-dot waiting" role="img" aria-label={props.more.mark} /> : null}
           </button>
           <div className="history-chats">
-            {searching ? null : show !== "active" ? (
+            {show !== "active" ? (
               <div className="history-shown">
                 <span>{tr(show === "archived" ? "chats.archived" : "chats.external")}</span>
                 {filterButton}
@@ -745,33 +641,8 @@ export function ChatHistoryPanel(props: ChatDoes & {
               </>
             ) : null}
             {groups.map(group)}
-            {!searching && show === "archived" && !groups.length ? <p className="hint">{tr("chats.noArchived")}</p> : null}
-            {!searching && show === "external" ? <ExternalList external={props.external} /> : null}
-            {found ? (
-              <>
-                {foundGroups.map((g) => (
-                  <section key={g.key} aria-label={g.name}>
-                    <span className="history-group">{g.name}</span>
-                    {g.rows.map(row)}
-                  </section>
-                ))}
-                <MessageHits
-                  state={msgs}
-                  workspace={workspace}
-                  onOpen={(...hit) => {
-                    setShow("active");
-                    props.onOpenHit?.(...hit);
-                  }}
-                />
-                <ExternalList external={props.external} q={q} />
-                {found.archived.length ? (
-                  <section className="history-archived">
-                    <span className="history-group">{tr("history.archived", { count: found.archived.length })}</span>
-                    {found.archived.map(plain)}
-                  </section>
-                ) : null}
-              </>
-            ) : null}
+            {show === "archived" && !groups.length ? <p className="hint">{tr("chats.noArchived")}</p> : null}
+            {show === "external" ? <ExternalList external={props.external} /> : null}
           </div>
         </div>
       </SoftScroll>
@@ -780,6 +651,7 @@ export function ChatHistoryPanel(props: ChatDoes & {
           <Settings size={20} aria-hidden />
           <span>{tr("shell.settings")}</span>
         </button>
+        {props.ring}
       </div>
       {more ? (
         <ChatMenu

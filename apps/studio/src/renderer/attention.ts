@@ -1,4 +1,5 @@
-import { folderName } from "./chatList";
+import { folderKey } from "./chatFolder";
+import { folderName, projectNames } from "./chatList";
 import type { QuestionReq } from "./components/QuestionCard";
 import type { MsgKey } from "./i18n";
 import type { ChatLine, ChatThread, Perm } from "./models";
@@ -118,4 +119,22 @@ export function chatDots(inp: AttentionInput, prs: Record<string, PrInfo[]>): Re
     if (dot) out[t.id] = dot;
   }
   return out;
+}
+
+/** Hidden in the tray for longer than this, the window comes back with a new chat (T-372.15): × only hides it, so there is hardly ever a start. */
+export const AWAY_MS = 30 * 60_000;
+export const SINCE_LIMIT = 5;
+export type SinceRow = { thread: ChatThread; dot: ChatDot; project: string };
+
+/** "Since you were last here", under the box of a new chat: what waits, failed, or is done and was not opened, of every project; most urgent first, then newest. */
+export function sinceLast(threads: ChatThread[], dots: Record<string, ChatDot>): SinceRow[] {
+  const rank: Partial<Record<DotState, number>> = { waiting: 0, failed: 1, done: 2 };
+  const names = projectNames(threads.map((t) => t.workspace));
+  return threads
+    .flatMap((thread) => {
+      const dot = dots[thread.id];
+      return dot && dot.state in rank && !thread.archived ? [{ thread, dot, project: names.get(folderKey(thread.workspace)) ?? "" }] : [];
+    })
+    .sort((a, b) => rank[a.dot.state]! - rank[b.dot.state]! || b.thread.updatedAt - a.thread.updatedAt)
+    .slice(0, SINCE_LIMIT);
 }

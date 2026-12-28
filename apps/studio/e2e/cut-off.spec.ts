@@ -3,7 +3,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type { Page } from "@playwright/test";
-import { expect, killStudio, launchStudio, startAgain, test, type Studio } from "./fixtures";
+import { expect, killStudio, launchStudio, openOnlyChat, startAgain, test, type Studio } from "./fixtures";
 import { camera, english, looks, openPhone, rpc } from "./phoneApp";
 
 const PORT = 47697;
@@ -42,7 +42,13 @@ test("a chat cut off by a power cut says so, and goes on with one click", async 
     app = await startAgain(studio);
     const win = await app.firstWindow();
     const shot = camera(win, info);
-    await expect(bar(win)).toBeVisible({ timeout: 60_000 });
+    // The start screen says it, of whichever project.
+    const since = win.getByRole("region", { name: "Since you were last here" });
+    await expect(since.getByRole("button")).toContainText("Interrupted", { timeout: 60_000 });
+    await shot("studio-start");
+    await since.getByRole("button").click();
+    await expect(bar(win)).toBeVisible();
+    await expect(since).toHaveCount(0);
     await expect(await card(win)).toContainText("Interrupted");
     await shot("studio-list");
     await row(win).locator(".history-open").click();
@@ -75,6 +81,7 @@ test("on the phone: in the list, and goes on from there", async ({}, info) => {
     await cutOff(studio);
     app = await startAgain(studio);
     const win = await app.firstWindow();
+    await openOnlyChat(win);
     await expect(bar(win)).toBeVisible({ timeout: 60_000 });
     await rpc(win, "phone.set", { allow: studio.repo });
     const { page, calls } = await openPhone({ ...studio, app, win }, PORT, { lang: "vi" });

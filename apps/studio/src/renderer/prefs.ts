@@ -20,7 +20,8 @@ export type Prefs = {
   version: 1;
   transcript: TranscriptView;
   responseStyle: ResponseStyle;
-  restoreSession: boolean;
+  /** A start opens the last chat; off = a new one and what happened since (T-372.15). Not `restoreSession`: that one was saved as on for everybody. */
+  openLastChat: boolean;
   /** Closing the window keeps Studio running in the tray (T-007); off = closing quits. */
   closeToTray: boolean;
   codeFont: string;
@@ -51,7 +52,7 @@ export const DEFAULT_PREFS: Prefs = {
   version: 1,
   transcript: "compact",
   responseStyle: "default",
-  restoreSession: true,
+  openLastChat: false,
   closeToTray: true,
   codeFont: DEFAULT_CODE_FONT,
   codeFontSize: 13,
@@ -86,7 +87,7 @@ export function normalizePrefs(raw: unknown): Prefs {
     version: 1,
     transcript: pick(p.transcript, TRANSCRIPT_VIEWS, d.transcript),
     responseStyle: pick(p.responseStyle, RESPONSE_STYLES, d.responseStyle),
-    restoreSession: bool(p.restoreSession, d.restoreSession),
+    openLastChat: bool(p.openLastChat, d.openLastChat),
     closeToTray: bool(p.closeToTray, d.closeToTray),
     codeFont: font || d.codeFont,
     codeFontSize: pick(p.codeFontSize, CODE_FONT_SIZES as readonly number[], d.codeFontSize),

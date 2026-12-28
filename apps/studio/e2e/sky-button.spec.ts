@@ -1,4 +1,4 @@
-// Open workspace on the empty screen: the sky button (docs/frontend/tokens.md) has its picture and its own font, and opens the folder.
+// Open folder on the empty screen: the sky button (docs/frontend/tokens.md) has its picture and its own font, and opens the folder.
 import { expect, test } from "./fixtures";
 
 test("with no folder open, the sky button is drawn in full in both themes and opens the folder", async ({ studio }, info) => {
@@ -6,10 +6,10 @@ test("with no folder open, the sky button is drawn in full in both themes and op
   // Back to the first start: Studio forgets its folder and chats.
   await win.evaluate(() => localStorage.clear());
   await win.reload();
-  const sky = win.getByRole("main").getByRole("button", { name: "Open workspace", exact: true });
+  const sky = win.getByRole("main").getByRole("button", { name: "Open folder", exact: true });
   await expect(sky).toBeVisible({ timeout: 30_000 });
   // `check` is false until the font file is in; a missing picture fails to decode.
-  await expect.poll(() => win.evaluate(() => document.fonts.check('900 19px "Nunito Sky"', "Open workspace"))).toBe(true);
+  await expect.poll(() => win.evaluate(() => document.fonts.check('900 19px "Nunito Sky"', "Open folder"))).toBe(true);
   await sky.evaluate(async (b) => {
     const img = new Image();
     img.src = /url\("(.+?)"\)/.exec(getComputedStyle(b).backgroundImage)![1]!;

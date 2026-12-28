@@ -156,8 +156,18 @@ function createWindow() {
       sandbox: false,
     },
   });
+  // How long the window was away: after a while it comes back with a new chat (T-372.15). Minimized or covered is not away.
+  let hiddenAt = startHidden ? Date.now() : 0;
   startHidden = false;
   win.setMenuBarVisibility(false);
+  win.on("hide", () => {
+    hiddenAt = Date.now();
+    sendToRenderer({ window_hidden: true });
+  });
+  win.on("show", () => {
+    if (hiddenAt) sendToRenderer({ window_shown: { hidden_ms: Date.now() - hiddenAt } });
+    hiddenAt = 0;
+  });
   // X / Alt+F4 / the title bar's close: hide to the tray so running chats go on (T-007). `preventDefault`
   // must run synchronously, before any core call or dialog.
   win.on("close", (e) => {
@@ -187,7 +197,10 @@ function createWindow() {
     reviews.cancelAll();
   });
   // A reloaded or crashed page lost its cards: cancel them so the core call does not hang.
-  win.webContents.on("did-finish-load", () => reviews.cancelAll());
+  win.webContents.on("did-finish-load", () => {
+    reviews.cancelAll();
+    if (hiddenAt) sendToRenderer({ window_hidden: true });
+  });
   win.webContents.on("render-process-gone", (_e, details) => {
     reviews.cancelAll();
     if (details.reason === "clean-exit" || quitting) return;

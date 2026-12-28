@@ -51,7 +51,7 @@ test("waiting marks: ? for a question, ! for an approval", async ({ studio }, in
   await looks("question");
 
   await newChatButton(win).click();
-  await expect(win.getByText("How do you want to start?")).toBeVisible();
+  await expect(win.getByText("What should the AI do in")).toBeVisible();
   await expect(async () => {
     await studio.send("ask");
     await expect(win.locator(".msg-pulse")).toBeVisible({ timeout: 3_000 });

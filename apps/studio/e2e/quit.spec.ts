@@ -3,7 +3,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { _electron as electron, type ElectronApplication } from "@playwright/test";
-import { expect, studioDir, test } from "./fixtures";
+import { expect, openOnlyChat, studioDir, test } from "./fixtures";
 
 /** `QUIT_LIMIT_MS` (main/quitGuard.ts) plus room for a busy machine to start the guard and end the process. */
 const BOUND_MS = 15_000;
@@ -61,6 +61,7 @@ test("quits while a turn runs: the core stops it and goes too, the chat is there
   const again = await electron.launch({ args: [studioDir, `--user-data-dir=${profileDir}`], env });
   try {
     const w = await again.firstWindow();
+    await openOnlyChat(w);
     await expect(w.getByRole("main").getByText("Running a slow command.")).toBeVisible({ timeout: 30_000 });
   } finally {
     await again.close();

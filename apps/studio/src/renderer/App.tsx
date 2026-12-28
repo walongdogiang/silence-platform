@@ -39,7 +39,9 @@ import type { QuestionReq } from "./components/QuestionCard";
 import { ChatHeader } from "./components/ChatHeader";
 import type { ChatDoes, MenuItem } from "./components/chatMenu";
 import { ConfirmDialog, type ConfirmRequest } from "./components/ConfirmDialog";
-import { QuickOpen } from "./components/QuickOpen";
+import { QuotaRing } from "./components/QuotaRing";
+import { SinceLast } from "./components/SinceLast";
+import { QuickOpen, type QuickLast } from "./components/QuickOpen";
 import { RewindDialog, type RewindChoice, type RewindDialogProps } from "./components/RewindDialog";
 import { SummarizeDialog, type SummarizeDialogProps } from "./components/SummarizeDialog";
 import { AttachPrDialog } from "./components/AttachPrDialog";
@@ -57,6 +59,7 @@ import { CoreBanner, type CoreDown } from "./components/CoreBanner";
 import { CutOffBar } from "./components/CutOffBar";
 import { withMissing } from "./cutOff";
 import { applyQuota, clearCli, clearOnTurn, loadQuota, nextReset, outNow, saveQuota, type QuotaMap } from "./quotaState";
+import { applyUse, loadUse, nextExpiry, saveUse, usedOnTurn, type UseMap } from "./quotaUse";
 import { ImageLightbox, type LightboxState } from "./components/ImageLightbox";
 import { TooltipLayer } from "./components/TooltipLayer";
 import { UndoToast } from "./components/UndoToast";
@@ -124,7 +127,7 @@ import { mergeReview } from "./reviewView";
 import { pinnedSessionIds, pruneThreads } from "./retention";
 import { activityAt } from "./threadActivity";
 import { dialogOpen, focusWhenFree } from "./cardFocus";
-import { attentionOf, chatAttention, chatDots, type AttentionInput, type PendingPerm } from "./attention";
+import { attentionOf, AWAY_MS, chatAttention, chatDots, sinceLast, type AttentionInput, type PendingPerm } from "./attention";
 import { CMD_LABEL, commandsFor, MORE, nextNeedingYou, shortcutFor, shortcutLabel, stepChat, type MenuCmd } from "./appMenu";
 import { listedIds, useChatList } from "./chatListState";
 import { vscodeAvailable } from "./components/VsCodeButton";
@@ -167,9 +170,12 @@ const OPEN_CHAT_KEY = "silence.shell.openChat";
 /** Set while this window lives: a reload goes back to the open chat, whatever Settings say about a start. */
 const LIVE_KEY = "silence.shell.live";
 
+/** Whether this start goes back to the chat that was open. */
+const goesBack = () => sessionStorage.getItem(LIVE_KEY) !== null || loadPrefs().openLastChat;
+
 /** Chats to open first, best one first; none = a new chat. Until T-372.5 the open chats were tabs. */
 function chatsToOpen(): string[] {
-  if (!sessionStorage.getItem(LIVE_KEY) && !loadPrefs().restoreSession) return [];
+  if (!goesBack()) return [];
   const last = localStorage.getItem(OPEN_CHAT_KEY);
   if (last !== null) return [last];
   try {
@@ -721,19 +727,25 @@ export function App() {
   }
   /** Which AI is out of quota, for the whole app (T-103.7); `quotaNow` moves on at each reset time. */
   const [quota, setQuota] = useState<QuotaMap>(() => loadQuota());
+  /** How much each AI has used, for the ring under the chat list (T-372.15). */
+  const [quotaUse, setQuotaUse] = useState<UseMap>(loadUse);
   const [quotaNow, setQuotaNow] = useState(() => Date.now());
   /** Bars the user closed: AI → `at` of the report it closed (a newer report shows the bar again). */
   const [quotaHidden, setQuotaHidden] = useState<Record<string, number>>({});
   useEffect(() => {
     saveQuota(quota);
+    saveUse(quotaUse);
+    setQuotaNow(Date.now());
+  }, [quota, quotaUse]);
+  // One reset after the other: each time it fires, the next one is planned (`quotaNow`).
+  useEffect(() => {
     const now = Date.now();
-    setQuotaNow(now);
-    const next = nextReset(quota, now);
-    if (next === undefined) return;
+    const next = Math.min(nextReset(quota, now) ?? Infinity, nextExpiry(quotaUse, now) ?? Infinity);
+    if (next === Infinity) return;
     // setTimeout overflows past ~24.8 days; a later reset is checked again then.
     const id = window.setTimeout(() => setQuotaNow(Date.now()), Math.min(next - now + 500, 2 ** 31 - 1));
     return () => window.clearTimeout(id);
-  }, [quota]);
+  }, [quota, quotaUse, quotaNow]);
   /** The open chat's AI is out: its other saved accounts, offered in the bar (T-227.2). */
   const [quotaAccounts, setQuotaAccounts] = useState<{ cli: CliId; list: AccountView[] } | null>(null);
   const [accountSwitch, setAccountSwitch] = useState<{ cli: CliId; busy: boolean; error: string } | null>(null);
@@ -777,7 +789,10 @@ export function App() {
       live = false;
     };
   }, [activeCli, activeOutAt, settingsOpen, accountsAdded]);
-  const onAccountSwitched = (cli: CliId) => setQuota((m) => clearCli(m, cli));
+  const onAccountSwitched = (cli: CliId) => {
+    setQuota((m) => clearCli(m, cli));
+    setQuotaUse((m) => clearCli(m, cli));
+  };
   async function applyAccount(cli: CliId, id: string) {
     setAccountSwitch({ cli, busy: true, error: "" });
     try {
@@ -828,6 +843,7 @@ export function App() {
   /** Hộp xác nhận chung (thay window.confirm): `askConfirm` trả Promise<boolean>. */
   /** Ctrl+K quick open (T-224). */
   const [quickOpen, setQuickOpen] = useState(false);
+  const quickLast = useRef<QuickLast>({ query: "", key: null });
   const [confirmReq, setConfirmReq] = useState<(ConfirmRequest & { resolve: (ok: boolean) => void }) | null>(null);
   function askConfirm(req: ConfirmRequest): Promise<boolean> {
     return new Promise((resolve) => setConfirmReq({ ...req, resolve }));
@@ -1157,6 +1173,7 @@ export function App() {
 
   // The start: the last chat, else a new one, for which the core has to run.
   const [toOpen] = useState(chatsToOpen);
+  const [back] = useState(goesBack);
   useEffect(() => {
     sessionStorage.setItem(LIVE_KEY, "1");
     const first = toOpen.map((id) => threads.find((x) => x.id === id && !x.archived)).find(Boolean);
@@ -1201,6 +1218,12 @@ export function App() {
         }
         return;
       }
+      const shown = payload as { window_hidden?: boolean; window_shown?: { hidden_ms: number } };
+      if (shown.window_hidden) hiddenRef.current = true;
+      if (shown.window_shown) {
+        hiddenRef.current = false;
+        windowShownRef.current(shown.window_shown.hidden_ms);
+      }
       // `seq`: the core's event number (T-213). `replay`: a card restored after the page reloaded, not a new one.
       const p = payload as { session_id?: string; event?: SessionEvent; seq?: number; replay?: boolean };
       const ev = p.event;
@@ -1226,6 +1249,7 @@ export function App() {
       // Quota belongs to the account, not the chat: every chat's report counts, side runs included (T-103.7).
       if (ev.type === "quota") {
         setQuota((m) => applyQuota(m, ev, Date.now()));
+        setQuotaUse((m) => applyUse(m, ev, Date.now()));
         return;
       }
       // Terminal output is kept per chat, background chats included (T-099); only the open chat's is drawn.
@@ -1275,7 +1299,11 @@ export function App() {
       };
       /** Thread chạy nền có việc cho user (xong, lỗi, chờ duyệt): chấm unread trên lịch sử. */
       const flagBg = () => {
-        if (bgThread) setThreads((xs) => xs.map((x) => (x.id === bgThread.id ? { ...x, unread: true } : x)));
+        // The open chat too while the window is hidden: nobody saw it, and another screen may be there when the user is back.
+        const unseen = here && hiddenRef.current ? activeThreadRef.current : "";
+        if (unseen) unseenRef.current = unseen;
+        const id = bgThread?.id ?? unseen;
+        if (id) setThreads((xs) => xs.map((x) => (x.id === id ? { ...x, unread: true } : x)));
       };
       if (ev.type === "token") {
         setLines((xs) => {
@@ -1348,7 +1376,7 @@ export function App() {
         ]);
       } else if (ev.type === "plan") {
         setPlanFor(sid || sessionIdRef.current, ev.markdown);
-        if (!here) flagBg();
+        flagBg();
       } else if (ev.type === "diff") {
         const fileDiff = { path: ev.path, before: ev.before, after: ev.after };
         tr.files = [...tr.files.filter((f) => f.path !== ev.path), fileDiff];
@@ -1473,14 +1501,15 @@ export function App() {
           setPrompt((p) => (p.trim() ? p : last));
           // Ảnh đi cùng câu của nó: đang có bản nháp khác thì không gắn ảnh cũ vào.
           if (!promptRef.current.trim()) setImages((xs) => (xs.length ? xs : lastImages));
-        } else flagBg();
+        }
+        flagBg();
       } else if (ev.type === "verify") {
         // Checks after the turn (roadmap 1.8); a failing round is followed by the agent's fix.
         setLines((xs) => [
           ...xs,
           { kind: "verify", ok: ev.ok, round: ev.round, final: ev.final, source: ev.source, changed: ev.changed, checks: ev.checks.map((c) => ({ command: c.command, ok: c.ok, ...(c.skipped ? { skipped: c.skipped } : {}), ms: c.ms, output: c.output })) },
         ]);
-        if (ev.final && !ev.ok && !here) flagBg();
+        if (ev.final && !ev.ok) flagBg();
       } else if (ev.type === "review") {
         // Automatic review (T-103.8): one card per review id, updated as it moves on.
         setLines((xs) => mergeReview(xs, { kind: "review", id: ev.id, phase: ev.phase, reviewers: ev.reviewers, reviewer: ev.reviewer, cross: ev.cross, fallback: ev.fallback, reason: ev.reason, findings: ev.findings, raw: ev.raw }));
@@ -1489,6 +1518,7 @@ export function App() {
         const turnCli = tr.cli ?? threadCli(sid);
         const quotaTurnStart = tr.startedAt;
         setQuota((m) => clearOnTurn(m, turnCli, ev.stop, quotaTurnStart));
+        setQuotaUse((m) => usedOnTurn(m, turnCli, ev.stop, quotaTurnStart));
         setGitTick((n) => n + 1);
         const { files, thoughtAt: thoughtStart, startedAt: turnStart } = tr;
         setLines((xs) => {
@@ -1506,7 +1536,7 @@ export function App() {
         }
         setPermFor(sid, null);
         setQuestionFor(sid, null);
-        if (!here) flagBg();
+        flagBg();
         // An AI may know its own models only once a chat has talked to it (`models.list`).
         loadModels(turnCli);
         // Chỉ gửi tên chat, không gửi nội dung trả lời (thông báo hiện cả trên màn hình khoá).
@@ -2115,8 +2145,8 @@ export function App() {
     }
     if (!added.length) return;
     setThreads((xs) => [...added.filter((a) => !xs.some((x) => x.sessionId === a.sessionId)), ...xs]);
-    // Nothing is open, as what was open is not known either: the last chat, as after any other start.
-    const last = added.find((x) => !x.archived);
+    // What was open is not known any more: the last chat, when this start goes back to it.
+    const last = back ? added.find((x) => !x.archived) : undefined;
     if (last && !activeThreadRef.current && !startingRef.current) reopenRef.current = last.id;
   }
 
@@ -2620,9 +2650,12 @@ export function App() {
       openSeqRef.current++;
       if (blank.id !== activeThreadRef.current) {
         snapshotActive();
-        showThread(blank);
         // As new as any: not on what was chosen for it before it was left, nor on an old default.
-        patchThread(blank.id, { ...usualPick(prefsRef.current.newChatPick), reviewers: prefsRef.current.newChatReviewers });
+        const chosen = again ? draftRef.current : { pick: null, reviewers: null };
+        showThread(blank, again);
+        patchThread(blank.id, { ...usualPick(chosen.pick ?? usualPick(prefsRef.current.newChatPick)), reviewers: chosen.reviewers ?? prefsRef.current.newChatReviewers });
+        // Tools opened before there was a chat are this one's, as in `beginThread`.
+        if (again) setPaneChats((m) => setPaneFor(setPaneFor(m, blank.id, paneFor(m, "")), "", PANE_DEFAULT_STATE));
       }
       focusComposer();
       return;
@@ -2662,6 +2695,23 @@ export function App() {
   const newChatRef = useRef(newChat);
   newChatRef.current = newChat;
 
+  /** The window is in the tray. */
+  const hiddenRef = useRef(false);
+  /** The open chat when something happened in it meanwhile: marked unread for that, not by hand. */
+  const unseenRef = useRef("");
+  /** Back from the tray: after a while with a new chat, as at a start (T-372.15). Not in place of what the user or the AI is in the middle of. */
+  function windowShown(hiddenMs: number) {
+    const id = activeThreadRef.current;
+    const chat = threadsRef.current.find((x) => x.id === id);
+    const busy = chat && (chatRuns(id) || plans[chat.sessionId] != null || sendingRef.current.has(chat.sessionId));
+    const typing = promptRef.current.trim() || imagesRef.current.length || dialogOpen() || renaming();
+    if (hiddenMs > AWAY_MS && !prefsRef.current.openLastChat && !busy && !typing) void newChat();
+    else if (id && unseenRef.current === id) patchThread(id, { unread: false });
+    unseenRef.current = "";
+  }
+  const windowShownRef = useRef(windowShown);
+  windowShownRef.current = windowShown;
+
   /** A fork could not be made in `dir`: the reason is in Output, and said aloud when the folder is not there. */
   async function noChatIn(dir: string, e: unknown) {
     logRpcError(e);
@@ -2690,7 +2740,7 @@ export function App() {
   }
 
   /** Mở thread `t` trong khung chat. Card quyền, câu hỏi và plan không xoá: chúng gắn session và chỉ hiện ở thread của nó. */
-  function showThread(t: ChatThread) {
+  function showThread(t: ChatThread, keepDraft = false) {
     // Every way of opening a chat (Undo, the start) marks it read, not only `openChat` (T-177).
     if (t.unread) patchThread(t.id, { unread: false });
     setStarting("");
@@ -2700,8 +2750,10 @@ export function App() {
     switchSession(t.sessionId);
     setLines(t.lines);
     setChatDiff(null);
-    setPrompt("");
-    setImages([]);
+    if (!keepDraft) {
+      setPrompt("");
+      setImages([]);
+    }
     // Chosen for a new chat that did not come.
     setDraftPick(null);
     setDraftReviewers(null);
@@ -3433,10 +3485,12 @@ export function App() {
     />
   );
 
+  /** The screen of a new chat, also at a start while the core has not made it yet (T-372.15). */
+  const blank = !noChat && !lines.length && !activeStarted && !plan && !busyHere;
   const chatMain = (
     <CommandContext.Provider value={commandActions}>
     <div className="chat-col-fill">
-      <div className="chat-col">
+      <div className={`chat-col${blank ? " start" : ""}`}>
         {worktrees[sessionId] ? <WorktreeBanner w={worktrees[sessionId]!} /> : null}
         <ChatPane
           transcript={prefs.transcript}
@@ -3451,7 +3505,7 @@ export function App() {
           onOpenPermissions={() => openSettings("permissions")}
           diff={diff}
           sessionId={sessionId}
-          hasSession={Boolean(sessionId || starting)}
+          hasSession={Boolean(sessionId || starting || workspace)}
           noChat={noChat ? { why: noChat.why, onRetry: () => void newChat(noChat.dir, { again: true }) } : undefined}
           wsName={wsName}
           workspace={chatDir || undefined}
@@ -3515,8 +3569,6 @@ export function App() {
           }
           onAttachMessage={attachMessage}
           onOpenWorkspace={() => void openWorkspace()}
-          onChip={onChip}
-          onUsePrompt={setPrompt}
           onRetry={goneAi || folderIsGone || outNow(quota, activeCli, quotaNow) ? undefined : (text, resend = []) => {
             if (cannotSend(resend.length)) return;
             const again = text ?? lastPromptRef.current;
@@ -3564,7 +3616,8 @@ export function App() {
             }
           />
         ) : null}
-        {activeThreadId || starting ? (
+        {/* At a start also before there is a chat, but not where the last one may still come up (`back`): it would take what is written. */}
+        {activeThreadId || starting || (workspace && !noChat && !back) ? (
           <>
             {folderIsGone ? <GoneFolderBar path={goneFolder} onCheck={() => setFolderTick((n) => n + 1)} /> : null}
             {coreOn && goneAi ? <GoneAiBar cli={activeCli} onSwitch={setThreadCli} onSettings={() => openSettings("ais", activeCli)} onFocusLost={focusComposer} /> : null}
@@ -3585,6 +3638,17 @@ export function App() {
             ) : null}
             {composerEl}
           </>
+        ) : null}
+        {blank ? (
+          <SinceLast
+            rows={sinceLast(threads, dots)}
+            onOpen={openChat}
+            jobs={coreOn ? jobs.unseen : 0}
+            onJobs={() => {
+              togglePage("jobs");
+              focusComposer();
+            }}
+          />
         ) : null}
       </div>
     </div>
@@ -3701,7 +3765,7 @@ export function App() {
       case "nextChat": return stepTo(stepChat(listedIds(chatList.input), activeThreadId, 1));
       case "prevChat": return stepTo(stepChat(listedIds(chatList.input), activeThreadId, -1));
       case "nextNeedingYou": return void (waitingChat && openChat(waitingChat));
-      case "quickOpen": return void (workspace && setQuickOpen(true));
+      case "quickOpen": return setQuickOpen(true);
       case "stop": return void stop();
       case "modeAgent": return setMode("agent");
       case "modePlan": return setMode("plan");
@@ -3756,6 +3820,17 @@ export function App() {
         }
       : {}),
   };
+  const external = coreOn
+    ? {
+        items: externalItems,
+        openId: externalView?.backend_session_id,
+        onOpen: (item: ExternalItem) => {
+          setPage(null);
+          setPaneMax(false);
+          setExternalView(item);
+        },
+      }
+    : undefined;
   const showChats = historyOff ? <ShowChats waiting={attention.counts.waiting} onShow={toggleHistory} /> : undefined;
 
   return (
@@ -3776,19 +3851,7 @@ export function App() {
           onResize={resizeChats}
           onReset={() => setChatsWidth(CHATS.start)}
           cuts={cuts}
-          external={
-            coreOn
-              ? {
-                  items: externalItems,
-                  openId: externalView?.backend_session_id,
-                  onOpen: (item) => {
-                    setPage(null);
-                    setPaneMax(false);
-                    setExternalView(item);
-                  },
-                }
-              : undefined
-          }
+          external={external}
           workspace={workspace}
           threads={threads}
           activeId={activeThreadId}
@@ -3803,18 +3866,11 @@ export function App() {
           reveal={showInList}
           onNewChat={(dir) => void newChat(dir)}
           onSelect={(id) => openChat(id, true)}
-          searchMessages={
-            coreOn
-              ? (query, ids) => window.silence.rpc("session.search", { query, session_ids: ids, limit: MSG_SEARCH_LIMIT }) as Promise<SearchResult>
-              : undefined
-          }
-          onOpenHit={(threadId, hit, query) => {
-            openChat(threadId, true);
-            setHitReveal({ threadId, msg: hit.msg, role: hit.role, query: hit.match || query, nonce: Date.now() });
-          }}
+          onSearch={() => setQuickOpen(true)}
           prs={prsById}
           isRunning={chatRuns}
           onSettings={() => openSettings()}
+          ring={coreOn ? <QuotaRing cli={activeCli} clis={getAis().ais} use={quotaUse} quota={quota} now={quotaNow} /> : null}
           {...does}
         />
       ) : null}
@@ -3979,9 +4035,19 @@ export function App() {
         {quickOpen ? (
           <QuickOpen
             threads={threads}
-            workspace={workspace}
             activeId={activeThreadId}
             onOpenChat={openChat}
+            searchMessages={
+              coreOn
+                ? (query, ids) => window.silence.rpc("session.search", { query, session_ids: ids, limit: MSG_SEARCH_LIMIT }) as Promise<SearchResult>
+                : undefined
+            }
+            onOpenHit={(threadId, hit, query) => {
+              openChat(threadId);
+              setHitReveal({ threadId, msg: hit.msg, role: hit.role, query: hit.match || query, nonce: Date.now() });
+            }}
+            external={external}
+            last={quickLast}
             commands={commandsFor({
               hasWorkspace: Boolean(workspace),
               canStep: stepChat(listedIds(chatList.input), activeThreadId, 1) !== null,

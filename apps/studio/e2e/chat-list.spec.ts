@@ -5,7 +5,7 @@ import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
-import { chatName, expect, listArchived, newChatButton, startAgain, test, type Studio } from "./fixtures";
+import { chatName, expect, listArchived, newChatButton, searchBox, startAgain, test, type Studio } from "./fixtures";
 
 const list = (win: Page) => win.locator("aside.history-panel");
 const project = (win: Page, name: string) => list(win).getByRole("region", { name, exact: true });
@@ -43,7 +43,7 @@ async function say(win: Page, text: string, answer = `Fake reply: ${text}`): Pro
   await expect(win.getByRole("button", { name: "Send", exact: true })).toBeVisible();
 }
 
-const blank = (win: Page) => expect(win.getByText("How do you want to start?")).toBeVisible();
+const blank = (win: Page) => expect(win.getByText("What should the AI do in")).toBeVisible();
 
 async function newChat(win: Page): Promise<void> {
   await newChatButton(win).click();
@@ -324,7 +324,7 @@ test("names have the room, the PR and the dot stand in one column at every width
   // And by the keyboard; Esc puts it away and does nothing else.
   await box(win).focus();
   await win.mouse.move(900, 300);
-  await list(win).getByPlaceholder("Search").focus();
+  await list(win).getByRole("button", { name: "Search", exact: true }).focus();
   for (let i = 0; i < 12 && !(await card(win).count()); i++) {
     await win.keyboard.press("Tab");
     await win.waitForTimeout(450);
@@ -393,13 +393,6 @@ test("archive from the row: Undo puts the chat back open and pinned; Esc after i
   await denied();
   await list(win).getByRole("button", { name: "Back to active chats" }).click();
   await denied();
-  // Among search results an archived chat stays, in another place.
-  await list(win).getByPlaceholder("Search").fill("alpha");
-  for (const button of ["Unarchive", "Archive"] as const) {
-    await archiveRow(row(win, "Alpha"), button);
-    await denied();
-  }
-  await list(win).getByPlaceholder("Search").fill("");
 
   // Twice on a row: it is open, and its name can be typed.
   await row(win, "Ask").locator(".history-open").dblclick();
@@ -646,7 +639,6 @@ test("by status, and the search looks past the filter in every project", async (
   await open(win, "Alpha");
   await project(win, "Needs you").getByRole("button", { name: "Needs you", exact: true }).click();
   await listArchived(win);
-  await list(win).getByPlaceholder("Search").fill("alpha");
   await box(win).focus();
   await win.keyboard.press("F8");
   await expect(project(win, "Needs you").locator(".history-item")).toHaveCount(1);
@@ -655,10 +647,11 @@ test("by status, and the search looks past the filter in every project", async (
 
   await listArchived(win);
   await expect(list(win).getByText("No archived chats.")).toBeVisible();
-  await list(win).getByPlaceholder("Search").fill("bravo");
-  await expect(project(win, "site").locator(".history-item")).toHaveCount(1);
-  await expect(win.locator(".history-hit").first()).toContainText("site");
-  await win.locator(".history-hit").first().click();
+  await list(win).getByRole("button", { name: "Search", exact: true }).click();
+  await win.keyboard.type("bravo");
+  const hit = searchBox(win).getByRole("group", { name: "In messages" }).getByRole("option").first();
+  await expect(hit).toContainText("site");
+  await hit.click();
   await expect.poll(() => openFolder(win)).toBe("site");
   // How it is grouped is kept; what it shows starts with the active chats.
   await win.reload();

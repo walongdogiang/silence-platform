@@ -20,18 +20,17 @@ export function applyQuota(map: QuotaMap, ev: { cli: string; status: string; res
  * came during that turn (`at` after `turnStart`) stands: Codex may hit 100% on a turn it still completes.
  * `turnStart` 0 = unknown: clear.
  */
-export function clearOnTurn(map: QuotaMap, cli: string, stop: string, turnStart: number): QuotaMap {
+export function clearOnTurn<M extends Record<string, { at: number }>>(map: M, cli: string, stop: string, turnStart: number): M {
   const q = map[cli];
   if (stop !== "completed" || !q || (turnStart && q.at >= turnStart)) return map;
-  const { [cli]: _gone, ...rest } = map;
-  return rest;
+  return clearCli(map, cli);
 }
 
 /** The AI runs on another account now: what was reported for the old one no longer holds (T-227.2). */
-export function clearCli(map: QuotaMap, cli: string): QuotaMap {
+export function clearCli<M extends Record<string, unknown>>(map: M, cli: string): M {
   if (!map[cli]) return map;
   const { [cli]: _gone, ...rest } = map;
-  return rest;
+  return rest as M;
 }
 
 /** The AI's entry while it is still out (past its reset time it is not). */
