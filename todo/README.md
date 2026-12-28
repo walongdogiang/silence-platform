@@ -26,7 +26,6 @@ Mã tiếp theo: T-387
 
 <!-- Có thứ tự, 3–7 việc. Việc tiếp theo = việc đầu tiên không bị blocked-by. -->
 
-- T-379 MCP dùng chung: khai một lần, mọi tài khoản và mọi AI gọi được, khoá chỉ lõi giữ; user duyệt 2026-12-27 · việc con cuối T-379.6 làm chung một PR với T-367.9 · model: opus · [chi tiết](tasks/T-379-shared-mcp/README.md)
 - T-372 Bố cục Studio lấy chat làm chính: chat bên trái gom theo dự án, chi tiết chat bên phải, khung công cụ mở khi cần, bỏ hàng tab và 5 menu; gộp T-179, T-198, T-369, T-370 và phần số dòng đã đổi của T-089. User duyệt bản mẫu 2026-12-27 · model: opus · [chi tiết](tasks/T-372-chat-first-layout/README.md)
 - T-367 Mở danh sách AI: thêm AI mới bằng lệnh chạy của nó, một đầu nối ACP dùng chung, không AI nào là chính, tự kiểm AI có xin phép không. User chọn làm trước 2026-12-27 · model: opus · [chi tiết](tasks/T-367-open-ai-list/README.md)
 - T-280 Chạy việc khi vắng mặt trong sandbox riêng (Rust) và giao, theo dõi việc từ điện thoại; thay T-011, gộp T-017; giao và nhận kết quả ở Studio, xem và nhận thông báo trên điện thoại đã chạy với Claude, Codex và agy, chạy bền qua hết quota, mất mạng và khởi động lại, trả lời câu hỏi của AI và mở PR nháp từ Studio, giao việc, trả lời và đẩy kết quả bằng PIN từ điện thoại (chưa thử đẩy lên GitHub thật); thư viện đã tải giữ lại cho việc sau; thông báo đẩy đủ cho việc xong, AI hỏi, tạm dừng và chat chờ duyệt · model: opus · [chi tiết](tasks/T-280-away-jobs-phone/README.md)

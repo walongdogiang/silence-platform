@@ -5,7 +5,7 @@ import path from "node:path";
 import { CORE_TOOL_SERVER, type ToolCall } from "../types.js";
 import type { AcpToolCall } from "../shared/acp/protocol.js";
 import { isTaskTyping } from "./limited.js";
-import type { AgySharedCall, SharedServers } from "./sharedMcp.js";
+import type { SharedCall, SharedServers } from "../shared/acp/sharedServers.js";
 
 export type { AcpToolCall };
 export { callOutput } from "../shared/acp/protocol.js";
@@ -85,7 +85,7 @@ export function coreToolOf(t: AcpToolCall, core: AgyCoreTools | undefined): stri
 
 const toShared = (t: AcpToolCall, core: AgyCoreTools | undefined) => isGateway(t) && core?.shared?.has(str(t.rawInput?.ServerName)) === true;
 
-function sharedCall(t: AcpToolCall, core: AgyCoreTools | undefined): AgySharedCall | undefined {
+function sharedCall(t: AcpToolCall, core: AgyCoreTools | undefined): SharedCall | undefined {
   const { ServerName, ToolName, Arguments } = t.rawInput ?? {};
   return toShared(t, core) ? core!.shared!.call(str(ServerName), str(ToolName), Arguments ?? {}) : undefined;
 }

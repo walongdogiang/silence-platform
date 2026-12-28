@@ -16,6 +16,8 @@ export function initializeParams(clientInfo: { name: string; title: string; vers
 
 /** ACP `ToolCall` / `ToolCallUpdate` (only the fields the adapters read). */
 export interface AcpToolCall {
+  /** What the program of the agent adds; the model has no way to write here. */
+  _meta?: Record<string, unknown>;
   toolCallId?: string;
   name?: string;
   kind?: string;

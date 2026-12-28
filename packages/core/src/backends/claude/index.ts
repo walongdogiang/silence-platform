@@ -68,6 +68,7 @@ export const CLAUDE_CAPABILITIES: Capabilities = {
   planTool: true,
   planFiles: true,
   sharedMcp: true,
+  browserTools: true,
   historyTellsEnd: true,
 };
 

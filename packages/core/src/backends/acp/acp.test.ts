@@ -496,7 +496,7 @@ describe("a turn", () => {
     expect(t.of("text.delta").at(-1)).toEqual({ type: "text.delta", text: "abc" });
   });
 
-  it("what the core says about itself goes first, but not about tools this AI does not have yet", async () => {
+  it("what the core says about itself goes first", async () => {
     const side = await open({ start: { systemAppend: "You are a reviewer." } });
     await side.chat.send({ text: "look" });
     await side.chat.send({ text: "more" });
@@ -504,7 +504,8 @@ describe("a turn", () => {
     const tool = { name: "delegate", description: "", params: {}, run: async () => ({ text: "" }) };
     const chat = await open({ start: { systemAppend: "You have `delegate`.", coreTools: [tool] } });
     await chat.chat.send({ text: "hi" });
-    expect(chat.ai.prompts()).toEqual(["hi"]);
+    expect(chat.ai.prompts()).toEqual(["You have `delegate`.\n\n---\n\nhi"]);
+    await chat.chat.close();
   });
 
   it("marks what came from outside, tells the context and what it cannot see", async () => {

@@ -1,5 +1,5 @@
 ---
-description: Máy chủ MCP dùng chung (T-379) — kho niêm, client MCP của lõi, che khoá, duyệt danh sách công cụ, RPC `mcp.*`, đưa cho Claude, Codex và agy bằng vé dùng một lần, màn Settings → Tools, giới hạn.
+description: Máy chủ MCP dùng chung (T-379) — kho niêm, client MCP của lõi, che khoá, duyệt danh sách công cụ, RPC `mcp.*`, đưa cho mọi AI bằng vé dùng một lần, màn Settings → Tools, giới hạn.
 type: spec
 code:
   - packages/core/src/mcp/servers.ts
@@ -13,10 +13,11 @@ code:
   - packages/core/src/backends/claude/sharedMcp.ts
   - packages/core/src/backends/codex/sharedMcp.ts
   - packages/core/src/backends/agy/sharedMcp.ts
+  - packages/core/src/backends/shared/acp/sharedServers.ts
 ---
 # Máy chủ MCP dùng chung
 
-TL;DR: user khai một máy chủ MCP một lần trong Studio; chỉ lõi giữ khoá và nối tới máy chủ, AI không được đưa khoá. Thiết kế chung và lý do: [T-379](../../todo/tasks/T-379-shared-mcp/README.md). **Đã có:** kho, client, RPC (T-379.1), chat Claude, Codex (T-379.3) và agy (T-379.4) gọi được, màn Settings → Tools (T-379.5). **Chưa có:** AI thêm qua ACP (T-379.6).
+TL;DR: user khai một máy chủ MCP một lần trong Studio; chỉ lõi giữ khoá và nối tới máy chủ, AI không được đưa khoá. Thiết kế chung và lý do: [T-379](../../todo/tasks/archive/T-379-shared-mcp/README.md). **Đã có:** kho, client, RPC (T-379.1), chat Claude, Codex (T-379.3) và agy (T-379.4) gọi được, màn Settings → Tools (T-379.5), AI thêm qua ACP (T-379.6).
 
 ## Kho
 
@@ -64,7 +65,7 @@ AI tới máy chủ bằng đường riêng của nó, và đường đó tự n
 - **Vé:** dùng một lần, hạn 10 phút, so tham số bằng `canonical`. Không gắn mã lời gọi: Codex không nói mã lúc hỏi. Từ chối một lời gọi thì huỷ mọi vé giống hệt.
 - **Mất vé:** lời gọi kết thúc, Dừng, rewind, đóng hay mở lại AI. Dừng và đóng còn huỷ lời gọi đang chạy; máy chủ có thể đã làm xong, và câu trả cho AI nói vậy. "Cho phép" tới sau khi Dừng không để vé.
 - **Quyền:** [permissions.md](../security/permissions.md) → Máy chủ MCP dùng chung.
-- **Ai không có:** chat không người trông, AI phụ do lõi mở, việc vắng mặt, AI thêm qua ACP (chưa làm). Ask và Plan vẫn thấy công cụ, `decide` từ chối.
+- **Ai không có:** chat không người trông, AI phụ do lõi mở, việc vắng mặt. Ask và Plan vẫn thấy công cụ, `decide` từ chối.
 - **Kho không mở được, pipe không mở được** → chat mở như thường, không có máy chủ dùng chung.
 - Adapter chỉ nhận hai hàm (`SharedMcp`: `servers`, `call`), không nhận đối tượng giữ kho: `StartOptions` có thể bị ghi ra nhật ký.
 - Resource trong câu trả lời: AI nhận chữ của nó, hoặc một dòng nói lõi không mở được.
@@ -80,11 +81,13 @@ AI tới máy chủ bằng đường riêng của nó, và đường đó tự n
 
 - **Đường đi:** cầu như Codex, trên cùng pipe với công cụ lõi, mỗi máy chủ một token. Đọc mô tả công cụ không hỏi ([permissions.md](../security/permissions.md) → File riêng của agy).
 - **Tên:** `<8 ký tự đầu>-5i<8 hex>`, **ngẫu nhiên mỗi lần mở hay nạp lại**. Máy chủ do repo khai mà trùng tên và có sẵn lúc mở phiên thì agy gọi máy chủ của repo; tên ngẫu nhiên thì repo không biết trước. Thêm vào repo khi phiên đang mở thì agy không nạp. Thẻ, luật, nhật ký ghi tên thật; mô tả công cụ mở đầu bằng `[MCP server <tên thật>]` để AI phân biệt.
-- **Công cụ tên dài hơn 40 ký tự** mang tên ngắn có mã băm: agy lặng lẽ bỏ công cụ khi `mcp_<máy chủ>_<công cụ>` quá 64 ký tự.
+- **Công cụ tên dài hơn 38 ký tự** mang tên ngắn có mã băm: agy lặng lẽ bỏ công cụ khi `mcp_<máy chủ>_<công cụ>` quá 64 ký tự.
 - **`toolSummary`:** agy thêm vào tham số lúc hỏi, bỏ đi lúc gọi. Lõi bỏ ở cả hai lúc, trừ khi công cụ khai nó; nếu không, vé không khớp.
 - **Từ chối** trả `reject_once` thật (công cụ lõi thì trả "cho" rồi từ chối trong cầu): agy kết thúc prompt, lý do đi ở prompt kế.
 - **Quá 150 giây:** AI nhận mã rồi gọi `core_wait` của máy chủ lõi (agy tự huỷ sau 3 phút).
 - **Danh sách đổi:** trước tin kế, `session/load` ngay trong tiến trình đang chạy (~0,2 giây) với tên mới; lệnh nền của agy còn nguyên. Phải đổi tên vì agy giữ danh sách công cụ cũ của tên đã biết. agy từ chối nạp thì tin vẫn đi, tin sau mở tiến trình mới; quá 20 giây thì báo lỗi để user gửi lại.
+
+**AI thêm qua ACP** (`acp/index.ts`, T-379.6): cầu và tên ngẫu nhiên như agy (phần chung: `shared/acp/sharedServers.ts`), nhưng lõi hỏi `decide` **lúc lời gọi tới**, vì có AI gọi mà không xin phép; vé do `decide` để lại được dùng ngay sau đó. Danh sách đổi thì tin kế mở lại AI. Chi tiết: [acp.md](acp.md) → Công cụ của lõi.
 
 ## "Always allow"
 

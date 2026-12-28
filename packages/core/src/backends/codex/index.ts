@@ -47,6 +47,7 @@ export const CODEX_CAPABILITIES: Capabilities = {
   searchUnasked: true,
   historyTellsEnd: true,
   sharedMcp: true,
+  browserTools: true,
 };
 
 /** Codex version the request/notification names were checked against (ADR 0007 → Đã kiểm). */

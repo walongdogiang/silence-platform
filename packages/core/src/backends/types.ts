@@ -30,6 +30,8 @@ export interface Capabilities {
   searchUnasked?: true;
   /** Takes the shared MCP servers (`StartOptions.mcp`, T-379.3). */
   sharedMcp?: true;
+  /** Gets the browser of the core (T-152). An AI the user added gets the other core tools only (T-367.9). */
+  browserTools?: true;
   /** Reads files without asking the core (seen when it was checked, T-367.6): not for chats nobody watches. */
   readsUnasked?: true;
   /** Says that it has no tool for web pages, so nobody saw it ask before it opens one (T-367.11): not for chats nobody watches. */
