@@ -157,8 +157,19 @@ describe("Composer and the AIs of the core (T-367.3)", () => {
     expect(render("codex")).toMatch(/model-trigger-name">Codex · /);
     expect(canSend(render("codex"))).toBe(false);
     expect(canSend(render("codex", { note: { onCancel: () => {} } }))).toBe(true);
-    const bar = renderToStaticMarkup(<GoneAiBar cli="codex" onSwitch={() => {}} />);
+    const barOf = (cli: string) => renderToStaticMarkup(<GoneAiBar cli={cli} onSwitch={() => {}} onSettings={() => {}} onFocusLost={() => {}} />);
+    const bar = barOf("codex");
     expect(bar).toContain("Codex is no longer in 5ilence. Pick another AI to go on with this chat.");
     expect(bar.match(/Switch to \w+/g)).toEqual(["Switch to Claude", "Switch to Nova"]);
+    expect(bar).not.toContain("Open in Settings");
+    // Added, and only waiting for a check (T-367.8): not gone, and it says why.
+    const mira = { id: "acp-mira", name: "Mira", command: "mira", args: [], usable: false };
+    const withMira = (more: object) => (setAis({ ais: [ai("claude", "Claude")], default: "claude", added: [{ ...mira, ...more }] }), barOf("acp-mira"));
+    const again = withMira({ again: "Mira is version 10 now, and was checked as 9.9." });
+    expect(again).toContain("Mira is version 10 now, and was checked as 9.9.");
+    expect(again).not.toContain("no longer in 5ilence");
+    expect(again.indexOf("Open in Settings")).toBeLessThan(again.indexOf("Switch to Claude"));
+    expect(withMira({})).toContain("Mira has to be checked before it can be used.");
+    expect(withMira({ checking: true })).toContain("Mira is being checked.");
   });
 });

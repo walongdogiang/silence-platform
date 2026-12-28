@@ -45,6 +45,7 @@ import { mergeRewindState, type RewindPreview, type RewindResult, type Rewound }
 import { MSG_SEARCH_LIMIT, type Reveal, type SearchResult } from "./chatSearch";
 import { RepoTrustHost } from "./components/RepoTrustCard";
 import { Composer } from "./components/Composer";
+import { onAiEvent } from "./addedAis";
 import { GoneAiBar } from "./components/GoneAiBar";
 import { BusyVeil } from "./components/BusyVeil";
 import { GoneFolderBar } from "./components/GoneFolderBar";
@@ -333,8 +334,8 @@ export function App() {
   const t = translator(appearance.lang);
   const [shellView, setShellView] = useState<ShellView>(() => loadShellView());
   /** Settings dialog: open on `section`; `n` changes on every request so it can re-target. */
-  const [settings, setSettings] = useState<{ section: SettingsSection; n: number } | null>(null);
-  const openSettings = (section: SettingsSection = loadSettingsSection()) => setSettings({ section, n: Date.now() });
+  const [settings, setSettings] = useState<{ section: SettingsSection; n: number; ai?: CliId } | null>(null);
+  const openSettings = (section: SettingsSection = loadSettingsSection(), ai?: CliId) => setSettings({ section, n: Date.now(), ...(ai ? { ai } : {}) });
   /** Model row to scroll to + highlight when Settings → Models opens from the picker's Enable. */
   const [focusModel, setFocusModel] = useState<{ id: string; n: number } | null>(null);
   const [activeThreadId, setActiveThreadId] = useState("");
@@ -681,7 +682,7 @@ export function App() {
   const { model, effort } = pick;
   /** AI of the open chat (T-103.5). */
   const activeCli: CliId = pick.cli;
-  /** It is no longer in 5ilence: every way to send asks this first (T-367.3), before anything is cut or taken out of the box. */
+  /** It was removed or has to be checked: every way to send asks this first (T-367.3), before anything is cut or taken out of the box. */
   const goneAi = isGone(activeCli);
   const models = modelsByCli[activeCli] ?? [];
   function setPick(next: ChatPick) {
@@ -731,7 +732,14 @@ export function App() {
     [],
   );
   // The AIs there are (T-367.3): main sends the list when a core comes up and when it changes; a page that was reloaded asks.
-  useEffect(() => window.silence?.onEvent((payload) => setAis((payload as { ais?: unknown }).ais)), []);
+  useEffect(
+    () =>
+      window.silence?.onEvent((payload) => {
+        setAis((payload as { ais?: unknown }).ais);
+        onAiEvent(payload);
+      }),
+    [],
+  );
   useEffect(() => {
     if (coreOn) void window.silence?.rpc("ai.list").then(setAis, () => undefined);
   }, [coreOn]);
@@ -3483,7 +3491,7 @@ export function App() {
         {activeThreadId ? (
           <>
             {folderIsGone ? <GoneFolderBar path={goneFolder} onCheck={() => setFolderTick((n) => n + 1)} /> : null}
-            {coreOn && goneAi ? <GoneAiBar cli={activeCli} onSwitch={setThreadCli} /> : null}
+            {coreOn && goneAi ? <GoneAiBar cli={activeCli} onSwitch={setThreadCli} onSettings={() => openSettings("ais", activeCli)} onFocusLost={focusComposer} /> : null}
             {coreOn && !goneAi && !busyHere && cuts[sessionId] && !waiting[sessionId]?.some((m) => !m.held) ? <CutOffBar cli={cuts[sessionId]!.cli} onContinue={() => void send(t("cut.say"), undefined, [])} /> : null}
             {coreOn && sessionId && !goneAi && quotaHidden[activeCli] !== quota[activeCli]?.at ? (
               <QuotaBar

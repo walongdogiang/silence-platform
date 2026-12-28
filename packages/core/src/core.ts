@@ -384,12 +384,13 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
       throw e;
     }
   };
-  server.register("ai.add", (p, ctx) => aiCall(ctx, () => added.add({ name: params(p).name, command: params(p).command, args: params(p).args })));
+  server.register("ai.add", (p, ctx) => aiCall(ctx, () => added.add({ name: params(p).name, command: params(p).command, args: params(p).args, replaces: params(p).replaces })));
   // Runs the AI, for minutes: only on the user's click.
   server.register("ai.check", (p, ctx) => aiCall(ctx, async () => {
     const id = text(params(p).id, "id");
     return added.check(id, (mode, step) => ctx.notify("ai.checking", { id, ...(mode === undefined ? {} : { mode }), step }));
   }));
+  server.register("ai.check_cancel", (p, ctx) => aiCall(ctx, async () => (await added.cancelCheck(text(params(p).id, "id")), { ok: true })));
   server.register("ai.accept", (p, ctx) => aiCall(ctx, async () => added.accept(text(params(p).id, "id"), text(params(p).at, "at"))));
   server.register("ai.remove", (p, ctx) => aiCall(ctx, async () => (await added.remove(text(params(p).id, "id")), { ok: true })));
   server.register("session.set_mode", (p) => sessions.whenSettled(p, () => sessions.setMode(p)));

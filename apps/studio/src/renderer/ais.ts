@@ -1,7 +1,7 @@
 // The AIs 5ilence can talk to, as the core lists them (`ai.list`, T-367.3). Studio and the phone app ask here what an AI is called and
 // what it can do; `aiNames.test.ts` keeps names of AIs out of the rest of the code.
 import { useSyncExternalStore } from "react";
-import type { AiFeatures, AiInfo, BuiltInCli, CliId } from "./types";
+import type { AddedAi, AiFeatures, AiInfo, BuiltInCli, CliId } from "./types";
 
 /** What is shown until the core has answered, and the AIs of saved accounts and away jobs, which are only these. */
 const BUILT_IN: Record<BuiltInCli, string> = { claude: "Claude", codex: "Codex", agy: "Antigravity" };
@@ -10,10 +10,10 @@ export const BUILT_IN_AIS = Object.keys(BUILT_IN) as BuiltInCli[];
 /** The AI of chats, turns and jobs saved before 5ilence wrote down which one it was. Not the AI of a new chat: that is `usualPick`. */
 export const OLD_CHAT_AI = "claude";
 
-/** `known`: the core has answered since the app started. Until then no AI counts as gone. */
-export type Ais = { ais: AiInfo[]; default: CliId; known: boolean };
+/** `known`: the core has answered since the app started. Until then no AI counts as gone. `added`: those the user added, usable or not; the phone is not told of them. */
+export type Ais = { ais: AiInfo[]; default: CliId; known: boolean; added: AddedAi[] };
 
-let now: Ais = { ais: BUILT_IN_AIS.map((id) => ({ id, name: BUILT_IN[id], installed: true, features: { images: true, model: true } })), default: OLD_CHAT_AI, known: false };
+let now: Ais = { ais: BUILT_IN_AIS.map((id) => ({ id, name: BUILT_IN[id], installed: true, features: { images: true, model: true } })), default: OLD_CHAT_AI, known: false, added: [] };
 const listeners = new Set<() => void>();
 
 const NAMES_KEY = "silence.ai.names";
@@ -37,9 +37,9 @@ export function isAiId(v: unknown): v is CliId {
 
 /** The answer of `ai.list`, or `ai.changed`. Anything else is ignored. */
 export function setAis(raw: unknown): void {
-  const r = raw as { ais?: AiInfo[]; default?: string; unavailable?: Array<{ id: string; name: string }> } | null;
+  const r = raw as { ais?: AiInfo[]; default?: string; unavailable?: Array<{ id: string; name: string }>; added?: AddedAi[] } | null;
   if (!Array.isArray(r?.ais) || !r.ais.length || typeof r.default !== "string") return;
-  const next: Ais = { ais: r.ais, default: r.default, known: true };
+  const next: Ais = { ais: r.ais, default: r.default, known: true, added: Array.isArray(r.added) ? r.added : [] };
   let fresh = false;
   // Also those that cannot be picked (T-367.6): this phone may never have seen them in the list.
   for (const { id, name } of [...next.ais, ...(Array.isArray(r.unavailable) ? r.unavailable : [])]) {
@@ -56,6 +56,13 @@ export function setAis(raw: unknown): void {
       /* storage blocked: a name lasts for this run */
     }
   }
+  for (const tell of [...listeners]) tell();
+}
+
+/** One added AI as the core just answered: `ai.changed` comes later, after a look at the disk for each AI. */
+export function putAdded(a: AddedAi, instead: string = a.id): void {
+  const there = now.added.some((x) => x.id === instead);
+  now = { ...now, added: there ? now.added.map((x) => (x.id === instead ? a : x)) : [...now.added, a] };
   for (const tell of [...listeners]) tell();
 }
 
@@ -78,7 +85,7 @@ export function aiName(id: string | undefined): string {
   return id === undefined ? "" : (now.ais.find((a) => a.id === id)?.name ?? names.get(id) ?? id);
 }
 
-/** The AI is no longer in 5ilence: its chats can be read, and go on with another one. */
+/** The AI cannot be used, because it was removed or has to be checked (`added`): its chats can be read, and go on with another one. */
 export function isGone(id: string): boolean {
   return now.known && !now.ais.some((a) => a.id === id);
 }

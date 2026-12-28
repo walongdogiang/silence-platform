@@ -96,7 +96,7 @@ function ToolItem({ tool }: { tool: Tool }) {
   );
 }
 
-function Part({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
+export function Part({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
   return (
     <section className="tool-part" aria-label={title}>
       <div className="acct-head">

@@ -2662,9 +2662,9 @@ button.ctx-row:hover { color: var(--text-primary); }
 .history-dot { flex: none; justify-self: center; width: 6px; height: 6px; border-radius: 50%; }
 .history-dot.waiting { background: var(--attention); }
 .history-dot.failed { background: var(--error); }
-.history-dot.running { background: var(--state-run); animation: dot-run 1.8s ease-in-out infinite; }
+.history-dot.running { background: var(--state-run); animation: dot-run 1.3s ease-in-out infinite; }
 .history-dot.done { background: var(--state-done); }
-@keyframes dot-run { 50% { opacity: 0.25; } }
+@keyframes dot-run { 50% { opacity: 0.2; } }
 @media (prefers-reduced-motion: reduce) { .history-dot.running { animation: none; } }
 /* A long name fades out; a short one ends before the fade. */
 .history-open strong {
@@ -4122,6 +4122,14 @@ mark.find-cur { background: color-mix(in srgb, var(--warning) 36%, transparent);
 .tool-allowed li { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--border-subtle); }
 .tool-allowed code { flex: none; max-width: 45%; color: var(--text-primary); overflow-wrap: anywhere; }
 .tool-allowed span { flex: 1; min-width: 0; color: var(--text-muted); font-size: var(--font-size-sm); overflow-wrap: anywhere; }
+.ai-result { margin: 10px 0 12px; color: var(--text-secondary); font-size: var(--font-size-sm); line-height: var(--line-height-base); overflow-wrap: anywhere; }
+.ai-result p { margin: 0 0 8px; }
+.ai-result .ai-detail { color: var(--text-muted); }
+.ai-result + .acct-actions { margin: 0 0 14px; }
+.ai-lines { margin: 0 0 8px; padding-left: 20px; }
+.ai-lines li { margin: 2px 0; }
+.tool-form .ai-runs { margin: -8px 0 0; overflow-wrap: anywhere; }
+.tool-form .tool-note { margin: 0; }
 .tool-end { display: flex; justify-content: flex-end; gap: 8px; margin-top: 24px; }
 .tool-ask { margin-top: 24px; padding: 14px; border: 1px solid var(--border-ui); border-radius: 10px; }
 .tool-form { display: flex; flex-direction: column; gap: 18px; }
