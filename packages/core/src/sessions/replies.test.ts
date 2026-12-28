@@ -64,7 +64,10 @@ function run(o: { dataDir?: string; home?: string; max?: number } = {}) {
     const args = { replies };
     const tool: ToolCall = { callId, kind: "agent", name: REPLIES_TOOL, args, raw: { tool: `mcp__silence__${REPLIES_TOOL}`, input: args }, cwd: "", ...(parentCallId ? { parentCallId } : {}) };
     const d = await hooks.decide(tool);
-    if (d.action !== "allow") return { d };
+    if (d.action !== "allow") {
+      hooks.emit({ type: "tool.end", callId, ok: false, output: "denied", untrusted: false });
+      return { d };
+    }
     hooks.emit({ type: "tool.start", callId, name: REPLIES_TOOL, args });
     const r = await opts.coreTools!.find((t) => t.name === REPLIES_TOOL)!.run(args);
     hooks.emit({ type: "tool.end", callId, ok: !r.isError, output: r.text, untrusted: false });
@@ -157,6 +160,18 @@ describe("replies under an answer (T-390)", () => {
     hooks.emit({ type: "text.delta", text: " it?" });
     await t.end(id);
     for (const by of [t.studio, t.phone]) expect(by.events.filter((e) => e.event.type === "token").map((e) => e.event.text).join("")).toBe("Done.\n\nMerge it?");
+  });
+
+  it("also when the call was refused", async () => {
+    const t = run();
+    const id = await t.create();
+    await t.say(id, "do it");
+    const { hooks } = t.clis.get(id)!;
+    hooks.emit({ type: "text.delta", text: "Done." });
+    expect((await t.offer(id, ["Merge"], "agent-1")).d.action).toBe("deny");
+    hooks.emit({ type: "text.delta", text: "Merge it?" });
+    await t.end(id);
+    expect(t.studio.events.filter((e) => e.event.type === "token").map((e) => e.event.text).join("")).toBe("Done.\n\nMerge it?");
   });
 
   it("a check that fails takes them away, and the AI is told to offer them again", async () => {

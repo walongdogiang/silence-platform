@@ -4963,6 +4963,7 @@ export class SessionManager {
       return true;
     }
     if (ev.type !== "tool.end" || s.toolNames.get(ev.callId) !== REPLIES_TOOL) return false;
+    this.gap(s); // a refused call has no start
     s.toolNames.delete(ev.callId);
     s.toolSummaries.delete(ev.callId);
     return true;

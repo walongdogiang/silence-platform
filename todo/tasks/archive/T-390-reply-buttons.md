@@ -87,6 +87,7 @@ Chữ của nút lấy từ đâu:
 ## Phát sinh
 
 - agy thật chưa thử được: đã ghi vào T-301.
+- Thoát 5ilence ngay lúc lượt vừa xong, khi git chưa chụp xong: Studio còn hiện nút mà lõi không biết, bấm thì bị từ chối (không gửi nhầm gì). AI soát PR nêu, chưa sửa.
 
 ## Nhật ký
 
