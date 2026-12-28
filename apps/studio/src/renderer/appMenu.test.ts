@@ -21,7 +21,8 @@ const state = (over: Partial<MenuState> = {}): MenuState => ({
   canCycleTabs: true,
   vscode: true,
   fileShown: true,
-  explorerOpen: true,
+  changesShown: false,
+  filesShown: true,
   chatShown: true,
   agentsShown: true,
   detailsShown: true,
@@ -81,7 +82,7 @@ describe("buildMenus (T-217)", () => {
   it("ticks what is on, greys what cannot run", () => {
     const s = state({ panelOpen: true, mode: "plan", canStop: false, needingYou: false, canCycleTabs: false });
     expect(find(s, "togglePanel")?.checked).toBe(true);
-    expect(find(s, "toggleExplorer")?.checked).toBe(true);
+    expect(find(s, "toggleFiles")?.checked).toBe(true);
     expect(find(s, "modePlan")?.checked).toBe(true);
     expect(find(s, "modeAgent")?.checked).toBe(false);
     expect(find(s, "stop")?.disabled).toBe(true);
@@ -119,7 +120,7 @@ describe("shortcutFor", () => {
     expect(shortcutFor(key("Tab", { ctrl: true, shift: true }))).toBe("prevTab");
     expect(shortcutFor(key("F8"))).toBe("nextNeedingYou");
     expect(shortcutFor(key("KeyB", { ctrl: true }))).toBe("toggleAgents");
-    expect(shortcutFor(key("KeyF", { ctrl: true, shift: true }))).toBe("toggleExplorer");
+    expect(shortcutFor(key("KeyF", { ctrl: true, shift: true }))).toBe("toggleFiles");
     expect(shortcutFor(key("KeyB", { ctrl: true, shift: true }))).toBe("togglePreview");
     expect(shortcutFor(key("KeyJ", { ctrl: true }))).toBe("togglePanel");
     expect(shortcutFor(key("KeyU", { ctrl: true, alt: true }))).toBe("toggleDetails");

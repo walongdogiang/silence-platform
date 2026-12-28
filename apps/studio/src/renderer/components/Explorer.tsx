@@ -1,19 +1,9 @@
 import { ChevronRight, ChevronsDownUp, FolderOpen, GitBranch, RefreshCw, Search, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { iconUrl } from "../fileIcons";
 import { ancestors, buildTree, dirsToReload, filterTree, folderBadges, mergeBadges, type Badge, parentPath, treeFromDirs, visibleRows, type DirEntry, type DirState, type TreeNode } from "../fileTree";
 import { useT } from "../i18n";
-import { FILES_MIN } from "../paneLayout";
 import { VsCodeButton } from "./VsCodeButton";
-
-export const EXPLORER_DEFAULT = 240;
-export const EXPLORER_MIN = FILES_MIN;
-export const EXPLORER_MAX = 480;
-
-export function clampExplorerWidth(w: number): number {
-  if (!Number.isFinite(w)) return EXPLORER_DEFAULT;
-  return Math.round(Math.min(EXPLORER_MAX, Math.max(EXPLORER_MIN, w)));
-}
 
 /** `M` = file changed by the open chat's diff, `A` = file the diff adds. */
 export type ExplorerBadge = Badge;
@@ -29,12 +19,12 @@ function errText(e: unknown): string {
 }
 
 /**
- * Left Explorer column (docs/frontend/layout.md → Explorer): reads one folder at a time with
+ * File tree of the Files tab (docs/frontend/layout.md → Files): reads one folder at a time with
  * `fs.list` when it is opened (T-085); the filter box reads `fs.tree` once. The core watches the
  * workspace (`fs.watch`, T-109): on `fs.changed` the changed folders, git labels and filter list are
  * read again. Collapse, refresh,
- * keyboard, resize from the right edge. Opening a file goes through `onOpen` (App → `openFile`
- * → DiffPane). `workspace` is the folder of the open chat (its worktree when split off, T-082); App
+ * keyboard. Opening a file goes through `onOpen` (App → `openFile`
+ * → the file next to it). `workspace` is the folder of the open chat (its worktree when split off, T-082); App
  * mounts it with `key={workspace}`, so another folder starts fresh, with `openDirs` still open.
  */
 export function Explorer(props: {
@@ -43,14 +33,14 @@ export function Explorer(props: {
   chatCopy?: boolean;
   /** Folders left open, kept by App across remounts. */
   openDirs?: { current: Set<string> };
+  /** The filter as it was left, kept by App like `openDirs`. */
+  filter?: { current: string };
   wsName: string;
   activePath?: string | null;
   /** Labels of the open chat's diff; they win over git for the same file. */
   badges?: Record<string, ExplorerBadge>;
   /** Bumped by App at the end of a chat turn and on window focus: git labels are read again (fallback for the watcher, T-109). */
   gitTick?: number;
-  width: number;
-  onResize: (width: number) => void;
   onOpen: (path: string) => void;
   onOpenWorkspace: () => void;
   /** Folders already read (tests render without running effects). */
@@ -62,11 +52,13 @@ export function Explorer(props: {
   useEffect(() => {
     if (openDirs) openDirs.current = expanded;
   }, [openDirs, expanded]);
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(() => props.filter?.current ?? "");
+  const filter = props.filter;
+  useEffect(() => {
+    if (filter) filter.current = query;
+  }, [filter, query]);
   const [cursor, setCursor] = useState<string | null>(null);
-  const [dragging, setDragging] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
-  const pointer = useRef<number | null>(null);
 
   /** Folders read so far (`""` = root); missing = not read yet. */
   const [dirs, setDirs] = useState<Map<string, DirState>>(() => new Map(props.initialDirs));
@@ -273,28 +265,6 @@ export function Explorer(props: {
     if (next) setCursor(next);
   }
 
-  const resize = {
-    onPointerDown: (e: PointerEvent<HTMLDivElement>) => {
-      e.preventDefault();
-      pointer.current = e.pointerId;
-      e.currentTarget.setPointerCapture(e.pointerId);
-      setDragging(true);
-    },
-    onPointerMove: (e: PointerEvent<HTMLDivElement>) => {
-      if (pointer.current !== e.pointerId) return;
-      const left = e.currentTarget.parentElement?.getBoundingClientRect().left ?? 0;
-      props.onResize(clampExplorerWidth(e.clientX - left));
-    },
-    onPointerUp: () => {
-      pointer.current = null;
-      setDragging(false);
-    },
-    onPointerCancel: () => {
-      pointer.current = null;
-      setDragging(false);
-    },
-  };
-
   let body;
   if (!props.workspace) {
     body = (
@@ -389,7 +359,7 @@ export function Explorer(props: {
   }
 
   return (
-    <aside className="explorer" style={{ width: props.width }} aria-label={t("explorer.label")}>
+    <aside className="explorer" aria-label={t("explorer.label")}>
       <div className="explorer-head">
         {props.chatCopy ? (
           <span className="explorer-copy" role="img" aria-label={t("explorer.chatCopy", { path: props.workspace })} title={t("explorer.chatCopy", { path: props.workspace })}>
@@ -436,7 +406,6 @@ export function Explorer(props: {
         </label>
       ) : null}
       {body}
-      <div className={`explorer-resize${dragging ? " on" : ""}`} role="separator" aria-orientation="vertical" title={t("panel.resize")} {...resize} />
     </aside>
   );
 }

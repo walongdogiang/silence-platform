@@ -20,10 +20,10 @@ export const CHAT_MIN = 420;
 /** Chat list, left column (`silence.shell.chatsWidth`). */
 export const CHATS = { min: 180, max: 420, start: 220 };
 /**
- * Saved by Studio before T-372, when the file tree was open by default (and written as open on every start) and the chat
- * list was on the right: nobody chose those, so the new columns have keys of their own.
+ * Saved by Studio before T-372, when the file tree was a column open by default and the chat list was on the right, and
+ * (`files`, `explorerWidth`) before the tree became a tab of the pane (T-372.4).
  */
-export const LEGACY_COLUMN_KEYS = ["silence.shell.explorer", "silence.shell.history"];
+export const LEGACY_COLUMN_KEYS = ["silence.shell.explorer", "silence.shell.history", "silence.shell.files", "silence.shell.explorerWidth"];
 /** Details of the open chat, right column (`silence.shell.detailsWidth`). */
 export const DETAILS = { min: 230, max: 440, start: 280 };
 
@@ -36,41 +36,37 @@ export function loadColumn(raw: string | null, c: { min: number; max: number; st
   return clampColumn(raw ? Number(raw) : NaN, c);
 }
 
-/** Narrowest file tree (`Explorer.tsx`). */
-export const FILES_MIN = 180;
-
 /**
- * The columns left of the chat as they are shown: the saved widths (0 = closed), narrowed so the chat keeps `CHAT_MIN`,
- * the file tree first. Saved widths are not touched. `fits` false: even at their narrowest the chat has too little, which
- * takes the pane and the file tree together in a small window; then the chat list folds while the pane is open (T-220).
+ * The chat list as it is shown: the saved width (0 = closed), narrowed so the chat keeps `CHAT_MIN`. The saved width is not
+ * touched. `fits` false: even at its narrowest the chat has too little (the pane, in a small window zoomed in); then the
+ * list folds while the pane is open (T-220).
  */
-export function leftColumns(w: { window: number; files: number; chats: number; pane: boolean }): { files: number; chats: number; fits: boolean } {
+export function leftColumn(w: { window: number; chats: number; pane: boolean }): { chats: number; fits: boolean } {
   const room = w.window - CHAT_MIN - (w.pane ? PANE_MIN : 0);
-  const files = w.files && Math.min(w.files, Math.max(FILES_MIN, room - w.chats));
-  const chats = w.chats && Math.min(w.chats, Math.max(CHATS.min, room - files));
-  return { files, chats, fits: files + chats <= room };
+  const chats = w.chats && Math.min(w.chats, Math.max(CHATS.min, room));
+  return { chats, fits: chats <= room };
 }
 
-/** The details column as it is shown next to `left`: narrowed so the chat keeps `CHAT_MIN`, 0 = no room for it. */
-export function fitDetails(details: number, window: number, left: { files: number; chats: number }): number {
-  const room = window - left.files - left.chats - CHAT_MIN;
+/** The details column as it is shown next to a chat list `chats` wide: narrowed so the chat keeps `CHAT_MIN`, 0 = no room for it. */
+export function fitDetails(details: number, window: number, chats: number): number {
+  const room = window - chats - CHAT_MIN;
   return room < DETAILS.min ? 0 : Math.min(details, room);
 }
 
 /**
- * What gives way when the details are asked for by hand: the pane always, then the file tree, then a chat list made wide.
- * The widths to keep (0 = closed), or null when nothing helps: then nothing may close for it (T-372.2).
+ * What gives way when the details are asked for by hand: the pane always, then a chat list made wide. The width of the
+ * list to keep (0 = closed), or null when nothing helps: then nothing may close for it (T-372.2).
  */
-export function roomForDetails(w: { window: number; files: number; chats: number; details: number }): { files: number; chats: number } | null {
-  for (const [files, chats] of [[w.files, w.chats], [0, w.chats], [0, Math.min(w.chats, CHATS.start)], [0, Math.min(w.chats, CHATS.min)]] as const)
-    if (fitDetails(w.details, w.window, leftColumns({ window: w.window, files, chats, pane: false }))) return { files, chats };
+export function roomForDetails(w: { window: number; chats: number; details: number }): number | null {
+  for (const chats of [w.chats, Math.min(w.chats, CHATS.start), Math.min(w.chats, CHATS.min)])
+    if (fitDetails(w.details, w.window, leftColumn({ window: w.window, chats, pane: false }).chats)) return chats;
   return null;
 }
 
 /**
- * Pane width actually shown: the saved width, narrowed so the chat keeps `CHAT_MIN` next to the columns that are
+ * Pane width actually shown: the saved width, narrowed so the chat keeps `CHAT_MIN` next to the chat list as it is
  * shown (T-220), never below `PANE_MIN`. Wider than that needs the pane's maximize button.
  */
-export function fitPaneWidth(pane: number, w: { window: number; explorer: number; history: number }): number {
-  return Math.max(PANE_MIN, Math.min(pane, w.window - w.explorer - w.history - CHAT_MIN));
+export function fitPaneWidth(pane: number, w: { window: number; chats: number }): number {
+  return Math.max(PANE_MIN, Math.min(pane, w.window - w.chats - CHAT_MIN));
 }

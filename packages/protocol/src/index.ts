@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = "0.1.62";
+export const PROTOCOL_VERSION = "0.1.63";
 
 /** Schema version of one line in a session `events.jsonl`. */
 export const EVENT_LOG_VERSION = 1;
@@ -754,6 +754,20 @@ export type SessionOverview = {
   /** Since 0.1.51 (T-351.3), and later as the event `background`. Missing: nothing ran in the background, or its CLI does not say (agy). */
   background?: ChatBackground;
 };
+/**
+ * `session.changes { session_id, scope, workspace? }` (0.1.63, T-372.4; local clients only): the files the chat changed, in all (`chat`) or in
+ * its last finished turn (`turn`), each compared once from before its first change to after its last. One that is back as it was
+ * is not there. `cut`: over 500 written by the AI's tools (`by: "tool"`), or over 500 others. `no_git`: outside git nothing is known.
+ * `workspace`: the chat's project, read when the chat's own folder is gone (a discarded worktree).
+ */
+export type ChatChanges = { root?: string; files: ChatChangedFile[]; cut?: true; no_git?: true };
+/**
+ * `path`: from the repository's top folder (`root`, spelled like the chat's folder), with `/`. `by: "other"`: a command, the user or another chat, while the AI worked.
+ * `kept`: `mixed`: may hold changes made between the turns that changed it too; `part`: the first changes are not kept; `gone`: none is (then no line counts).
+ */
+export type ChatChangedFile = { path: string; change: "added" | "modified" | "deleted"; by: "tool" | "other"; added?: number; removed?: number; kind?: "symlink" | "mode"; kept?: "mixed" | "part" | "gone" };
+/** `session.changed_file { session_id, scope, path, workspace? }` (0.1.63): both versions of one of them. */
+export type ChangedFileResult = { before: string; after: string } | { binary: true } | { too_big: true } | { gone: true };
 /** `name`: the folder's name, for a worktree its repository's. `branch`, or `commit` (short) without one; neither outside git. `worktree`: a linked git worktree. */
 export type ChatEnvironment = { folder: string; name: string; branch?: string; commit?: string; worktree?: true };
 /**

@@ -1,28 +1,40 @@
-import { AlertTriangle, ExternalLink, Maximize2, Minimize2, X } from "lucide-react";
-import { useRef, useState, type ReactNode, type Ref } from "react";
+import { AlertTriangle, ExternalLink, FileDiff, FolderTree, Globe, Maximize2, Minimize2, MonitorPlay, PanelRight, Plus, SquareTerminal, X, type LucideIcon } from "lucide-react";
+import { useEffect, useRef, type ReactNode, type Ref } from "react";
+import { shortcutLabel, withKeys, type MenuCmd } from "../appMenu";
 import { useT, type MsgKey } from "../i18n";
+import type { OwnTab, PaneTab } from "../paneByChat";
 import { SoftScroll } from "./SoftScroll";
 import { isLocalUrl } from "../procs";
 import { shortUrl, type BrowserView } from "../browserView";
-import { clampPaneWidth } from "../paneLayout";
+import { clampPaneWidth, PANE_DEFAULT } from "../paneLayout";
+import { ColumnGrip } from "./ColumnGrip";
 
-export type PanelTab = "terminal" | "output" | "preview" | "browser";
+const TOOL: Record<Exclude<PaneTab, "home">, { label: MsgKey; icon: LucideIcon; cmd?: MenuCmd }> = {
+  changes: { label: "panel.changes", icon: FileDiff, cmd: "toggleChanges" },
+  preview: { label: "panel.preview", icon: Globe, cmd: "togglePreview" },
+  terminal: { label: "panel.terminal", icon: SquareTerminal, cmd: "terminal" },
+  files: { label: "panel.files", icon: FolderTree, cmd: "toggleFiles" },
+  output: { label: "panel.output", icon: SquareTerminal },
+  browser: { label: "panel.browser", icon: MonitorPlay },
+};
+const TOOLS = ["changes", "preview", "terminal", "files"] as const;
 
-const TABS: { id: PanelTab; label: MsgKey }[] = [
-  { id: "terminal", label: "panel.terminal" },
-  { id: "output", label: "panel.output" },
-  { id: "preview", label: "panel.preview" },
-  { id: "browser", label: "panel.browser" },
-];
-
-/** Pane column: outermost right column of the shell (Terminal, Output, Preview, …). */
+/**
+ * Pane column: outermost right column of the shell, with the tools (T-372.4). A tab is there only for what was opened;
+ * `home` lists the tools. The AI's browser has a tab while the AI uses one, and never opens the pane by itself.
+ */
 export function SidePanel(props: {
   open: boolean;
-  tab: PanelTab;
-  onTab: (t: PanelTab) => void;
+  tab: PaneTab;
+  tabs: OwnTab[];
+  onTab: (t: PaneTab) => void;
+  onCloseTab: (t: OwnTab) => void;
   onClose: () => void;
   maximized: boolean;
+  /** The AI waits for the user in this chat: the pane must not cover it. */
+  maxOff?: boolean;
   onToggleMax: () => void;
+  width: number;
   /** New width in px while the user drags the left edge. */
   onResize: (width: number) => void;
   termRef: Ref<HTMLDivElement>;
@@ -30,77 +42,115 @@ export function SidePanel(props: {
   onOpenUrl?: (url: string) => void;
   /** What the agent's headless browser shows (`browser` events). */
   browser?: BrowserView | null;
+  /** Files changed by the open chat, once known. */
+  changed?: number;
   /** Preview tab body; stays mounted so the page survives tab switches. */
   preview: ReactNode;
+  changes: ReactNode;
+  files: ReactNode;
 }) {
   const tr = useT();
-  const [dragging, setDragging] = useState(false);
-  const pointer = useRef<number | null>(null);
+  const section = useRef<HTMLElement>(null);
+  const closedTab = useRef(false);
+  /** What had the focus last in the pane. */
+  const focused = useRef<Element | null>(null);
+  const shown = [...props.tabs, ...(props.browser ? (["browser"] as const) : [])];
+  // A tab closes, or another one comes up by a click or a key, and what had the focus goes away with it: with the focus on
+  // nothing, Esc would deny a waiting approval card.
+  useEffect(() => {
+    const at = document.activeElement;
+    const lost = (at === document.body || !at?.checkVisibility()) && focused.current !== null && !focused.current.checkVisibility();
+    if (!props.open || !(closedTab.current || lost)) return;
+    closedTab.current = false;
+    section.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"], .tool-row')?.focus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the pane that closes is App's
+  }, [props.tabs, props.tab]);
+  const close = (t: OwnTab) => {
+    closedTab.current = true;
+    props.onCloseTab(t);
+  };
+  const name = (t: Exclude<PaneTab, "home">) => (TOOL[t].cmd ? withKeys(tr(TOOL[t].label), TOOL[t].cmd) : tr(TOOL[t].label));
+  const max = props.maximized ? tr("panel.restore") : tr(props.maxOff ? "panel.maximizeOff" : "panel.maximize");
   return (
-    <section className={`side-panel${props.open ? "" : " hidden"}`} aria-label={tr("panel.label")}>
+    <section ref={section} className={`side-panel${props.open ? "" : " hidden"}`} aria-label={tr("panel.label")} onFocus={(e) => (focused.current = e.target)}>
       {!props.maximized ? (
-        <div
-          className={`side-resize${dragging ? " on" : ""}`}
-          role="separator"
-          aria-orientation="vertical"
-          title={tr("panel.resize")}
-          onPointerDown={(e) => {
-            e.preventDefault();
-            pointer.current = e.pointerId;
-            e.currentTarget.setPointerCapture(e.pointerId);
-            // The native Preview page would swallow the pointer once it passes over it: hide it while dragging.
-            document.body.dataset.paneDrag = "1";
-            setDragging(true);
-          }}
-          onPointerMove={(e) => {
-            if (pointer.current !== e.pointerId) return;
-            props.onResize(clampPaneWidth(window.innerWidth - e.clientX, window.innerWidth));
-          }}
-          onPointerUp={(e) => {
-            if (pointer.current !== e.pointerId) return;
-            pointer.current = null;
-            delete document.body.dataset.paneDrag;
-            setDragging(false);
-          }}
-          onPointerCancel={() => {
-            pointer.current = null;
-            delete document.body.dataset.paneDrag;
-            setDragging(false);
-          }}
+        <ColumnGrip
+          edge="left"
+          label={tr("panel.resizeLabel")}
+          title={tr("shell.resizeColumn")}
+          width={props.width}
+          onResize={(w) => props.onResize(clampPaneWidth(w, window.innerWidth))}
+          onReset={() => props.onResize(PANE_DEFAULT)}
         />
       ) : null}
       <div className="side-tabs">
-        <div className="side-tablist" role="tablist">
-          {TABS.map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              role="tab"
-              aria-selected={props.tab === t.id}
-              className={props.tab === t.id ? "active" : ""}
-              title={tr(t.label)}
-              onClick={() => props.onTab(t.id)}
-            >
-              {tr(t.label)}
+        <div className="side-tablist">
+          <div className="side-tablist-in" role="tablist" aria-label={tr("panel.label")}>
+            {shown.map((t) => (
+              <button
+                key={t}
+                type="button"
+                role="tab"
+                aria-selected={props.tab === t}
+                className={props.tab === t ? "active" : ""}
+                title={name(t)}
+                onClick={() => props.onTab(t)}
+                onAuxClick={(e) => e.button === 1 && t !== "browser" && close(t)}
+              >
+                {tr(TOOL[t].label)}
+              </button>
+            ))}
+          </div>
+          {props.tab !== "home" && props.tab !== "browser" ? (
+            <button type="button" className="side-tab-icon" title={tr(props.tab === "terminal" ? "panel.closeTerminal" : "panel.closeTab", { name: tr(TOOL[props.tab].label) })} onClick={() => close(props.tab as OwnTab)}>
+              <X size={14} />
             </button>
-          ))}
+          ) : null}
+          <button type="button" className="side-tab-icon" aria-pressed={props.tab === "home"} title={tr("panel.openTool")} onClick={() => props.onTab("home")}>
+            <Plus size={16} />
+          </button>
         </div>
-        <button
-          type="button"
-          className="side-tab-icon"
-          title={props.maximized ? tr("panel.restore") : tr("panel.maximize")}
-          aria-pressed={props.maximized}
-          onClick={props.onToggleMax}
-        >
+        <button type="button" className="side-tab-icon" title={max} aria-pressed={props.maximized} disabled={props.maxOff && !props.maximized} onClick={props.onToggleMax}>
           {props.maximized ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
         </button>
-        <button type="button" className="side-tab-icon" title={tr("panel.close")} onClick={props.onClose}>
-          <X size={14} />
+        <button type="button" className="side-tab-icon" title={withKeys(tr("panel.close"), "togglePanel")} onClick={props.onClose}>
+          <PanelRight size={16} />
         </button>
       </div>
       <div className="side-body">
+        {props.tab === "home" ? (
+          <div className="tool-home">
+            <ul>
+              {[...TOOLS, ...(props.browser ? (["browser"] as const) : [])].map((t) => {
+                const Icon = TOOL[t].icon;
+                const cmd = TOOL[t].cmd;
+                return (
+                  <li key={t}>
+                    <button type="button" className="tool-row" onClick={() => props.onTab(t)}>
+                      <Icon size={18} aria-hidden />
+                      <span className="tool-name">{tr(TOOL[t].label)}</span>
+                      {t === "changes" && props.changed ? <span className="tool-home-note">{tr(props.changed === 1 ? "changed.count1" : "changed.count", { n: props.changed })}</span> : null}
+                      {t === "browser" && props.browser ? <span className="tool-home-note">{shortUrl(props.browser.url)}</span> : null}
+                      {cmd ? <span className="tool-keys">{shortcutLabel(cmd)}</span> : null}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        ) : null}
         <div className={props.tab === "terminal" ? "term-fill" : "term-fill hidden"} ref={props.termRef} />
         {props.preview}
+        {props.open && props.tabs.includes("changes") ? (
+          <div className="side-fill" hidden={props.tab !== "changes"}>
+            {props.changes}
+          </div>
+        ) : null}
+        {props.open && props.tabs.includes("files") ? (
+          <div className="side-fill" hidden={props.tab !== "files"}>
+            {props.files}
+          </div>
+        ) : null}
         {props.tab === "output" ? (
           <SoftScroll className="side-output-scroll" deps={[props.output.length, props.output[props.output.length - 1]]}>
             <pre className="side-output">

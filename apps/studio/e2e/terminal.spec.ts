@@ -8,8 +8,8 @@ test("the chat's terminal runs a command in a real shell", async ({ studio }) =>
   await expect(win.getByText("Fake reply: hello terminal")).toBeVisible();
 
   await win.keyboard.press("Control+J");
-  const terminalTab = win.getByRole("tab", { name: "Terminal", exact: true });
-  if (await terminalTab.isVisible()) await terminalTab.click();
+  await win.getByRole("button", { name: /^Terminal/ }).click();
+  await expect(win.getByRole("tab", { name: "Terminal", exact: true })).toHaveAttribute("aria-selected", "true");
   const xterm = win.locator(".xterm");
   await expect(xterm).toBeVisible();
   await xterm.click();

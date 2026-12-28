@@ -31,7 +31,7 @@ describe("diff pane", () => {
 
   it("says why there is no code, without a find button", () => {
     const none = render(null, null);
-    expect(none).toContain("Pick a file or wait for the agent to make a diff");
+    expect(none).toContain("Pick a file to see it here.");
     const empty = render(null, "a.txt", "");
     expect(empty).toContain("This file is empty.");
     expect(empty).not.toContain("Find in file");

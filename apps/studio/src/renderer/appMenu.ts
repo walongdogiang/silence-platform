@@ -19,7 +19,8 @@ export type MenuCmd =
   | "settings"
   | "closeWindow"
   | "quit"
-  | "toggleExplorer"
+  | "toggleChanges"
+  | "toggleFiles"
   | "toggleChat"
   | "toggleAgents"
   | "toggleDetails"
@@ -71,7 +72,8 @@ export const SHORTCUTS: Partial<Record<MenuCmd, Shortcut>> = {
   closeWindow: { combos: [{ alt: true, code: "F4" }], native: true },
   toggleAgents: { combos: [ctrl("KeyB")] },
   toggleDetails: { combos: [ctrl("KeyU", { alt: true })], inTerminal: true },
-  toggleExplorer: { combos: [ctrl("KeyF", { shift: true })] },
+  toggleChanges: { combos: [ctrl("KeyD", { shift: true })], inTerminal: true },
+  toggleFiles: { combos: [ctrl("KeyF", { shift: true })] },
   togglePanel: { combos: [ctrl("KeyJ")], inTerminal: true },
   terminal: { combos: [ctrl("Backquote")] },
   togglePreview: { combos: [ctrl("KeyB", { shift: true })], inTerminal: true },
@@ -165,7 +167,8 @@ export type MenuState = {
   vscode: boolean;
   /** The file view shows a file (or diff) that VS Code can open. */
   fileShown: boolean;
-  explorerOpen: boolean;
+  changesShown: boolean;
+  filesShown: boolean;
   chatShown: boolean;
   /** The chat list, left column. */
   agentsShown: boolean;
@@ -208,7 +211,8 @@ export const CMD_LABEL: Record<MenuCmd, MsgKey> = {
   settings: "menu.settings",
   closeWindow: "menu.closeWindow",
   quit: "menu.quitApp",
-  toggleExplorer: "menu.explorer",
+  toggleChanges: "panel.changes",
+  toggleFiles: "panel.files",
   toggleChat: "menu.chatWorkspace",
   toggleAgents: "menu.agentsSidebar",
   toggleDetails: "menu.details",
@@ -277,12 +281,13 @@ export function buildMenus(s: MenuState): AppMenu[] {
         item("toggleAgents", { checked: s.agentsShown }),
         item("toggleChat", { checked: s.chatShown }),
         item("toggleDetails", { checked: s.detailsShown, disabled: !s.canToggleDetails }),
-        item("toggleExplorer", { checked: s.explorerOpen }),
         item("togglePanel", { checked: s.panelOpen }),
         "sep",
-        item("terminal"),
-        item("output"),
+        item("toggleChanges", { checked: s.changesShown }),
         item("togglePreview", { checked: s.previewOpen }),
+        item("terminal"),
+        item("toggleFiles", { checked: s.filesShown }),
+        item("output"),
         "sep",
         s.jobs ? item("toggleJobs", { checked: s.jobs.open }) : null,
         s.metrics ? item("toggleMetrics", { checked: s.metrics.open }) : null,

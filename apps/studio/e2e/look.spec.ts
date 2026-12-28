@@ -62,7 +62,7 @@ test("the start, a chat, a question, an approval, the pane and Settings read wel
   await expect(win.getByText("Fake reply: three commands started.", { exact: true })).toBeVisible({ timeout: 60_000 });
   await check(win, app, "chat", shot);
   await win.keyboard.press("Control+J");
-  await expect(win.getByRole("tab", { name: "Terminal", exact: true })).toBeVisible();
+  await expect(win.getByRole("region", { name: "Panel", exact: true })).toBeVisible();
   await check(win, app, "pane", shot);
   await win.keyboard.press("Control+J");
 

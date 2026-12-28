@@ -20,8 +20,9 @@ export function TitleBar(props: {
   chatsShown: boolean;
   onToggleChats: () => void;
   /** Project files column. */
-  explorerOpen: boolean;
-  onToggleExplorer: () => void;
+  /** Files tab showing in the pane column. */
+  filesShown: boolean;
+  onToggleFiles: () => void;
   /** Details of the open chat, right column; `disabled`: no chat with a message is open. */
   details: { open: boolean; disabled: boolean; onToggle: () => void };
   canBack: boolean;
@@ -151,10 +152,10 @@ export function TitleBar(props: {
         </button>
         <button
           type="button"
-          className={`chrome-icon ${props.explorerOpen ? "on" : ""}`}
-          aria-pressed={props.explorerOpen}
-          title={withKeys(t(props.explorerOpen ? "shell.hideFiles" : "shell.showFiles"), "toggleExplorer")}
-          onClick={props.onToggleExplorer}
+          className={`chrome-icon ${props.filesShown ? "on" : ""}`}
+          aria-pressed={props.filesShown}
+          title={withKeys(t(props.filesShown ? "shell.hideFiles" : "shell.showFiles"), "toggleFiles")}
+          onClick={props.onToggleFiles}
         >
           <FolderTree size={18} />
         </button>

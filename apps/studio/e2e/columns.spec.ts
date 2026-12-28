@@ -1,11 +1,12 @@
 // T-372.1: three columns, each with one job: chats on the left, the conversation, details of the open chat on the right.
-// The file tree is closed until asked for, also for a user whose profile was saved before.
+// The file tree is a tab of the pane (T-372.4), closed until asked for, also for a user whose profile was saved before.
 import type { Page } from "@playwright/test";
 import { expect, newChatButton, test } from "./fixtures";
 
 const chats = (win: Page) => win.getByRole("complementary", { name: "Chats" });
 const details = (win: Page) => win.getByRole("complementary", { name: "Chat details" });
 const files = (win: Page) => win.getByRole("complementary", { name: "Explorer" });
+const pane = (win: Page) => win.getByRole("region", { name: "Panel", exact: true });
 const width = async (l: ReturnType<Page["locator"]>) => Math.round((await l.boundingBox())!.width);
 const fits = (win: Page) => win.evaluate(() => document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll(".chat-col, .history-list, .chat-overview")].every((e) => e.scrollWidth <= e.clientWidth + 1));
 
@@ -30,18 +31,18 @@ test("chats left, details right once the chat has a message; the pane takes the 
 
   // The pane takes its place and gives it back; the button brings the details back at once.
   await win.keyboard.press("Control+J");
-  await expect(win.getByRole("tab", { name: "Terminal", exact: true })).toBeVisible();
+  await expect(pane(win)).toBeVisible();
   await expect(details(win)).toHaveCount(0);
   await win.keyboard.press("Control+J");
   await expect(details(win)).toBeVisible();
   await win.keyboard.press("Control+J");
   await win.getByRole("button", { name: "Show chat details" }).click();
   await expect(details(win)).toBeVisible();
-  await expect(win.getByRole("tab", { name: "Terminal", exact: true })).toBeHidden();
+  await expect(pane(win)).toBeHidden();
 
   // A pane that fills the window leaves the chat list; a click there shows the conversation again.
   await win.keyboard.press("Control+J");
-  await win.getByRole("button", { name: "Maximize panel" }).click();
+  await win.getByRole("button", { name: "Fill the window" }).click();
   await expect(main).toBeHidden();
   await chats(win).locator(".history-open").first().click();
   await expect(main).toBeVisible();
@@ -52,7 +53,7 @@ test("chats left, details right once the chat has a message; the pane takes the 
   await expect(details(win)).toHaveCount(0);
 });
 
-test("the smallest window: nothing sticks out, and the file tree gives way to the details when asked", async ({ studio }) => {
+test("the smallest window: nothing sticks out, and the pane gives way to the details when asked", async ({ studio }) => {
   const { win, app } = studio;
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1100, 720));
   await studio.send("hello small");
@@ -66,15 +67,6 @@ test("the smallest window: nothing sticks out, and the file tree gives way to th
   await expect(details(win)).toBeVisible();
   await expect(files(win)).toHaveCount(0);
 
-  // The pane and the file tree folded the chat list: one press closes both and shows the details.
-  await win.keyboard.press("Control+Shift+F");
-  await win.keyboard.press("Control+J");
-  await expect(chats(win)).toHaveCount(0);
-  await win.getByRole("button", { name: "Show chat details" }).click();
-  await expect(details(win)).toBeVisible();
-  await expect(chats(win)).toBeVisible();
-  await expect(files(win)).toHaveCount(0);
-
   // One column takes another's place with the focus in it: the focus is not lost either.
   await details(win).getByRole("button", { name: "Environment" }).focus();
   await win.keyboard.press("Control+Shift+F");
@@ -84,7 +76,7 @@ test("the smallest window: nothing sticks out, and the file tree gives way to th
   // Columns saved wide in a large window leave the chat its room in this one.
   await win.evaluate(() => {
     localStorage.setItem("silence.shell.chatsWidth", "420");
-    localStorage.setItem("silence.shell.explorerWidth", "480");
+    localStorage.setItem("silence.shell.paneWidth", "760");
   });
   await win.reload();
   await expect(files(win)).toBeVisible({ timeout: 30_000 });
@@ -175,7 +167,7 @@ test("the pane closed with the focus in it: the message box gets it, and Esc den
   const allow = win.getByRole("button", { name: "Allow", exact: true });
   await expect(allow).toBeVisible({ timeout: 30_000 });
   await win.keyboard.press("Control+J");
-  const tab = win.getByRole("tab", { name: "Terminal", exact: true });
+  const tab = win.getByRole("button", { name: /^Terminal/ });
   await tab.focus();
   await win.keyboard.press("Control+J");
   await expect(tab).toBeHidden();
@@ -197,11 +189,10 @@ test("no room for the details even alone (page zoomed in): the button is off and
   await expect(details(win)).toHaveCount(0);
   await win.keyboard.press("Control+J");
   await win.locator(".composer textarea").focus();
-  const pane = win.locator(".side-panel");
-  await expect(pane).toBeVisible();
+  await expect(pane(win)).toBeVisible();
   await win.keyboard.press("Control+Alt+U");
   await win.waitForTimeout(300);
-  await expect(pane).toBeVisible();
+  await expect(pane(win)).toBeVisible();
   await expect(win.getByRole("button", { name: "Show chat details" })).toBeDisabled();
   await win.getByRole("menubar").getByRole("button", { name: "View" }).click();
   await expect(win.getByRole("menuitemcheckbox", { name: /Details/ })).toBeDisabled();

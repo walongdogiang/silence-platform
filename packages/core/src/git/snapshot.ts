@@ -2,7 +2,8 @@
 // temporary index under `refs/silence/snap/<chat>/<name>`, so the user's index, HEAD and branches
 // are untouched. Backend-neutral: works whatever app edited the files.
 // Names (T-103.11): `<turn>` = start of a turn, `<turn>-end` = end of it (after the check-and-fix
-// rounds), `rewind-<n>` = the workspace just before a rewind wrote files (so it can be undone).
+// rounds), `rewind-<n>` = the workspace just before a rewind wrote files (so it can be undone),
+// `first-<turn>` = start of the oldest turn that was pruned: what a long chat is compared with (T-372.4).
 import { execFile } from "node:child_process";
 import { copyFile, rm, stat, utimes } from "node:fs/promises";
 import path from "node:path";
@@ -14,11 +15,11 @@ export const KEEP_SNAPSHOTS = 20;
 export const KEEP_REWIND_SNAPSHOTS = 5;
 const GIT_TIMEOUT_MS = 30_000;
 const SAFE = /^[A-Za-z0-9._-]{1,128}$/;
-const NAME = /^(\d+|\d+-end|rewind-\d+)$/;
+const NAME = /^(\d+|\d+-end|rewind-\d+|first-\d+)$/;
 /** Paths per git call (Windows command lines are short). */
 const CHUNK = 100;
 
-export type SnapshotName = number | `${number}-end` | `rewind-${number}`;
+export type SnapshotName = number | `${number}-end` | `rewind-${number}` | `first-${number}`;
 export type FileChange = "added" | "modified" | "deleted";
 
 // Each git process costs ~80–100 ms to start on Windows, so a turn's snapshots keep the number of
@@ -54,6 +55,12 @@ export function snapshotRef(session: string, name: SnapshotName | string): strin
 /** Repo top folder: snapshot paths are relative to it, not to the chat folder. `null` outside git. */
 export async function repoTop(root: string): Promise<string | null> {
   return (await git(root, ["rev-parse", "--show-toplevel"])) || null;
+}
+
+/** The same folder in the spelling of `root` (git tells long names, links resolved): what the AI's paths and Studio's start with. `/` separated. */
+export async function repoTopAs(root: string): Promise<string | null> {
+  const up = await run(root, ["rev-parse", "--show-cdup"]);
+  return up.ok ? path.resolve(root, up.out).split(path.sep).join("/") : null;
 }
 
 /**
@@ -120,7 +127,7 @@ export async function takeSnapshot(root: string, session: string, name: Snapshot
   if ((await git(root, ["update-ref", full, commit])) === null) return null;
   // `<n>-end` adds no turn (pruning goes by turn, start and end together): only the next send would
   // wait for it (T-178).
-  if (!String(name).endsWith("-end") && !signal?.aborted) await pruneSnapshots(root, session);
+  if (!String(name).endsWith("-end") && !signal?.aborted) await pruneSnapshots(root, session, typeof name === "number" ? name : undefined);
   return full;
 }
 
@@ -150,26 +157,47 @@ export async function listRewindSnapshots(root: string, session: string): Promis
     .sort((a, b) => a - b);
 }
 
-/** Keep the newest KEEP_SNAPSHOTS turns (start and end go together) and KEEP_REWIND_SNAPSHOTS rewinds. */
-async function pruneSnapshots(root: string, session: string): Promise<void> {
+/** The snapshots turns can be compared by: their starts by turn (a pruned first one by its `first-<turn>`), and the turns with an end. */
+export async function keptSnapshots(root: string, session: string): Promise<{ starts: Map<number, SnapshotName>; ends: Set<number> }> {
   const names = await snapshotNames(root, session);
-  const turns = [...new Set(names.filter((n) => /^\d+(-end)?$/.test(n)).map((n) => Number.parseInt(n, 10)))].sort((a, b) => a - b);
+  const num = (re: RegExp) => names.flatMap((n) => (re.exec(n) ? [Number(re.exec(n)![1])] : []));
+  return {
+    starts: new Map<number, SnapshotName>([...num(/^first-(\d+)$/).map((n) => [n, `first-${n}`] as const), ...num(/^(\d+)$/).map((n) => [n, n] as const)]),
+    ends: new Set(num(/^(\d+)-end$/)),
+  };
+}
+
+/**
+ * Keep the newest KEEP_SNAPSHOTS turns (start and end go together), KEEP_REWIND_SNAPSHOTS rewinds, and the start of the
+ * oldest turn as `first-<turn>`. `turn`: the one that starts now; what is left of it and of later ones is of turns a rewind cut
+ * away, and must not push out the new ones.
+ */
+async function pruneSnapshots(root: string, session: string, turn?: number): Promise<void> {
+  const names = await snapshotNames(root, session);
+  const cutAway = (n: string) => turn !== undefined && (/^\d+$/.test(n) ? Number(n) > turn : /^\d+-end$/.test(n) ? Number.parseInt(n, 10) >= turn : n.startsWith("first-") && Number(n.slice(6)) >= turn);
+  const stale = names.filter(cutAway);
+  const turns = [...new Set(names.filter((n) => /^\d+(-end)?$/.test(n) && !cutAway(n)).map((n) => Number.parseInt(n, 10)))].sort((a, b) => a - b);
   const dropTurns = new Set(turns.slice(0, Math.max(0, turns.length - KEEP_SNAPSHOTS)));
   const rewinds = names.filter((n) => n.startsWith("rewind-")).sort((a, b) => Number(a.slice(7)) - Number(b.slice(7)));
   const drop = [
     ...names.filter((n) => /^\d+(-end)?$/.test(n) && dropTurns.has(Number.parseInt(n, 10))),
     ...rewinds.slice(0, Math.max(0, rewinds.length - KEEP_REWIND_SNAPSHOTS)),
   ];
-  await deleteRefs(root, session, drop);
+  const oldest = turns.find((t) => names.includes(`${t}`));
+  const first = !names.some((n) => n.startsWith("first-") && !cutAway(n)) && oldest !== undefined && dropTurns.has(oldest) ? oldest : undefined;
+  await deleteRefs(root, session, [...drop, ...stale], first);
 }
 
 /**
  * Delete snapshot refs; returns how many went. One transaction (a ref already gone does not fail it);
  * if it fails anyway (a ref locked by another git), one by one as before T-184, so the rest still go.
+ * `first`: the turn whose start is kept as `first-<turn>`, in the same transaction.
  */
-async function deleteRefs(root: string, session: string, names: string[]): Promise<number> {
+async function deleteRefs(root: string, session: string, names: string[], first?: number): Promise<number> {
   if (!names.length) return 0;
-  if ((await run(root, ["update-ref", "--stdin"], {}, names.map((n) => `delete ${snapshotRef(session, n)}\n`).join(""))).ok) return names.length;
+  const keep = first === undefined ? "" : `update ${snapshotRef(session, `first-${first}`)} ${snapshotRef(session, first)}\n`;
+  if ((await run(root, ["update-ref", "--stdin"], {}, keep + names.map((n) => `delete ${snapshotRef(session, n)}\n`).join(""))).ok) return names.length;
+  if (first !== undefined) await git(root, ["update-ref", snapshotRef(session, `first-${first}`), snapshotRef(session, first)]);
   let n = 0;
   for (const name of names) if ((await git(root, ["update-ref", "-d", snapshotRef(session, name)])) !== null) n++;
   return n;
@@ -223,10 +251,13 @@ export async function diffFiles(root: string, session: string, from: SnapshotNam
   return files;
 }
 
-/** The files that differ between two snapshots, with line counts; reads what is in them. `null` when that failed. */
-export async function changedFiles(root: string, session: string, from: SnapshotName, to: SnapshotName): Promise<ChangedFile[] | null> {
-  const out = await git(root, ["diff-tree", "-r", "-z", "--no-renames", "--no-ext-diff", "--no-textconv", "--raw", "--numstat", treeOf(session, from), treeOf(session, to)]);
-  return out === null ? null : readChanges(out).files;
+/** The files that differ between two snapshots, with line counts; reads what is in them. `only`: these paths (from the repo root). `null` when that failed. */
+export async function changedFiles(root: string, session: string, from: SnapshotName, to: SnapshotName, only?: string[]): Promise<ChangedFile[] | null> {
+  const paths = only && only.length <= CHUNK ? ["--", ...only.map((p) => `:(top,literal)${p}`)] : [];
+  const out = await git(root, ["diff-tree", "-r", "-z", "--no-renames", "--no-ext-diff", "--no-textconv", "--raw", "--numstat", treeOf(session, from), treeOf(session, to), ...paths]);
+  if (out === null) return null;
+  const wanted = only && new Set(only);
+  return readChanges(out).files.filter((f) => !wanted || wanted.has(f.path));
 }
 
 /** Commits looked through at most by `broughtIn`; the newest come first. */

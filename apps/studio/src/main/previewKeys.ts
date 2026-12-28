@@ -9,7 +9,8 @@ export function forwardedShortcut(input: KeyInput): boolean {
   if (c && !s && !a && code === "KeyB") return true; // chat list
   if (c && s && !a && code === "KeyB") return true; // Preview tab
   if (c && !s && a && code === "KeyU") return true; // details of the open chat
-  if (c && s && !a && code === "KeyF") return true; // project files
+  if (c && s && !a && code === "KeyD") return true; // Changes tab
+  if (c && s && !a && code === "KeyF") return true; // Files tab
   // Title bar menu keys that do not belong to the page (T-217). Ctrl+W / Ctrl+Tab / Ctrl+O stay with the page.
   if (c && !s && !a && code === "KeyN") return true; // new chat
   if (c && !s && !a && code === "Comma") return true; // Settings

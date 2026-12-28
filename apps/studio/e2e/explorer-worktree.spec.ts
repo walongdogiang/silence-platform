@@ -34,6 +34,8 @@ test("the Explorer follows the folder of the open chat", async ({ studio }) => {
 
   // A second chat runs in the opened folder: tree and open file go back to it.
   await newChatButton(win).click();
+  await expect(win.getByText("How do you want to start?")).toBeVisible();
+  await showFiles(win); // each chat has its own tabs
   await expect(inMain).toBeVisible();
   await expect(inChat).toHaveCount(0);
   await expect(copyMark).toHaveCount(0);
@@ -43,7 +45,7 @@ test("the Explorer follows the folder of the open chat", async ({ studio }) => {
   await win.getByRole("main").getByRole("button", { name: "Work in the copy", exact: true }).click();
   await expect(inChat).toBeVisible();
   await win.reload();
-  // The window comes back on the newest tab: the plain chat, in the opened folder.
+  // The window comes back on the newest tab: the plain chat, in the opened folder, with its Files tab.
   await expect(inMain).toBeVisible({ timeout: 30_000 });
   await win.getByRole("main").getByRole("button", { name: "Work in the copy", exact: true }).click();
   await expect(inChat).toBeVisible();

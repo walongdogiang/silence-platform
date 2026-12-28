@@ -16,6 +16,7 @@ import { changedPaths, changedReason, watchFiles, type FileChange } from "./file
 import { PHONE_FILES } from "../jobs/publish.js";
 import { turnFiles } from "./turnFiles.js";
 import { type ChatEnvironment, type ChatOutputs, environmentOf, outputsOf } from "./overview.js";
+import { type ChangedFileText, type ChangesScope, type ChatChanges, changedFileOf, changesOf, DIFF_MAX, FILE_MAX } from "./changes.js";
 import { backfill } from "./backfill.js";
 import { StopTimes } from "../host/stopTimes.js";
 import { promptText } from "./promptText.js";
@@ -1526,6 +1527,12 @@ export class SessionManager {
     }
     const all = preview ? [...preview.restore, ...preview.remove, ...preview.other, ...preview.conflict] : [];
     const skipped = applied ? all.filter((f) => !applied!.files.includes(f)) : all;
+    // Turned back by hand or by an earlier rewind: nothing to write, but it is as it was there all the same.
+    // Also when only the conversation goes: Studio offers no code then, for there is nothing to put back.
+    const codeTurn = this.codeFrom(s, from, records);
+    const seen = preview ?? (records.some((r) => r.type === "rewind" && (r.code || r.same || r.undone)) ? await previewRewind(s.cwd, s.id, codeTurn, records).catch(() => null) : null);
+    const differ = seen ? [...seen.restore, ...seen.remove, ...seen.other, ...seen.conflict] : [];
+    const same = seen && !seen.unavailable ? [...new Set(records.flatMap((r) => (r.type === "turn_files" && r.turn >= codeTurn ? r.files.map((f) => f.path) : [])))].filter((f) => !differ.includes(f)) : [];
     const counts = applied ? { restored: applied.restored, removed: applied.removed } : {};
     const said: ChatBody = {
       type: "rewind",
@@ -1534,6 +1541,8 @@ export class SessionManager {
       conversation,
       ...(applied ? { snap: applied.snap, files: applied.files, ...counts } : {}),
       ...(code ? { skipped: skipped.length } : {}),
+      ...(same.length ? { same } : {}),
+      ...(codeTurn !== from ? { code_turn: codeTurn } : {}),
     };
 
     if (!conversation || !records.some((r) => r.type === "chat.start")) await this.chatNow(s, said);
@@ -1543,8 +1552,8 @@ export class SessionManager {
       const gone = new Set([...clisOf(records, from)].filter((cli) => cli !== s.backend));
       if (cut) gone.add(s.backend);
       // Claude goes on in the same session: its link may be among what is cut.
-      const same: ChatBody[] = bid && point?.beforeUuid ? [{ type: "link", cli: s.backend, session: bid }] : [];
-      const then: ChatBody[] = [...same, ...[...gone].map((cli) => ({ type: "link" as const, cli, session: "" })), said];
+      const link: ChatBody[] = bid && point?.beforeUuid ? [{ type: "link", cli: s.backend, session: bid }] : [];
+      const then: ChatBody[] = [...link, ...[...gone].map((cli) => ({ type: "link" as const, cli, session: "" })), said];
       if (cut) await this.o.chats.truncate(s.id, from, then);
       else await this.o.chats.dropUndelivered(s.id, from, then);
       // Taint read in a dropped turn is gone from the conversation; one read before stays (T-162).
@@ -3231,16 +3240,40 @@ export class SessionManager {
     const file = record?.type === "turn_files" ? record.files[index as number] : undefined;
     if (!file) return null;
     const [from, to] = [turn as number, `${turn as number}-end` as const];
-    const diff = await fileDiff(at.cwd, id, from, to, file.path, TURN_DIFF_MAX);
+    const diff = await fileDiff(at.cwd, id, from, to, file.path, DIFF_MAX);
     if (!diff) return null;
     if (diff === "too_big") return diff;
     if (!diff.includes("\n@@ ")) return { path: file.path, diff, before: "", after: "" }; // not a text, or empty
     const [before, after] = await Promise.all([
-      file.change === "added" ? "" : fileAt(at.cwd, id, from, file.path, TURN_FILE_MAX),
-      file.change === "deleted" ? "" : fileAt(at.cwd, id, to, file.path, TURN_FILE_MAX),
+      file.change === "added" ? "" : fileAt(at.cwd, id, from, file.path, FILE_MAX),
+      file.change === "deleted" ? "" : fileAt(at.cwd, id, to, file.path, FILE_MAX),
     ]);
     if (before === "too_big" || after === "too_big") return "too_big";
     return { path: file.path, diff, before: before ?? "", after: after ?? "" };
+  }
+
+  /** `session.changes` (T-372.4): the files the chat changed, in all or in its last turn. Also for a chat of an earlier run. */
+  async changes(params: unknown): Promise<ChatChanges> {
+    const { id, folders, records, scope } = await this.changesAt(params);
+    return changesOf(folders, id, records, scope);
+  }
+
+  /** `session.changed_file` (T-372.4): both versions of one of them. */
+  async changedFile(params: unknown): Promise<ChangedFileText> {
+    const { id, folders, records, scope } = await this.changesAt(params);
+    return changedFileOf(folders, id, records, scope, String(obj(params).path));
+  }
+
+  /** `workspace`: the chat's project, for a chat whose own folder is gone. Only this chat's snapshots are read there. */
+  private async changesAt(params: unknown): Promise<{ id: string; folders: string[]; records: ChatRecord[]; scope: ChangesScope }> {
+    const { session_id, scope, workspace } = obj(params);
+    const id = String(session_id);
+    if (scope !== "chat" && scope !== "turn") throw new RpcFailure(ErrorCodes.InvalidParams, "scope is chat or turn");
+    if (!SAFE_SESSION_ID.test(id)) throw chatGone();
+    const live = this.isLive(id) ? this.get(id) : undefined;
+    const cwd = live?.cwd ?? (await this.reopenable(id))?.cwd;
+    const records = live ? await this.chatRecords(live) : await this.o.chats.read(id).catch(() => []);
+    return { id, scope, folders: [cwd, str(workspace)].flatMap((f) => (f ? [f] : [])), records };
   }
 
   async close(params: unknown): Promise<{ ok: true }> {
@@ -5600,8 +5633,6 @@ export interface ChatHistory {
 }
 
 /** Longest diff of a file the phone gets, and the largest file one is made of. */
-const TURN_DIFF_MAX = 200_000;
-const TURN_FILE_MAX = 1024 * 1024;
 
 interface ClosedChat {
   cwd: string;

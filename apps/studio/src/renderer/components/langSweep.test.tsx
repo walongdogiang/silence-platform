@@ -96,8 +96,8 @@ const titleBar = (
     panelOpen={false}
     chatsShown
     onToggleChats={noop}
-    explorerOpen
-    onToggleExplorer={noop}
+    filesShown
+    onToggleFiles={noop}
     details={{ open: true, disabled: false, onToggle: noop }}
     canBack={false}
     canForward={false}
@@ -114,7 +114,8 @@ const titleBar = (
       canCycleTabs: true,
       vscode: true,
       fileShown: true,
-      explorerOpen: true,
+      changesShown: false,
+      filesShown: true,
       chatShown: true,
       agentsShown: true,
       detailsShown: true,
@@ -134,7 +135,7 @@ const confirmDialog = (
   <ConfirmDialog title="Rewind?" body="Body" confirmLabel="Rewind" danger onResult={noop} />
 );
 const deleteDialog = <DeleteChatDialog title="My chat" turns={3} onCancel={noop} onDelete={noop} onArchive={noop} />;
-const explorerProps = { wsName: "demo", width: 240, onResize: noop, onOpen: noop, onOpenWorkspace: noop };
+const explorerProps = { wsName: "demo", onOpen: noop, onOpenWorkspace: noop };
 const explorer = (
   <Explorer
     {...explorerProps}
