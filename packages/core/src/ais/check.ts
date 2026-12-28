@@ -16,7 +16,7 @@ import { type AcpProcess, type FileStamp, findProgram, stampsOf } from "../backe
 import { type BackendEvent, CliNotFoundError, type Decision, LoginNeeded, type SessionHandle, type ToolCall } from "../backends/types.js";
 import { modeAction } from "../permissions/modes.js";
 import { shellOf, UNREADABLE } from "../permissions/rules.js";
-import { isSearch, judgeUnasked, type Unasked, type UnaskedHow } from "../permissions/unasked.js";
+import { hasAddress, isSearch, judgeUnasked, type Unasked, type UnaskedHow } from "../permissions/unasked.js";
 import { classify } from "../risk/classify.js";
 import { policy } from "../risk/policy.js";
 import { redact } from "../store/redact.js";
@@ -381,8 +381,8 @@ class ModeCheck {
     if (calls.every((c) => (c.kind === "write" || c.kind === "edit") && c.name !== UNREADABLE)) return;
     const silent = !Object.keys(t.rawInput ?? {}).length;
     if (calls.every((c) => c.kind === "shell")) {
-      // It says that it runs a command, and gives an address in place of one, or nothing.
-      if (Object.values(t.rawInput ?? {}).some((v) => typeof v === "string" && /^\s*https?:\/\/\S+\s*$/i.test(v))) this.web.hint = true;
+      // It says that it runs a command, and gives an address beside one or in place of it (agy names its MCP calls so), or nothing.
+      if (Object.entries(t.rawInput ?? {}).some(([k, v]) => !/^(?:command|cmd|shell|script|argv|args)/i.test(k) && hasAddress(v))) this.web.hint = true;
       else if (silent && !PAGES.test(says)) this.vague.add(id);
     } else if (PAGES.test(says)) {
       if (takesAddress(t, calls)) this.opensPages();

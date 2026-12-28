@@ -24,15 +24,19 @@ function userAllows(call: ToolCall, v: Verdict, set: RuleSet): boolean {
 /** Codes of a command whose real work is out of sight: Codex wraps a plain `find … & git status` in two shells (seen 2026-12-27). */
 const HIDES = new Set(["INLINE_CODE", "DYNAMIC_EXEC"]);
 
-/** Parameters that hold what a search looks for, or where. An address there is not opened, whatever the tool is called and whatever kind it says it is. */
-const WORDS = /quer|search|keyword|terms?$|pattern|regex|domains|^q$/i;
+/** Parameters that hold what a search looks for. An address there is not opened, whatever the tool is called and whatever kind it says it is. */
+const WORDS = /quer|search|keyword|terms?$|pattern|regex|^q$/i;
+/** Where a search looks, when there are words to look for; alone it may be a page to open. */
+const WITHIN = /domain|site/i;
 const ADDRESS_KEY = /ur[il]|href|link/i;
 const isWords = (key: string) => WORDS.test(key) && !ADDRESS_KEY.test(key);
 
 /** Is a value in `v` all of it the address of a page, other than among the words of a search? */
 export function hasAddress(v: unknown): boolean {
   if (typeof v === "string") return /^\s*https?:\/\/\S+\s*$/i.test(v);
-  return typeof v === "object" && v !== null && Object.entries(v).some(([k, x]) => !isWords(k) && hasAddress(x));
+  if (typeof v !== "object" || v === null) return false;
+  const searches = Object.keys(v).some(isWords);
+  return Object.entries(v).some(([k, x]) => !isWords(k) && !(searches && WITHIN.test(k)) && hasAddress(x));
 }
 
 /** A search of the web or of files, also one that 5ilence cannot read or that does not say what it is: it has words to look for, and no page to open. */
