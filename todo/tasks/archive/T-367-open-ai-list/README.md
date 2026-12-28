@@ -2,7 +2,7 @@
 id: T-367
 title: Mở danh sách AI và đầu nối ACP dùng chung
 type: feature
-status: todo
+status: done
 area: [core, protocol, studio, docs]
 size: L
 model: opus
@@ -83,15 +83,15 @@ Thêm một AI mới bằng cách nhập lệnh chạy của nó, không sửa c
 - [x] T-367.7 Hỏi về cấu hình repo cho mọi AI · [chi tiết](T-367.7-repo-gate.md) · blocked-by: T-367.2
 - [x] T-367.8 Màn hình thêm AI trong Settings · [chi tiết](T-367.8-add-ai-screen.md) · blocked-by: T-367.3, T-367.6, T-367.7, T-367.11
 - [x] T-367.9 AI mới giao việc cho AI khác và được giao việc; làm chung một PR với T-379.6 (MCP dùng chung cho AI mới) · [chi tiết](T-367.9-core-tools.md) · blocked-by: T-367.6
-- [ ] T-367.10 Bỏ các chỗ chỉ chạy bằng Claude: bài học, lời commit, hồ sơ và skill · [chi tiết](T-367.10-no-special-claude.md) · blocked-by: T-367.2
+- [x] T-367.10 Bỏ các chỗ chỉ chạy bằng Claude: bài học, lời commit, hồ sơ và skill · [chi tiết](T-367.10-no-special-claude.md) · blocked-by: T-367.2
 - [x] T-367.11 Cho dùng AI không có công cụ tải web, có điều kiện · [chi tiết](T-367.11-no-web-tool.md) · blocked-by: T-367.6
 
 ## Tiêu chí xong
 
-- [ ] Thêm một AI ACP giả bằng `ai.add` rồi chat, duyệt lệnh, từ chối, dừng, mở lại chat (bằng chuyển giao ngữ cảnh) đều chạy, không sửa code — kiểm: test lõi với máy chủ ACP giả
-- [ ] Ngoài `backends/`, `accounts/`, `jobs/` không còn chữ `"claude"`, `"codex"`, `"agy"` nào quyết định hành vi, và không import `backends/claude` — kiểm: test quét mã nguồn, có danh sách ngoại lệ kèm lý do
-- [ ] Hai AI thật chạy trọn một việc nhỏ (đọc, sửa, chạy test, có một lệnh bị từ chối) — kiểm: `acp.live.test.ts` chạy tay
-- [ ] Không có Claude: tạo chat, đề xuất bài học, lời commit chạy bằng AI khác — kiểm: test lõi không đăng ký Claude
+- [x] Thêm một AI ACP giả bằng `ai.add` rồi chat, duyệt lệnh, từ chối, dừng, mở lại chat (bằng chuyển giao ngữ cảnh) đều chạy, không sửa code — kiểm: test lõi với máy chủ ACP giả → `ais/added.test.ts`, `sessions/acpChat.test.ts`, `add-ai.spec.ts` (T-367.5, .6, .8)
+- [x] Ngoài `backends/`, `accounts/`, `jobs/` không còn chữ `"claude"`, `"codex"`, `"agy"` nào quyết định hành vi, và không import `backends/claude` — kiểm: test quét mã nguồn, có danh sách ngoại lệ kèm lý do → `ais/names.test.ts` (lõi), `aiNames.test.ts` (Studio)
+- [x] Hai AI thật chạy trọn một việc nhỏ (đọc, sửa, chạy test, có một lệnh bị từ chối) — kiểm: `acp.live.test.ts` chạy tay → Claude 2/2, Codex 3/4 (T-367.5)
+- [x] Không có Claude: tạo chat, đề xuất bài học, lời commit chạy bằng AI khác — kiểm: test lõi không đăng ký Claude → `sessions/oneCall.test.ts`, `sessions/personal.test.ts`
 - [ ] (user) Thêm một AI thứ tư bạn muốn dùng từ Settings và giao cho nó một việc thật
 
 ## Nhật ký

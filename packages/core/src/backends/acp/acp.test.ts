@@ -497,10 +497,10 @@ describe("a turn", () => {
   });
 
   it("what the core says about itself goes first", async () => {
-    const side = await open({ start: { systemAppend: "You are a reviewer." } });
+    const side = await open({ start: { systemAppend: "You are a reviewer.", personal: "PROFILE" } });
     await side.chat.send({ text: "look" });
     await side.chat.send({ text: "more" });
-    expect(side.ai.prompts()).toEqual(["You are a reviewer.\n\n---\n\nlook", "more"]);
+    expect(side.ai.prompts()).toEqual(["You are a reviewer.\n\nPROFILE\n\n---\n\nlook", "more"]);
     const tool = { name: "delegate", description: "", params: {}, run: async () => ({ text: "" }) };
     const chat = await open({ start: { systemAppend: "You have `delegate`.", coreTools: [tool] } });
     await chat.chat.send({ text: "hi" });

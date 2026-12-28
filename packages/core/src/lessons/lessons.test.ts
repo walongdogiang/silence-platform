@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import type { Options } from "@anthropic-ai/claude-agent-sdk";
 import { RpcClient } from "../api/jsonrpc.js";
 import { memoryPair } from "../api/transport.js";
+import { ClaudeBackend } from "../backends/claude/index.js";
 import { claudeOneShot } from "../backends/claude/oneShot.js";
 import { createCoreWithSessions } from "../core.js";
 import { applyLesson, lessonPrompt, lessonTargets, parseProposal, targetKind } from "./lessons.js";
@@ -143,6 +144,22 @@ describe("claudeOneShot", () => {
     });
     expect(res).toEqual({ text: '{"summary":"s","edits":[]}', usage: { inputTokens: 3, outputTokens: 4, usd: 0.001 }, model: "claude-haiku-5-5" });
     expect(seen).toMatchObject({ tools: [], settingSources: [], maxTurns: 1, model: "haiku", systemPrompt: "SYS", env: { PATH: "/bin" } });
+  });
+
+  it("is how ClaudeBackend answers once: Haiku, on the account in use, and it stops when nobody waits", async () => {
+    let seen: Options | undefined;
+    const stop = new AbortController();
+    const queryFn = async function* ({ options }: { options: Options }) {
+      seen = options;
+      yield { type: "system", subtype: "init", model: "claude-haiku-5-5", apiKeySource: "none" };
+      yield { type: "result", subtype: "success", result: "ok", usage: {} };
+    };
+    const claude = new ClaudeBackend({ env: { PATH: "/bin" }, account: async () => ({ home: "C:/acc", added: true }), queryFn: queryFn as never });
+    expect(await claude.oneShot({ system: "S", prompt: "P", cwd: "C:/empty", signal: stop.signal })).toMatchObject({ text: "ok", model: "claude-haiku-5-5" });
+    expect(seen).toMatchObject({ model: "haiku", cwd: "C:/empty", env: { PATH: "/bin", CLAUDE_CONFIG_DIR: "C:/acc" } });
+    expect(seen!.abortController!.signal.aborted).toBe(false);
+    stop.abort();
+    expect(seen!.abortController!.signal.aborted).toBe(true);
   });
 
   it("refuses an API-key login", async () => {

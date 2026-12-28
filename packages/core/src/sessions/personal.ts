@@ -1,12 +1,14 @@
 // Personal layer from `~/.silence` (private repo `silence-home`, ADR 0004 pillars 1 and 3): the profile
 // and personal skills. Claude CLI loads them itself (T-091): `~/.claude/CLAUDE.md` imports the profile
 // and each skill is a junction in `~/.claude/skills/`, so a chat in the terminal and in 5ilence get the
-// same thing, once. The core only links them (`linkPersonalToCli`) and reports their state.
+// same thing, once. The core only links them (`linkPersonalToCli`) and reports their state. Any other AI
+// gets them from the core when a chat opens it (`personalText`, T-367.10).
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { lstat, mkdir, readdir, readFile, readlink, realpath, symlink, unlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { parse as parseYaml } from "yaml";
 import { holdsSecret } from "../store/redactNamed.js";
 
 /** `SILENCE_HOME` or `~/.silence`. */
@@ -108,7 +110,7 @@ async function readProfile(file: string, label: string, warnings: string[]): Pro
   const lines = body ? body.split(/\r?\n/).length : 0;
   if (!body) return { path: file, lines: 0, loaded: false };
   if (looksLikeSecret(body)) {
-    warnings.push(`${label} contains something that looks like a secret (key/token/password). 5ilence does not link this file into Claude CLI; if it is already linked, Claude still reads it: remove the secret now.`);
+    warnings.push(`${label} contains something that looks like a secret (key/token/password). 5ilence does not give this file to any AI; if it is already linked into Claude CLI, Claude still reads it: remove the secret now.`);
     return { path: file, lines, loaded: false };
   }
   if (lines > PROFILE_MAX_LINES) warnings.push(`${label} is ${lines} lines long (keep it under ${PROFILE_MAX_LINES}): a long profile costs context on every turn.`);
@@ -147,6 +149,47 @@ async function personalSkills(home: string): Promise<string[]> {
   } catch {
     return [];
   }
+}
+
+/** Skills an AI is told of, and how much of each description: they are in front of every chat. */
+const MAX_SKILLS = 30;
+const MAX_DESCRIPTION = 300;
+
+/** What a skill says it is for; undefined: nothing, its file looks like it holds a secret, or the user keeps it for themself (`disable-model-invocation`). */
+async function skillDescription(file: string): Promise<string | undefined> {
+  const all = await readFile(file, "utf8");
+  const head = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---/.exec(all)?.[1];
+  if (head === undefined || looksLikeSecret(all)) return undefined;
+  let meta: Record<string, unknown> | null;
+  try {
+    meta = parseYaml(head) as Record<string, unknown> | null;
+  } catch {
+    // `description: Use when: …` is no YAML, but people write it.
+    const line = (key: string) => new RegExp(`^${key}:[ \\t]*(.+)$`, "m").exec(head)?.[1]?.trim();
+    meta = { description: line("description"), "disable-model-invocation": line("disable-model-invocation") === "true" };
+  }
+  if (typeof meta?.description !== "string" || meta["disable-model-invocation"] === true) return undefined;
+  const text = meta.description.replace(/\s+/g, " ").trim();
+  return text.length > MAX_DESCRIPTION ? `${text.slice(0, MAX_DESCRIPTION)}…` : text;
+}
+
+/**
+ * The profile and the list of skills for an AI that does not load them itself (`StartOptions.personal`, T-367.10); "" when there is nothing.
+ * It opens the file of a skill when it needs one (`risk/skills.ts` lets it). A part that looks like it holds a secret is left out, and so is
+ * one that cannot be read: a chat always opens.
+ */
+export async function personalText(home: string): Promise<string> {
+  const profile = (await readFile(path.join(home, "profile.md"), "utf8").catch(() => "")).replace(/^\uFEFF/, "").slice(0, MAX_PROFILE_BYTES).trim();
+  const skills: string[] = [];
+  for (const name of (await personalSkills(home)).slice(0, MAX_SKILLS)) {
+    const file = path.join(home, "plugin", "skills", name, "SKILL.md");
+    const about = await skillDescription(file).catch(() => undefined);
+    if (about) skills.push(`- ${name}: ${about} (${file})`);
+  }
+  return [
+    ...(profile && !looksLikeSecret(profile) ? [`The user's own profile, for every project. This project's instructions and what the user says here win over it.\n\n${profile}`] : []),
+    ...(skills.length ? [`The user's skills: instructions for certain kinds of work. Before you do work that one of them is for, read its file and follow it.\n\n${skills.join("\n")}`] : []),
+  ].join("\n\n");
 }
 
 async function skillState(src: string, dst: string): Promise<SkillLink["state"]> {

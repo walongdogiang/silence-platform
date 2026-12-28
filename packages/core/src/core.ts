@@ -164,7 +164,6 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     ...(opts.sessions?.newId ? { newId: opts.sessions.newId } : {}),
     ...(opts.sessions?.cutMs ? { cutMs: opts.sessions.cutMs } : {}),
     ...(opts.sessions?.oneShot ? { oneShot: opts.sessions.oneShot } : {}),
-    claudeHome: async () => (await claudeAccount()).home,
     // Only the real Studio core writes merge commit messages with a model; tests and fake-ai runs do not.
     aiCommitMessage: opts.sessions?.aiCommitMessage ?? opts.host === "electron-utility",
     ...(opts.sessions?.worktreeBase ? { worktreeBase: opts.sessions.worktreeBase } : {}),
