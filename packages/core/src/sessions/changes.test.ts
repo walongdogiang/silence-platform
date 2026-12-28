@@ -93,8 +93,9 @@ it("what counts as changed is what is in the file, whatever was rewound in which
         const cut = what !== 2;
         const code = !cut || pick(3) > 0;
         const back = start.get(to)!;
-        const touched = code && wrote.some((t) => t >= to);
-        const writes = touched && back.text !== now.text;
+        const equal = back.text === now.text;
+        const touched = wrote.some((t) => t >= to) && (code || equal);
+        const writes = touched && !equal;
         const snap = `rewind-${step}`;
         const body: ChatBody = { type: "rewind", to_turn: to, code: writes, conversation: cut, ...(writes ? { snap, files: ["f"] } : touched ? { same: ["f"] } : {}) };
         did.push(`rewind to ${to}${code ? " code" : ""}${cut ? " cut" : ""}`);
@@ -116,6 +117,18 @@ it("what counts as changed is what is in the file, whatever was rewound in which
     }
   }
 }, 600_000);
+
+it("code put back to a later turn than the message named: what was gone when that one began stays gone", async () => {
+  const at = { v: 1, seq: 1, ts: "t" };
+  const f = { path: "b", change: "added" as const, by: "tool" as const };
+  const recs: ChatRecord[] = [
+    { ...at, type: "user", turn: 1, text: "" }, { ...at, type: "turn_files", turn: 1, files: [f] }, { ...at, type: "user", turn: 2, text: "", undelivered: true },
+    { ...at, type: "rewind", to_turn: 1, code: true, conversation: false, snap: "rewind-1", files: ["b"] },
+    { ...at, type: "user", turn: 3, text: "" }, { ...at, type: "turn_files", turn: 3, files: [f] },
+    { ...at, type: "rewind", to_turn: 2, code_turn: 3, code: true, conversation: false, snap: "rewind-2", files: ["b"] },
+  ];
+  expect([...touchesOf(recs, "chat").keys()]).toEqual([]);
+});
 
 it("a mark from a later cut is not taken for one of an older cut that is still in the log", async () => {
   const log = new ChatLog(tmp("chg-cuts-"));
@@ -286,6 +299,43 @@ it("both calls are for local clients only, and check the scope", async () => {
     await expect(connect("remote").call(m, { session_id: "x", scope: "chat", path: "a" })).rejects.toThrow(/local/);
     await expect(connect().call(m, { session_id: "x", scope: "all", path: "a" })).rejects.toThrow(/scope/);
   }
+});
+
+it("through session.rewind: a file made again as it was", { timeout: 120_000 }, async () => {
+  const c = chat();
+  let hooks!: BackendHooks;
+  const backend: Backend = {
+    info: fakeInfo("claude", { decide: "callback" }),
+    start: async (_o, h) => {
+      hooks = h;
+      return { send: async () => {}, interrupt: async () => {}, close: async () => {} };
+    },
+  };
+  const core = createCoreWithSessions({ host: "test", dataDir: tmp("chg-data-"), home: tmp("chg-home-"), sessions: { backends: { claude: backend }, listExternal: async () => [] } });
+  const [a, b] = memoryPair();
+  core.server.attach(a);
+  const client = new RpcClient(b);
+  const { session_id } = await client.call<{ session_id: string }>("session.create", { workspace: c.root, permission: "auto", worktree: "off" });
+  let done = () => {};
+  client.onNotification((_m, p) => void ((p as { event?: { type?: string } }).event?.type === "done" && done()));
+  const turn = async (work: () => void) => {
+    const over = new Promise<void>((r) => (done = r));
+    await client.call("session.prompt", { session_id, text: "go" });
+    await core.sessions.settle();
+    work();
+    hooks.emit({ type: "turn.end", stop: "completed", durationMs: 1 });
+    await over;
+  };
+  const list = async () => (await client.call<{ files: Array<{ path: string }> }>("session.changes", { session_id, scope: "chat" })).files.map((f) => f.path);
+  const rewind = (keep_user_turns: number, more: object) => client.call("session.rewind", { session_id, keep_user_turns, ...more });
+  await turn(() => put(c.root, "b.txt", "1\n"));
+  await turn(() => {});
+  await rewind(0, { code: true, conversation: false, files: ["b.txt"] });
+  expect(await list()).toEqual([]);
+  await turn(() => put(c.root, "b.txt", "1\n"));
+  // Nothing differs from the start of turn 2, so Studio asks for the conversation alone.
+  await rewind(1, {});
+  expect(await list()).toEqual(["b.txt"]);
 });
 
 it("a chat whose own worktree was discarded: still read through its project", { timeout: 60_000 }, async () => {

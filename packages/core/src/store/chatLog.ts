@@ -65,11 +65,12 @@ export type ChatBody =
    * A rewind to before turn `to_turn`. `conversation` = records from that turn on were cut;
    * `code` = files were put back (`snap` = snapshot taken just before, `files` = paths written or
    * removed, so `rewind_undo` can put them back).
+   * `code_turn` = files are as at the start of this turn, when it is not `to_turn` (no AI got that message, T-269).
    * `same` = files turns from there on had changed that were already as they had been. `undone` = with `conversation`: the
    * changes of the turns that stay which code rewinds had taken back, before and after this one; the records of the earlier
    * ones may have been cut (`undone.ts`).
    */
-  | { type: "rewind"; to_turn: number; code: boolean; conversation: boolean; snap?: string; files?: string[]; restored?: number; removed?: number; skipped?: number; same?: string[]; undone?: { before: Array<[turn: number, path: string]>; after: Array<[turn: number, path: string]> } }
+  | { type: "rewind"; to_turn: number; code: boolean; conversation: boolean; snap?: string; files?: string[]; restored?: number; removed?: number; skipped?: number; same?: string[]; code_turn?: number; undone?: { before: Array<[turn: number, path: string]>; after: Array<[turn: number, path: string]> } }
   /**
    * Turns `from_turn`…`to_turn` summarized (T-103.13, like Claude CLI's "Summarize from here / up to
    * here"): the records of those turns stay in the file, but the conversation sent to a CLI uses `text`

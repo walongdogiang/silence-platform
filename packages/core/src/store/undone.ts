@@ -29,12 +29,13 @@ export function undoneIn(records: ChatRecord[]): ReadonlySet<string> {
       if (r.snap) beforeRewind.set(r.snap, { files: r.files ?? [], gone: r.undone ? keys(r.undone.before) : gone });
       if (r.undone) gone = keys(r.undone.after);
       else if (put.length) {
-        const then = atStart.get(r.to_turn) ?? gone;
+        const to = r.code_turn ?? r.to_turn;
+        const then = atStart.get(to) ?? gone;
         const next = new Set(gone);
         for (const path of put)
           for (const turn of turnsOf.get(path) ?? []) {
             const key = undoneKey(turn, path);
-            if (turn >= r.to_turn || then.has(key)) next.add(key);
+            if (turn >= to || then.has(key)) next.add(key);
             else next.delete(key);
           }
         gone = next;

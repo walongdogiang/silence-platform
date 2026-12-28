@@ -15,6 +15,7 @@ import { AUTO_REVIEW_SETTINGS, DAILY_LIMIT, forUser, mergeFindings, parseDecisio
 import { changedPaths, changedReason, watchFiles, type FileChange } from "./fileState.js";
 import { PHONE_FILES } from "../jobs/publish.js";
 import { turnFiles } from "./turnFiles.js";
+import { undoneIn } from "../store/undone.js";
 import { type ChatEnvironment, type ChatOutputs, environmentOf, outputsOf } from "./overview.js";
 import { type ChangedFileText, type ChangesScope, type ChatChanges, changedFileOf, changesOf, DIFF_MAX, FILE_MAX } from "./changes.js";
 import { backfill } from "./backfill.js";
@@ -1528,7 +1529,11 @@ export class SessionManager {
     const all = preview ? [...preview.restore, ...preview.remove, ...preview.other, ...preview.conflict] : [];
     const skipped = applied ? all.filter((f) => !applied!.files.includes(f)) : all;
     // Turned back by hand or by an earlier rewind: nothing to write, but it is as it was there all the same.
-    const same = preview ? [...new Set(records.flatMap((r) => (r.type === "turn_files" && r.turn >= from ? r.files.map((f) => f.path) : [])))].filter((f) => !all.includes(f)) : [];
+    // Also when only the conversation goes: Studio offers no code then, for there is nothing to put back.
+    const codeTurn = this.codeFrom(s, from, records);
+    const seen = preview ?? (undoneIn(records).size ? await previewRewind(s.cwd, s.id, codeTurn, records).catch(() => null) : null);
+    const differ = seen ? [...seen.restore, ...seen.remove, ...seen.other, ...seen.conflict] : [];
+    const same = seen && !seen.unavailable ? [...new Set(records.flatMap((r) => (r.type === "turn_files" && r.turn >= codeTurn ? r.files.map((f) => f.path) : [])))].filter((f) => !differ.includes(f)) : [];
     const counts = applied ? { restored: applied.restored, removed: applied.removed } : {};
     const said: ChatBody = {
       type: "rewind",
@@ -1538,6 +1543,7 @@ export class SessionManager {
       ...(applied ? { snap: applied.snap, files: applied.files, ...counts } : {}),
       ...(code ? { skipped: skipped.length } : {}),
       ...(same.length ? { same } : {}),
+      ...(codeTurn !== from ? { code_turn: codeTurn } : {}),
     };
 
     if (!conversation || !records.some((r) => r.type === "chat.start")) await this.chatNow(s, said);
