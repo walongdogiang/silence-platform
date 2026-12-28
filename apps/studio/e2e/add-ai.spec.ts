@@ -95,7 +95,7 @@ test("an AI is added by its command, checked, used, checked again after an updat
   // It was updated: the chat says so and leads to its page.
   how({ version: "2.0" });
   await newChatButton(win).click();
-  await expect(win.getByText("How do you want to start?")).toBeVisible();
+  await expect(win.getByText("What should the AI do in")).toBeVisible();
   await pickNova();
   await studio.send("hello again");
   const bar = win.locator(".quota-bar", { hasText: "is version 2.0 now, and was checked as 1.0" });

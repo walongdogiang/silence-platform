@@ -116,7 +116,16 @@ export async function listArchived(win: Page, on = true): Promise<void> {
 }
 
 /** The screen of a chat without a message. */
-export const blankChat = (win: Page): Locator => win.getByText("How do you want to start?");
+export const blankChat = (win: Page): Locator => win.getByText("What should the AI do in");
+
+/** Search (Ctrl+K). */
+export const searchBox = (win: Page): Locator => win.getByRole("dialog", { name: "Search", exact: true });
+
+/** After a new start, which shows a new chat (T-372.15): the only chat there is, from the list. */
+export async function openOnlyChat(win: Page): Promise<void> {
+  await expect(win.locator(".history-item")).toHaveCount(1, { timeout: 60_000 });
+  await win.locator(".history-item .history-open").click();
+}
 
 /** Name of the open chat, in the head of the conversation (T-372.5). */
 export const chatName = (win: Page): Locator => win.locator(".chat-head h1");

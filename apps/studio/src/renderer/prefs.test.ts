@@ -19,6 +19,11 @@ describe("prefs", () => {
     expect(DEFAULT_PREFS.codeFont).toBe(DEFAULT_CODE_FONT);
   });
 
+  it("a start opens a new chat, also for those who have the old setting saved as on (T-372.15)", () => {
+    expect(normalizePrefs({ restoreSession: true }).openLastChat).toBe(false);
+    expect(normalizePrefs({ openLastChat: true }).openLastChat).toBe(true);
+  });
+
   it("caps the font string", () => {
     expect(normalizePrefs({ codeFont: "a".repeat(500) }).codeFont.length).toBe(200);
   });

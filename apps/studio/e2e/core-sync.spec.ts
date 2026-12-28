@@ -4,7 +4,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type { Page } from "@playwright/test";
-import { expect, killStudio, launchStudio, startAgain, test, type Studio } from "./fixtures";
+import { expect, killStudio, launchStudio, openOnlyChat, startAgain, test, type Studio } from "./fixtures";
 
 /** The user's messages the core has, one list for each chat with a message. */
 const inCore = (studio: Studio): string[][] => {
@@ -96,6 +96,7 @@ test("killed right after an answer: every message is there again, once; a chat d
     await killStudio(studio);
     app = await startAgain(studio);
     let win = await app.firstWindow();
+    await openOnlyChat(win);
     for (const text of ["hello", "Fake reply: hello", "second", "Fake reply: second"]) await expect(said(win, text)).toHaveCount(1, { timeout: 60_000 });
     await expect(win.locator(".history-item")).toHaveCount(1);
     expect(inCore(studio)).toEqual([["hello", "second"]]);
@@ -135,6 +136,7 @@ test("a message sent before the core is up goes on in the same chat", async () =
     studio.env.SILENCE_E2E_CORE_DELAY_MS = "4000";
     app = await startAgain(studio);
     const win = await app.firstWindow();
+    await openOnlyChat(win);
     await expect(said(win, "Fake reply: second")).toBeVisible();
     await win.locator("textarea").first().fill("third");
     await send(win).click();

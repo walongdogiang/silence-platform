@@ -8,18 +8,13 @@ import {
   RefreshCw,
   TextSelect,
   Circle,
-  Infinity as InfinityIcon,
-  List,
-  MessageCircle,
   Copy,
-  FolderOpen,
   Info,
   ListChecks,
   Pause,
   Pin,
   RotateCcw,
   FileClock,
-  Sparkles,
   Square,
   Volume2,
   GraduationCap,
@@ -98,14 +93,6 @@ import { transcriptOpen, type TranscriptView } from "../prefs";
 import { stripMarkdown } from "../messageMenu";
 import { addReplyBlock } from "../replyText";
 import { MessageMenu, type MenuAt, type MessageMenuItem } from "./MessageMenu";
-
-const MODES = [
-  { id: "Ask", title: "Ask", desc: "mode.askDesc", Icon: MessageCircle },
-  { id: "Agent", title: "Agent", desc: "mode.agentDesc", Icon: InfinityIcon },
-  { id: "Plan", title: "Plan", desc: "mode.planDesc", Icon: List },
-] as const;
-
-const PROMPTS: MsgKey[] = ["hub.prompt1", "hub.prompt2", "hub.prompt3"];
 
 type Turn = {
   user: string;
@@ -730,8 +717,6 @@ export function ChatPane(props: {
   onShowDiff: () => void;
   onForkChat?: (endLineInclusive: number) => void;
   onOpenWorkspace?: () => void;
-  onChip?: (chip: string) => void;
-  onUsePrompt?: (text: string) => void;
   /** Thử lại lượt lỗi cuối; `text` + `images` là tin user của chính lượt đó (không có chữ thì App dùng prompt gần nhất). */
   onRetry?: (text?: string, images?: string[]) => void;
   /** Menu chuột phải → Attach message as context: chèn trích dẫn vào composer. */
@@ -989,14 +974,6 @@ export function ChatPane(props: {
     return items;
   }
 
-  function onMode(id: string) {
-    if (!props.hasSession) {
-      props.onOpenWorkspace?.();
-      return;
-    }
-    props.onChip?.(id);
-  }
-
   return (
     <div className="chat-pane">
       {lightbox ? (
@@ -1036,7 +1013,6 @@ export function ChatPane(props: {
       <div className="log">
         {props.lines.length === 0 && !props.plan && (
           <div className="empty-hub">
-            <div className="empty-ico">{props.hasSession ? <Sparkles size={20} /> : <FolderOpen size={20} />}</div>
             {props.noChat ? (
               <>
                 <h3>{props.wsName}</h3>
@@ -1046,50 +1022,16 @@ export function ChatPane(props: {
                 </button>
               </>
             ) : props.hasSession ? (
-              <>
-                <h3>{t("hub.title")}</h3>
-                <p>
-                  {t("hub.readyBefore")}
-                  <b>{props.wsName || t("hub.current")}</b>
-                  {t("hub.readyAfter")}
-                </p>
-              </>
+              <h3>{t("hub.title", { project: props.wsName })}</h3>
             ) : (
               <>
                 <h3>{t("hub.noWsTitle")}</h3>
-                <p>{t("hub.noWsBody")}</p>
                 {props.onOpenWorkspace && (
                   <button type="button" className="sky-btn" onClick={props.onOpenWorkspace}>
-                    <span>{t("common.openWorkspace")}</span>
+                    <span>{t("hub.openFolder")}</span>
                   </button>
                 )}
               </>
-            )}
-
-            {props.noChat ? null : <div className="hub-section">
-              <span className="hub-label">{t("hub.modes")}</span>
-              <div className="hub-modes">
-                {MODES.map(({ id, title, desc, Icon }) => (
-                  <button key={id} type="button" className="hub-mode" onClick={() => onMode(id)}>
-                    <Icon size={16} />
-                    <strong>{title}</strong>
-                    <span>{t(desc)}</span>
-                  </button>
-                ))}
-              </div>
-            </div>}
-
-            {props.hasSession && (
-              <div className="hub-section">
-                <span className="hub-label">{t("hub.prompts")}</span>
-                <div className="hub-prompts">
-                  {PROMPTS.map((key) => (
-                    <button key={key} type="button" className="hub-prompt" onClick={() => props.onUsePrompt?.(t(key))}>
-                      {t(key)}
-                    </button>
-                  ))}
-                </div>
-              </div>
             )}
           </div>
         )}

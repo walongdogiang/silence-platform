@@ -34,7 +34,7 @@ test("the Explorer follows the folder of the open chat", async ({ studio }) => {
 
   // A second chat runs in the opened folder: tree and open file go back to it.
   await newChatButton(win).click();
-  await expect(win.getByText("How do you want to start?")).toBeVisible();
+  await expect(win.getByText("What should the AI do in")).toBeVisible();
   await showFiles(win); // each chat has its own tabs
   await expect(inMain).toBeVisible();
   await expect(inChat).toHaveCount(0);

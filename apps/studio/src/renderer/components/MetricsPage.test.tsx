@@ -63,19 +63,13 @@ describe("outside sessions", () => {
     expect(out).toContain("<strong>Done.</strong>");
   });
 
-  it("are listed by project, and in one group with their folder when searched (T-372.3)", () => {
+  it("are listed by project (T-372.3)", () => {
     const items = [item, { ...item, backend_session_id: "e2", title: "Write notes", workspace: "D:\\w\\site" }];
-    const draw = (q?: string) =>
-      renderToStaticMarkup(
-        <LangContext.Provider value="en">
-          <ExternalList external={{ items, onOpen: () => {} }} q={q} />
-        </LangContext.Provider>,
-      );
-    expect([...draw().matchAll(/history-group">([^<]*)</g)].map((m) => m[1])).toEqual(["shop", "site"]);
-    const found = draw("BUILD");
-    expect(found).toContain("Claude desktop / terminal (1)");
-    expect(found).toContain(">shop</small>");
-    expect(found).not.toContain("Write notes");
-    expect(draw("nothing like it")).toBe("");
+    const out = renderToStaticMarkup(
+      <LangContext.Provider value="en">
+        <ExternalList external={{ items, onOpen: () => {} }} />
+      </LangContext.Provider>,
+    );
+    expect([...out.matchAll(/history-group">([^<]*)</g)].map((m) => m[1])).toEqual(["shop", "site"]);
   });
 });

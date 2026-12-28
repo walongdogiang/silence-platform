@@ -69,7 +69,7 @@ export type SettingEntry = {
 
 export const SETTINGS_INDEX: SettingEntry[] = [
   { id: "max-concurrent", section: "general", label: "gen.concurrent", desc: "gen.concurrent.desc", keywords: "parallel concurrent queue worktree" },
-  { id: "restore-tabs", section: "general", label: "gen.restore", desc: "gen.restore.desc", keywords: "startup restore tabs" },
+  { id: "open-last-chat", section: "general", label: "gen.restore", desc: "gen.restore.desc", keywords: "startup restore tray new chat" },
   { id: "start-with-windows", section: "general", label: "gen.startup", desc: "gen.startup.desc", keywords: "startup boot login sign in autostart restart phone" },
   { id: "close-to-tray", section: "general", label: "gen.tray", desc: "gen.tray.desc", keywords: "tray background close quit minimize" },
   { id: "theme", section: "appearance", label: "appear.theme", desc: "appear.theme.desc", keywords: "dark light" },

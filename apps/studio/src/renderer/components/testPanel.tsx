@@ -20,6 +20,7 @@ export function TestPanel(props: Partial<Props> & Pick<Props, "threads" | "activ
       onRename={noop}
       onSettings={noop}
       onHide={noop}
+      onSearch={noop}
       waiting={0}
       onNextWaiting={noop}
       more={{ items: [] }}

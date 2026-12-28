@@ -74,7 +74,7 @@ test("the start, a chat, a question, an approval, the pane and Settings read wel
   // A message sent before the new chat is open is lost: send until it runs.
   const inNewChat = async (text: string) => {
     await newChatButton(win).click();
-    await expect(win.getByText("How do you want to start?")).toBeVisible();
+    await expect(win.getByText("What should the AI do in")).toBeVisible();
     await expect(async () => {
       await studio.send(text);
       await expect(win.locator(".msg-pulse")).toBeVisible({ timeout: 3_000 });

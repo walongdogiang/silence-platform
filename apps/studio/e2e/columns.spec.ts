@@ -83,7 +83,7 @@ test("the smallest window: nothing sticks out, and the pane gives way to the det
   expect(await width(win.getByRole("main"))).toBeGreaterThanOrEqual(419);
 
   // Hidden with the focus in it: the focus goes to the message box, where Esc denies nothing.
-  await chats(win).getByPlaceholder("Search").focus();
+  await chats(win).getByRole("button", { name: "Search", exact: true }).focus();
   await win.keyboard.press("Control+B");
   await expect(chats(win)).toHaveCount(0);
   await expect(win.locator(".composer textarea")).toBeFocused();

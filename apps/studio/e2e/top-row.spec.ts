@@ -5,13 +5,20 @@ import { expect, newChatButton, test } from "./fixtures";
 const HEAD = 44;
 const size = (app: ElectronApplication, w: number, h: number) => app.evaluate(({ BrowserWindow }, s) => BrowserWindow.getAllWindows()[0]!.setSize(s[0]!, s[1]!), [w, h]);
 
-/** Buttons where a click moves the window instead. What Windows makes of it: the areas count in the order of the page, whatever lies on top. */
+/** Buttons where a click moves the window instead. What Windows makes of it: the areas count in the order of the page, whatever lies on top. An area may be drawn by `::before` / `::after`. */
 const dead = (win: Page, selector: string) =>
   win.evaluate((sel) => {
     const seen = (e: Element) => e.checkVisibility({ visibilityProperty: true });
     const areas = [...document.querySelectorAll("*")].filter(seen).flatMap((e) => {
-      const v = getComputedStyle(e).getPropertyValue("-webkit-app-region");
-      return v === "drag" || v === "no-drag" ? [{ v, r: e.getBoundingClientRect() }] : [];
+      const box = e.getBoundingClientRect();
+      return [undefined, "::before", "::after"].flatMap((part) => {
+        const css = getComputedStyle(e, part);
+        const v = css.getPropertyValue("-webkit-app-region");
+        if ((v !== "drag" && v !== "no-drag") || (part && (css.content === "none" || css.position !== "absolute"))) return [];
+        const left = box.left + parseFloat(css.left);
+        const top = box.top + parseFloat(css.top);
+        return [{ v, r: part ? new DOMRect(left, top, parseFloat(css.width), parseFloat(css.height)) : box }];
+      });
     });
     return [...document.querySelectorAll<HTMLElement>(sel)].filter(seen).flatMap((b) => {
       const r = b.getBoundingClientRect();
@@ -24,7 +31,7 @@ const dead = (win: Page, selector: string) =>
 
 /** Faults of the top row: buttons that something else covers or that leave the window, two rows, too little room to move the window by. */
 const faults = async (win: Page) => [
-  ...(await dead(win, ".col-head button, .corner button, .undo-toast button")),
+  ...(await dead(win, ".col-head button, .corner button, .undo-toast button, .column-grip")),
   ...(await win.evaluate((head) => {
     const out: string[] = [];
     const seen = (e: Element) => e.checkVisibility({ visibilityProperty: true });
@@ -117,7 +124,7 @@ test("the head names the chat: rename in place, and its menu does what the list'
   await head.getByRole("button", { name: "Chat actions" }).click();
   await win.getByRole("menuitem", { name: /^Delete/ }).click();
   await win.locator(".delete-chat-confirm").click();
-  await expect(win.getByText("How do you want to start?")).toBeVisible();
+  await expect(win.getByText("What should the AI do in")).toBeVisible();
   await win.getByRole("button", { name: /^Undo/ }).click();
   await expect(head.getByRole("heading")).toHaveText("Login page");
 });

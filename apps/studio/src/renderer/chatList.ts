@@ -4,7 +4,6 @@
  */
 import type { ChatDot, DotState } from "./attention";
 import { folderKey } from "./chatFolder";
-import { foldText } from "./chatSearch";
 import type { MsgKey } from "./i18n";
 import type { ChatThread } from "./models";
 
@@ -227,13 +226,6 @@ export function foldsOver(o: ListInput, id: string): string[] {
     return [g.key, ...(root ? [chatKey(root.thread.id)] : [])];
   }
   return [];
-}
-
-/** Chats whose name or last words have the text of the Search box, in every project, newest first; archived ones apart. */
-export function findChats(threads: ChatThread[], text: string, title: (t: ChatThread) => string): { active: ChatThread[]; archived: ChatThread[] } {
-  const q = foldText(text.trim());
-  const hits = threads.filter((t) => started(t) && (foldText(title(t)).includes(q) || foldText(t.preview).includes(q))).sort((a, b) => b.updatedAt - a.updatedAt);
-  return { active: hits.filter((t) => !t.archived), archived: hits.filter((t) => t.archived) };
 }
 
 /** How the list was left (`silence.shell.chatList`). What it shows is not kept: a start always shows the active chats. */

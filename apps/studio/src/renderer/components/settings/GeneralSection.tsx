@@ -24,11 +24,11 @@ export function GeneralSection(props: {
           options={MAX_CONCURRENT.map((n) => ({ id: String(n), label: String(n) }))}
         />
       </SettingRow>
-      <SettingRow id="restore-tabs" label={t("gen.restore")} desc={t("gen.restore.desc")}>
+      <SettingRow id="open-last-chat" label={t("gen.restore")} desc={t("gen.restore.desc")}>
         <Switch
           label={t("gen.restore")}
-          checked={props.prefs.restoreSession}
-          onChange={(restoreSession) => props.onPrefs({ ...props.prefs, restoreSession })}
+          checked={props.prefs.openLastChat}
+          onChange={(openLastChat) => props.onPrefs({ ...props.prefs, openLastChat })}
         />
       </SettingRow>
       <StartupRow />

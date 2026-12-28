@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ChatDot, DotState } from "./attention";
-import { ago, chatGroups, chatKey, findChats, foldsOver, holdStatus, loadList, projectNames, projectOrder, type ListInput } from "./chatList";
+import { ago, chatGroups, chatKey, foldsOver, holdStatus, loadList, projectNames, projectOrder, type ListInput } from "./chatList";
 import type { ChatThread } from "./models";
 
 const A = "D:/work/shop";
@@ -143,13 +143,6 @@ describe("the rest", () => {
     expect(foldsOver(o, "f")).toEqual(["p:d:/work/shop", "c:a"]);
     expect(foldsOver(o, "b")).toEqual(["p:d:/work/site"]);
     expect(foldsOver(o, "gone")).toEqual([]);
-  });
-
-  it("search finds names and last words in every project, without accents, archived apart", () => {
-    const t = [mk("a", { title: "Cửa sổ" }), mk("b", { workspace: B, preview: "đóng cửa SỔ", updatedAt: 3 }), mk("c", { title: "cua so", archived: true }), mk("d"), mk("e", { title: "cua so", lines: [] })];
-    const r = findChats(t, " cua so ", (x) => x.title);
-    expect(r.active.map((x) => x.id)).toEqual(["b", "a"]);
-    expect(r.archived.map((x) => x.id)).toEqual(["c"]);
   });
 
   it("a broken or missing saved state starts by project with nothing folded", () => {
