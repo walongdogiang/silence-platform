@@ -65,10 +65,11 @@ export type ChatBody =
    * A rewind to before turn `to_turn`. `conversation` = records from that turn on were cut;
    * `code` = files were put back (`snap` = snapshot taken just before, `files` = paths written or
    * removed, so `rewind_undo` can put them back).
-   * `undone` = with `conversation`: all changes of the turns that stay which this and earlier code rewinds took back; the
-   * records of those earlier ones may have been cut (`undone.ts`).
+   * `same` = files turns from there on had changed that were already as they had been. `undone` = with `conversation`: the
+   * changes of the turns that stay which code rewinds had taken back, before and after this one; the records of the earlier
+   * ones may have been cut (`undone.ts`).
    */
-  | { type: "rewind"; to_turn: number; code: boolean; conversation: boolean; snap?: string; files?: string[]; restored?: number; removed?: number; skipped?: number; undone?: Array<[turn: number, path: string]> }
+  | { type: "rewind"; to_turn: number; code: boolean; conversation: boolean; snap?: string; files?: string[]; restored?: number; removed?: number; skipped?: number; same?: string[]; undone?: { before: Array<[turn: number, path: string]>; after: Array<[turn: number, path: string]> } }
   /**
    * Turns `from_turn`…`to_turn` summarized (T-103.13, like Claude CLI's "Summarize from here / up to
    * here"): the records of those turns stay in the file, but the conversation sent to a CLI uses `text`
@@ -276,9 +277,9 @@ export class ChatLog {
       const left = recs.slice(0, cut);
       return then.map((b) => {
         if (b.type !== "rewind") return b;
-        const gone = undoneIn([...recs, { v: CHAT_VERSION, seq: 0, ts: "", ...b }]);
-        const undone = left.flatMap((r) => (r.type === "turn_files" ? r.files.filter((f) => gone.has(undoneKey(r.turn, f.path))).map((f): [number, string] => [r.turn, f.path]) : []));
-        return undone.length || undoneIn(left).size ? { ...b, undone } : b;
+        const of = (gone: ReadonlySet<string>) => left.flatMap((r) => (r.type === "turn_files" ? r.files.filter((f) => gone.has(undoneKey(r.turn, f.path))).map((f): [number, string] => [r.turn, f.path]) : []));
+        const undone = { before: of(undoneIn(recs)), after: of(undoneIn([...recs, { v: CHAT_VERSION, seq: 0, ts: "", ...b }])) };
+        return undone.before.length || undone.after.length || undoneIn(left).size ? { ...b, undone } : b;
       });
     };
     return this.rewrite(chat, withUndone, (recs) => {

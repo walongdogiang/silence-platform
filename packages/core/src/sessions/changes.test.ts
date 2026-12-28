@@ -50,64 +50,69 @@ function chat() {
 }
 
 /**
- * Any run of turns, code rewinds, undos and cuts, with one file whose text names every turn that is in it: what the list
- * counts must be what the text says. `start` holds the text each turn began with, as its snapshot does.
+ * Any run of turns, code rewinds, undos and cuts on one file: the turns the list counts must be those whose work is in it.
+ * `text` is what is in the file (few different ones, so that one comes back as it was), `of` the turns it is from. The
+ * rewinds do what `previewRewind` does: only a file changed since is put back, and one that is the same already is not written.
  */
 const RUNS = Number(process.env.CHANGES_RUNS || 80);
 it("what counts as changed is what is in the file, whatever was rewound in which order", async () => {
-  let seed = 7;
+  let seed = Number(process.env.CHANGES_SEED || 7);
   const pick = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+  type State = { text: number; of: number[] };
   for (let run = 0; run < RUNS; run++) {
     const log = new ChatLog(tmp("chg-any-"));
-    let text: number[] = [];
+    let now: State = { text: 0, of: [] };
     let turn = 0;
-    let undo: { snap: string; text: number[] } | null = null;
-    const start = new Map<number, number[]>();
+    let undo: { snap: string; was: State } | null = null;
+    const start = new Map<number, State>();
+    let wrote: number[] = [];
     const did: string[] = [];
     for (let step = 0; step < 14; step++) {
       const what = turn ? pick(5) : 0;
       if (what <= 1) {
         turn++;
         undo = null;
-        start.set(turn, text);
-        const wrote = pick(4) > 0;
-        if (wrote) text = [...text, turn];
-        did.push(`turn ${turn}${wrote ? " writes" : ""}`);
+        start.set(turn, now);
+        const text = pick(4);
+        const writes = text !== now.text;
+        if (writes) {
+          now = { text, of: [...now.of, turn] };
+          wrote.push(turn);
+        }
+        did.push(`turn ${turn}${writes ? ` writes ${text}` : ""}`);
         await log.append("c", { type: "user", turn, text: "go" });
-        await log.append("c", { type: "turn_files", turn, files: wrote ? [{ path: "f", change: "modified", by: "tool" }] : [] });
+        await log.append("c", { type: "turn_files", turn, files: writes ? [{ path: "f", change: "modified", by: "tool" }] : [] });
         await log.append("c", { type: "turn_end", turn, stop: "completed" });
       } else if (what === 4 && undo) {
-        text = undo.text;
+        now = undo.was;
         did.push("undo");
         await log.append("c", { type: "rewind_undo", snap: undo.snap });
         undo = null;
       } else {
         const to = 1 + pick(turn);
-        const code = what === 2 || pick(3) > 0;
         const cut = what !== 2;
-        const files = code && text.join() !== start.get(to)!.join() ? ["f"] : [];
+        const code = !cut || pick(3) > 0;
+        const back = start.get(to)!;
+        const touched = code && wrote.some((t) => t >= to);
+        const writes = touched && back.text !== now.text;
         const snap = `rewind-${step}`;
-        const body = { type: "rewind", to_turn: to, code: files.length > 0, conversation: cut, ...(files.length ? { snap, files } : {}) } as ChatBody;
-        did.push(`rewind to ${to}${files.length ? " code" : ""}${cut ? " cut" : ""}`);
+        const body: ChatBody = { type: "rewind", to_turn: to, code: writes, conversation: cut, ...(writes ? { snap, files: ["f"] } : touched ? { same: ["f"] } : {}) };
+        did.push(`rewind to ${to}${code ? " code" : ""}${cut ? " cut" : ""}`);
         if (cut) await log.truncate("c", to, [body]);
         else await log.append("c", body);
-        if (files.length) {
-          undo = cut ? null : { snap, text };
-          text = start.get(to)!;
-        }
-        // Cut without its code: the turns are gone from the chat, their text stays in the file and in no list.
+        // The turns that are cut are in no list any more, whatever of them is still in the file.
+        const left = (s: State): State => (cut ? { ...s, of: s.of.filter((t) => t < to) } : s);
+        if (writes) undo = { snap, was: left(now) };
+        now = left(touched ? back : now);
         if (cut) {
-          undo = null; // its record went with the cut
+          if (!writes) undo = null; // its record went with the cut
           turn = to - 1;
+          wrote = wrote.filter((t) => t < to);
           for (const t of [...start.keys()]) if (t > turn) start.delete(t);
-          if (!files.length) {
-            const known = (ts: number[]) => ts.filter((t) => t <= turn);
-            text = known(text);
-          }
         }
       }
       const counted = [...(touchesOf(await log.read("c"), "chat").get("f")?.keys() ?? [])].sort((a, b) => a - b);
-      expect(counted, did.join(", ")).toEqual(text);
+      expect(counted, did.join(", ")).toEqual(now.of);
     }
   }
 }, 600_000);
@@ -173,7 +178,7 @@ describe("changesOf", { timeout: 120_000 }, () => {
     // A later turn is cut away, and the rewind record with it.
     for (const b of [{ type: "user", turn: 2, text: "go" }, { type: "turn_end", turn: 2, stop: "completed" }, { type: "rewind", to_turn: 1, code: true, conversation: false, snap: "rewind-2", files: ["a"] }] as ChatBody[]) await log.append("one", b);
     const kept = await log.truncate("one", 2, [{ type: "rewind", to_turn: 2, code: false, conversation: true }]);
-    expect(kept.at(-1)).toMatchObject({ type: "rewind", undone: [[1, "a"], [1, "b"]] });
+    expect(kept.at(-1)).toMatchObject({ type: "rewind", undone: { after: [[1, "a"], [1, "b"]] } });
     expect(kept.find((r) => r.type === "turn_files")).toMatchObject({ files: [{ path: "a" }, { path: "b" }] });
     expect([...touchesOf(await log.read("one"), "chat").keys()]).toEqual([]);
   });

@@ -1459,6 +1459,8 @@ export class SessionManager {
     }
     const all = preview ? [...preview.restore, ...preview.remove, ...preview.other, ...preview.conflict] : [];
     const skipped = applied ? all.filter((f) => !applied!.files.includes(f)) : all;
+    // Turned back by hand or by an earlier rewind: nothing to write, but it is as it was there all the same.
+    const same = preview ? [...new Set(records.flatMap((r) => (r.type === "turn_files" && r.turn >= from ? r.files.map((f) => f.path) : [])))].filter((f) => !all.includes(f)) : [];
     const counts = applied ? { restored: applied.restored, removed: applied.removed } : {};
     const said: ChatBody = {
       type: "rewind",
@@ -1467,6 +1469,7 @@ export class SessionManager {
       conversation,
       ...(applied ? { snap: applied.snap, files: applied.files, ...counts } : {}),
       ...(code ? { skipped: skipped.length } : {}),
+      ...(same.length ? { same } : {}),
     };
 
     if (!conversation || !records.some((r) => r.type === "chat.start")) await this.chatNow(s, said);
@@ -1476,8 +1479,8 @@ export class SessionManager {
       const gone = new Set([...clisOf(records, from)].filter((cli) => cli !== s.backend));
       if (cut) gone.add(s.backend);
       // Claude goes on in the same session: its link may be among what is cut.
-      const same: ChatBody[] = bid && point?.beforeUuid ? [{ type: "link", cli: s.backend, session: bid }] : [];
-      const then: ChatBody[] = [...same, ...[...gone].map((cli) => ({ type: "link" as const, cli, session: "" })), said];
+      const link: ChatBody[] = bid && point?.beforeUuid ? [{ type: "link", cli: s.backend, session: bid }] : [];
+      const then: ChatBody[] = [...link, ...[...gone].map((cli) => ({ type: "link" as const, cli, session: "" })), said];
       if (cut) await this.o.chats.truncate(s.id, from, then);
       else await this.o.chats.dropUndelivered(s.id, from, then);
       // Taint read in a dropped turn is gone from the conversation; one read before stays (T-162).
