@@ -697,6 +697,9 @@ export function App() {
   }
   /** AIs that review the open chat (T-133); with no chat open, the list a new chat will start with. */
   const [draftReviewers, setDraftReviewers] = useState<ReviewerPick[] | null>(null);
+  /** As they are now: a new chat takes them when its session is there, a while after the click (T-372.5). */
+  const draftRef = useRef({ pick: draftPick, reviewers: draftReviewers });
+  draftRef.current = { pick: draftPick, reviewers: draftReviewers };
   const reviewers = activeThread ? threadReviewers(activeThread) : (draftReviewers ?? prefs.newChatReviewers);
   function setReviewers(next: ReviewerPick[]) {
     if (activeThread) patchThread(activeThread.id, { reviewers: next });
@@ -794,6 +797,8 @@ export function App() {
   /** Folder in which a new chat is being made (T-370): the screen is already the new chat's, and Send waits for its session. "" = none. */
   const [starting, setStartingState] = useState("");
   const startingRef = useRef("");
+  /** Which "New chat" is the last one: only that one may say how it went. */
+  const startNoRef = useRef(0);
   const setStarting = (dir: string) => {
     startingRef.current = dir;
     setStartingState(dir);
@@ -1866,9 +1871,9 @@ export function App() {
       titleSource: opts?.titleSource ?? "auto",
       // A new chat starts on the pick made with no chat open, else the Settings default (T-132).
       // A fork starts on its parent's pick and reviewers instead (T-137).
-      ...(opts?.pick ?? usualPick(draftPick ?? usualPick(prefsRef.current.newChatPick))),
+      ...(opts?.pick ?? usualPick(draftRef.current.pick ?? usualPick(prefsRef.current.newChatPick))),
       // Reviewers likewise (T-133).
-      reviewers: opts?.reviewers ?? draftReviewers ?? prefsRef.current.newChatReviewers,
+      reviewers: opts?.reviewers ?? draftRef.current.reviewers ?? prefsRef.current.newChatReviewers,
     };
     // A fork is not a new chat from the empty screen: leave that screen's draft for the next new chat.
     if (!opts?.forkedFromId) {
@@ -2527,8 +2532,9 @@ export function App() {
   /**
    * `dir`: the project of the "+" that was clicked in the chat list; else the open one. The screen is the new chat's at once (T-370):
    * what is typed while the core makes its session must not go to the chat that was open. `fresh`: the chats of before are gone.
+   * `again`: another try, with what was typed for the first.
    */
-  async function newChat(dir = workspaceRef.current, fresh = false) {
+  async function newChat(dir = workspaceRef.current, { fresh = false, again = false } = {}) {
     if (!dir) return;
     setPage(null);
     setPaneMax(false);
@@ -2548,19 +2554,28 @@ export function App() {
     snapshotActive();
     goTo(dir);
     showNoChat();
-    setPrompt("");
-    setImages([]);
+    if (!again) {
+      setPrompt("");
+      setImages([]);
+    }
     setNoChat(null);
     setPaneChats((m) => setPaneFor(m, "", PANE_DEFAULT_STATE));
     setStarting(dir);
+    const no = ++startNoRef.current;
+    // Another chat was opened meanwhile: this one is not missed.
+    const missed = () => no === startNoRef.current && startingRef.current === dir;
     focusComposer();
     try {
       const liveId = await sessionForNew(dir);
       if (liveId) beginThread(dir, liveId, [], { keepDraft: true });
+      else if (missed()) {
+        // A fork was asked for instead, and may fail: then there is a way to go on.
+        setStarting("");
+        setNoChat({ dir, why: "" });
+      }
     } catch (e) {
       logRpcError(e);
-      // Another chat was opened meanwhile: this one is not missed.
-      if (startingRef.current !== dir) return;
+      if (!missed()) return;
       setStarting("");
       setNoChat({ dir, why: e instanceof Error ? e.message : String(e) });
     }
@@ -2651,7 +2666,7 @@ export function App() {
     for (const id of r.deleted) forgetSession(id);
     setThreads([]);
     setUndoArc(null);
-    void newChat(undefined, true);
+    void newChat(undefined, { fresh: true });
     return r.deleted.length;
   }
 
@@ -3343,7 +3358,7 @@ export function App() {
           diff={diff}
           sessionId={sessionId}
           hasSession={Boolean(sessionId || starting)}
-          noChat={noChat ? { why: noChat.why, onRetry: () => void newChat(noChat.dir) } : undefined}
+          noChat={noChat ? { why: noChat.why, onRetry: () => void newChat(noChat.dir, { again: true }) } : undefined}
           wsName={wsName}
           workspace={chatDir || undefined}
           worktreePath={worktrees[sessionId]?.path}

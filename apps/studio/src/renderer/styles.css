@@ -154,6 +154,8 @@ body.soft-scroll-dragging {
 .chrome-dot { position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--attention); }
 .waiting-pill { flex: none; display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 9px; border: 0; border-radius: var(--radius-md); background: var(--surface-active); color: var(--text-primary); font-size: var(--font-size-xs); font-variant-numeric: tabular-nums; white-space: nowrap; cursor: pointer; }
 .waiting-pill:hover { background: var(--surface-hover); }
+/* A job that ended and was not looked at yet, in the list of Away jobs. */
+.chrome-jobs-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--info); }
 .chrome-icon {
   width: 30px;
   height: 30px;

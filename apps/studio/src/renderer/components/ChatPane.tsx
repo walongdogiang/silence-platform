@@ -1040,7 +1040,7 @@ export function ChatPane(props: {
             {props.noChat ? (
               <>
                 <h3>{props.wsName}</h3>
-                <p role="alert">{props.noChat.why}</p>
+                {props.noChat.why ? <p role="alert">{props.noChat.why}</p> : null}
                 <button type="button" className="sky-btn" onClick={props.noChat.onRetry}>
                   <span>{t("hub.tryAgain")}</span>
                 </button>

@@ -216,7 +216,7 @@ function Body({ s, remote: { set, answer }, askedAt, onWantLink }: { s: RemoteSt
 }
 
 /** Where the popover hangs: beside More in the chat list, or under the button that shows the list while that is away. */
-const anchorOf = () => document.querySelector<HTMLElement>("[data-more]") ?? document.querySelector<HTMLElement>("[data-show-chats]");
+const anchorOf = () => [...document.querySelectorAll<HTMLElement>("[data-more], [data-show-chats]")].find((e) => e.checkVisibility());
 
 /**
  * Remote control over the chat (T-345, T-372.5). It opens from More, or by itself when a phone asks (`onOpen` is the app's; `onUse`: the

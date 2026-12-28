@@ -60,3 +60,45 @@ test("Undo of the only chat, deleted while open: it is open again, and no blank 
   await studio.send("again");
   await expect(win.getByText("Fake reply: again", { exact: true })).toBeVisible();
 });
+
+test("what is chosen and typed while the chat is made is the new chat's, also when the first try fails", async ({ studio }) => {
+  const { win, app } = studio;
+  await studio.send("alpha");
+  await expect(win.getByText("Fake reply: alpha", { exact: true })).toBeVisible();
+  await expect(win.getByRole("button", { name: "Send", exact: true })).toBeVisible();
+  await slowSessions(app, 2500);
+  const model = win.getByRole("button", { name: "AI, model and effort" });
+  const usual = await model.textContent();
+  await newChatButton(win).click();
+  await model.click();
+  await win.locator(".model-list .model-row:not(.model-auto):not(.off):not(.active)").first().click();
+  await win.keyboard.press("Escape");
+  const picked = await model.textContent();
+  expect(picked).not.toBe(usual);
+  await win.waitForTimeout(3500);
+  await expect(model).toHaveText(picked!);
+
+  // The core refuses once: the text is still there for the next try.
+  await app.evaluate(({ ipcMain }) => {
+    const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (...a: unknown[]) => unknown> })._invokeHandlers;
+    const rpc = handlers.get("silence-rpc")!;
+    let refused = false;
+    handlers.set("silence-rpc", async (e, method, params) => {
+      if (method === "session.create" && !refused) {
+        refused = true;
+        await new Promise((r) => setTimeout(r, 1500));
+        throw new Error("no room");
+      }
+      return rpc(e, method, params);
+    });
+  });
+  await studio.send("bravo");
+  await expect(win.getByText("Fake reply: bravo", { exact: true })).toBeVisible();
+  await newChatButton(win).click();
+  const box = win.getByRole("textbox", { name: /for skills, @ for context/ });
+  await box.fill("a long message");
+  await win.getByRole("button", { name: "Try again" }).click();
+  await expect(box).toHaveValue("a long message");
+  await win.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(win.getByText("Fake reply: a long message", { exact: true })).toBeVisible({ timeout: 20_000 });
+});

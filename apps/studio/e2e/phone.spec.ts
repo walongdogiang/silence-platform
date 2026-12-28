@@ -203,6 +203,8 @@ test("the panel says what Tailscale still needs, one thing at a time, and goes o
     await expect(pop).toContainText("Android phone wants to connect");
     await expect(pop.getByRole("button", { name: "Allow" })).toBeInViewport({ ratio: 1 });
     await expect(typing).toBeFocused();
+    const button = (await win.locator("[data-show-chats]:visible").boundingBox())!;
+    expect((await pop.boundingBox())!.y).toBeGreaterThan(button.y + button.height);
     await win.keyboard.press("Control+B");
     await win.keyboard.press("Control+J");
     await expect(pop.getByRole("button", { name: "Allow" })).toBeInViewport({ ratio: 1 });
