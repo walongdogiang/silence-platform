@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { applyQuota, clearCli, loadQuota, outNow, saveQuota } from "./quotaState";
-import { applyUse, loadUse, ringOf, saveUse, usedOnTurn } from "./quotaUse";
+import { applyUse, loadUse, nextExpiry, ringOf, saveUse, usedOnTurn } from "./quotaUse";
 
 const NOW = 1_800_000_000_000;
 const HOUR = 3600_000;
@@ -29,6 +29,10 @@ describe("quota ring (T-372.15)", () => {
     const open = applyUse({}, { cli: "claude", utilization: 0.5 }, NOW);
     expect(ringOf(open, "claude", undefined, NOW + 4 * HOUR).pct).toBe(50);
     expect(ringOf(open, "claude", undefined, NOW + 5 * HOUR)).toEqual(empty);
+    // And the app knows when to draw it again, also without a reset time.
+    expect(nextExpiry(open, NOW)).toBe(NOW + 5 * HOUR);
+    expect(nextExpiry({ ...open, ...applyUse({}, { ...report(0.5), cli: "codex" }, NOW) }, NOW)).toBe(NOW + HOUR);
+    expect(nextExpiry(open, NOW + 5 * HOUR)).toBeUndefined();
   });
 
   it("an AI that is out without a number: red, and no number made up", () => {

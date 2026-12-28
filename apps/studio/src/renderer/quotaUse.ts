@@ -12,6 +12,15 @@ const WARN = 0.8;
 /** A report that does not say when the limit resets is believed this long: the shortest limit there is. */
 const NO_RESET_MS = 5 * 3600_000;
 
+/** Until when a report holds. */
+const holdsUntil = (u: QuotaUse) => u.resetsAt ?? u.at + NO_RESET_MS;
+
+/** The next moment a number goes out of date: when the ring has to be drawn again. */
+export function nextExpiry(map: UseMap, now: number): number | undefined {
+  const ahead = Object.values(map).map(holdsUntil).filter((t) => t > now);
+  return ahead.length ? Math.min(...ahead) : undefined;
+}
+
 /** A `quota` event of the core. One without a number says that the old number no longer holds, not what the new one is. */
 export function applyUse(map: UseMap, ev: { cli: string; utilization?: number; resets_at?: number }, now: number): UseMap {
   const { [ev.cli]: _old, ...rest } = map;
@@ -32,7 +41,7 @@ export type Ring = {
 /** What the ring of one AI shows. `out`: its entry of `quotaState.ts` while it is out. No report yet, or one from before the reset: empty. */
 export function ringOf(map: UseMap, cli: string, out: QuotaOut | undefined, now: number): Ring {
   const u = map[cli];
-  const holds = u && now < (u.resetsAt ?? u.at + NO_RESET_MS) ? u : undefined;
+  const holds = u && now < holdsUntil(u) ? u : undefined;
   if (out || holds?.used === 1) {
     const resetsAt = out?.resetsAt ?? holds?.resetsAt;
     return { ...(holds?.used === 1 ? { pct: 100 } : {}), tone: "full", ...(resetsAt !== undefined ? { resetsAt } : {}) };

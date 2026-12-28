@@ -153,7 +153,7 @@ export function QuickOpen(props: {
 
   useEffect(() => {
     listRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
-  }, [sel]);
+  }, [sel, query]);
 
   const run = (i: number) => {
     const r = rows[i];

@@ -107,3 +107,22 @@ test("what comes late goes below, and changes neither the highlighted row nor wh
   await expect(box).toHaveCount(0);
   await expect(win.getByRole("tab", { name: "Terminal", exact: true })).toHaveAttribute("aria-selected", "true");
 });
+
+test("typing on after the list was scrolled brings the highlighted row back in view", async ({ studio }) => {
+  const { win } = studio;
+  await win.evaluate(() => {
+    const at = Date.now();
+    const xs = Array.from({ length: 30 }, (_, i) => ({ id: `c${i}`, sessionId: "", workspace: localStorage.getItem("silence.shell.workspace"), title: `Swallow ${i}`, titleSource: "user", preview: "", updatedAt: at - i, lines: [], started: true }));
+    addEventListener("beforeunload", () => localStorage.setItem("silence.chat.history", JSON.stringify(xs)));
+  });
+  await win.reload();
+  await expect(win.locator(".history-item").first()).toBeVisible();
+  await win.keyboard.press("Control+K");
+  await win.keyboard.type("swal");
+  const picked = searchBox(win).getByRole("option", { selected: true });
+  await expect(picked).toContainText("Swallow 0");
+  await win.locator(".quick-list").evaluate((e) => (e.scrollTop = e.scrollHeight));
+  await expect(picked).not.toBeInViewport();
+  await win.keyboard.type("l");
+  await expect(picked).toBeInViewport();
+});

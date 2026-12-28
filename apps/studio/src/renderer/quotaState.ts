@@ -40,7 +40,7 @@ export function outNow(map: QuotaMap, cli: string, now: number): QuotaOut | unde
 }
 
 /** Earliest reset still ahead: when the bar must be drawn again. */
-export function nextReset(map: Record<string, { resetsAt?: number }>, now: number): number | undefined {
+export function nextReset(map: QuotaMap, now: number): number | undefined {
   const ahead = Object.values(map)
     .map((q) => q.resetsAt)
     .filter((t): t is number => t !== undefined && t > now);

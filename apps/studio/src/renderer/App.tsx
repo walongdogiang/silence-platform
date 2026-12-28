@@ -59,7 +59,7 @@ import { CoreBanner, type CoreDown } from "./components/CoreBanner";
 import { CutOffBar } from "./components/CutOffBar";
 import { withMissing } from "./cutOff";
 import { applyQuota, clearCli, clearOnTurn, loadQuota, nextReset, outNow, saveQuota, type QuotaMap } from "./quotaState";
-import { applyUse, loadUse, saveUse, usedOnTurn, type UseMap } from "./quotaUse";
+import { applyUse, loadUse, nextExpiry, saveUse, usedOnTurn, type UseMap } from "./quotaUse";
 import { ImageLightbox, type LightboxState } from "./components/ImageLightbox";
 import { TooltipLayer } from "./components/TooltipLayer";
 import { UndoToast } from "./components/UndoToast";
@@ -737,7 +737,7 @@ export function App() {
     saveUse(quotaUse);
     const now = Date.now();
     setQuotaNow(now);
-    const next = Math.min(nextReset(quota, now) ?? Infinity, nextReset(quotaUse, now) ?? Infinity);
+    const next = Math.min(nextReset(quota, now) ?? Infinity, nextExpiry(quotaUse, now) ?? Infinity);
     if (next === Infinity) return;
     // setTimeout overflows past ~24.8 days; a later reset is checked again then.
     const id = window.setTimeout(() => setQuotaNow(Date.now()), Math.min(next - now + 500, 2 ** 31 - 1));

@@ -4,7 +4,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { expect, type Page, test } from "@playwright/test";
-import { killStudio, launchStudio, openNewChat, startAgain, type Studio } from "../fixtures";
+import { killStudio, launchStudio, openNewChat, openOnlyChat, startAgain, type Studio } from "../fixtures";
 
 let studio: Studio | undefined;
 test.afterEach(async () => {
@@ -46,6 +46,7 @@ test("real Claude: killed during a command, then Continue finishes the work", as
   const app = await startAgain(studio);
   try {
     const page = await app.firstWindow();
+    await openOnlyChat(page);
     await page.getByRole("button", { name: "Continue", exact: true }).click();
     await until(page, () => expect(found(root, "word.txt").join().trim()).toBe("papaya"), 180_000);
     await until(page, () => expect(found(root, "log.txt").join()).toContain("finished"), 60_000);
