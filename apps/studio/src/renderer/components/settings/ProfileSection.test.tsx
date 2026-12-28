@@ -31,10 +31,10 @@ const full: ProfileStatus = {
 };
 
 describe("ProfileView", () => {
-  it("shows the profile and skills that Claude CLI loads", () => {
+  it("shows the profile and skills that every AI gets", () => {
     const out = html(full);
-    expect(out).toContain("profile.md · 28 lines · Claude CLI loads it in every chat");
-    expect(out).toContain("pr-flow, verify · linked into ~/.claude/skills");
+    expect(out).toContain("profile.md · 28 lines · every AI gets it when a chat opens, Claude in the terminal too");
+    expect(out).toContain("pr-flow, verify · every AI can use them, Claude in the terminal too");
     expect(out).not.toContain("Hồ sơ project");
     expect(out).not.toContain("Warnings");
   });
@@ -42,8 +42,8 @@ describe("ProfileView", () => {
   it("says what Claude CLI does not get yet, with the warnings", () => {
     const cli = { ...full.cli!, profileImported: false, skills: [{ name: "pr-flow", state: "linked" as const }, { name: "verify", state: "conflict" as const }] };
     const out = html({ ...full, cli, warnings: ["Claude CLI chưa nạp hồ sơ"] });
-    expect(out).toContain("Claude CLI does not load it yet (see Warnings)");
-    expect(out).toContain("not linked: verify");
+    expect(out).toContain("other AIs get it, Claude does not yet (see Warnings)");
+    expect(out).toContain("other AIs can use them, Claude not: verify");
     expect(out).toContain("<li>Claude CLI chưa nạp hồ sơ</li>");
   });
 

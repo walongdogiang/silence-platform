@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-396
+Mã tiếp theo: T-398
 
 ## Now
 
@@ -27,7 +27,6 @@ Mã tiếp theo: T-396
 <!-- Có thứ tự, 3–7 việc. Việc tiếp theo = việc đầu tiên không bị blocked-by. -->
 
 - T-372 Bố cục Studio lấy chat làm chính: chat bên trái gom theo dự án, chi tiết chat bên phải, khung công cụ mở khi cần, bỏ hàng tab và 5 menu; gộp T-179, T-198, T-369, T-370 và phần số dòng đã đổi của T-089. User duyệt bản mẫu 2026-12-27 · model: opus · [chi tiết](tasks/T-372-chat-first-layout/README.md)
-- T-367 Mở danh sách AI: thêm AI mới bằng lệnh chạy của nó, một đầu nối ACP dùng chung, không AI nào là chính, tự kiểm AI có xin phép không. User chọn làm trước 2026-12-27 · model: opus · [chi tiết](tasks/T-367-open-ai-list/README.md)
 - T-280 Chạy việc khi vắng mặt trong sandbox riêng (Rust) và giao, theo dõi việc từ điện thoại; thay T-011, gộp T-017; giao và nhận kết quả ở Studio, xem và nhận thông báo trên điện thoại đã chạy với Claude, Codex và agy, chạy bền qua hết quota, mất mạng và khởi động lại, trả lời câu hỏi của AI và mở PR nháp từ Studio, giao việc, trả lời và đẩy kết quả bằng PIN từ điện thoại (chưa thử đẩy lên GitHub thật); thư viện đã tải giữ lại cho việc sau; thông báo đẩy đủ cho việc xong, AI hỏi, tạm dừng và chat chờ duyệt · model: opus · [chi tiết](tasks/T-280-away-jobs-phone/README.md)
 
 
@@ -37,6 +36,8 @@ Mã tiếp theo: T-396
 
 
 
+- T-394 Thẻ lệnh AI đưa cho user: nút chạy, nút dừng, kết quả ngay trên thẻ; hỏi lại lệnh lạ, chặn lệnh phá hệ thống (user duyệt 2026-12-28) · model: opus · [chi tiết](tasks/T-394-command-card.md)
+- T-396 Thẻ các bước rõ hơn: câu mở đầu, thời gian từng bước, việc đang làm, bấm xem AI đã làm gì thật; dặn AI chia bước tốt hơn (user duyệt 2026-12-28) · model: opus · [chi tiết](tasks/T-396-step-card.md)
 - T-208 `gh issue view`, `gh pr view`, `gh api` đưa chữ người lạ viết (issue, PR, bình luận) vào model mà không taint chat (tầng `logged`, tự chạy). Cần quyết định sản phẩm: taint hết thì gần như mọi chat có PR bị hỏi lại; cân nhắc chỉ taint issue/bình luận của người ngoài repo. Phát sinh T-203 · model: opus
 <!-- Không xếp thứ tự. Việc mới mặc định vào đây. Lên Next chỉ khi giải chỗ đau đã gặp khi dùng Studio trong 2 tuần gần nhất. -->
 - T-395 Nút trả lời nhanh (T-390) có lúc bị từ chối dù vẫn đúng, không gửi nhầm gì: (1) thoát 5ilence ngay khi lượt vừa xong, lúc git chưa chụp xong, nên `turn_stop` và `backfill` không mang `replies`; (2) gửi tin rất nhanh sau câu trả lời rồi về sau rewind về đó, vì `startTurn` xoá `s.offer` trước khi `closeTurn` ghi `turn_end`. Sửa ở `packages/core/src/sessions/manager.ts` (`closeTurn`). AI soát PR 639 nêu, user chọn 2026-12-28 · model: sonnet

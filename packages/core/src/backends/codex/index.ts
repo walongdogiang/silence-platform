@@ -321,7 +321,7 @@ class CodexSession implements SessionHandle {
       // Not before Codex answered: a program that is missing says so first.
       this.shared = await SharedServers.open(this.away ? undefined : s.mcp, s.sessionId);
       // Codex leaves AGENTS.md out of a repository it does not trust; an away job does not say so and has it from Codex.
-      const instructions = [s.systemAppend, this.away || s.projectConfig === false ? "" : agentsMd(s.cwd)].filter(Boolean).join("\n\n");
+      const instructions = [s.systemAppend, s.personal, this.away || s.projectConfig === false ? "" : agentsMd(s.cwd)].filter(Boolean).join("\n\n");
       const common = {
         cwd: s.cwd,
         approvalPolicy: "untrusted",

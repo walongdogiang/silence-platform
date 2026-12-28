@@ -652,7 +652,8 @@ class AcpChat extends AcpSession {
     // Another chat may have shown what this AI does.
     if (this.backend.blocked) return this.broken(this.backend.blocked);
     // What the core says to a chat is about its own tools.
-    const intro = this.firstPrompt && (!this.start.coreTools?.length || this.pipe) ? this.start.systemAppend : "";
+    const aboutTools = !this.start.coreTools?.length || this.pipe ? this.start.systemAppend : "";
+    const intro = this.firstPrompt ? [aboutTools, this.start.personal].filter(Boolean).join("\n\n") : "";
     this.firstPrompt = false;
     this.prompt(intro ? `${intro}\n\n---\n\n${msg.text}` : msg.text, msg.images);
   }

@@ -1,13 +1,8 @@
 // One short Claude call with no tools (roadmap 1.9: the lesson proposal). Uses the subscription login
 // like ClaudeBackend: same allowlisted env, and the call fails if Claude Code would use an API key.
 import { query as sdkQuery, type Options } from "@anthropic-ai/claude-agent-sdk";
+import type { OneShotResult } from "../types.js";
 import { claudeEnv, SUBSCRIPTION_KEY_SOURCE } from "./env.js";
-
-export interface OneShotResult {
-  text: string;
-  usage: { inputTokens: number; outputTokens: number; usd: number };
-  model: string;
-}
 
 /** `prompt` as a plain string (no streaming input needed for a single turn). */
 export type OneShotQueryFn = (params: { prompt: string; options: Options }) => AsyncIterable<unknown>;
@@ -20,11 +15,17 @@ export interface OneShotOptions {
   env?: NodeJS.ProcessEnv;
   /** Reject when the login is not the subscription (default true). */
   requireSubscription?: boolean;
+  /** Ends the call, its process too. */
+  signal?: AbortSignal;
 }
 
 export async function claudeOneShot(system: string, prompt: string, o: OneShotOptions): Promise<OneShotResult> {
   const queryFn = o.queryFn ?? (sdkQuery as unknown as OneShotQueryFn);
+  const abortController = new AbortController();
+  if (o.signal?.aborted) abortController.abort();
+  else o.signal?.addEventListener("abort", () => abortController.abort(), { once: true });
   const options = {
+    abortController,
     cwd: o.cwd,
     env: claudeEnv(o.env),
     model: o.model ?? "haiku",

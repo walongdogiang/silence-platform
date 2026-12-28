@@ -58,7 +58,6 @@ const PASS = new Set([
   "sandbox.install",
   "sandbox.setup",
   "sandbox.sign_in",
-  "lesson.propose",
   "lesson.apply",
   // Settings → Tools (T-379.5): the core refuses them to remote clients, and answers with no secret.
   "mcp.approve",
@@ -205,6 +204,11 @@ export function routeRpc(method: string, params: unknown, coreOn: boolean): Rout
   if (method === "job.start") {
     const { model: picked, ...rest } = p;
     const model = toCoreModel(picked);
+    return { to: "core", method, params: { ...rest, ...(model ? { model } : {}) } };
+  }
+  if (method === "lesson.propose") {
+    const { model: picked, ...rest } = p;
+    const model = coreModel(p.cli, picked);
     return { to: "core", method, params: { ...rest, ...(model ? { model } : {}) } };
   }
   // The chat's model per turn (T-132): Claude ids are mapped like `session.create`; Codex / agy ids pass as is.

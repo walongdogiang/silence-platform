@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import { setAis } from "../ais";
 import { LangContext, translator } from "../i18n";
 import type { ChatLine } from "../models";
 import { ChatPane } from "./ChatPane";
@@ -20,19 +21,43 @@ const proposal: LessonProposal = {
   warnings: ["not allowed: permissions.yaml"],
 };
 
-const html = (initial?: Parameters<typeof LessonDialog>[0]["initial"]) =>
+const ai = (id: string, name: string, over: object = {}) => ({ id, name, installed: true, features: { model: true }, ...over });
+const THREE = [ai("claude", "Claude"), ai("codex", "Codex"), ai("agy", "Antigravity")];
+
+const html = (initial?: Parameters<typeof LessonDialog>[0]["initial"], cli = "claude") =>
   renderToStaticMarkup(
     <LangContext.Provider value="en">
-      <LessonDialog workspace="D:/w/shop" user="fix it" answer="done" onClose={noop} initial={initial} />
+      <LessonDialog workspace="D:/w/shop" user="fix it" answer="done" cli={cli} onClose={noop} initial={initial} />
     </LangContext.Provider>,
   );
 
 describe("LessonDialog", () => {
-  it("starts with the lesson box, the model picker and a disabled Propose until there is text", () => {
+  afterEach(() => setAis({ ais: THREE, default: "claude" }));
+
+  it("starts on the AI of the chat, and says whose quota it takes", () => {
+    setAis({ ais: [...THREE, ai("acp-x", "X AI", { features: {} }), ai("acp-gone", "Not here", { installed: false })], default: "claude" });
+    const out = html(undefined, "codex");
+    expect(out).toContain('<option value="codex" selected="">Codex</option>');
+    expect(out).toContain("your Codex quota");
+    expect(out).toContain("Model");
+    expect(out).not.toContain("Not here");
+    const x = html(undefined, "acp-x");
+    expect(x).toContain('<option value="acp-x" selected="">X AI</option>');
+    expect(x, "no model of it can be picked").not.toContain("Model");
+    expect(`${out}${x}`).not.toMatch(/Claude (quota|reads)/);
+  });
+
+  it("starts on another AI when that of the chat is gone", () => {
+    setAis({ ais: [ai("agy", "Antigravity"), ai("codex", "Codex")], default: "agy" });
+    const out = html(undefined, "claude");
+    expect(out).toContain('<option value="agy" selected="">Antigravity</option>');
+    expect(out).toContain("your Antigravity quota");
+  });
+
+  it("starts with the lesson box and a disabled Propose until there is text", () => {
     const out = html();
     expect(out).toContain("Record a lesson");
     expect(out).toContain("Nothing is written until you apply");
-    expect(out).toContain('<option value="haiku" selected="">Haiku</option>');
     expect(out).toMatch(/<button[^>]*disabled=""[^>]*>Propose edits<\/button>/);
   });
 

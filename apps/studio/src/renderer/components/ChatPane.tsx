@@ -446,10 +446,10 @@ function AiFooter(props: {
         onClick={() => void copy()}
       >
         <span className="msg-ai-ico msg-ai-ico-copy" aria-hidden>
-          <Copy size={13} />
+          <Copy size={16} />
         </span>
         <span className="msg-ai-ico msg-ai-ico-check" aria-hidden>
-          <Check size={13} strokeWidth={2.25} />
+          <Check size={16} />
         </span>
       </button>
       {props.canFork ? (
@@ -462,7 +462,7 @@ function AiFooter(props: {
           aria-disabled={props.forkDisabled || undefined}
           onClick={props.forkDisabled ? undefined : () => props.onFork?.()}
         >
-          <ForkIcon size={14} />
+          <ForkIcon size={16} />
         </button>
       ) : null}
       {props.onPin ? (
@@ -475,7 +475,7 @@ function AiFooter(props: {
           aria-pressed={Boolean(props.pinned)}
           onClick={props.onPin}
         >
-          <Pin size={14} />
+          <Pin size={16} />
         </button>
       ) : null}
       {props.speechId && canReadAloud() ? <ReadAloudButtons id={props.speechId} text={props.text} /> : null}
@@ -488,7 +488,7 @@ function AiFooter(props: {
           aria-label={t("lesson.button")}
           onClick={props.onLesson}
         >
-          <GraduationCap size={14} />
+          <GraduationCap size={16} />
         </button>
       ) : null}
       {props.at ? <MessageTime at={props.at} /> : null}
@@ -517,7 +517,7 @@ function ReadAloudButtons(props: { id: string; text: string }) {
           else speak(props.id, props.text);
         }}
       >
-        {status === "speaking" ? <Pause size={14} /> : <Volume2 size={14} />}
+        {status === "speaking" ? <Pause size={16} /> : <Volume2 size={16} />}
       </button>
       {status !== "idle" ? (
         <button
@@ -527,7 +527,7 @@ function ReadAloudButtons(props: { id: string; text: string }) {
           aria-label={t("speech.stop")}
           onClick={stopSpeech}
         >
-          <Square size={12} strokeWidth={2} />
+          <Square size={14} />
         </button>
       ) : null}
     </>

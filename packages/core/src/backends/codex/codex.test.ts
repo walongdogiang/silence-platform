@@ -788,6 +788,7 @@ describe("a chat: nothing runs that the core was not asked about (T-321)", () =>
     const sent = async (o: Partial<StartOptions>, away?: true) => (await open({ cwd, systemAppend: "be brief", ...o }, undefined, undefined, away)).srv.sent("thread/start")[0]!.params as { developerInstructions: string; config: object };
     expect((await sent({})).developerInstructions).toMatch(/^be brief\n\n[^]*MARK-AGENTS/);
     expect((await sent({ projectConfig: false })).developerInstructions).toBe("be brief");
+    expect((await sent({ projectConfig: false, personal: "PROFILE" })).developerInstructions).toBe("be brief\n\nPROFILE");
     const job = await sent({}, true);
     expect(job.developerInstructions).toBe("be brief");
     expect(job.config).not.toHaveProperty("projects");

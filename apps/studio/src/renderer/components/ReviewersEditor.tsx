@@ -6,8 +6,8 @@ import { useT } from "../i18n";
 import { addReviewer, isStaleModel, MAX_REVIEWERS, removeReviewer, setReviewer } from "../reviewers";
 import type { CliId, ModelInfo, ReviewerPick } from "../types";
 
-/** `models.list {cli}` once per AI for this editor; `undefined` while loading. */
-function useModels(clis: CliId[]): Partial<Record<CliId, ModelInfo[]>> {
+/** `models.list {cli}` once per AI for this component; `undefined` while loading. */
+export function useModels(clis: CliId[]): Partial<Record<CliId, ModelInfo[]>> {
   const [byCli, setByCli] = useState<Partial<Record<CliId, ModelInfo[]>>>({});
   const key = [...new Set(clis)].sort().join(",");
   useEffect(() => {

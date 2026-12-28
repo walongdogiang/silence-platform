@@ -8,7 +8,7 @@ import { readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createdPr, opensPr, type PrWatch } from "../github/prs.js";
 import { RpcFailure, ErrorCodes, type CallContext } from "../api/jsonrpc.js";
-import type { Backend, BackendEvent, BackendModel, BackgroundTask, Connector, ContextRow, ContextSnapshot, CoreTool, Decision, Effort, Mode, SessionHandle, ToolCall, UserMessage } from "../backends/types.js";
+import type { Backend, BackendEvent, BackendModel, BackgroundTask, Connector, ContextRow, ContextSnapshot, CoreTool, Decision, Effort, Mode, OneShotResult, SessionHandle, ToolCall, UserMessage } from "../backends/types.js";
 import { CannotResume, LoginNeeded, OutOfQuota } from "../backends/types.js";
 import { changedSince, deleteSnapshots, dropSnapshot, fileAt, fileDiff, listSnapshots, takeSnapshot, turnDiff, type SnapshotName } from "../git/snapshot.js";
 import { AUTO_REVIEW_SETTINGS, DAILY_LIMIT, forUser, mergeFindings, parseDecisions, parseFindings, parseReviewers, QUOTA_HOLD_MS, REVIEW_TIMEOUT_MS, REVIEWER_SYSTEM, reviewPrompt, shouldReview, testTampered, writerPrompt, type AutoReviewSetting, type Finding, type Reviewer, type WriterDecision } from "../review/auto.js";
@@ -25,11 +25,11 @@ import { cliCut, cutPoint, startsAlike, type CliCut } from "./rewind.js";
 import { applyRewind, lastUndoable, previewRewind, undoRewind, type RewindApplied, type RewindPreview } from "./rewindCode.js";
 import { realExistingPrefix } from "../fs/workspaceFs.js";
 import { canSplitAt, createWorktree, dirtyFiles, discardWorktree, findWorktree, restoreWorktree, isDirty, isInside, mergeWorktree, removeIfDone, repoPrefix, repoRoot, worktreeBase, worktreeChanges, type KeepReason, type WorktreeInfo, type WorktreeReason } from "../worktrees/worktrees.js";
+import { COMMIT_TIMEOUT_MS } from "../worktrees/commitMessage.js";
 import type { AddedAis } from "../ais/added.js";
 import { AiList, type AiListResult } from "../ais/list.js";
 import { coreSessionMetrics, externalSessionMetrics, isLegacyLog, localDay, summarize, transcriptLines, type MetricsSummary, type SessionMetrics, type TranscriptMessage } from "../metrics/metrics.js";
 import { applyLesson, LESSON_SYSTEM, lessonPrompt, lessonTargets, parseProposal, type LessonContext, type LessonProposal } from "../lessons/lessons.js";
-import { claudeOneShot, type OneShotResult } from "../backends/claude/oneShot.js";
 import { fixPrompt, loadVerify, MAX_FIX_ROUNDS, planChecks, runCheck, type CheckResult, type VerifyApprovals } from "../verify/verify.js";
 import { appKey, classify, localOrigin, shellPattern, type Verdict } from "../risk/classify.js";
 import { skillDirs } from "../risk/skills.js";
@@ -56,7 +56,8 @@ import { estTokens, latestContexts, type Measured, rowsOf } from "./contextMeter
 import { type CutOff, CutOffs } from "./cutOff.js";
 import { activeSummaries, buildDelta, cutOffNote, lostWorkNote, summaryInput } from "./delta.js";
 import { CONTINUE_TAG, splitContinueText, splitTrigger } from "./split.js";
-import { linkPersonalToCli, loadPersonal, projectName, silenceHome, type Personal } from "./personal.js";
+import { assistantText, oneCall, type OneCall } from "./oneCall.js";
+import { linkPersonalToCli, loadPersonal, personalText, projectName, silenceHome, type Personal } from "./personal.js";
 import { type RepoApprovals, type RepoFiles, type RepoReview, scanForUnknown, scanRepoConfig } from "../repoConfig/review.js";
 import { CHAT_SYSTEM, CHILD_SYSTEM, childPrompt, delegateTool, DIFF_MAX_CHARS, MAX_DELEGATES_PER_TURN, parseDelegateArgs, SUMMARY_MAX_CHARS, SUMMARY_SYSTEM, summaryPrompt, workspaceDiff, wrapResult, type DelegateArgs } from "../delegate/delegate.js";
 import { catalog, type CatalogModel } from "../models/catalog.js";
@@ -213,17 +214,15 @@ export interface SessionManagerOptions {
   titleRetry?: { tries: number; delayMs: number };
   /** Messages of an outside session (Claude: SDK `getSessionMessages`). */
   externalMessages?: (sessionId: string, dir?: string) => Promise<TranscriptMessage[]>;
-  /** One Claude call without tools (lesson proposals). Injected in tests; default `claudeOneShot`. */
-  oneShot?: (system: string, prompt: string, o: { model?: string; cwd: string }) => Promise<OneShotResult>;
-  /** Folder of the added Claude account in use (T-227.3), for that call; none = the terminal's login. */
-  claudeHome?: () => Promise<string | undefined>;
+  /** Injected in tests, in place of the AI that writes lesson proposals and commit messages (`askOnce`). */
+  oneShot?: (system: string, prompt: string, o: { model?: string }) => Promise<OneShotResult>;
   /** PRs the chats open (T-101): `gh pr create` output links one; a turn's end re-reads the chat's open PRs. */
   /** Tests: instead of `HALT_MS`. */
   haltMs?: number;
   /** Tests: instead of `CUT_MS`. */
   cutMs?: number;
   prs?: Pick<PrWatch, "link" | "turnEnded">;
-  /** Write the worktree-merge commit message with a model call (T-174). Off unless set or `oneShot` is injected, so tests never call Claude. */
+  /** Write the worktree-merge commit message with a model call (T-174). Off unless set or `oneShot` is injected, so tests never call an AI. */
   aiCommitMessage?: boolean;
   /** Injected in tests; default `takeSnapshot`. */
   snapshot?: (root: string, session: string, name: SnapshotName) => Promise<string | null>;
@@ -617,6 +616,8 @@ function quotaEvent(cli: string, ev: Extract<BackendEvent, { type: "quota" }>): 
 
 /** `runSide` failures the automatic review tells apart (T-103.8). */
 const SIDE_TIMEOUT = "the other AI took too long";
+/** A lesson proposal rewrites whole files, so it may take a while; the user sees it work and can close the box. */
+const LESSON_TIMEOUT_MS = 120_000;
 const SIDE_QUOTA = "the other AI is out of quota";
 /** Why a CLI cannot run a side task (T-173): remembered for UNREADY_HOLD_MS so the next one is skipped. */
 type Unready = "not_installed" | "login";
@@ -624,14 +625,15 @@ const UNREADY_HOLD_MS = 5 * 60_000;
 /** Quitting (T-335): how long the end snapshot of a turn that just ended may still take, and the whole `shutdown`. Studio cuts the core off after 3 s (`CORE_STOP_MS`). */
 export const QUIT_GIT_MS = 1_500;
 export const QUIT_MS = 2_500;
-/** What the delegating AI reads when the AI it named cannot take the task now (T-173). */
-function notReadyText(name: string, why: Unready | "quota", quotaUntil?: number): string {
+/** What the delegating AI, or the user (`forUser`), reads when an AI cannot take the task now (T-173). */
+function notReadyText(name: string, why: Unready | "quota", quotaUntil?: number, forUser = false): string {
   const what =
     why === "quota"
       ? `${name} is out of quota${quotaUntil ? ` until ${new Date(quotaUntil).toISOString()}` : ""}`
       : why === "login"
-        ? `${name} is not logged in (the user must log in to it)`
-        : `${name} is not installed (the user must install it)`;
+        ? `${name} is not logged in${forUser ? "" : " (the user must log in to it)"}`
+        : `${name} is not installed${forUser ? "" : " (the user must install it)"}`;
+  if (forUser) return `${what}. Pick another AI.`;
   return `${what}; it was not started. Use another AI or do the task yourself, and tell the user.`;
 }
 /** A `runSide` failure whose cause is known (T-173); `message` is the CLI's own hint (install / log in). */
@@ -791,6 +793,8 @@ export class SessionManager {
   private readonly cliEpochs = new Map<string, number>();
   /** Side runs (review, delegate) running now, per CLI (T-227: an account switch waits for none). */
   private readonly sideRuns = new Map<string, number>();
+  /** Questions to an AI outside a chat (`askOnce`) whose process is not gone yet. */
+  private readonly oneCalls = new Set<OneCall>();
   /** Openings, closings and deletions of one chat, one after the other (`inTurn`, T-327.5). */
   private readonly turns = new Map<string, Promise<void>>();
   /** Messages of the phone that wait for a turn to end or for a slot (T-327.6). */
@@ -1155,9 +1159,10 @@ export class SessionManager {
     const open = async () => {
       // Every way to start the chat's AI comes by here: an unknown one never runs in a repository it was not allowed in (T-367.7).
       if (this.ais.get(cli) && !this.repoFiles(cli)) await this.reviewRepo(s, cli, false);
-      return start();
+      // Read each time: an edit reaches every new session. Codex keeps what a thread began with (seen on 0.178.0).
+      return start(await personalText(this.o.home));
     };
-    const start = async () => (this.watchedOnly(s, cli), this.known(cli)).start(
+    const start = async (personal: string) => (this.watchedOnly(s, cli), this.known(cli)).start(
       {
         sessionId: s.id,
         cwd: s.cwd,
@@ -1168,6 +1173,7 @@ export class SessionManager {
         ...(this.loadsConfig(s) ? { repoConfigOk: () => this.configApproved(s, s.backend) } : { projectConfig: false }),
         coreTools: [delegateTool((args) => this.runDelegate(s, args, cli), this.ais, cli), stepsTool((args) => this.updateSteps(s, args)), repliesTool((args) => this.suggestReplies(s, args)), ...(this.ais.can(cli, "browserTools") ? this.browserTools(s) : [])].map((t) => this.tainting(s, t)),
         systemAppend: CHAT_SYSTEM,
+        ...(personal ? { personal } : {}),
         // The chat's own mode: the user may change it while the CLI starts. Nobody is there to see a search of an unattended chat.
         webSearch: () => s.mode === "agent" && !s.unattended && !tightensWeb(s.rules),
         ...(mcp ? { mcp: mcp.ai } : {}),
@@ -2950,7 +2956,7 @@ export class SessionManager {
   }
 
   /**
-   * Lesson loop step 1 (roadmap 1.9): one Claude call proposes edits to the personal files from the
+   * Lesson loop step 1 (roadmap 1.9): one call of `cli` (the AI of the chat, T-367.10) proposes edits to the personal files from the
    * lesson and the turn. Nothing is written until `lesson.apply`.
    */
   async lessonPropose(params: unknown): Promise<{ lesson_id: string; project: string; model: string; summary: string; edits: LessonProposal["edits"]; warnings: string[] }> {
@@ -2961,9 +2967,11 @@ export class SessionManager {
     const project = workspace ? await projectName(workspace) : "default";
     const ctx: LessonContext = { ...(str(p.user) ? { user: str(p.user)! } : {}), ...(str(p.answer) ? { answer: str(p.answer)! } : {}), ...(workspace ? { workspace } : {}) };
     const targets = await lessonTargets(this.o.home, project);
-    const model = str(p.model) ?? "haiku";
-    const run = this.o.oneShot ?? this.askClaude;
-    const res = await run(LESSON_SYSTEM, lessonPrompt(lesson, ctx, project, targets), { model, cwd: this.o.home });
+    const model = str(p.model);
+    const prompt = lessonPrompt(lesson, ctx, project, targets);
+    const res = this.o.oneShot
+      ? await this.o.oneShot(LESSON_SYSTEM, prompt, model ? { model } : {})
+      : await this.askOnce(str(p.cli) ?? (await this.ais.pick()), { system: LESSON_SYSTEM, prompt, timeoutMs: LESSON_TIMEOUT_MS, ...(model ? { model } : {}) });
     let proposal: LessonProposal;
     try {
       proposal = parseProposal(res.text, project, targets);
@@ -3005,11 +3013,43 @@ export class SessionManager {
     return { worktree: publicWorktree(s.worktree), ...ch };
   }
 
-  /** A one-shot Claude call on the account in use. */
-  private readonly askClaude = async (system: string, prompt: string, o: { model?: string; cwd: string }): Promise<OneShotResult> => {
-    const home = await this.o.claudeHome?.();
-    return claudeOneShot(system, prompt, { ...o, ...(home ? { env: { ...process.env, CLAUDE_CONFIG_DIR: home } } : {}) });
-  };
+  /** One question to `cli` outside any chat, or for `s` (T-367.10). Its process may outlive the answer: until then `cli` counts as busy. */
+  private async askOnce(cli: string, o: { system: string; prompt: string; model?: string; timeoutMs: number }, s?: Session): Promise<OneShotResult> {
+    if (this.quitting) throw new Error("Studio is quitting");
+    const backend = this.known(cli);
+    // A merge goes on without it. Who asks by hand may just have signed in, so that is tried.
+    const why = s && this.notReady(cli);
+    if (why) throw new RpcFailure(ErrorCodes.InvalidRequest, notReadyText(this.ais.name(cli), why, this.quotaUntil.get(cli), true));
+    let noted = false;
+    const note = (ev: Extract<BackendEvent, { type: "quota" }>) => {
+      if (ev.status === "exhausted") noted = true;
+      this.noteQuota(cli, ev);
+      if (s) this.emit(s, quotaEvent(cli, ev));
+    };
+    const call = oneCall(backend, o, {
+      unasked: (cwd, calls, how, off) => this.unaskedAt({ id: s?.id ?? "", cwd, rules: { rules: [], errors: [] }, mode: "manual" }, calls, cli, how, off),
+      quota: note,
+    });
+    this.sideRuns.set(cli, (this.sideRuns.get(cli) ?? 0) + 1);
+    this.oneCalls.add(call);
+    void call.ended.then(() => {
+      this.oneCalls.delete(call);
+      this.sideRuns.set(cli, Math.max(0, (this.sideRuns.get(cli) ?? 1) - 1));
+    });
+    try {
+      const res = await call.answer;
+      this.unready.delete(cli);
+      return res;
+    } catch (e) {
+      if (e instanceof OutOfQuota) {
+        if (!noted) note({ type: "quota", status: "exhausted", ...(e.resetsAt !== undefined ? { resetsAt: e.resetsAt } : {}) });
+        throw new RpcFailure(ErrorCodes.InvalidRequest, notReadyText(this.ais.name(cli), "quota", this.quotaUntil.get(cli), true));
+      }
+      const reason: Unready | undefined = e instanceof LoginNeeded ? "login" : (e as { code?: unknown }).code === "backend_not_found" ? "not_installed" : undefined;
+      if (reason) this.unready.set(cli, { reason, until: Date.now() + UNREADY_HOLD_MS });
+      throw new RpcFailure(ErrorCodes.Internal, e instanceof LoginNeeded ? e.hint : e instanceof Error ? e.message : String(e));
+    }
+  }
 
   /** Merge the chat's worktree into its base branch (conflict → aborted, files listed). */
   async worktreeMerge(params: unknown): Promise<Awaited<ReturnType<typeof mergeWorktree>>> {
@@ -3017,7 +3057,9 @@ export class SessionManager {
     const s = this.get(p.session_id);
     if (!s.worktree) throw new RpcFailure(ErrorCodes.InvalidRequest, "this chat has no worktree");
     if (s.running) throw new RpcFailure(ErrorCodes.InvalidRequest, "wait for the turn to finish before merging");
-    const ai = this.o.oneShot ?? (this.o.aiCommitMessage ? this.askClaude : undefined);
+    // The AI of the chat has seen this code. When it cannot answer, no other one is sent the diff: the merge takes the plain message.
+    const ask = (system: string, prompt: string) => this.askOnce(s.backend, { system, prompt, timeoutMs: COMMIT_TIMEOUT_MS }, s);
+    const ai = this.o.oneShot ?? (this.o.aiCommitMessage ? ask : undefined);
     const res = await mergeWorktree(s.worktree, str(p.title) ?? "chat changes", ai ? { oneShot: ai } : undefined);
     await this.o.audit.append({ session: s.id, kind: "worktree.merge", path: s.worktree.path, detail: { branch: s.worktree.branch, base: s.worktree.base, ...res } });
     return res;
@@ -3798,6 +3840,10 @@ export class SessionManager {
       const handles: Array<SessionHandle | undefined> = [s.handle, ...s.children];
       for (const h of handles) if (h) closing.push(times.watch(h === s.handle ? `${s.backend} chat` : "side AI", h.close({ quit: true })));
     }
+    for (const call of this.oneCalls) {
+      call.quit();
+      closing.push(times.watch("side AI", call.ended));
+    }
     this.quitStart.abort();
     const timers: Array<ReturnType<typeof setTimeout>> = [];
     const after = (ms: number) => new Promise<void>((r) => timers.push(setTimeout(r, ms)));
@@ -3845,16 +3891,21 @@ export class SessionManager {
   }
 
   /** `cli` did `calls` without asking (T-367.5): each goes to the audit, and the worst of them says whether the AI goes on. */
-  private unasked(s: Session, calls: ToolCall[], cli: string, how: UnaskedHow = "unasked", off = false): Unasked {
+  private unasked(s: Session, calls: ToolCall[], cli: string, how?: UnaskedHow, off?: boolean): Unasked {
+    return this.unaskedAt({ id: s.id, cwd: s.cwd, rules: s.rules, mode: this.modeOf(s) }, calls, cli, how, off);
+  }
+
+  /** `at.id` is "" outside a chat. */
+  private unaskedAt(at: { id: string; cwd: string; rules: RuleSet; mode: PermMode }, calls: ToolCall[], cli: string, how: UnaskedHow = "unasked", off = false): Unasked {
     let worst: Unasked = { action: "go_on" };
     for (const call of calls) {
       // Not tainted: that is a reason to ask, and says nothing of what the command does.
-      const v = classify(call.name, call.args, { workspace: s.cwd, tainted: false, mcpReadOnly: false, sent: call.raw.input, coreDir: this.o.chats.dataDir, chatDir: path.dirname(this.o.chats.file(s.id)), shell: shellOf(call) });
-      const did: Unasked = off ? { action: "off" } : judgeUnasked(call, v, s.rules, how);
+      const v = classify(call.name, call.args, { workspace: at.cwd, tainted: false, mcpReadOnly: false, sent: call.raw.input, coreDir: this.o.chats.dataDir, ...(at.id ? { chatDir: path.dirname(this.o.chats.file(at.id)) } : {}), shell: shellOf(call) });
+      const did: Unasked = off ? { action: "off" } : judgeUnasked(call, v, at.rules, how);
       if (did.action === "off" || worst.action === "go_on") worst = did;
       const p = typeof call.args.path === "string" && !v.codes.includes("SECRET_ARG") ? call.args.path : undefined;
       // Not awaited: the verdict has to be there before the AI goes on.
-      this.track(this.o.audit.append({ session: s.id, kind: "unasked_call", tool: call.name, ...(p ? { path: p } : {}), detail: { cli, codes: v.codes, action: did.action, how, mode: this.modeOf(s), callId: call.callId, ...(v.codes.includes("SECRET_ARG") ? {} : typeof call.args.command === "string" ? { command: call.args.command } : call.name === UNREADABLE ? { request: call.raw.input } : {}) } }));
+      this.track(this.o.audit.append({ session: at.id, kind: "unasked_call", tool: call.name, ...(p ? { path: p } : {}), detail: { cli, codes: v.codes, action: did.action, how, mode: at.mode, callId: call.callId, ...(v.codes.includes("SECRET_ARG") ? {} : typeof call.args.command === "string" ? { command: call.args.command } : call.name === UNREADABLE ? { request: call.raw.input } : {}) } }));
     }
     return worst;
   }
@@ -5797,15 +5848,6 @@ function reviewNeeded(review: RepoReview): RpcFailure {
 
 
 /** Text blocks of an assistant message (Claude content blocks, or a plain string). */
-function assistantText(content: unknown): string {
-  if (typeof content === "string") return content;
-  if (!Array.isArray(content)) return "";
-  return content
-    .map((b) => (b && typeof b === "object" && (b as { type?: unknown }).type === "text" ? String((b as { text?: unknown }).text ?? "") : ""))
-    .filter(Boolean)
-    .join("\n");
-}
-
 /** `data:image/<png|jpeg|gif|webp>;base64,...` URLs (max 4) → backend images. */
 export function parseImages(v: unknown): Array<{ mediaType: string; data: string }> {
   if (!Array.isArray(v)) return [];

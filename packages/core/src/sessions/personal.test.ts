@@ -7,7 +7,7 @@ import type { Backend, StartOptions } from "../backends/types.js";
 import { RpcClient } from "../api/jsonrpc.js";
 import { memoryPair } from "../api/transport.js";
 import { createCoreWithSessions } from "../core.js";
-import { linkPersonalToCli, loadPersonal, looksLikeSecret, profileImportLine, projectName, PROFILE_MAX_LINES } from "./personal.js";
+import { linkPersonalToCli, loadPersonal, looksLikeSecret, personalText, profileImportLine, projectName, PROFILE_MAX_LINES } from "./personal.js";
 import { CHAT_SYSTEM } from "../delegate/delegate.js";
 import { fakeInfo } from "../testing/fakeInfo.js";
 
@@ -244,7 +244,54 @@ describe("linkPersonalToCli", () => {
   });
 });
 
+describe("personalText (T-367.10)", () => {
+  const skill = (about: string, more = "") => `---\nname: x\ndescription: ${about}\n${more}---\nDo it.\n`;
+
+  it("is the profile, then each skill with what it is for and where its file is", async () => {
+    const h = home({ "profile.md": "\uFEFFNói tiếng Việt.\r\n", "plugin/skills/verify/SKILL.md": skill('"Run: the checks"'), "plugin/skills/long/SKILL.md": skill("a".repeat(400)) });
+    const text = await personalText(h);
+    expect(text).toMatch(/own profile[^]*Nói tiếng Việt\.\n\nThe user's skills/);
+    expect(text).toContain(`- verify: Run: the checks (${path.join(h, "plugin", "skills", "verify", "SKILL.md")})`);
+    expect(text).toContain(`- long: ${"a".repeat(300)}… (`);
+    expect(text).not.toContain("Do it.");
+    const loose = await personalText(home({ "plugin/skills/a/SKILL.md": skill("Checks. Use when: done"), "plugin/skills/b/SKILL.md": skill("Mine: only", "disable-model-invocation: true\n") }));
+    expect(loose).toContain("- a: Checks. Use when: done (");
+    expect(loose).not.toContain("- b:");
+  });
+
+  it("leaves out what holds a secret, what the user keeps to themself and what it cannot read, and is empty without any", async () => {
+    const key = `token: abcdefghij${"klmnopqrstu"}`;
+    const h = home({ "profile.md": key, "plugin/skills/a/SKILL.md": skill("Does A"), "plugin/skills/b/SKILL.md": skill(`"${key}"`), "plugin/skills/c/SKILL.md": skill("Does C", "disable-model-invocation: true\n"), "plugin/skills/d/SKILL.md": "no head", "plugin/skills/f/SKILL.md": `${skill("Does F")}${key}\n`, "plugin/skills/e/SKILL.md": "---\n: [\n---\n" });
+    const text = await personalText(h);
+    expect(text).toMatch(/^The user's skills[^]*- a: Does A/);
+    expect(text).not.toMatch(/abcdefghij|- [bcdef]:/);
+    expect(await personalText(home({ "profile.md": key }))).toBe("");
+    expect(await personalText(path.join(tmp("none-"), "missing"))).toBe("");
+  });
+});
+
 describe("personal layer in sessions", () => {
+  it("each AI of a chat is handed the profile, as it is on disk when that AI starts", async () => {
+    const started: Array<[string, string | undefined]> = [];
+    const fake = (id: string): Backend => ({
+      info: fakeInfo(id),
+      start: async (o, hooks) => {
+        started.push([id, o.personal]);
+        return { send: async () => hooks.emit({ type: "turn.end", stop: "completed", durationMs: 1 }), interrupt: async () => {}, close: async () => {} };
+      },
+    });
+    const h = home({ "profile.md": "v1" });
+    const core = createCoreWithSessions({ host: "test", dataDir: tmp("core-data-"), home: h, sessions: { backends: { codex: fake("codex"), agy: fake("agy") }, listExternal: async () => [], snapshot: async () => null } });
+    const [a, b] = memoryPair();
+    core.server.attach(a);
+    const client = new RpcClient(b);
+    const { session_id } = await client.call<{ session_id: string }>("session.create", { workspace: tmp("core-ws-"), backend: "codex" });
+    writeFileSync(path.join(h, "profile.md"), "v2");
+    await client.call("session.prompt", { session_id, text: "go", cli: "agy" });
+    await core.sessions.settle();
+    expect(started).toEqual([["codex", expect.stringMatching(/v1$/)], ["agy", expect.stringMatching(/v2$/)]]);
+  });
+
   it("links ~/.silence into Claude before each session, never appends it to the prompt, and reports it", async () => {
     const started: StartOptions[] = [];
     const fake: Backend = {

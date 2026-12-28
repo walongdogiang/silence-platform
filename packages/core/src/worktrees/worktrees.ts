@@ -319,7 +319,7 @@ export async function mergeWorktree(w: WorktreeInfo, title: string, ai?: CommitM
       const skip = [":(exclude)*.env", ":(exclude).env*", ":(exclude)*.pem", ":(exclude)*.key", ":(exclude)*id_rsa*", ":(exclude)*secret*", ":(exclude)*credential*"];
       const stat = await git(w.path, ["diff", "--cached", "--stat", "--no-color", "--", ".", ...skip]);
       const diff = await git(w.path, ["diff", "--cached", "--no-color", "-U1", "--", ".", ...skip]);
-      if (stat.ok && diff.ok) message = await generateCommitMessage(w.path, title, stat.out, diff.out, ai);
+      if (stat.ok && diff.ok) message = await generateCommitMessage(title, stat.out, diff.out, ai);
     }
     const c = await git(w.path, ["commit", "-q", "-m", message ?? `5ilence: ${title.slice(0, 72) || "chat changes"}`]);
     if (!c.ok) return { ok: false, message: `commit in the worktree failed: ${c.out.slice(0, 300)}` };

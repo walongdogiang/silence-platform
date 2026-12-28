@@ -60,6 +60,11 @@ test("the start, a chat, a question, an approval, the pane and Settings read wel
 
   await studio.send("dev-server");
   await expect(win.getByText("Fake reply: three commands started.", { exact: true })).toBeVisible({ timeout: 60_000 });
+  // Text and icon lines that are easy to read (T-397): what is said is 15 px, not squeezed, and an icon line is 1.5 px at every size.
+  expect(await win.locator(".msg-ai").last().evaluate((el) => [getComputedStyle(el).fontSize, getComputedStyle(el).lineHeight, getComputedStyle(el).letterSpacing])).toEqual(["15px", "22px", "normal"]);
+  const lines = await win.evaluate(() => [...document.querySelectorAll("svg.lucide[stroke-width='2']")].map((el) => (parseFloat(getComputedStyle(el).strokeWidth) * parseFloat(el.getAttribute("width")!)) / 24));
+  expect(lines.length).toBeGreaterThan(5);
+  expect(lines.filter((w) => Math.abs(w - 1.5) > 0.03)).toEqual([]);
   await check(win, app, "chat", shot);
   await win.keyboard.press("Control+J");
   await expect(win.getByRole("region", { name: "Panel", exact: true })).toBeVisible();

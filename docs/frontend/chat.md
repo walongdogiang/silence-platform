@@ -255,8 +255,8 @@ Trong lúc lượt còn live, dòng summary là run pulse `Working · 1m 12s · 
 
 Nút **Record a lesson** (🎓, `GraduationCap`) ở chân câu trả lời đã xong, chỉ khi lõi TS chạy. Mở `components/LessonDialog.tsx` (roadmap 1.9):
 
-1. **Viết:** ô "Lần sau agent nên làm khác điều gì?", chọn model (Haiku mặc định · Sonnet · Opus; ghi rõ tốn một ít quota), nút **Propose edits** (khoá khi ô trống). Lượt đó (tin user + câu trả lời) gửi kèm làm ngữ cảnh.
-2. **Duyệt:** tóm tắt + mỗi file một khối: checkbox (chọn sẵn), đường dẫn `~/.silence/…`, nhãn **mới** nếu tạo file, `+N −M`, lý do, diff (`DiffTable`, cao ≤ 260px). Phần model đề xuất mà lõi bỏ (không được phép, có secret…) liệt kê "Đã bỏ: …". Nút **Áp dụng N và commit**, hoặc **Save the lesson only** khi bỏ chọn hết.
+1. **Viết:** ô "Lần sau agent nên làm khác điều gì?", chọn **AI** (mở ra là AI của chat; AI đó đã bỏ thì là AI mặc định của lõi; chỉ liệt kê AI có trên máy) và **Model** của AI đó (`models.list`; dòng đầu **Default** = model AI dùng cho việc ngắn, Claude là Haiku; ẩn khi AI không cho chọn model), ghi rõ tốn quota của AI nào, nút **Propose edits** (khoá khi ô trống). Lượt đó (tin user + câu trả lời) gửi kèm làm ngữ cảnh.
+2. **Duyệt:** tóm tắt + mỗi file một khối: checkbox (chọn sẵn), đường dẫn `~/.silence/…`, nhãn **mới** nếu tạo file, `+N −M`, lý do, diff (`DiffTable`, cao ≤ 260px). Phần model đề xuất mà lõi bỏ (không được phép, có secret, file có secret nên không gửi…) liệt kê "Đã bỏ: …". Nút **Áp dụng N và commit**, hoặc **Save the lesson only** khi bỏ chọn hết.
 3. **Xong:** "Đã lưu N file, commit `sha` và push lên GitHub", hoặc báo push / commit không được kèm lý do; đường dẫn ghi chú bài học `~/.silence/lessons/<ngày>-<tên>.md`.
 
 Esc / bấm nền / Huỷ đóng hộp (trừ lúc đang đề xuất hoặc đang commit). Không ghi file nào trước khi bấm Áp dụng.

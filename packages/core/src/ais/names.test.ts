@@ -15,8 +15,7 @@ const ALLOWED: Record<string, string> = {
   "core.ts::createCoreWithSessions": "makes the adapters and the gates of their accounts; `job.*` (away jobs: three AIs)",
   "core.ts::jobCli": "away jobs: three AIs, Claude when an old client names none",
   "store/chatLog.ts::OLD_RECORD_CLI": "records from when Claude was the only AI",
-  "risk/skills.ts::skillDirs": "a fixed table on purpose: an AI that is not in it has no folder",
-  "sessions/manager.ts::import": "`claudeOneShot`: T-367.10",
+  "risk/skills.ts::skillDirs": "a fixed table on purpose: an AI that is not in it has only the user's own folder",
 };
 
 function files(dir = ""): string[] {
