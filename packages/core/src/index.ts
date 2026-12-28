@@ -24,6 +24,7 @@ export { parseRule, ruleMatches, matchRules, loadRules, addRule, ruleFor, shellS
 export { loadVerify, planChecks, runCheck, splitSequence, fixPrompt, pathMatches, commandHash, VerifyApprovals, MAX_FIX_ROUNDS, DEFAULT_TIMEOUT_SEC, type VerifyConfig, type VerifyRule, type CheckResult } from "./verify/verify.js";
 export { changedSince } from "./git/snapshot.js";
 export { lessonTargets, lessonPrompt, parseProposal, applyLesson, targetKind, LESSON_SYSTEM, type LessonTarget, type LessonEdit, type LessonProposal, type LessonContext, type ApplyResult } from "./lessons/lessons.js";
-export { claudeOneShot, type OneShotResult, type OneShotOptions, type OneShotQueryFn } from "./backends/claude/oneShot.js";
+export { claudeOneShot, type OneShotOptions, type OneShotQueryFn } from "./backends/claude/oneShot.js";
+export type { OneShotRequest, OneShotResult } from "./backends/types.js";
 export { coreSessionMetrics, externalSessionMetrics, summarize, transcriptLines, emptyTotals, localDay, type Totals, type SessionMetrics, type MetricsSummary, type TranscriptMessage } from "./metrics/metrics.js";
 export { createWorktree, worktreeChanges, mergeWorktree, discardWorktree, repoRoot, isDirty, worktreeBase, worktreeName, type WorktreeInfo, type WorktreeReason, type FileChange, type MergeResult } from "./worktrees/worktrees.js";

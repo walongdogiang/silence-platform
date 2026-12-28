@@ -27,18 +27,34 @@ function setup(cli = "codex", extra: Partial<RiskCtx> = {}) {
 }
 
 describe("skillDirs", () => {
-  it("is a fixed list per AI; an unknown AI has none", () => {
+  it("is a fixed list per AI, then the user's own skills, which every AI may read (T-367.10)", () => {
     const at = { claudeDir: path.resolve("/c"), home: path.resolve("/h"), coreDir: path.resolve("/d") };
-    expect(skillDirs("claude", at, {})).toEqual([path.resolve("/c/skills"), path.resolve("/h/plugin/skills")]);
-    expect(skillDirs("codex", at, {})).toEqual([path.join(os.homedir(), ".codex", "skills"), path.join(os.homedir(), ".agents", "skills")]);
+    const mine = path.resolve("/h/plugin/skills");
+    expect(skillDirs("claude", at, {})).toEqual([path.resolve("/c/skills"), mine]);
+    expect(skillDirs("codex", at, {})).toEqual([path.join(os.homedir(), ".codex", "skills"), path.join(os.homedir(), ".agents", "skills"), mine]);
     expect(skillDirs("codex", at, { CODEX_HOME: path.resolve("/x") })[0]).toBe(path.resolve("/x/skills"));
-    expect(skillDirs("codex", at, { CODEX_HOME: "rel" }), "a relative folder would count from anywhere").toEqual([path.join(os.homedir(), ".agents", "skills")]);
-    expect(skillDirs("agy", at, {})).toEqual([path.resolve("/d/agy/antigravity-cli/builtin/skills"), path.resolve("/d/agy/config/skills")]);
-    for (const cli of ["", "other", "constructor", "__proto__"]) expect(skillDirs(cli, at, {}), cli).toEqual([]);
+    expect(skillDirs("codex", at, { CODEX_HOME: "rel" }), "a relative folder would count from anywhere").toEqual([path.join(os.homedir(), ".agents", "skills"), mine]);
+    expect(skillDirs("agy", at, {})).toEqual([path.resolve("/d/agy/antigravity-cli/builtin/skills"), path.resolve("/d/agy/config/skills"), mine]);
+    for (const cli of ["", "other", "constructor", "__proto__"]) expect(skillDirs(cli, at, {}), cli).toEqual([mine]);
+    expect(skillDirs("other", { ...at, home: "rel" }, {})).toEqual([]);
   });
 });
 
 describe("reading a skill", () => {
+  it("the user's own skills: every AI reads them, also one nobody knows; nothing else next to them, and writing is judged as before", () => {
+    for (const cli of ["claude", "codex", "agy", "acp-other"]) {
+      const t = setup(cli in { claude: 1, codex: 1, agy: 1 } ? cli : "codex");
+      const c = { ...t.c, skillDirs: skillDirs(cli, t.at, t.env) };
+      const file = put(path.join(t.at.home, "plugin", "skills", "mine", "SKILL.md"));
+      const profile = put(path.join(t.at.home, "profile.md"));
+      expect(classify("read", { path: file }, c).codes, cli).toEqual(["READ_WS"]);
+      expect(classify("shell", { command: `cat '${file}'` }, c).codes, cli).toEqual(["READ_CMD"]);
+      expect(classify("read", { path: profile }, c).codes, cli).toContain("FS_OUTSIDE_WS");
+      expect(classify("write", { path: file, content: "y" }, c).codes, cli).toEqual(classify("write", { path: file, content: "y" }, { ...c, skillDirs: [] }).codes);
+      expect(classify("shell", { command: `python '${file}'` }, c).codes, cli).not.toEqual(["READ_CMD"]);
+    }
+  });
+
   for (const cli of ["claude", "codex", "agy"]) {
     it(`${cli}: its own skill opens with reading tools and reading commands; the skills of the others ask`, () => {
       const t = setup(cli);
@@ -109,10 +125,18 @@ describe("reading a skill", () => {
     const t = setup();
     const psh = '"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"';
     for (const script of [`Get-Content -Raw '${t.md}'`, `Get-Content '${t.md}'; Get-ChildItem '${t.one}'`, `Get-Content ${t.md}`]) {
-      const sent = script.includes("'") ? `${psh} -Command "${script.replaceAll("\\", "\\\\")}"` : `${psh} -Command '${script}'`;
+      // The shell's path as well, seen on Codex 0.178.0 (T-367.10).
+      const twice = (text: string) => text.replaceAll("\\", "\\\\");
+      const sent = script.includes("'") ? `${twice(psh)} -Command "${twice(script)}"` : `${psh} -Command '${script}'`;
       const call = commandCall({ itemId: "c", command: sent }, t.c.workspace);
       expect(t.sh(String(call.args.command)), sent).toEqual(["READ_CMD"]);
     }
+  });
+
+  it("a shell from another folder does not open one, however its path is written", () => {
+    const t = setup();
+    for (const at of ["C:\\Windows\\Temp\\", "C:\\\\Windows\\\\Temp\\\\", "\\\\Windows\\System32\\WindowsPowerShell\\v1.0\\", "C:\\\\\\Windows\\System32\\WindowsPowerShell\\v1.0\\", "C:\\\\Windows\\\\System32\\\\WindowsPowerShell\\\\v1.0\\\\x\\\\", "D:\\\\Windows\\\\System32\\\\WindowsPowerShell\\\\v1.0\\\\"])
+      expect(plainlyReads(`"${at}powershell.exe" -Command 'Get-Content ${t.md}'`), at).toBe(false);
   });
 
   it("a search inside a skill opens", () => {

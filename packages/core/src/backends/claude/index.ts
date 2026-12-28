@@ -13,7 +13,7 @@ import {
   type SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
 import { SETTINGS_FILES } from "../../repoConfig/review.js";
-import { CORE_TOOL_SERVER, type Backend, type BackendEvent, type BackendHooks, type BackendModel, type Capabilities, type Connector, type ContextSnapshot, type Decision, type Effort, type HistoryItem, type Mode, type SessionHandle, type StartOptions, type UserMessage } from "../types.js";
+import { CORE_TOOL_SERVER, type Backend, type BackendEvent, type BackendHooks, type BackendModel, type Capabilities, type Connector, type ContextSnapshot, type Decision, type Effort, type HistoryItem, type Mode, type OneShotRequest, type OneShotResult, type SessionHandle, type StartOptions, type UserMessage } from "../types.js";
 import { toHistory } from "./history.js";
 import type { TranscriptMessage } from "../../metrics/metrics.js";
 import { coreToolServer } from "./coreTools.js";
@@ -25,6 +25,7 @@ import { InputQueue } from "./inputQueue.js";
 import { DISALLOWED, disallowedReason, isUntrustedOutput, reservedNameReason, toToolCall } from "./toolMap.js";
 import { toContextSnapshot } from "./context.js";
 import { claudeCatalog, FALLBACK_MODELS } from "./models.js";
+import { claudeOneShot, type OneShotQueryFn } from "./oneShot.js";
 import { findTranscript, repairTranscript } from "./repair.js";
 import os from "node:os";
 import path from "node:path";
@@ -90,6 +91,17 @@ export class ClaudeBackend implements Backend {
     const session = new ClaudeSession(start, hooks, this.opts, account);
     session.run();
     return session;
+  }
+
+  /** Without tools, settings or a transcript, on the account in use; Haiku unless told otherwise. */
+  async oneShot({ system, prompt, ...o }: OneShotRequest): Promise<OneShotResult> {
+    const account = await this.opts.account?.();
+    return claudeOneShot(system, prompt, {
+      ...o,
+      env: { ...(this.opts.env ?? process.env), ...(account?.home ? { CLAUDE_CONFIG_DIR: account.home } : {}) },
+      ...(this.opts.queryFn ? { queryFn: this.opts.queryFn as unknown as OneShotQueryFn } : {}),
+      ...(this.opts.requireSubscription !== undefined ? { requireSubscription: this.opts.requireSubscription } : {}),
+    });
   }
 
   /** Repair the transcript the session resumes from (T-172); a failure never stops the chat from opening. */

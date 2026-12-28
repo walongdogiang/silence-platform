@@ -236,12 +236,13 @@ Cú pháp Claude Code: `Bash(npm test:*)` (tiền tố), `Bash(git status)` (đ�
     - **Không được hưởng:** lệnh shell, xoá, chuyển, MCP; `settings.json`, `mcp/`, skill (đọc thì theo mục **Thư mục skill**), `.system_generated/`, `scratch/`, cuộc trò chuyện khác (ghi là `POLICY_TAMPER`, đọc thì hỏi, kể cả đọc lại kế hoạch); Claude, Codex và AI con.
     - **Cách làm:** adapter đánh dấu `ToolCall.ownFile`, `classify` cho mã `INTERNAL` nên cũng không hỏi ở Manual và phiên không người trông. Thứ tự quyết định giữ nguyên: Dừng, luật deny và ask, Ask/Plan vẫn xét (Ask/Plan từ chối ghi kế hoạch, cho đọc mô tả). Audit ghi `own_file: true`; ghi kế hoạch vẫn hiện bước; `write_file` kèm diff, `edit_file` thì không (adapter chưa đọc nội dung sửa của agy). Không làm chat tách worktree.
     - **Chấp nhận:** kiểm đường dẫn trước khi agy ghi, nên một tiến trình đang chạy vẫn kịp đổi thư mục thành link giữa hai lúc; tiến trình đó vốn tự ghi được chỗ ấy.
-  - **Thư mục skill** (T-333; `risk/skills.ts`): AI mở skill bằng cách đọc `SKILL.md` và file kèm theo, nằm ngoài workspace. AI đang chạy đọc thư mục skill **của chính nó** thì không hỏi, ở mọi chế độ quyền, cả Ask, Plan và phiên không người trông. Chỉ mở việc đọc: ghi, xoá, chạy script trong đó xét như trước.
+  - **Thư mục skill** (T-333; `risk/skills.ts`): AI mở skill bằng cách đọc `SKILL.md` và file kèm theo, nằm ngoài workspace. AI đang chạy đọc thư mục skill **của chính nó** và skill cá nhân của user (`~/.silence/plugin/skills`, mọi AI, kể cả AI user thêm; T-367.10) thì không hỏi, ở mọi chế độ quyền, cả Ask, Plan và phiên không người trông. Chỉ mở việc đọc: ghi, xoá, chạy script trong đó xét như trước.
     - **Danh sách cố định trong code** (`skillDirs`); cấu hình của repo và nội dung chat không thêm được thư mục nào. Tính theo AI đưa ra lệnh gọi: AI con và reviewer theo CLI của chính nó, không theo chat cha; lệnh đến muộn của CLI vừa bị đổi vẫn tính theo CLI đó.
 
       | AI | Thư mục |
       | --- | --- |
-      | Claude | `~/.claude/skills`, `~/.silence/plugin/skills` (lõi nối vào thư mục trên, T-091) |
+      | Mọi AI | `~/.silence/plugin/skills`: lõi nối vào `~/.claude/skills` cho Claude (T-091), báo cho AI khác khi mở phiên (`personalText`). Phần còn lại của `~/.silence` (hồ sơ, luật quyền) vẫn hỏi |
+      | Claude | `~/.claude/skills` |
       | Codex | `$CODEX_HOME/skills` (mặc định `~/.codex/skills`, gồm skill có sẵn ở `.system`), `~/.agents/skills` |
       | agy | `<dữ liệu lõi>/agy/antigravity-cli/builtin/skills` (có sẵn), `<dữ liệu lõi>/agy/config/skills` (user cài) |
 
@@ -249,7 +250,7 @@ Cú pháp Claude Code: `Bash(npm test:*)` (tiền tố), `Bash(git status)` (đ�
     - **Cả dòng lệnh phải khớp một mẫu hẹp** (`plainlyReads`), không khớp thì xét như chưa có ngoại lệ:
       - **Lệnh:** `Get-Content`, `Get-ChildItem`, `Get-Item`, `Test-Path`, `Select-String` và tên tắt; `cat`, `ls`, `head`, `tail`, `wc`, `rg`, `grep`; `echo`. Nối bằng `;`, `&&` hoặc xuống dòng. Sau `|` chỉ có `Select-Object`, `Select-String`, `Measure-Object`, `Out-String`, `head`, `tail`, `wc`, `rg`, `grep`, không kèm đường dẫn.
       - **Đối số:** tuỳ chọn trong danh sách cố định, đường dẫn đầy đủ, chữ cần tìm (chữ, số, `_`, `.`, `#`, `-`, dấu cách). Biểu thức như `'a|b'`, `'^x'`, `'\bx'` vẫn hỏi.
-      - **Shell bọc ngoài:** `powershell -Command`, `pwsh -Command`, `bash -lc` với một chuỗi duy nhất; shell gọi bằng tên trần hoặc từ chỗ cài của hệ thống, không phải `./bash`. `cmd /c` thì hỏi.
+      - **Shell bọc ngoài:** `powershell -Command`, `pwsh -Command`, `bash -lc` với một chuỗi duy nhất; shell gọi bằng tên trần hoặc từ chỗ cài của hệ thống, không phải `./bash`. Đường dẫn của shell có thể viết `\\` thay cho `\`: Codex viết vậy khi chuỗi có dấu nháy đơn. `cmd /c` thì hỏi.
       - **Vì sao hẹp vậy:** shell và chương trình còn tự tách lại chữ mà bộ tách lệnh không thấy: `$x=iex (Get-Content <skill>/run.ps1)`; PowerShell 5.1 làm rơi nháy nên `rg -e 'a b\' ' --pre=python …'` chạy được script; `Get-Content list.txt | Get-Item` mở file ghi trong danh sách; `grep x '@list'` đọc thêm đối số từ file. Mẫu chỉ nhận chữ vẫn vô hại khi mất nháy. Muốn nới thì thêm ca tấn công vào `risk/skills.test.ts` trước.
     - **Đường dẫn phải đầy đủ và viết rõ:** có `..`, biến, `~` ở đầu, ký tự đại diện, dấu nháy, `:` thứ hai, đường dẫn mạng, dạng `/c/…` của Git Bash, tên kết thúc bằng dấu chấm hay dấu cách → hỏi. File phải đang có.
     - **Xét theo chỗ thật trên đĩa:** link, junction trỏ ra ngoài (kể cả sang skill của AI khác) → hỏi; trỏ sang thư mục khác trong danh sách của chính AI đó thì được. Chính thư mục skill là link do user tạo thì tính nơi nó trỏ tới. File có hard link → hỏi.

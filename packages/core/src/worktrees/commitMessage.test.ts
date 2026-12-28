@@ -57,7 +57,7 @@ describe("AI commit message for worktree merge (T-174)", () => {
   it("falls back when the call is slower than the timeout, without waiting for it", async () => {
     const slow: CommitOneShot = () => new Promise(() => {});
     const t0 = Date.now();
-    expect(await generateCommitMessage(os.tmpdir(), "x", "s", "d", { oneShot: slow, timeoutMs: 50 })).toBeNull();
+    expect(await generateCommitMessage("x", "s", "d", { oneShot: slow, timeoutMs: 50 })).toBeNull();
     expect(Date.now() - t0).toBeLessThan(2000);
   });
 
@@ -67,7 +67,7 @@ describe("AI commit message for worktree merge (T-174)", () => {
     expect(prompt).toContain("[diff truncated: 400 more characters not shown]");
     expect(prompt.length).toBeLessThan(400);
     let seen = "";
-    await generateCommitMessage(os.tmpdir(), "t", "s", "y".repeat(50_000), { oneShot: async (_s, p) => ((seen = p), { text: "fix: x" }) });
+    await generateCommitMessage("t", "s", "y".repeat(50_000), { oneShot: async (_s, p) => ((seen = p), { text: "fix: x" }) });
     expect(seen.length).toBeLessThan(13_000);
   });
 

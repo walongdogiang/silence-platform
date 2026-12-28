@@ -76,7 +76,7 @@ async function run(script: Script, decide: (c: ToolCall) => Promise<Decision>, e
   const events: BackendEvent[] = [];
   const done = new Promise<void>((resolve) => {
     void new ClaudeBackend({ queryFn: fq.fn, env })
-      .start({ sessionId: "core-1", cwd: "D:/ws", mode: "agent", systemAppend: "PROFILE", plugins: ["C:/p"] }, { decide, emit: (e) => { events.push(e); if (e.type === "turn.end") resolve(); } })
+      .start({ sessionId: "core-1", cwd: "D:/ws", mode: "agent", systemAppend: "PROFILE", personal: "LOADED BY CLAUDE ITSELF", plugins: ["C:/p"] }, { decide, emit: (e) => { events.push(e); if (e.type === "turn.end") resolve(); } })
       .then((h) => h.send({ text: "hi" }));
   });
   await done;

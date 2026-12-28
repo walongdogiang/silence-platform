@@ -9,20 +9,20 @@ import { isSecret, normalize, resolvePath, withinDir } from "./classify.js";
 export interface SkillHomes {
   /** `~/.claude`. */
   claudeDir: string;
-  /** `~/.silence`: the core links its `plugin/skills` into Claude's folder (T-091). */
+  /** `~/.silence`: its `plugin/skills` is linked into Claude's folder (T-091), and the core tells any other AI of it (T-367.10). */
   home: string;
   /** The core's data folder; agy runs in `agy/` there (`--gemini-dir`). */
   coreDir: string;
 }
 
-/** Where `cli` takes skills from, except the repo's own. Skills inside plugins are not in here. Seen on Codex 0.178.0 and agy 1.6.0. */
+/** Where `cli` takes skills from, except the repo's own; the user's own ones, last, are for every AI. Skills inside plugins are not in here. Seen on Codex 0.178.0 and agy 1.6.0. */
 export function skillDirs(cli: string, at: SkillHomes, env: NodeJS.ProcessEnv = process.env): string[] {
   const dirs: Record<string, string[]> = {
-    claude: [path.join(at.claudeDir, "skills"), path.join(at.home, "plugin", "skills")],
+    claude: [path.join(at.claudeDir, "skills")],
     codex: [path.join(env.CODEX_HOME || path.join(os.homedir(), ".codex"), "skills"), path.join(os.homedir(), ".agents", "skills")],
     agy: [path.join(at.coreDir, "agy", "antigravity-cli", "builtin", "skills"), path.join(at.coreDir, "agy", "config", "skills")],
   };
-  return (Object.hasOwn(dirs, cli) ? dirs[cli]! : []).filter((d) => path.isAbsolute(d));
+  return [...(Object.hasOwn(dirs, cli) ? dirs[cli]! : []), path.join(at.home, "plugin", "skills")].filter((d) => path.isAbsolute(d));
 }
 
 // The lines that open a skill, written out whole. Shells and programs take words apart in ways the reader of command lines does not see
@@ -66,9 +66,12 @@ const SHAPES = [
   command("wc", "-[lwcm]+"),
   command(alt("rg", "grep"), alt(GREP_OPTION, TEXT)),
 ];
-/** `powershell -Command '…'`, `bash -lc "…"`: the shell by its bare name or from where only an administrator can put it, and one quoted script. */
+/**
+ * `powershell -Command '…'`, `bash -lc "…"`: the shell by its bare name or from where only an administrator can put it, and one quoted script.
+ * Codex writes each `\` of the shell's path twice when the script needs double quotes; Windows opens the same file.
+ */
 const WRAPPER = new RegExp(
-  String.raw`^\s*(["']?)(?:C:\\Windows\\System32\\WindowsPowerShell\\v1\.0\\|C:\\Program Files\\(?:PowerShell\\7|Git(?:\\usr)?\\bin)\\|\/(?:usr\/)?bin\/)?(?:(?:powershell|pwsh)(?:\.exe)?\1(?:[ \t]+-(?:NoLogo|NoProfile|NonInteractive))*[ \t]+-(?:Command|c)|(?:bash|sh|zsh)(?:\.exe)?\1[ \t]+-l?c)[ \t]+(?:'((?:[^']|'')*)'|"([^"$\x60]*)")\s*$`,
+  String.raw`^\s*(["']?)(?:C:\\{1,2}Windows\\{1,2}System32\\{1,2}WindowsPowerShell\\{1,2}v1\.0\\{1,2}|C:\\{1,2}Program Files\\{1,2}(?:PowerShell\\{1,2}7|Git(?:\\{1,2}usr)?\\{1,2}bin)\\{1,2}|\/(?:usr\/)?bin\/)?(?:(?:powershell|pwsh)(?:\.exe)?\1(?:[ \t]+-(?:NoLogo|NoProfile|NonInteractive))*[ \t]+-(?:Command|c)|(?:bash|sh|zsh)(?:\.exe)?\1[ \t]+-l?c)[ \t]+(?:'((?:[^']|'')*)'|"([^"$\x60]*)")\s*$`,
   "i",
 );
 

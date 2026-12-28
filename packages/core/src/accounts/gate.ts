@@ -1,7 +1,7 @@
 // Per-CLI gate for an account switch (T-227): while closed, every new call into the CLI's backend waits;
 // `drain` waits until no call is half-way and every process the backend spawned has exited. A switch
 // swaps the login file only then, so no CLI process can write an old token over the new one.
-import type { Backend, BackendModel, HistoryItem, SessionHandle } from "../backends/types.js";
+import type { Backend, BackendModel, HistoryItem, OneShotResult, SessionHandle } from "../backends/types.js";
 import type { RpcProcess } from "../backends/shared/jsonRpc.js";
 import { killTree } from "../browser/electron.js";
 
@@ -160,6 +160,7 @@ export function gatedBackend(b: Backend, gate: CliGate): Backend {
     info: b.info,
     start: (opts, hooks) => gate.through<SessionHandle>(() => b.start(opts, hooks)),
   };
+  if (b.oneShot) out.oneShot = (o) => gate.through<OneShotResult>(() => b.oneShot!(o));
   if (b.history) out.history = (id: string, cwd: string) => gate.through<HistoryItem[]>(() => b.history!(id, cwd));
   // These start no process.
   if (b.catalog) out.catalog = (models) => b.catalog!(models);

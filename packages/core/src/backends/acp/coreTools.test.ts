@@ -207,6 +207,11 @@ describe("what only says that it is a tool of the core (review of T-367.9)", () 
     ends.push(() => chat.close());
     await chat.send({ text: "hi" });
     expect(kit.last().prompts()).toEqual(["hi"]);
+    const mine = refuse("mcpServers not supported");
+    const second = await mine.backend.start({ ...start, personal: "PROFILE" }, hooks);
+    ends.push(() => second.close());
+    await second.send({ text: "hi" });
+    expect(mine.last().prompts(), "the profile has nothing to do with the tools").toEqual(["PROFILE\n\n---\n\nhi"]);
     await expect(refuse("Authentication required").backend.start(start, hooks)).rejects.toBeInstanceOf(LoginNeeded);
   });
 });

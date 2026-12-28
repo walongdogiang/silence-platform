@@ -1,17 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { GraduationCap } from "lucide-react";
+import { aiName, getAis, isGone, useAis } from "../ais";
 import { useT, type T } from "../i18n";
+import type { CliId } from "../types";
 import { countRows, diffRows, hunksOf } from "../diffSummary";
 import { DiffTable } from "./CodeView";
 import { DiffStat } from "./DiffCard";
+import { useModels } from "./ReviewersEditor";
 
 /** `lesson.propose` result (TS core, roadmap 1.9). */
 export type LessonEdit = { file: string; kind: "profile" | "verify" | "skill"; before: string; after: string; reason: string; isNew: boolean };
 export type LessonProposal = { lesson_id: string; project: string; model: string; summary: string; edits: LessonEdit[]; warnings: string[] };
 /** `lesson.apply` result. */
 export type LessonApplied = { written: string[]; lessonFile: string; commit: string | null; pushed: boolean; note?: string };
-
-export const LESSON_MODELS = ["haiku", "sonnet", "opus"] as const;
 
 type Step =
   | { s: "write" }
@@ -52,8 +53,8 @@ export function LessonEditView(props: { edit: LessonEdit; checked: boolean; onTo
 }
 
 /**
- * "Record a lesson" (roadmap 1.9): the user says what should be different after a turn; one Claude
- * call proposes edits to ~/.silence (profile, project profile, verify.yaml, skills); the user picks
+ * "Record a lesson" (roadmap 1.9): the user says what should be different after a turn; one call of an AI, the chat's
+ * own unless the user picks another (T-367.10), proposes edits to ~/.silence (profile, project profile, verify.yaml, skills); the user picks
  * which diffs to keep; the core writes them, commits and pushes. Nothing is written before Apply.
  */
 export function LessonDialog(props: {
@@ -61,6 +62,8 @@ export function LessonDialog(props: {
   /** The turn the lesson is about. */
   user: string;
   answer: string;
+  /** The AI of the chat. */
+  cli: CliId;
   onClose: () => void;
   /** Test hook: start on this step. */
   initial?: Step;
@@ -68,7 +71,13 @@ export function LessonDialog(props: {
   const t = useT();
   const [step, setStep] = useState<Step>(props.initial ?? { s: "write" });
   const [text, setText] = useState("");
-  const [model, setModel] = useState<(typeof LESSON_MODELS)[number]>("haiku");
+  const { ais } = useAis();
+  const [cli, setCli] = useState<CliId>(() => (isGone(props.cli) ? getAis().default : props.cli));
+  /** "" = what that AI takes for a short task. */
+  const [model, setModel] = useState("");
+  const pickable = ais.filter((a) => a.installed || a.id === cli);
+  const takesModel = pickable.find((a) => a.id === cli)?.features.model === true;
+  const models = useModels(takesModel ? [cli] : [])[cli];
   const [err, setErr] = useState("");
   const boxRef = useRef<HTMLDivElement>(null);
   const busy = step.s === "proposing" || step.s === "applying";
@@ -88,7 +97,7 @@ export function LessonDialog(props: {
     setErr("");
     setStep({ s: "proposing" });
     try {
-      const p = (await window.silence.rpc("lesson.propose", { workspace: props.workspace, text, user: props.user, answer: props.answer, model })) as LessonProposal;
+      const p = (await window.silence.rpc("lesson.propose", { workspace: props.workspace, text, user: props.user, answer: props.answer, cli, ...(model ? { model } : {}) })) as LessonProposal;
       setStep({ s: "review", p, accept: new Set(p.edits.map((_, i) => i)) });
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
@@ -131,17 +140,39 @@ export function LessonDialog(props: {
               aria-label={t("lesson.placeholder")}
               onChange={(e) => setText(e.target.value)}
             />
-            <label className="lesson-model">
-              {t("lesson.model")}
-              <select value={model} disabled={step.s === "proposing"} onChange={(e) => setModel(e.target.value as (typeof LESSON_MODELS)[number])}>
-                {LESSON_MODELS.map((m) => (
-                  <option key={m} value={m}>
-                    {m[0]!.toUpperCase() + m.slice(1)}
-                  </option>
-                ))}
-              </select>
-              <span className="muted">{t("lesson.quota")}</span>
-            </label>
+            <div className="lesson-model">
+              <label>
+                {t("lesson.ai")}
+                <select
+                  value={cli}
+                  disabled={step.s === "proposing"}
+                  onChange={(e) => {
+                    setCli(e.target.value);
+                    setModel("");
+                  }}
+                >
+                  {pickable.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {takesModel ? (
+                <label>
+                  {t("lesson.model")}
+                  <select value={model} disabled={step.s === "proposing" || !models?.length} onChange={(e) => setModel(e.target.value)}>
+                    <option value="">{models ? t("lesson.modelDefault") : t("reviewers.loading")}</option>
+                    {(models ?? []).map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.label || m.id}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : null}
+              <span className="muted">{t("lesson.quota", { ai: aiName(cli) })}</span>
+            </div>
           </>
         ) : null}
 

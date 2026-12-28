@@ -50,6 +50,11 @@ export interface StartOptions {
   mode: Mode;
   /** Text appended to the backend's system prompt (not the personal profile: Claude CLI loads that itself, T-091). */
   systemAppend?: string;
+  /**
+   * The user's profile and skills from `~/.silence` (T-367.10), for the model to have from its first message on. Claude's adapter leaves it
+   * out: Claude CLI loads those files itself (T-091).
+   */
+  personal?: string;
   /** Local plugin directories (personal skills reach Claude through `~/.claude/skills/`, T-091). */
   plugins?: string[];
   resume?: { backendSessionId: string; fork: boolean; atMessageId?: string };
@@ -386,6 +391,24 @@ export type HistoryItem =
   /** A tool call under its neutral name and arguments (as `tool.start`); `ok` false when it failed. */
   | { kind: "tool"; name: string; args: Record<string, unknown>; ok: boolean; ref: string; /** Its output came from outside, as `tool.end` says (T-334). */ untrusted?: true };
 
+/** One question to an AI, with no tools and no chat (T-367.10). */
+export interface OneShotRequest {
+  system: string;
+  prompt: string;
+  /** An empty folder. */
+  cwd: string;
+  /** Missing = the one the adapter takes for a short task. */
+  model?: string;
+  /** Aborted when nobody waits for the answer any more. */
+  signal?: AbortSignal;
+}
+
+export interface OneShotResult {
+  text: string;
+  usage: { inputTokens: number; outputTokens: number; usd: number };
+  model: string;
+}
+
 export interface Backend {
   /**
    * `name`: what the user sees. `about`: whose AI it is, for another AI that may pick it (`delegate`). `repoConfig`: the files of a repository
@@ -393,6 +416,8 @@ export interface Backend {
    */
   readonly info: { id: string; name: string; about?: string; version: string; capabilities: Capabilities; repoConfig?: RepoFiles };
   start(opts: StartOptions, hooks: BackendHooks): Promise<SessionHandle>;
+  /** The CLI's own cheap way to answer one question. Missing: the core opens a session for it (`sessions/oneCall.ts`). */
+  oneShot?(o: OneShotRequest): Promise<OneShotResult>;
   /**
    * Read the CLI's own history of a session (T-103.12): the core fills in `chat.jsonl` after it died
    * mid-turn. Optional: a CLI without it gets its unfinished turn closed as `lost`.

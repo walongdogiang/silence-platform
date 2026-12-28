@@ -747,7 +747,7 @@ class AgySession extends AcpSession {
     if (this.stopped) return this.endTurn("interrupted");
     // 5ilence's instructions lead the first message (no ACP system prompt field the adapter relies on).
     const servers = this.limited && this.core && (this.firstPrompt || this.tellTools) ? [[this.core.server, [...(this.start.coreTools ?? []).map((t) => t.name), WAIT_TOOL]] as const, ...(this.shared?.names() ?? [])] : [];
-    const intro = [this.firstPrompt ? this.start.systemAppend : "", ...servers.map(([server, names]) => toolsNote(this.dir, server, [...names]))].filter(Boolean).join("\n\n");
+    const intro = [...(this.firstPrompt ? [this.start.systemAppend, this.start.personal] : []), ...servers.map(([server, names]) => toolsNote(this.dir, server, [...names]))].filter(Boolean).join("\n\n");
     this.tellTools = false;
     const text = intro ? `${intro}\n\n---\n\n${msg.text}` : msg.text;
     this.firstPrompt = false;
