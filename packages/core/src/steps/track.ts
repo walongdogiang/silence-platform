@@ -90,12 +90,13 @@ export class StepTrack {
     if (call) call.ok = ok;
   }
 
-  /** A card of the user's is open, or none is any more. */
-  waiting(on: boolean): void {
-    if (on === this.waits) return;
+  /** A card of the user's is open, or none is any more. The view when that stops or starts the clock, for the clients. */
+  waiting(on: boolean): StepsView | undefined {
+    if (on === this.waits) return undefined;
     if (on) this.stop();
     this.waits = on;
     if (!on) this.go();
+    return this.view();
   }
 
   /** The turn is over: the last step stops too. */

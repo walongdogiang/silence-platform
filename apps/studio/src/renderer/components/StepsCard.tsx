@@ -1,5 +1,5 @@
 import { Check, ChevronDown } from "lucide-react";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { useT } from "../i18n";
 import type { RunPhase } from "../runStatus";
 import { stepTime, workMs, type StepsLine } from "../steps";
@@ -51,7 +51,8 @@ function Work({ work }: { work: StepWork }) {
 /**
  * The steps the AI works through (T-348, T-396, docs/frontend/status.md → Danh sách bước), at the end of its turn. The AI names the steps and
  * says which are done; the times and what was done in a step are what the core measured. A list that was not finished stays as it was
- * last told. A finished one folds into a line once the turn is over. `doing`: what the AI does at this moment.
+ * last told. A finished one folds into a line once the turn is over. `doing`: what the AI does at this moment, or after its turn what still
+ * runs in the background.
  */
 export function StepsCard({ line, phase, doing }: { line: StepsLine; phase: RunPhase | null; doing?: string }) {
   const t = useT();
@@ -62,18 +63,20 @@ export function StepsCard({ line, phase, doing }: { line: StepsLine; phase: RunP
   const said = { done: t("steps.done"), now: t(phase === "awaiting_permission" ? "run.waiting" : phase === "awaiting_answer" ? "history.waitingQuestion" : phase ? "steps.now" : "steps.unfinished"), next: t("steps.next") };
   const all = work.reduce((ms, w) => ms + workMs(w, now), 0);
   const time = all ? stepTime(all) : "";
-  const below = phase === "awaiting_permission" ? t("steps.waitApproval") : phase === "awaiting_answer" ? t("history.waitingQuestion") : phase === "working" ? doing : undefined;
+  const below = phase === "awaiting_permission" ? t("steps.waitApproval") : phase === "awaiting_answer" ? t("history.waitingQuestion") : phase === "stopping" ? undefined : doing;
   const list = (
     <ol className="steps-list">
       {line.steps.map((step, i) => {
         const is = state(i);
         const w = work[i];
-        const row = (
+        /** `more`: its arrow, before the time, so the times stay in one column. */
+        const row = (more?: ReactNode) => (
           <>
             <span className="steps-icon" role="img" aria-label={said[is]}>
               {is === "done" ? <Check size={10} strokeWidth={3} aria-hidden="true" /> : is === "now" ? <CurrentIcon phase={phase} /> : <StepMark kind="next" />}
             </span>
             <span className="steps-name">{step}</span>
+            {more}
             {w && workMs(w, now) >= 1000 ? <span className="steps-time">{stepTime(workMs(w, now))}</span> : null}
           </>
         );
@@ -82,13 +85,12 @@ export function StepsCard({ line, phase, doing }: { line: StepsLine; phase: RunP
             {w?.files?.length || w?.commands?.length ? (
               <details className="steps-more">
                 <summary className={`steps-row ${is}`} title={t("steps.what")}>
-                  {row}
-                  <ChevronDown size={14} className="steps-chev" aria-hidden="true" />
+                  {row(<ChevronDown size={14} className="steps-chev" aria-hidden="true" />)}
                 </summary>
                 <Work work={w} />
               </details>
             ) : (
-              <div className={`steps-row ${is}`}>{row}</div>
+              <div className={`steps-row ${is}`}>{row()}</div>
             )}
             {is === "now" && below ? <div className="steps-doing">{below}</div> : null}
           </li>

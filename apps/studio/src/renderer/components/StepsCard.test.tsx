@@ -5,6 +5,7 @@ import type { ChatLine, Perm } from "../models";
 import type { RunPhase } from "../runStatus";
 import { ChatPane } from "./ChatPane";
 import { StepsCard } from "./StepsCard";
+import type { BackgroundTask } from "../types";
 
 const noop = () => {};
 const steps = ["Read the code", "Write it", "Test it"];
@@ -53,21 +54,20 @@ describe("StepsCard (T-348)", () => {
 
 describe("what 5ilence measured (T-396)", () => {
   const work = [{ ms: 360_000, files: ["a.ts", "b.ts"], commands: [{ text: "pnpm test", ok: false }] }, { ms: 5000 }, null];
-  const html = (phase: RunPhase | null, current = 1) =>
+  const html = (phase: RunPhase | null, doing?: string) =>
     renderToStaticMarkup(
       <LangContext.Provider value="en">
-        <StepsCard line={{ kind: "steps", steps, current, intro: "I write it and test it.", work }} phase={phase} doing="Editing b.ts" />
+        <StepsCard line={{ kind: "steps", steps, current: 1, intro: "I write it and test it.", work }} phase={phase} doing={doing} />
       </LangContext.Provider>,
     );
 
   it("shows the sentence, where it is, the time of each step and what it does now", () => {
-    const h = html("working");
+    const h = html("working", "Editing b.ts");
     expect(h).toContain("I write it and test it.");
     expect(h).toContain("2/3 · 6m");
     expect([...h.matchAll(/class="steps-time">([^<]+)</g)].map((m) => m[1])).toEqual(["2/3 · 6m", "6m", "5s"]);
     expect(h).toContain("Editing b.ts");
     expect(html("awaiting_permission")).toContain("Waiting for your approval");
-    expect(html(null)).not.toContain("Editing b.ts");
   });
 
   it("opens a step to what was done in it, with how each command ended", () => {
@@ -85,10 +85,10 @@ describe("what 5ilence measured (T-396)", () => {
 });
 
 describe("the list of steps in a turn (T-348)", () => {
-  const render = (lines: ChatLine[], o: { busy?: boolean; perm?: Perm } = {}) =>
+  const render = (lines: ChatLine[], o: { busy?: boolean; perm?: Perm; background?: BackgroundTask[] } = {}) =>
     renderToStaticMarkup(
       <LangContext.Provider value="en">
-        <ChatPane lines={lines} plan={null} perm={o.perm ?? null} diff={null} sessionId="s" hasSession wsName="demo" busy={o.busy} onApprovePlan={noop} onShowDiff={noop} />
+        <ChatPane lines={lines} plan={null} perm={o.perm ?? null} diff={null} sessionId="s" hasSession wsName="demo" busy={o.busy} background={o.background} onApprovePlan={noop} onShowDiff={noop} />
       </LangContext.Provider>,
     );
   const lines: ChatLine[] = [{ kind: "user", text: "go" }, { kind: "token", text: "Cart read." }, { kind: "token", text: "Now the tests." }, { kind: "steps", steps, current: 1 }];
@@ -104,5 +104,11 @@ describe("the list of steps in a turn (T-348)", () => {
     const perm: Perm = { session_id: "s", request_id: "r", name: "Bash", reason: "", input: { command: "x" }, risk: { tier: "ask", reasons: [] } };
     expect(states(render(lines, { busy: true, perm }))).toContain("Waiting for approval");
     expect(render([...lines, { kind: "worked", ms: 1000, at: 1 }])).toContain("Last update: step 2 of 3");
+  });
+
+  it("says what still runs in the background once the turn is over (T-396)", () => {
+    const background: BackgroundTask[] = [{ id: "1", kind: "command", title: "Wait for CI", since: 1 }];
+    expect(render([...lines, { kind: "worked", ms: 1000, at: 1 }], { background })).toContain("Still running in the background: Wait for CI");
+    expect(render(lines, { busy: true, background })).not.toContain("Wait for CI");
   });
 });

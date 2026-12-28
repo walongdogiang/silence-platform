@@ -134,23 +134,30 @@ Quy tắc:
 - Lượt xong thì icon biến mất (về `Worked for Ns`). Không vẽ ✓ vì dòng `worked` không phân biệt xong hay bị dừng.
 - Chỉ animate `transform`, `opacity`, `mask-position`, không có timer JS. `prefers-reduced-motion`: icon tĩnh, bỏ shimmer.
 
-## Danh sách bước (T-348)
+## Danh sách bước (T-348, T-396)
 
 Việc nhiều bước thì nhìn một chỗ là biết AI định làm gì, đang ở bước nào, còn bao nhiêu; giống nhau với Claude, Codex, agy. AI tự gửi bằng công cụ lõi `update_steps` ([protocol.md](../adapters/protocol.md) → Công cụ của lõi); việc ngắn và câu hỏi thì không có danh sách. Component `StepsCard.tsx`, dòng `steps` trong `ChatLine`, `steps.ts::putSteps`.
 
 Thẻ viền mảnh ở cuối lượt, dưới câu trả lời, trên các thẻ báo (file bị chặn, Checks, review, lỗi). Mỗi lượt một thẻ; lần cập nhật sau thay lần trước.
 
+- **Dòng đầu:** một câu của AI nói nó sắp làm gì (`intro`, có thể không có), bên phải là `3/5 · 18m`: bước đang làm và tổng thời gian đã đo.
+- **Giờ của từng bước** ở lề phải, dưới 1 giây thì không ghi. Lõi đo (`steps/track.ts`), không phải AI khai: bước bị nhảy qua không có giờ, quay lại bước cũ thì cộng tiếp, lúc chờ user bấm duyệt hay trả lời thì đồng hồ dừng, hết lượt thì dừng hẳn. Danh sách đổi giữa chừng thì bước giữ nguyên chữ giữ giờ và việc đã làm.
+- **Dòng dưới bước đang làm:** việc AI đang làm lúc này (`Editing i18n.ts`), `Waiting for your approval`, hoặc câu hỏi đang chờ. Lượt đã xong mà chat còn lệnh chạy nền: `Still running in the background: …`.
+- **Bấm vào một bước** (chỉ bước có sửa file hay chạy lệnh): file đã sửa, lệnh đã chạy và `passed` / `failed`. Cũng do lõi ghi. File sửa hỏng hay bị từ chối thì không kể. Mũi tên chỉ hiện khi rê chuột hoặc focus, đứng trước giờ để cột giờ thẳng hàng.
+
 | Bước | Icon | Chữ |
 | --- | --- | --- |
-| Xong | tròn đặc xám có ✓ (không xanh lá: AI tự báo, chưa phải kết quả kiểm) | `--text-secondary` |
+| Xong | tròn đặc xám có ✓ (không xanh lá: AI tự báo, chưa phải kết quả kiểm) | `--text-muted`, để bước đang làm nổi lên |
 | Đang làm | vòng quay | `--text-primary`, đậm vừa |
 | Đang làm, có thẻ quyền hay câu hỏi chờ user | dấu "chờ bạn" (`!` hoặc `?`) đứng yên | như trên |
-| Đang làm, user đã bấm Dừng | vòng tròn đứng yên | như trên |
-| Chưa làm | tròn nét đứt | `--text-muted` |
+| Đang dở mà lượt đã dừng hay đã xong | vòng tròn có ba chấm (`StepMark.tsx`) | như trên |
+| Chưa làm | tròn nét đứt (`StepMark.tsx`) | `--text-muted` |
+
+Bốn dấu cùng cỡ 14px, cùng nét 1,5px.
 
 Khi lượt kết thúc:
 
-- Xong hết → thu thành một dòng `5/5 steps`, bấm để mở. Trong lúc lượt còn chạy thì chưa thu, để thẻ không nhảy.
+- Xong hết → thu thành một dòng `5 steps done 21m`, bấm để mở. Trong lúc lượt còn chạy thì chưa thu, để thẻ không nhảy.
 - Chưa xong hết → thẻ vẫn mở, dòng cuối `Last update: step 3 of 5`. Không tự đánh dấu xong, không viết "đã dừng": AI cũng có thể làm xong mà quên báo.
 
 Giới hạn: chat Codex mở trước T-348 không có công cụ này; chat do điện thoại mở rồi đọc lại từ `chat.jsonl` không có danh sách của lượt cũ. Trên điện thoại: [phone.md](phone.md) → Các bước AI đang làm (T-327.7).

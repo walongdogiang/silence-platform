@@ -31,15 +31,15 @@ export function Steps({ list, now }: { list: StepList; now: string }) {
           return (
             <li key={i} className={is} aria-current={is === "now" ? "step" : undefined}>
               <span className="mark" role="img" aria-label={t(SAID[is])}>
-                {is === "done" ? <Check size={16} aria-hidden /> : is === "now" ? <span className="dot-run" /> : <StepMark kind="next" size={16} />}
+                {is === "done" ? <Check size={16} strokeWidth={3} aria-hidden /> : is === "now" ? <span className="ring" /> : <StepMark kind="next" size={16} />}
               </span>
               <span className="name">{step}</span>
               {workMs(list.work?.[i], at) >= 1000 && <span className="time">{stepTime(workMs(list.work?.[i], at))}</span>}
+              {is === "now" && <span className="tool">{now}</span>}
             </li>
           );
         })}
       </ol>
-      {list.current < list.steps.length && <p className="tool">{now}</p>}
     </details>
   );
 }

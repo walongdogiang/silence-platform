@@ -69,7 +69,16 @@ async function setup(mode: "agent" | "ask" = "agent") {
   };
   const shown = () => events.filter((e) => e.type === "steps").map((e) => ({ steps: e.steps, current: e.current }));
   const records = async () => (await c.call<{ records: Array<{ type: string; summary?: string }> }>("session.history", { session_id: sid, all: true })).records;
-  return { prompt, call, tool, end, shown, events, records, core };
+  /** The AI asks for a command that waits for the user, who then says yes. */
+  const ask = async (command: string) => {
+    const callId = `s${++n}`;
+    const d = cli.hooks.decide({ callId, kind: "shell", name: "shell", args: { command }, raw: { tool: "Bash", input: { command } }, cwd: "" });
+    await expect.poll(() => events.at(-1)?.type).toBe("permission");
+    const before = events.length;
+    const card = events.at(-1) as Extract<ClientEvent, { type: "permission" }>;
+    return { before, yes: async () => (await c.call("session.permission", { session_id: sid, request_id: card.request_id, decision: "allow_once" }), await d) };
+  };
+  return { prompt, call, tool, ask, end, shown, events, records, core };
 }
 
 describe("update_steps in a chat (T-348)", () => {
@@ -126,5 +135,17 @@ describe("update_steps in a chat (T-348)", () => {
     expect(last).toMatchObject({ intro: "I fix it and test it.", current: 1, work: [{ files: ["a.ts"], commands: [] }, { files: [], commands: [{ text: "pnpm test", ok: false }] }] });
     expect(last.work[1]).not.toHaveProperty("since");
     expect(t.events.at(-1)!.type).toBe("done");
+  });
+
+  it("tells the clients when the clock stops for a card and when it goes on (T-396)", async () => {
+    const t = await setup();
+    await t.prompt("two things");
+    await t.call({ steps: ["fix", "test"], current: "1" });
+    const { before, yes } = await t.ask("npm install left-pad");
+    const last = (from: ClientEvent[]) => from.filter((e) => e.type === "steps").at(-1);
+    expect(last(t.events)!.work[0]).not.toHaveProperty("since");
+    expect((await yes()).action).toBe("allow");
+    await expect.poll(() => last(t.events.slice(before))?.work[0]).toHaveProperty("since");
+    await t.end();
   });
 });

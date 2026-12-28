@@ -67,6 +67,8 @@ export function commandLine(command: string, platform: NodeJS.Platform = process
 
 export class Runs {
   private readonly byChat = new Map<string, Map<string, Live>>();
+  /** Chats whose commands are being ended: one started now would be forgotten and run on. */
+  private readonly closing = new Set<string>();
 
   constructor(
     private readonly spawn: SpawnPty,
@@ -75,6 +77,7 @@ export class Runs {
 
   /** Null: `MAX_RUNNING` run already. */
   start(sessionId: string, runId: string, command: string, opts: { cwd: string; cols: number; rows: number }, sink: (ev: RunEvent) => void): Run | null {
+    if (this.closing.has(sessionId)) throw new Error("this chat is being closed");
     const runs = this.byChat.get(sessionId) ?? new Map<string, Live>();
     if (runs.has(runId)) throw new Error("this run is known already");
     if ([...runs.values()].filter((r) => !r.ended).length >= MAX_RUNNING) return null;
@@ -128,8 +131,13 @@ export class Runs {
   /** The chat is closed: its commands end and are forgotten. */
   async close(sessionId: string): Promise<void> {
     const runs = [...(this.byChat.get(sessionId)?.values() ?? [])];
-    await Promise.all(runs.map((r) => this.end(r)));
-    this.byChat.delete(sessionId);
+    this.closing.add(sessionId);
+    try {
+      await Promise.all(runs.map((r) => this.end(r)));
+      this.byChat.delete(sessionId);
+    } finally {
+      this.closing.delete(sessionId);
+    }
   }
 
   async shutdown(): Promise<void> {

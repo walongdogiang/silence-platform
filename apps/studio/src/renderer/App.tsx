@@ -3461,6 +3461,7 @@ export function App() {
           questionBusy={questionBusy}
           questionError={questionError}
           turnAi={aiName(tracksRef.current.get(sessionId)?.cli ?? activeCli)}
+          background={overview.background[sessionId]?.running}
           onAnswerQuestion={(a) => void answerQuestion(a)}
           onOpenPermissions={() => openSettings("permissions")}
           diff={diff}

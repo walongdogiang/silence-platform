@@ -39,11 +39,11 @@ describe("StepTrack: time", () => {
     const { t, go, set } = setup();
     set(0);
     go(1);
-    t.waiting(true);
-    t.waiting(true);
+    expect(t.waiting(true)!.work[0]).toMatchObject({ ms: 1000 });
+    expect(t.waiting(true)).toBeUndefined();
     expect(t.view()!.work[0]).not.toHaveProperty("since");
     go(3600);
-    t.waiting(false);
+    expect(t.waiting(false)!.work[0]).toMatchObject({ ms: 1000, since: 3_601_000 });
     go(1);
     expect(t.end()!.work[0]!.ms).toBe(2000);
   });

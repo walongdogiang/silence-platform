@@ -36,7 +36,6 @@ Mã tiếp theo: T-398
 
 
 
-- T-396 Thẻ các bước rõ hơn: câu mở đầu, thời gian từng bước, việc đang làm, bấm xem AI đã làm gì thật; dặn AI chia bước tốt hơn (user duyệt 2026-12-28) · model: opus · [chi tiết](tasks/T-396-step-card.md)
 - T-208 `gh issue view`, `gh pr view`, `gh api` đưa chữ người lạ viết (issue, PR, bình luận) vào model mà không taint chat (tầng `logged`, tự chạy). Cần quyết định sản phẩm: taint hết thì gần như mọi chat có PR bị hỏi lại; cân nhắc chỉ taint issue/bình luận của người ngoài repo. Phát sinh T-203 · model: opus
 <!-- Không xếp thứ tự. Việc mới mặc định vào đây. Lên Next chỉ khi giải chỗ đau đã gặp khi dùng Studio trong 2 tuần gần nhất. -->
 - T-395 Nút trả lời nhanh (T-390) có lúc bị từ chối dù vẫn đúng, không gửi nhầm gì: (1) thoát 5ilence ngay khi lượt vừa xong, lúc git chưa chụp xong, nên `turn_stop` và `backfill` không mang `replies`; (2) gửi tin rất nhanh sau câu trả lời rồi về sau rewind về đó, vì `startTurn` xoá `s.offer` trước khi `closeTurn` ghi `turn_end`. Sửa ở `packages/core/src/sessions/manager.ts` (`closeTurn`). AI soát PR 639 nêu, user chọn 2026-12-28 · model: sonnet

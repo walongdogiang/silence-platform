@@ -263,7 +263,7 @@ Mất kết nối giữa lúc đẩy thì yêu cầu vẫn có thể tới muộ
 
 ## Các bước AI đang làm (T-327.7)
 
-Danh sách của T-348 ([status.md](status.md) → Danh sách bước), đã che bí mật. Khi lượt đang chạy, dòng trạng thái là `3/5 · Viết test`, bấm mở cả danh sách (`Steps.tsx`); trang chính ghi `Working · 3/5 · …`. Chờ mạng, chờ chỗ chạy hay có thẻ đang chờ thì hiện điều đó thay cho bước. Lượt xong thì dòng này mất.
+Danh sách của T-348 ([status.md](status.md) → Danh sách bước), đã che bí mật. Khi lượt đang chạy, dòng trạng thái là `3/5 · Viết test`, bấm mở cả danh sách (`Steps.tsx`): câu mở đầu, dấu như Studio, giờ từng bước, việc đang làm nằm dưới bước đang chạy (T-396; việc đã làm trong từng bước không gửi sang điện thoại); trang chính ghi `Working · 3/5 · …`. Chờ mạng, chờ chỗ chạy hay có thẻ đang chờ thì hiện điều đó thay cho bước. Lượt xong thì dòng này mất.
 
 ## Thẻ lệnh (T-394)
 

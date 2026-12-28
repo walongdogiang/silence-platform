@@ -66,7 +66,7 @@ function findText(root: HTMLElement | null, query: string): HTMLElement | null {
 import { escalationText, useT, type MsgKey, type T } from "../i18n";
 import type { SessionMode } from "../modes";
 import { formatDuration, pulseLabel, pulseTip, runPhase, runWait, type RunMeter, type RunWait } from "../runStatus";
-import type { CliId, PermAnswer } from "../types";
+import type { BackgroundTask, CliId, PermAnswer } from "../types";
 import { PermissionCard } from "./PermissionCard";
 import { QuestionCard, type QuestionReq } from "./QuestionCard";
 import { ReplyButtons } from "./ReplyButtons";
@@ -694,6 +694,8 @@ export function ChatPane(props: {
   perm: Perm | null;
   /** Câu hỏi agent đang chờ (`AskUserQuestion`, lõi TS); hiện ở dock khi không có thẻ quyền. */
   question?: QuestionReq | null;
+  /** What the AI left running in the background of this chat. */
+  background?: BackgroundTask[];
   questionBusy?: boolean;
   questionError?: boolean;
   /** Name of the AI that takes the turn: who is asking. */
@@ -1190,7 +1192,7 @@ export function ChatPane(props: {
                   />
                 </div>
               ) : null}
-              {turn.steps ? <StepsCard line={turn.steps} doing={doingNow(turn, t)} phase={turn.live ? runPhase(props.run ?? null, runWait(props.perm, props.question)) : null} /> : null}
+              {turn.steps ? <StepsCard line={turn.steps} doing={turn.live ? doingNow(turn, t) : i === turns.length - 1 && props.background?.length ? t("steps.background", { names: props.background.map((b) => b.title).join(", ") }) : undefined} phase={turn.live ? runPhase(props.run ?? null, runWait(props.perm, props.question)) : null} /> : null}
               {turn.blocked?.map((b) => (
                 <BlockedFileCard key={b.path} file={b} roots={[props.workspace, props.worktreePath]} />
               ))}

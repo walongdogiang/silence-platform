@@ -5295,9 +5295,10 @@ export class SessionManager {
     this.send(s, [ev], s.phone.push(ev, this.hasPhone(s)));
   }
 
-  /** The clock of the step it is on stands still while a card waits for the user. */
+  /** The clock of the step it is on stands still while a card waits for the user; the clients run their own from what they were told last. */
   private noteWait(s: Session): void {
-    s.steps?.waiting(s.pending.size > 0 || s.questions.size > 0 || s.plan !== undefined);
+    const steps = s.steps?.waiting(s.pending.size > 0 || s.questions.size > 0 || s.plan !== undefined);
+    if (steps && s.running && !s.aborted) this.emit(s, { type: "steps", ...steps });
   }
 
   private hasPhone(s: Session): boolean {

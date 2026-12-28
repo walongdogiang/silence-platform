@@ -1345,13 +1345,51 @@ button.laptop {
 }
 .plan li {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
-  gap: 8px;
+  gap: 0 8px;
   padding: 5px 0;
   color: var(--muted);
 }
-.plan li.now {
+.plan li.now .name {
   color: var(--text);
+  font-weight: 600;
+}
+.plan li .mark {
+  width: 16px;
+  height: 1lh;
+}
+.plan li.done .mark svg {
+  box-sizing: border-box;
+  padding: 3px;
+  border-radius: 50%;
+  background: var(--muted);
+  color: var(--bg);
+}
+.plan .ring {
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  border: 1.5px solid color-mix(in srgb, var(--muted) 45%, transparent);
+  border-top-color: var(--text);
+  border-radius: 50%;
+  animation: turn 1s linear infinite;
+}
+@keyframes turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .plan .ring {
+    animation: none;
+  }
+}
+.plan .tool {
+  flex: 0 0 100%;
+  margin: 0;
+  padding-left: 24px;
+  overflow-wrap: anywhere;
 }
 .plan .intro {
   margin: 0 0 8px;
@@ -1361,6 +1399,7 @@ button.laptop {
   flex: none;
   color: var(--muted);
   font-size: 14px;
+  line-height: 24px;
   font-variant-numeric: tabular-nums;
 }
 .plan .name {
