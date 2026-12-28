@@ -192,4 +192,34 @@ test("the ring says what the AI last reported, and nothing it does not know", as
   await expect(ring).toHaveText("90%");
   await expect(ring).toHaveText("", { timeout: 10_000 });
   await expect(ring).toHaveAccessibleName("Claude: No recent report");
+  // Two that reset one after the other: both numbers go, with nothing else happening.
+  const at = Date.now();
+  await report({ utilization: 0.3, resets_at: at + 1_500 });
+  await report({ cli: "codex", utilization: 0.4, resets_at: at + 4_000 });
+  await ring.click();
+  await expect(list).toContainText("40% used");
+  await expect(ring).toHaveText("", { timeout: 10_000 });
+  await expect(list).not.toContainText("% used", { timeout: 10_000 });
+});
+
+test("what is written at a start, before the core is up, stays in the box: also when the last run left an unused chat", async ({ studio }) => {
+  test.setTimeout(90_000);
+  await say(studio, "alpha");
+  await newChat(studio.win);
+  await studio.win.waitForTimeout(1_000);
+  await studio.app.close();
+  studio.env.SILENCE_E2E_CORE_DELAY_MS = "4000";
+  const app = await startAgain(studio);
+  try {
+    const win = await app.firstWindow();
+    await box(win).fill("written early");
+    await expect(win.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
+    await expect(win.getByRole("button", { name: /^Worktree:/ })).toBeVisible({ timeout: 30_000 });
+    await expect(box(win)).toHaveValue("written early");
+    await win.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(win.getByText("Fake reply: written early", { exact: true })).toBeVisible();
+    await expect(win.locator(".history-item")).toHaveCount(2);
+  } finally {
+    await app.close().catch(() => {});
+  }
 });

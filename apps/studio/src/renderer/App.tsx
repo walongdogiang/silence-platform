@@ -735,14 +735,17 @@ export function App() {
   useEffect(() => {
     saveQuota(quota);
     saveUse(quotaUse);
+    setQuotaNow(Date.now());
+  }, [quota, quotaUse]);
+  // One reset after the other: each time it fires, the next one is planned (`quotaNow`).
+  useEffect(() => {
     const now = Date.now();
-    setQuotaNow(now);
     const next = Math.min(nextReset(quota, now) ?? Infinity, nextExpiry(quotaUse, now) ?? Infinity);
     if (next === Infinity) return;
     // setTimeout overflows past ~24.8 days; a later reset is checked again then.
     const id = window.setTimeout(() => setQuotaNow(Date.now()), Math.min(next - now + 500, 2 ** 31 - 1));
     return () => window.clearTimeout(id);
-  }, [quota, quotaUse]);
+  }, [quota, quotaUse, quotaNow]);
   /** The open chat's AI is out: its other saved accounts, offered in the bar (T-227.2). */
   const [quotaAccounts, setQuotaAccounts] = useState<{ cli: CliId; list: AccountView[] } | null>(null);
   const [accountSwitch, setAccountSwitch] = useState<{ cli: CliId; busy: boolean; error: string } | null>(null);
@@ -2647,9 +2650,12 @@ export function App() {
       openSeqRef.current++;
       if (blank.id !== activeThreadRef.current) {
         snapshotActive();
-        showThread(blank);
         // As new as any: not on what was chosen for it before it was left, nor on an old default.
-        patchThread(blank.id, { ...usualPick(prefsRef.current.newChatPick), reviewers: prefsRef.current.newChatReviewers });
+        const chosen = again ? draftRef.current : { pick: null, reviewers: null };
+        showThread(blank, again);
+        patchThread(blank.id, { ...usualPick(chosen.pick ?? usualPick(prefsRef.current.newChatPick)), reviewers: chosen.reviewers ?? prefsRef.current.newChatReviewers });
+        // Tools opened before there was a chat are this one's, as in `beginThread`.
+        if (again) setPaneChats((m) => setPaneFor(setPaneFor(m, blank.id, paneFor(m, "")), "", PANE_DEFAULT_STATE));
       }
       focusComposer();
       return;
@@ -2734,7 +2740,7 @@ export function App() {
   }
 
   /** Mở thread `t` trong khung chat. Card quyền, câu hỏi và plan không xoá: chúng gắn session và chỉ hiện ở thread của nó. */
-  function showThread(t: ChatThread) {
+  function showThread(t: ChatThread, keepDraft = false) {
     // Every way of opening a chat (Undo, the start) marks it read, not only `openChat` (T-177).
     if (t.unread) patchThread(t.id, { unread: false });
     setStarting("");
@@ -2744,8 +2750,10 @@ export function App() {
     switchSession(t.sessionId);
     setLines(t.lines);
     setChatDiff(null);
-    setPrompt("");
-    setImages([]);
+    if (!keepDraft) {
+      setPrompt("");
+      setImages([]);
+    }
     // Chosen for a new chat that did not come.
     setDraftPick(null);
     setDraftReviewers(null);
@@ -3608,7 +3616,8 @@ export function App() {
             }
           />
         ) : null}
-        {activeThreadId || starting || (workspace && !noChat) ? (
+        {/* At a start also before there is a chat, but not where the last one may still come up (`back`): it would take what is written. */}
+        {activeThreadId || starting || (workspace && !noChat && !back) ? (
           <>
             {folderIsGone ? <GoneFolderBar path={goneFolder} onCheck={() => setFolderTick((n) => n + 1)} /> : null}
             {coreOn && goneAi ? <GoneAiBar cli={activeCli} onSwitch={setThreadCli} onSettings={() => openSettings("ais", activeCli)} onFocusLost={focusComposer} /> : null}
