@@ -117,6 +117,22 @@ describe("an unknown AI in a repository (T-367.7)", () => {
     await t.turn(sid, "three");
   });
 
+  it("files that change while it sums up: the summary is kept, the next message asks and is answered", async () => {
+    const t = setup();
+    const ws = repo();
+    const sid = await t.opened(ws);
+    await t.turn(sid, "one");
+    await t.turn(sid, "two");
+    const sum = t.client.call("session.summarize", { session_id: sid, keep_user_turns: 1, text: "two", range: "upto" });
+    await t.until(() => t.foo.made.length === 2 && t.foo.last().prompts().length, "the summary's own process");
+    put(ws, HOOK, "[1]");
+    t.foo.last().say("what was said");
+    t.foo.last().end("end_turn");
+    expect(await sum).toMatchObject({ ok: true, summary: "what was said" });
+    await t.allow(await t.asked(t.ask(sid, "three")));
+    expect((await t.turn(sid, "three")).prompts()[0]).toContain("what was said");
+  });
+
   it("a chat that changes to it", async () => {
     const t = setup();
     const ws = repo();

@@ -1733,7 +1733,13 @@ export class SessionManager {
     await s.handle.close().catch(() => undefined);
     s.backendSessionId = undefined;
     s.linked = undefined;
-    s.handle = await this.startHandle(s);
+    try {
+      s.handle = await this.startHandle(s);
+    } catch (e) {
+      if (!(e instanceof RpcFailure && e.code === REPO_CONFIG_REVIEW)) throw e;
+      // The files changed while it summed up (T-367.7): the summary is there, the next message asks and starts the AI.
+      await this.dropAi(s);
+    }
     this.track(this.o.audit.append({ session: s.id, kind: "session.summarize", detail: { range, from_turn: from, to_turn: to, cli: s.backend, chars: summary.length, instructions: Boolean(instructions) } }));
     return { ok: true, summary, from_turn: from, to_turn: to };
   }

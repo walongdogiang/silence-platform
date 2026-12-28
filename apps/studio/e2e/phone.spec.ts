@@ -954,7 +954,7 @@ test("a chat begun on the phone runs and stands in the open Studio; an earlier o
     answers["session.new"] = refused("config_unapproved");
     await box.fill("Second thing");
     await send.click();
-    await expect(page.getByRole("alert")).toContainText("configuration was not approved yet");
+    await expect(page.getByRole("alert")).toContainText("AI configuration was not approved yet");
     await look("new-refused");
     // The connection is cut: the same order goes out again by itself, and there is one chat.
     answers["session.new"] = CUT;
