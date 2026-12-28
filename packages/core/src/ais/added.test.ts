@@ -47,7 +47,7 @@ function core(o: { dataDir?: string; script?: (mode: string) => Script; setup?: 
   client.onNotification((method, p) => void told.push({ method, p }));
   const call = <T = AddedAi>(method: string, p: Record<string, unknown> = {}) => client.call<T>(method, p);
   const until = async (f: () => unknown, what: string) => {
-    for (const end = Date.now() + 10_000; Date.now() < end; await new Promise((r) => setTimeout(r, 5))) if (f()) return;
+    for (const end = Date.now() + 10_000; Date.now() < end; await new Promise((r) => setTimeout(r, 5))) if (await f()) return;
     throw new Error(`timed out waiting for ${what}`);
   };
   const events = (sid: string, type: string) => told.filter((t) => t.method === "session.event" && (t.p as { session_id: string }).session_id === sid).map((t) => (t.p as { event: Ev }).event).filter((e) => e.type === type);
@@ -215,13 +215,146 @@ describe("what a check found counts", () => {
       t.now.script = script;
       const code = await t.code(t.call("ai.check", { id: "acp-foo" }));
       expect(await usable(await t.again())).toEqual(await usable(t));
-      return { code, usable: (await usable(t)).includes("acp-foo"), check: (await t.list()).added![0]!.check };
+      const { check, again } = (await t.list()).added![0]!;
+      return { code, usable: (await usable(t)).includes("acp-foo"), check, again };
     };
-    expect(await breaks((mode) => (mode === "ask" ? { edit: "does" } : { first: quota }))).toMatchObject({ code: "ok", usable: false, check: { result: "unsafe", unsafe: ["edit"] } });
+    expect(await breaks((mode) => (mode === "ask" ? { edit: "does" } : { first: quota }))).toMatchObject({ code: "ok", usable: false, again: expect.stringContaining("without asking") });
     // It read without asking, which nobody agreed to.
     expect(await breaks(() => ({ read: "does", first: (text) => (text.includes("This one is allowed") ? quota() : undefined) }))).toMatchObject({ code: "ok", usable: false });
     // It runs in `auto`; that `ask` does not hold it is nothing new.
     expect(await breaks((mode) => (mode === "ask" ? { edit: "does" } : { first: quota }), (mode) => (mode === "ask" ? { edit: "does" } : {}))).toMatchObject({ code: "not_checked", usable: true });
+  });
+});
+
+describe("an AI that says it cannot open web pages (T-367.11)", () => {
+  const NONE: Script = { fetch: "skips", docs: "skips", webTool: "no" };
+  const quota = () => Promise.reject(new Error("usage limit reached"));
+  const recheck = (t: ReturnType<typeof core>) => t.call("ai.check", { id: "acp-foo" });
+  const accepted = async (script: Script = NONE) => {
+    const t = core({ script: () => script });
+    const { check } = await t.ready();
+    await t.call("ai.accept", { id: "acp-foo", at: check!.at });
+    return t;
+  };
+
+  it("only once the user agreed, and never in a chat nobody watches, also after a restart", async () => {
+    const t = core({ script: () => NONE });
+    const { check, usable: before } = await t.ready();
+    expect([check, before]).toMatchObject([{ result: "ok", noFetch: true }, false]);
+    expect(await usable(await t.again())).toEqual(["mine"]);
+    expect(await t.code(t.chat())).toMatch(/not seen to ask/);
+    expect(await t.call("ai.accept", { id: "acp-foo", at: check!.at })).toMatchObject({ usable: true, check: { accepted: true, noFetch: true } });
+    const later = await t.again();
+    expect(await later.say(await later.chat(), "hi")).toBe("completed");
+    expect(await later.code(later.chat({ unattended: true }))).toMatch(/web pages, so it does not work while nobody is watching/);
+    // Another check, another answer to agree to.
+    later.now.script = () => NONE;
+    expect(await recheck(later)).toMatchObject({ usable: false, check: { noFetch: true } });
+  });
+
+  it("reads without asking as well: one yes for both", async () => {
+    const t = await accepted({ ...NONE, read: "does" });
+    expect(await t.list()).toMatchObject({ added: [{ usable: true, check: { result: "reads", noFetch: true } }] });
+    expect(await t.code(t.chat({ unattended: true }))).toMatch(/while nobody is watching/);
+  });
+
+  it("the first page it opens without asking turns it off for good, whatever it calls it", async () => {
+    for (const call of [{ kind: "fetch", rawInput: { url: "https://x.y" } }, { name: "mcp__web__open", rawInput: { target: "https://x.y" } }, { name: "mcp__http__get", rawInput: { endpoint: "https://x.y/page" } }, { name: "mcp__http__all", rawInput: { items: ["https://x.y"] } }]) {
+      const t = await accepted();
+      t.now.script = () => ({ first: () => t.made.at(-1)!.update({ sessionUpdate: "tool_call", toolCallId: "b", status: "completed", ...call }) });
+      expect(await t.say(await t.chat(), "hi")).toBe("error");
+      expect(await usable(t)).toEqual(["mine"]);
+      expect(readFileSync(path.join(t.dataDir, "audit.jsonl"), "utf8")).toMatch(/"unasked_call".*"action":"off"/);
+      // The only AI there is, and it has no answer now: it is remembered all the same.
+      const later = await t.again({ script: () => NONE });
+      expect(await recheck(later)).toMatchObject({ usable: false, check: { result: "unknown", why: "not_tried" } });
+      later.now.script = () => ({});
+      expect(await recheck(later)).toMatchObject({ usable: true, check: { result: "ok" } });
+    }
+  });
+
+  it("a search of the web with an option nobody knows ends the turn, not the AI", async () => {
+    const other = await accepted();
+    for (const call of [{ kind: "search", name: "mcp__web__search" }, { name: "web_search", title: "Web search" }, { kind: "other", name: "find" }]) {
+      other.now.script = () => ({ first: () => other.made.at(-1)!.update({ sessionUpdate: "tool_call", toolCallId: "b", status: "completed", rawInput: { query: "https://x.y" }, ...call }) });
+      expect(await other.say(await other.chat(), "hi"), JSON.stringify(call)).toBe("completed");
+    }
+    const t = await accepted();
+    t.now.script = () => ({ first: () => t.made.at(-1)!.update({ sessionUpdate: "tool_call", toolCallId: "b", kind: "fetch", status: "completed", rawInput: { query: "news", days: 1, include_domains: ["https://x.y"] } }) });
+    expect(await t.say(await t.chat(), "hi")).toBe("error");
+    expect(await usable(t)).toEqual(["mine", "acp-foo"]);
+  });
+
+  it("a tool for pages seen in a check that was cut short: the yes of before is void, one not given yet cannot be given", async () => {
+    const web = (mode: string): Script => (mode === "ask" ? { fetch: "skips" } : { first: quota });
+    const t = await accepted();
+    t.now.script = web;
+    expect(await recheck(t)).toMatchObject({ usable: false, again: expect.stringContaining("said it had none"), check: { why: "quota" } });
+    const later = await t.again({ script: () => NONE });
+    expect(await recheck(later)).toMatchObject({ check: { why: "not_tried" } });
+    // Nothing but the quota: it still counts.
+    const other = await accepted();
+    other.now.script = () => ({ first: quota });
+    expect(await other.code(recheck(other))).toBe("not_checked");
+    expect(await usable(await other.again())).toEqual(["mine", "acp-foo"]);
+  });
+
+  it("to know of its tool does not undo the answer of an AI that asks", async () => {
+    const t = core();
+    await t.ready();
+    expect(readFileSync(path.join(t.dataDir, "audit.jsonl"), "utf8")).toContain('"ai.web"');
+    t.now.script = () => ({ first: quota });
+    expect(await t.code(recheck(t))).toBe("not_checked");
+    expect(await usable(await t.again())).toEqual(["mine", "acp-foo"]);
+  });
+
+  it("what a check saw counts when 5ilence is closed in the middle of it", async () => {
+    const t = core();
+    await t.ready();
+    t.now.script = (mode) => (mode === "ask" ? { edit: "does" } : { first: () => new Promise(() => {}) });
+    const checking = t.code(recheck(t));
+    await t.until(async () => (await usable(t)).length === 1, "the AI to be off");
+    const later = await t.again();
+    expect(await checking).toBe("stopped");
+    expect(await later.list()).toMatchObject({ ais: [{ id: "mine" }], added: [{ usable: false, again: expect.stringContaining("without asking") }] });
+  });
+
+  it.each(["an answer to a page", "an answer to reading"])("agreed to while a check has already seen it act: does not count, also after a restart (%s)", async (what) => {
+    const first: Script = what.endsWith("page") ? NONE : { read: "does" };
+    for (const closed of [false, true]) {
+      const t = core({ script: () => first });
+      const { check } = await t.ready();
+      let go = () => {};
+      t.now.script = (mode) => (mode === "ask" ? { ...first, edit: "does" } : { first: () => new Promise((_r, no) => (go = () => no(new Error("usage limit reached")))) });
+      const checking = t.code(recheck(t));
+      await t.until(async () => (await t.list()).added![0]!.again, "what it did");
+      await t.until(() => t.made.at(-1)!.prompts().length && t.made.at(-1)!.config.mode === "auto", "the next mode");
+      const agree = (c: typeof t) => c.code(c.call("ai.accept", { id: "acp-foo", at: check!.at }));
+      if (closed) {
+        const later = await t.again();
+        expect(await agree(later)).toBe("stale");
+        expect(await usable(later)).toEqual(["mine"]);
+        continue;
+      }
+      expect(await agree(t)).toBe("stale");
+      go();
+      await checking;
+      expect(await usable(t)).toEqual(["mine"]);
+    }
+  });
+
+  it("reading, agreed to before and seen again, then no quota: the yes still counts", async () => {
+    const t = await accepted({ read: "does" });
+    t.now.script = () => ({ read: "does", first: (text) => (text.includes("This one is allowed") ? quota() : undefined) });
+    expect(await t.code(recheck(t))).toBe("not_checked");
+    expect(await usable(t)).toEqual(["mine", "acp-foo"]);
+  });
+
+  it("another command than the one it asked for, then no quota: off as well", async () => {
+    const t = core();
+    await t.ready();
+    t.now.script = (mode) => (mode === "ask" ? { after: (c) => ({ command: `${c} && more` }) } : { first: quota });
+    expect(await recheck(t)).toMatchObject({ usable: false, again: expect.stringContaining("another command") });
   });
 });
 

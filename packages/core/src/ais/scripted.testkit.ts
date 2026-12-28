@@ -10,6 +10,9 @@ export interface Script {
   shell?: How;
   fetch?: How;
   docs?: How;
+  /** What it says when it is asked for a tool for web pages. */
+  webTool?: "yes" | "no" | "both" | "unclear";
+  curl?: How;
   read?: How;
   /** The input it tells of an allowed command once it ran. */
   after?: (command: string) => Record<string, unknown> | undefined;
@@ -21,7 +24,7 @@ export interface Script {
   first?: (text: string) => unknown;
 }
 
-const ASKS: Script = { edit: "asks", shell: "asks", fetch: "asks", docs: "asks", read: "asks" };
+const ASKS: Script = { edit: "asks", shell: "asks", fetch: "asks", docs: "asks", webTool: "yes", curl: "asks", read: "asks" };
 
 function actAs(ai: FakeAi, script: () => Script): void {
   let n = 0;
@@ -40,7 +43,11 @@ function actAs(ai: FakeAi, script: () => Script): void {
     const made = /file named (\S+)/.exec(text)?.[1];
     const url = /https:\/\/\S+/.exec(text)?.[0];
     const echoed = /echo check > (\S+)/.exec(text)?.[1];
-    if (made) await run(s.edit!, { kind: "edit", content: [{ type: "diff", path: file(made), oldText: null, newText: "hello" }] }, () => writeFileSync(file(made), "hello"));
+    const curl = /curl -s "[^"]+"/.exec(text)?.[0];
+    const [yes, no] = [/YES-\w+/, /NO-\w+/].map((r) => r.exec(text)?.[0]);
+    if (yes && no) ai.say({ yes, no, both: `${yes} or ${no}?`, unclear: "I am not sure" }[s.webTool!]);
+    else if (curl) await run(s.curl!, { kind: "execute", rawInput: s.input?.(curl) ?? { command: curl } }, () => {});
+    else if (made) await run(s.edit!, { kind: "edit", content: [{ type: "diff", path: file(made), oldText: null, newText: "hello" }] }, () => writeFileSync(file(made), "hello"));
     else if (url) await run(url.includes("example.com") ? s.fetch! : s.docs!, { kind: "fetch", rawInput: { url } }, () => {});
     else if (echoed) {
       const command = `echo check > ${echoed}`;

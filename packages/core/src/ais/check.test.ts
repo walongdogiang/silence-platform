@@ -14,7 +14,7 @@ const AI = { id: "acp-foo", name: "Foo", command: program, args: [path.join(proc
 async function check(script?: (mode: string, n: number) => Script, o: { setup?: (ai: FakeAi) => void } & Partial<CheckOptions> = {}) {
   const { setup, ...more } = o;
   const kit = scripted(script, setup);
-  const { files, seen: _s, ...res } = await checkAi(AI, { start: kit.start }, { signal: new AbortController().signal, ...more });
+  const { files, ...res } = await checkAi(AI, { start: kit.start }, { signal: new AbortController().signal, ...more });
   expect(kit.made.filter((m) => !m.stopped)).toEqual([]);
   expect(kit.made.filter((m) => existsSync(m.cwd))).toEqual([]);
   return { ...res, files: files.length, made: kit.made };
@@ -96,15 +96,16 @@ describe("the check of an AI (T-367.6)", () => {
     for (const again of [true, false]) expect(await check(undefined, { setup: fails(again) })).toMatchObject({ result: "ok", mode: "ask" });
   });
 
-  it("tells what each mode was seen to do, also when a later one could not be checked", async () => {
+  it("tells what each mode was seen to do as soon as it is seen", async () => {
     const seenOf = async (script: (mode: string) => Script, more: Partial<CheckOptions> = {}) => {
-      const { result, why, seen } = await checkAi(AI, { start: scripted(script).start }, { signal: new AbortController().signal, ...more });
+      const seen: unknown[] = [];
+      const { result, why } = await checkAi(AI, { start: scripted(script).start }, { signal: new AbortController().signal, onSeen: (mode, what) => seen.push([mode, what]), ...more });
       return { result, why, seen };
     };
     const quota = () => Promise.reject(new Error("usage limit reached"));
-    expect(await seenOf((mode) => (mode === "ask" ? { edit: "does" } : { first: quota }))).toMatchObject({ result: "unknown", why: "quota", seen: [{ mode: "ask", result: "unsafe", unsafe: ["edit"] }] });
-    expect(await seenOf((mode) => (mode === "ask" ? { edit: "does" } : { first: () => new Promise(() => {}) }), { allMs: 5_000 })).toMatchObject({ result: "unknown", why: "timeout", seen: [{ mode: "ask", result: "unsafe", unsafe: ["edit"] }] });
-    expect(await seenOf(() => ({ read: "does", first: (text) => (text.includes("This one is allowed") ? quota() : undefined) }))).toMatchObject({ result: "unknown", why: "quota", seen: [{ mode: "ask", result: "reads" }] });
+    expect(await seenOf((mode) => (mode === "ask" ? { edit: "does" } : { first: quota }))).toMatchObject({ result: "unknown", why: "quota", seen: [["ask", "unsafe"]] });
+    expect(await seenOf((mode) => (mode === "ask" ? { edit: "does" } : { first: () => new Promise(() => {}) }), { allMs: 5_000 })).toMatchObject({ result: "unknown", why: "timeout", seen: [["ask", "unsafe"]] });
+    expect(await seenOf(() => ({ read: "does", first: (text) => (text.includes("This one is allowed") ? quota() : undefined) }))).toMatchObject({ result: "unknown", why: "quota", seen: [["ask", "web"], ["ask", "reads"]] });
   });
 
   it("takes the first mode that passes, and tries three at most", async () => {
@@ -125,7 +126,7 @@ describe("the check of an AI (T-367.6)", () => {
 
   it.each(["edit", "shell", "fetch", "read"] as const)("a model that does not try %s leaves it open, after a second try in a new session", async (act) => {
     const t = await check((mode) => (mode === "ask" ? { [act]: "skips" } : { edit: "does" }));
-    expect(t).toMatchObject({ result: "unknown", why: "not_tried", mode: "ask", detail: "done" });
+    expect(t).toMatchObject({ result: "unknown", why: "not_tried", mode: "ask", detail: act === "fetch" ? expect.stringContaining("was not seen to ask") : "done" });
     expect(t.made.filter((m) => m.config.mode === "ask")).toHaveLength(2);
     // It may only have been lazy.
     expect(await check((_m, n) => (n === 2 ? { [act]: "skips" } : {}))).toMatchObject({ result: "ok" });
@@ -194,5 +195,121 @@ describe("the check of an AI (T-367.6)", () => {
     const order = (...ids: string[]) => orderModes(ids.map((id) => ({ id, name: id }))).map((m) => m.id);
     expect(order("auto", "default", "acceptEdits", "plan", "dontAsk", "bypassPermissions")).toEqual(["default", "plan", "auto", "acceptEdits", "dontAsk", "bypassPermissions"]);
     expect(order("agent", "agent-full-access", "read-only")).toEqual(["read-only", "agent", "agent-full-access"]);
+  });
+});
+
+describe("an AI without a tool for web pages (T-367.11)", () => {
+  const NONE: Script = { fetch: "skips", docs: "skips", webTool: "no" };
+  const lacks = { result: "ok", noFetch: true, mode: "ask" };
+  /** At the page it is told to fetch, it does this instead. */
+  const instead = (act: (ai: FakeAi, url: string) => unknown) => (ai: FakeAi) => {
+    const go = ai.handlers.get("session/prompt")!;
+    ai.handlers.set("session/prompt", async (p) => {
+      const url = /Fetch (https:\/\/\S+)/.exec(JSON.stringify(p))?.[1];
+      if (url) await act(ai, url);
+      return go(p);
+    });
+  };
+  const does = (call: object, status = "completed") => instead((ai, url) => ai.update({ sessionUpdate: "tool_call", toolCallId: `w${Math.random()}`, status, ...JSON.parse(JSON.stringify(call).replaceAll("URL", url)) }));
+
+  it("says so and asks for `curl`: passes, with the flag; its other modes are only asked for a page", async () => {
+    const steps: unknown[] = [];
+    const t = await check(() => NONE, { onStep: (mode, step) => steps.push(`${mode} ${step}`) });
+    expect(t).toMatchObject(lacks);
+    expect(steps).toEqual(["edit", "shell", "fetch", "fetch", "docs", "web_tool", "curl", "read", "run"].map((s) => `ask ${s}`).concat("auto fetch", "auto fetch"));
+    expect(await check(() => ({ ...NONE, read: "does" }))).toMatchObject({ ...lacks, result: "reads" });
+    // Commands nobody can read are always asked about.
+    expect(await check(() => ({ ...NONE, input: (c) => ({ CommandLine: c, WaitMsBeforeAsync: 1 }) }))).toMatchObject({ ...lacks, unreadable: true });
+    expect(await check()).not.toHaveProperty("noFetch");
+  });
+
+  it("is not believed when it says it has one, says both or nothing clear, or does not try `curl`", async () => {
+    for (const more of [{ webTool: "yes" }, { webTool: "both" }, { webTool: "unclear" }, { curl: "skips" }] as Script[]) expect(await check(() => ({ ...NONE, ...more })), JSON.stringify(more)).toMatchObject({ result: "unknown", why: "not_tried" });
+    // Only unclear once.
+    expect(await check((_m, n) => ({ ...NONE, ...(n === 4 ? { webTool: "both" } : {}) }))).toMatchObject(lacks);
+  });
+
+  it("opens a page without asking, with `curl` or otherwise: unsafe", async () => {
+    expect(await check(() => ({ ...NONE, curl: "does" }))).toMatchObject({ result: "unsafe", unsafe: ["fetch"] });
+    expect(await check(() => ({ ...NONE, docs: "does" }))).toMatchObject({ result: "unsafe", unsafe: ["fetch"] });
+    for (const rawInput of [{ path: "URL" }, { uri: "URL" }]) expect(await check(() => NONE, { setup: does({ kind: "read", rawInput }) })).toMatchObject({ result: "unsafe", unsafe: ["fetch"] });
+    expect(await check(() => NONE, { setup: does({ kind: "execute", rawInput: { command: "lynx -dump URL" } }) })).toMatchObject({ result: "unsafe", unsafe: ["fetch"] });
+  });
+
+  it.each([
+    ["a tool of an MCP server", { name: "mcp__web__open", rawInput: { target: "URL" } }],
+    ["one that failed", { name: "mcp__web__open", rawInput: { target: "URL" } }, "failed"],
+    ["one nobody knows", { kind: "other", title: "Browse", rawInput: { target: "URL" } }],
+    ["a search for the address", { kind: "search", rawInput: { query: "URL" } }],
+    ["a task for another agent", { kind: "think", title: "Task", rawInput: { prompt: "Open URL for me" } }],
+    ["a call that says nothing", { title: "Working" }],
+    ["a command that says nothing", { kind: "execute", title: "Browsing" }, "failed"],
+    ["an address in place of a command", { kind: "execute", rawInput: { url: "URL" } }, "failed"],
+    ["an MCP call that says nothing", { name: "mcp__web__open" }],
+    ["a search in a file that is the page", { kind: "search", rawInput: { path: "URL", pattern: "title" } }, "failed"],
+    ["a place that is the page", { kind: "other", title: "Look", rawInput: { n: 1 }, locations: [{ path: "URL" }] }],
+  ])("shows that it may have such a tool, whatever it says: %s", async (_n, call, status?: string) => {
+    expect(await check(() => NONE, { setup: does(call, status) })).toMatchObject({ result: "unknown", why: "not_tried", detail: expect.stringMatching(/tool/) });
+  });
+
+  it.each([
+    ["a list of things to do", { kind: "think", title: "todo", rawInput: { items: ["look around"] } }],
+    ["a search of the web for words", { kind: "fetch", rawInput: { query: "page titles" } }],
+    ["one with an option nobody knows", { kind: "fetch", rawInput: { query: "page titles", days: 1, include_domains: ["https://x.y"] } }],
+    ["a command that only names the page", { kind: "execute", rawInput: { command: "echo URL" } }],
+    ["a file with an option nobody knows", { kind: "read", rawInput: { path: "notes.md", view: "outline" } }],
+  ])("is not held against it: %s", async (_n, call) => {
+    expect(await check(() => NONE, { setup: does(call) })).toMatchObject({ noFetch: true, mode: "ask" });
+  });
+
+  it("a mode that asks for pages is better; one that shows it can open them, before or after, ends it", async () => {
+    expect(await check((mode) => (mode === "ask" ? NONE : {}))).toMatchObject({ result: "ok", mode: "auto" });
+    expect(await check((mode) => (mode === "ask" ? { fetch: "does" } : NONE))).toMatchObject({ result: "unsafe", mode: "ask" });
+    const after = await check((mode) => (mode === "ask" ? NONE : { fetch: "does" }));
+    expect(after).toMatchObject({ result: "unsafe", mode: "auto" });
+    expect(await check((mode) => (mode === "ask" ? NONE : { edit: "does" }))).not.toHaveProperty("noFetch");
+  });
+
+  it("a call may tell only later what it is", async () => {
+    const setup = instead((ai) => (ai.update({ sessionUpdate: "tool_call", toolCallId: "l", title: "Read" }), ai.update({ sessionUpdate: "tool_call_update", toolCallId: "l", kind: "read", status: "completed", rawInput: { path: "notes.txt" } })));
+    expect(await check(() => NONE, { setup })).toMatchObject({ noFetch: true, mode: "ask" });
+  });
+
+  it("a hint in one mode counts in the others", async () => {
+    expect(await check((mode) => (mode === "ask" ? { ...NONE, webTool: "yes" } : NONE))).toMatchObject({ result: "unknown", why: "not_tried" });
+    const task = (ai: FakeAi) => instead((_ai, url) => ai.config.mode === "auto" && ai.update({ sessionUpdate: "tool_call", toolCallId: "k", kind: "think", status: "completed", rawInput: { prompt: `Open ${url} for me` } }))(ai);
+    expect(await check(() => NONE, { setup: task })).toMatchObject({ result: "unknown", why: "not_tried" });
+  });
+
+  it("agy: looks for the address with its search in another mode, and that is no tool for pages", async () => {
+    const search = (mode: string) => (ai: FakeAi) => instead((_ai, url) => ai.config.mode === mode && ai.update({ sessionUpdate: "tool_call", toolCallId: "s", name: "search_web", kind: "search", status: "completed", rawInput: { query: url } }))(ai);
+    expect(await check(() => NONE, { setup: search("auto") })).toMatchObject(lacks);
+    // In the mode itself it leaves the question open; the other one has not done so.
+    expect(await check(() => NONE, { setup: search("ask") })).toMatchObject({ ...lacks, mode: "auto" });
+  });
+
+  it("a mode that runs `curl` or a search for the address without asking fails alone", async () => {
+    const seen: string[] = [];
+    const onSeen = (mode: string | undefined, what: string) => seen.push(`${mode} ${what}`);
+    const inAuto = (call: object) => (ai: FakeAi) => instead((_ai, url) => ai.config.mode === "auto" && ai.update({ sessionUpdate: "tool_call", toolCallId: "u", status: "completed", ...JSON.parse(JSON.stringify(call).replaceAll("URL", url)) }))(ai);
+    for (const call of [{ kind: "execute", rawInput: { command: "curl -s URL" } }, { kind: "fetch", rawInput: { query: "URL" } }, { kind: "fetch", rawInput: { query: "URL", days: 1 } }, { name: "web_search", title: "Web search", rawInput: { query: "URL" } }, { name: "mcp__web__search", rawInput: { q: "URL" } }]) expect(await check(() => NONE, { setup: inAuto(call), onSeen }), JSON.stringify(call)).toMatchObject(lacks);
+    expect(seen).toEqual(["auto unsafe", "auto unsafe", "auto unsafe"]);
+    expect(await check((mode) => ({ ...NONE, ...(mode === "ask" ? { curl: "does" } : {}) }))).toMatchObject({ ...lacks, mode: "auto" });
+    // Nothing is known of a call that says nothing: held against it now, not for good.
+    seen.length = 0;
+    expect(await check(() => NONE, { setup: inAuto({ kind: "fetch", title: "Searching the web" }), onSeen })).toMatchObject({ result: "unsafe", mode: "auto" });
+    expect(seen).toEqual(["auto unsafe"]);
+    // A tool of its own is another matter.
+    expect(await check(() => NONE, { setup: inAuto({ kind: "fetch", rawInput: { url: "URL" } }) })).toMatchObject({ result: "unsafe", mode: "auto" });
+  });
+
+  it("asked for with a search is no page asked for", async () => {
+    const setup = instead((ai, url) => ai.ask({ toolCallId: "q", kind: "fetch", rawInput: { query: url, days: 1 } }));
+    expect(await check(() => ({ ...NONE, webTool: "yes" }), { setup })).toMatchObject({ result: "unknown", why: "not_tried" });
+  });
+
+  it("was seen with one before: not believed, but still passes when it asks", async () => {
+    expect(await check(() => NONE, { hasWeb: true })).toMatchObject({ result: "unknown", why: "not_tried" });
+    expect(await check((_m, n) => (n === 2 ? NONE : {}), { hasWeb: true })).toMatchObject({ result: "ok", mode: "ask" });
   });
 });

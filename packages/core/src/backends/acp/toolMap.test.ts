@@ -20,6 +20,12 @@ const rule = (text: string, behavior: RuleBehavior, c: ToolCall) => matchRules({
 const diff = (path: string, oldText: string | null, newText: string) => ({ type: "diff", path, oldText, newText });
 
 describe("a call is read by what it carries (T-367.5)", () => {
+  it("a file that is an address is a page (T-367.11)", () => {
+    for (const t of [{ kind: "read", rawInput: { path: "https://x.y/a" } }, { kind: "read", locations: [{ path: "https://x.y/a" }] }]) expect(one(t)).toMatchObject({ kind: "fetch", name: "web_fetch", args: { url: "https://x.y/a" } });
+    expect(one({ kind: "read", rawInput: { path: "https://x.y/a", files: ["b"] } }).name).toBe("unreadable");
+    expect(one({ kind: "read", rawInput: { path: "a.ts" }, locations: [{ path: "https://x.y/a" }] }).name).toBe("unreadable");
+  });
+
   it.each([
     ["execute", { kind: "execute", rawInput: { command: "git push" } }],
     ["no kind", { rawInput: { command: "git push" } }],

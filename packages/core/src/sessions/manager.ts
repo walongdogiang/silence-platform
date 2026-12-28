@@ -1101,7 +1101,7 @@ export class SessionManager {
           if (ev.type === "tool.end") mcp?.ended(ev.callId);
           this.onEvent(s, ev);
         },
-        unasked: (calls, how) => this.unasked(s, calls, cli, how),
+        unasked: (calls, how, off) => this.unasked(s, calls, cli, how, off),
       },
     );
     const opened = (mcp && !this.o.mcp?.loaded ? this.o.mcp!.ready().then(open) : open()).then(async (h) => {
@@ -1235,9 +1235,10 @@ export class SessionManager {
     return backend;
   }
 
-  /** Nobody is there to see what it reads (the user's word, 2026-12-27). */
+  /** Nobody is there to see what it reads (the user's word, 2026-12-27), or that it opens a page after all (2026-12-28). */
   private watchedOnly(s: Session, cli: string): void {
     if (s.unattended && this.ais.can(cli, "readsUnasked")) throw new RpcFailure(ErrorCodes.InvalidRequest, `${this.ais.name(cli)} reads files without asking, so it does not work while nobody is watching`);
+    if (s.unattended && this.ais.can(cli, "webUnchecked")) throw new RpcFailure(ErrorCodes.InvalidRequest, `${this.ais.name(cli)} was not seen to ask before it opens web pages, so it does not work while nobody is watching`);
   }
 
   private async cliModelList(cli: string, backend: Backend): Promise<BackendModel[] | null> {
@@ -3693,12 +3694,12 @@ export class SessionManager {
   }
 
   /** `cli` did `calls` without asking (T-367.5): each goes to the audit, and the worst of them says whether the AI goes on. */
-  private unasked(s: Session, calls: ToolCall[], cli: string, how: UnaskedHow = "unasked"): Unasked {
+  private unasked(s: Session, calls: ToolCall[], cli: string, how: UnaskedHow = "unasked", off = false): Unasked {
     let worst: Unasked = { action: "go_on" };
     for (const call of calls) {
       // Not tainted: that is a reason to ask, and says nothing of what the command does.
       const v = classify(call.name, call.args, { workspace: s.cwd, tainted: false, mcpReadOnly: false, sent: call.raw.input, coreDir: this.o.chats.dataDir, chatDir: path.dirname(this.o.chats.file(s.id)), shell: shellOf(call) });
-      const did = judgeUnasked(call, v, s.rules, how);
+      const did: Unasked = off ? { action: "off" } : judgeUnasked(call, v, s.rules, how);
       if (did.action === "off" || worst.action === "go_on") worst = did;
       const p = typeof call.args.path === "string" && !v.codes.includes("SECRET_ARG") ? call.args.path : undefined;
       // Not awaited: the verdict has to be there before the AI goes on.
@@ -4185,7 +4186,7 @@ export class SessionManager {
           },
           {
             decide: o.decide,
-            unasked: (calls, how) => this.unasked(s, calls, o.cli, how),
+            unasked: (calls, how, off) => this.unasked(s, calls, o.cli, how, off),
             emit: (ev) => {
               if (this.quitting) return;
               if (ev.type === "message" && ev.role === "assistant") {

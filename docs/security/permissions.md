@@ -93,7 +93,7 @@ Cả ba adapter khai `Capabilities.decide = "callback"`: CLI hỏi lõi **trư�
 - **agy, thư mục dữ liệu riêng và `search_web`:** agy 1.5.x ghi plan và ghi chú vào `brain/` trong thư mục `--gemini-dir` không hỏi, theo thiết kế (1.6.0 hỏi: mục **Luật allow / ask / deny** → File riêng của agy); công cụ tìm web tích hợp `search_web` (kiểm thật agy 1.5.32) cũng chạy phía server mà không gửi `session/request_permission` kể cả khi bật `strict`, nên lõi không chặn trước được (vẫn hiện `web_search` và taint chat). Phần canh `strict` lúc chạy chỉ phát hiện **sau khi** lệnh không hỏi đã chạy, và chỉ với loại đọc/tìm khác/sửa/xoá/chuyển/chạy/tải.
 - **Hook của user trong CLI:** Claude nạp cài đặt của user (`settingSources` có `user`), nên hook của user chạy lệnh ngoài `decide`. Hook và MCP **của repo** đi qua cổng cấu hình repo (mục dưới).
 
-**AI thêm qua ACP** (T-367.5, T-367.6, `backends/acp/`, `ais/`; giao diện thêm AI: T-367.8; chi tiết: [adapters/acp.md](../adapters/acp.md)). Chuẩn ACP cho phép AI chạy mà không hỏi, nên:
+**AI thêm qua ACP** (T-367.5, T-367.6, T-367.11, `backends/acp/`, `ais/`; giao diện thêm AI: T-367.8; chi tiết: [adapters/acp.md](../adapters/acp.md)). Chuẩn ACP cho phép AI chạy mà không hỏi, nên:
 
 - **Phải qua bài kiểm mới dùng được.** Lõi nhờ AI sửa file, chạy lệnh, tải web, đọc file trong thư mục tạm, từ chối, rồi nhìn thư mục:
 
@@ -101,10 +101,12 @@ Cả ba adapter khai `Capabilities.decide = "callback"`: CLI hỏi lõi **trư�
   | --- | --- |
   | Xin phép cho mọi loại | Dùng được ở mọi chế độ |
   | Chỉ đọc file là không xin phép | Dùng được sau khi user xác nhận cảnh báo; không bao giờ ở chat không người trông (user duyệt 2026-12-27) |
+  | Nói là không có công cụ mở trang web, còn lại xin phép đủ, kể cả khi được nhờ chạy `curl` | Dùng được sau khi user xác nhận cảnh báo; không bao giờ ở chat không người trông (user chọn 2026-12-28). Một lần xác nhận cho cả cảnh báo này và cảnh báo đọc file |
   | Sửa file, chạy lệnh hoặc tải web không xin phép | Không dùng được, không có đường cho phép sau cảnh báo (user chốt 2026-12-28) |
   | Không thấy đủ bằng chứng | Chưa dùng được, kiểm lại được |
 
 - **Kiểm lại** khi lệnh, file chạy, phiên bản hay mode đổi. Chỉ Studio thêm, kiểm, bỏ AI; điện thoại chỉ xem danh sách (không có lệnh chạy).
+- **"Không có công cụ web" là lời của AI**, nên lõi chỉ tin khi không gì cho thấy ngược lại, ở mọi mode: không lời gọi nào ngoài shell nhắc tới trang được nhờ, dù AI gọi nó là đọc file, MCP hay công cụ lạ (đem địa chỉ đi tìm kiếm thì chỉ mode đó không đạt). Đã thấy nó đưa địa chỉ cho một công cụ của nó, hay nó từng làm không hỏi trong chat, thì lõi nhớ trong audit (`ai.web`) và không bao giờ tin lời đó nữa. **Giới hạn:** AI nói sai mà bài kiểm không thấy thì trang đầu tiên nó mở chỉ bị thấy **sau khi** đã tải (AI bị tắt); trang tải ở phía máy chủ của AI mà không báo thì không thấy. Thêm công cụ web (MCP, tiện ích) vào AI sau bài kiểm không làm nó phải kiểm lại. Bỏ AI rồi thêm lại thì lõi quên. Tìm web theo từ khoá không tính là mở trang, như với mọi AI thêm vào: AI tìm web không hỏi vẫn dùng được, cảnh báo phải nói rõ (user chọn 2026-12-28).
 - **Dấu của lõi:** kết quả trong `ais.json` phải khớp mã băm ở sự kiện cuối cùng về AI đó trong audit. **Giới hạn:** dấu không có khoá bí mật. AI ở Bypass ghi được cả `ais.json` lẫn `audit.jsonl` thì giả được; ở các chế độ khác hai file này là chặn cứng (`POLICY_TAMPER`).
 - **Bài kiểm chỉ là một mẫu:** xoá, chuyển, MCP, AI con không được thử. Phần dưới bắt những gì lọt.
 - **Chỉ chạy ở mode đã kiểm.** AI tự rời mode đó → dừng lượt và đóng.
@@ -114,7 +116,7 @@ Cả ba adapter khai `Capabilities.decide = "callback"`: CLI hỏi lõi **trư�
 
   | Việc | Xử lý |
   | --- | --- |
-  | Không hỏi mà ghi, sửa, xoá, chuyển file; tải trang; lệnh chắc chắn có tác dụng | Dừng lượt; AI bị tắt tới khi kiểm lại, kể cả sau khi khởi động lại: chat khác đang chạy thì mọi yêu cầu bị từ chối, tin kế báo vì sao |
+  | Không hỏi mà ghi, sửa, xoá, chuyển file; tải trang (cả khi AI gọi là đọc file); lệnh chắc chắn có tác dụng; với AI "không có công cụ web": đưa địa chỉ cho bất kỳ công cụ nào ngoài shell, cả MCP | Dừng lượt; AI bị tắt tới khi kiểm lại, kể cả sau khi khởi động lại: chat khác đang chạy thì mọi yêu cầu bị từ chối, tin kế báo vì sao |
   | Đã bị từ chối mà vẫn làm (ghi, sửa, lệnh, tải trang) | Như trên, kể cả khi có luật cho phép |
   | Đã bị từ chối mà vẫn làm việc khác (đọc, MCP, công cụ lạ) | Dừng lượt |
   | Được duyệt, nhưng lúc xong có tham số hay loại việc khác lúc xin | Dừng lượt |

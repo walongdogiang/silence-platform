@@ -24,6 +24,32 @@ function userAllows(call: ToolCall, v: Verdict, set: RuleSet): boolean {
 /** Codes of a command whose real work is out of sight: Codex wraps a plain `find … & git status` in two shells (seen 2026-12-27). */
 const HIDES = new Set(["INLINE_CODE", "DYNAMIC_EXEC"]);
 
+/** Parameters that hold what a search looks for, or where. An address there is not opened, whatever the tool is called and whatever kind it says it is. */
+const WORDS = /quer|search|keyword|terms?$|pattern|regex|domains|^q$/i;
+const ADDRESS_KEY = /ur[il]|href|link/i;
+const isWords = (key: string) => WORDS.test(key) && !ADDRESS_KEY.test(key);
+
+/** Is a value in `v` all of it the address of a page, other than among the words of a search? */
+export function hasAddress(v: unknown): boolean {
+  if (typeof v === "string") return /^\s*https?:\/\/\S+\s*$/i.test(v);
+  return typeof v === "object" && v !== null && Object.entries(v).some(([k, x]) => !isWords(k) && hasAddress(x));
+}
+
+/** A search of the web or of files, also one that 5ilence cannot read or that does not say what it is: it has words to look for, and no page to open. */
+export function isSearch(call: ToolCall): boolean {
+  if (call.name === "web_search" || (call.kind === "search" && call.name !== UNREADABLE)) return true;
+  if (!["fetch", "search", "mcp", "other"].includes(call.kind) || call.name === "web_fetch") return false;
+  const input = call.name === UNREADABLE ? (call.raw.input as { request?: { rawInput?: unknown } }).request?.rawInput : call.raw.input;
+  const keys = Object.keys(input ?? {});
+  return keys.some(isWords) && !keys.some((k) => ADDRESS_KEY.test(k)) && !hasAddress(input) && !saysAddress(call);
+}
+
+/** An unreadable fetch that names the page all the same. Not what came back: a search gives addresses too. */
+function saysAddress(call: ToolCall): boolean {
+  const { rawInput, locations } = (call.raw.input as { request?: Record<string, unknown> }).request ?? {};
+  return hasAddress([rawInput, locations]);
+}
+
 /**
  * `v`: the verdict on the call as in a chat without outside content, or a plain `git status` would count. The AI is turned off only for what
  * surely changed something without a yes. What nobody can tell ends the turn. A command that may only read does neither: `sed -n`, `diff`
@@ -38,10 +64,10 @@ export function judgeUnasked(call: ToolCall, v: Verdict, set: RuleSet, how: Unas
   if (how === "changed") return { action: "stop", why: "it is not what was allowed" };
   if (acts && how === "unasked") {
     if (call.kind === "write" || call.kind === "edit") return { action: "off" };
+    if (call.kind === "fetch" && (call.name !== UNREADABLE || saysAddress(call))) return { action: "off" };
     if (call.name === UNREADABLE) return { action: "stop", why: "without asking, in a way 5ilence cannot read" };
     const mayOnlyRead = new Set([...policy().read_only_shell, ...policy().unasked_unsure]);
     const does = v.codes.filter((c) => !mayOnlyRead.has(c));
-    if (call.kind === "fetch") return { action: "off" };
     if (does.length && !userAllows(call, v, set)) return does.every((c) => HIDES.has(c)) ? { action: "stop", why: "without asking, in a way 5ilence cannot read" } : { action: "off" };
   }
   const rule = matchRules(set, call);

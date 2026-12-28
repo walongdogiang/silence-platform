@@ -32,6 +32,8 @@ export interface Capabilities {
   sharedMcp?: true;
   /** Reads files without asking the core (seen when it was checked, T-367.6): not for chats nobody watches. */
   readsUnasked?: true;
+  /** Says that it has no tool for web pages, so nobody saw it ask before it opens one (T-367.11): not for chats nobody watches. */
+  webUnchecked?: true;
   /** `Backend.history` says why the last answer stopped, and reading it runs nothing of the repo (T-359). */
   historyTellsEnd?: true;
 }
@@ -275,9 +277,9 @@ export interface BackendHooks {
   emit(event: BackendEvent): void;
   /**
    * An AI nobody vouches for (`backends/acp/`, T-367.5) did `calls` without asking, or other than it was allowed: `how`. The core has the rules
-   * and puts it in the audit. `stop`: the turn ends here. `off`: the AI is not used any more. Answers at once: the AI's next line may end its turn.
+   * and puts it in the audit. `stop`: the turn ends here. `off`: the AI is not used any more; as an argument: the adapter knows that already, whatever the rules say. Answers at once: the AI's next line may end its turn.
    */
-  unasked?(calls: ToolCall[], how?: UnaskedHow): Unasked;
+  unasked?(calls: ToolCall[], how?: UnaskedHow, off?: boolean): Unasked;
 }
 
 /** One category of a context window; copy of `ContextRow` in packages/protocol, which says what each field means. */
