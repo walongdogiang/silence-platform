@@ -4,7 +4,7 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { readdir, readFile, realpath, stat } from "node:fs/promises";
+import { lstat, readdir, readFile, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import { levels, type RepoItem } from "./review.js";
 
@@ -56,36 +56,50 @@ async function askGit(top: string, entries: string[]): Promise<Known> {
 
 const real = async (p: string) => key(await realpath(p).catch(() => path.resolve(p)));
 
-/** Files worth noting below the dot entries of `dirs`, those that look like configuration first. */
-async function collect(entries: string[], known: Known): Promise<string[]> {
+interface Found {
+  files: string[];
+  /** Links, with where they lead. One is noted by itself: what it leads to may have been seen on another way, or lie outside. */
+  links: Array<{ link: string; to: string }>;
+}
+
+/** Files worth noting below the dot entries, those that look like configuration first. Links are followed inside the repository only. */
+async function collect(top: string, entries: string[], known: Known): Promise<Found> {
   const files: string[] = [];
+  const links: Found["links"] = [];
   const seen = new Set<string>();
+  const root = await real(top);
   const walk = async (p: string, inIgnored: boolean): Promise<void> => {
     const name = path.basename(p).toLowerCase();
     if (NEVER.has(name)) return;
-    const st = await stat(p).catch(() => null);
     const off = inIgnored || known.ignored.has(key(p));
+    const link = (await lstat(p).catch(() => null))?.isSymbolicLink() ?? false;
+    const st = await stat(p).catch(() => null);
+    const where = link || st?.isDirectory() ? await real(p) : "";
+    const inside = where === root || where.startsWith(root.endsWith(path.sep) ? root : root + path.sep);
+    if (link && (!off || isConfig(name) || st?.isDirectory())) links.push({ link: p, to: inside ? path.relative(root, where) : where });
     if (!st?.isDirectory()) {
       if (!off || isConfig(name)) files.push(p);
       return;
     }
     // Of an ignored folder only what lies directly in it.
-    if (inIgnored || (name === "workflows" && path.basename(path.dirname(p)).toLowerCase() === ".github")) return;
-    const where = await real(p); // links are followed, once
-    if (seen.has(where) || known.checkouts.has(where)) return;
-    seen.add(where);
+    if (inIgnored || (link && !inside) || (name === "workflows" && path.basename(path.dirname(p)).toLowerCase() === ".github")) return;
+    const once = `${off} ${where}`;
+    if (seen.has(once) || known.checkouts.has(where)) return;
+    seen.add(once);
     for (const n of (await readdir(p).catch(() => [] as string[])).sort()) await walk(path.join(p, n), off);
   };
   for (const e of entries) await walk(e, false);
   const first = (f: string) => (isConfig(path.basename(f)) ? 0 : 1);
-  return files.sort((a, b) => first(a) - first(b) || (a < b ? -1 : 1));
+  return { files: files.sort((a, b) => first(a) - first(b) || (a < b ? -1 : 1)), links };
 }
 
 /** What is in a file; the line ends of text do not count, as a worktree of the same commit may have others. */
 async function digest(file: string, without?: string): Promise<string | null> {
   const h = createHash("sha256");
   try {
-    if ((await stat(file)).size > BIG) {
+    const st = await stat(file);
+    if (!st.isFile()) return null; // a pipe or a device has no end
+    if (st.size > BIG) {
       for await (const part of createReadStream(file)) h.update(part as Buffer);
       return h.digest("hex");
     }
@@ -114,10 +128,12 @@ export async function anyItems(ws: string): Promise<RepoItem[]> {
   for (const dir of dirs) {
     for (const n of (await readdir(dir).catch(() => [] as string[])).sort()) if (n.startsWith(".") || NAMED.has(n.toLowerCase())) entries.push(path.join(dir, n));
   }
-  const known = await askGit(top, entries.filter((e) => !NEVER.has(path.basename(e).toLowerCase())));
-  const files = await collect(entries, known);
+  // Not the links: git may walk into one, and round in a circle.
+  const own = await Promise.all(entries.map(async (e) => !NEVER.has(path.basename(e).toLowerCase()) && !(await lstat(e).catch(() => null))?.isSymbolicLink()));
+  const known = await askGit(top, entries.filter((_, i) => own[i]));
+  const { files, links } = await collect(top, entries, known);
   const rel = (p: string) => path.relative(ws, p).split(path.sep).join("/");
-  const items: RepoItem[] = [];
+  const items = links.map(({ link, to }): RepoItem => ({ kind: "file", file: rel(link), name: path.basename(link), detail: `link to ${to || "."}` }));
   const read = files.slice(0, MAX_FILES);
   for (let i = 0; i < read.length; i += 64) {
     items.push(

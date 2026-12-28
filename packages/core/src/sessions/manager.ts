@@ -1689,7 +1689,15 @@ export class SessionManager {
     if (!input) throw new RpcFailure(ErrorCodes.InvalidParams, "no turns to summarize there");
     // An unknown AI cannot sum up without the repo's config, as the others do (T-367.7).
     this.known(s.backend);
-    if (!this.repoFiles(s.backend)) await this.reviewRepo(s, s.backend, false);
+    if (!this.repoFiles(s.backend)) {
+      // No turn starts while the files are looked at.
+      s.starting = true;
+      try {
+        await this.reviewRepo(s, s.backend, false);
+      } finally {
+        s.starting = false;
+      }
+    }
 
     s.running = true;
     s.turnCli = undefined;

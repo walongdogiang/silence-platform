@@ -114,6 +114,15 @@ describe("scanForUnknown (T-367.7)", () => {
     symlinkSync(path.join(ws, "real"), path.join(ws, ".foo"), "junction");
     symlinkSync(ws, path.join(ws, "real", "up"), "junction");
     expect(await names(ws)).toContain(".foo/hooks.json");
+    expect((await scan(ws)).items).toContainEqual(expect.objectContaining({ file: ".foo", detail: "link to real" }));
+  });
+
+  it("a new link to a folder that is watched already asks again; one that leads outside is noted and not followed", async () => {
+    const ws = repo({ ".aaa/pack/hooks.json": "{}" });
+    expect(await asksAgain(ws, () => symlinkSync(path.join(ws, ".aaa", "pack"), path.join(ws, ".foo"), "junction"))).toBe(true);
+    const outside = repo({ "hooks.json": "{}", "deep/x": "1" }, false);
+    expect(await asksAgain(ws, () => symlinkSync(outside, path.join(ws, ".out"), "junction"))).toBe(true);
+    expect((await names(ws)).filter((f) => f.startsWith(".out"))).toEqual([".out"]);
   });
 
   it("many files do not push the configuration out of sight", async () => {
