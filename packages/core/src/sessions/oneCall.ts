@@ -69,7 +69,11 @@ export function oneCall(backend: Backend, o: OneCallRequest, hooks: OneCallHooks
     let failure = "";
     let login = false;
     let spent: { resetsAt?: number } | undefined;
-    let ranTool = false;
+    let unasked = false;
+    /** Calls the AI told of, and those it was refused: Codex tells of a call before it asks. One id may stand for several calls (`id#1`). */
+    const told = new Set<string>();
+    const refused = new Set<string>();
+    const idOf = (callId: string) => callId.replace(/#\d+$/, "");
     let turnOver!: () => void;
     const turn = new Promise<void>((r) => (turnOver = r));
     const outcome = (reason: StopReason): OneShotResult | Error => {
@@ -77,22 +81,25 @@ export function oneCall(backend: Backend, o: OneCallRequest, hooks: OneCallHooks
       if (spent) return new OutOfQuota(`${name} is out of quota`, spent.resetsAt);
       if (reason !== "completed") return login ? new LoginNeeded(failure, failure) : new Error(failure || `${name} stopped (${reason})`);
       // The text it was given may have told it to fetch something from this PC.
-      if (ranTool) return new Error(`${name} used a tool, so its answer was not taken`);
+      if (unasked || [...told].some((id) => !refused.has(id))) return new Error(`${name} used a tool, so its answer was not taken`);
       return text.trim() ? { text, usage, model: model || name } : new Error(`${name} gave no answer`);
     };
     const h = await backend.start(
       { sessionId: `ask-${randomUUID()}`, cwd, mode: "ask", systemAppend: o.system, ...(o.model ? { model: o.model } : {}), signal: stop.signal },
       {
-        decide: () => Promise.resolve({ action: "deny", reason: NO_TOOLS }),
+        decide: (call) => {
+          refused.add(idOf(call.callId));
+          return Promise.resolve({ action: "deny", reason: NO_TOOLS });
+        },
         unasked: (...args) => {
-          ranTool = true;
+          unasked = true;
           return hooks.unasked(cwd, ...args);
         },
         emit: (ev) => {
           if (over) return;
           if (ev.type === "ready") model = ev.model || model;
           else if (ev.type === "message" && ev.role === "assistant") text = assistantText(ev.content) || text;
-          else if (ev.type === "tool.start") ranTool = true;
+          else if (ev.type === "tool.start") told.add(idOf(ev.callId));
           else if (ev.type === "usage") {
             usage.inputTokens += ev.inputTokens;
             usage.outputTokens += ev.outputTokens;

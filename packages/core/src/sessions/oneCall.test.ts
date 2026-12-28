@@ -97,6 +97,17 @@ describe("oneCall", () => {
     await expect(ask(fakeAi((h) => void (h.emit({ type: "tool.start", callId: "c", name: "shell", args: {} }), h.emit(say("x")), h.emit(over()))).backend).answer).rejects.toThrow(/used a tool/);
   });
 
+  it("takes the answer of an AI that told of a call, was refused it and went on (Codex tells before it asks)", async () => {
+    const c = ask(fakeAi(async (h) => {
+      h.emit({ type: "tool.start", callId: "c", name: "shell", args: {} });
+      await h.decide({ ...ls, callId: "c#0" });
+      h.emit({ type: "tool.end", callId: "c", ok: false, output: "", untrusted: false });
+      h.emit(say("x"));
+      h.emit(over());
+    }).backend);
+    expect(await c.answer).toMatchObject({ text: "x" });
+  });
+
   it("when the time is up it ends the AI, also one that starts only later", async () => {
     const slow = fakeAi(() => {});
     const c = ask(slow.backend, 50);

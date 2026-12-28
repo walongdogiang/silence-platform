@@ -254,6 +254,9 @@ describe("personalText (T-367.10)", () => {
     expect(text).toContain(`- verify: Run: the checks (${path.join(h, "plugin", "skills", "verify", "SKILL.md")})`);
     expect(text).toContain(`- long: ${"a".repeat(300)}… (`);
     expect(text).not.toContain("Do it.");
+    const loose = await personalText(home({ "plugin/skills/a/SKILL.md": skill("Checks. Use when: done"), "plugin/skills/b/SKILL.md": skill("Mine: only", "disable-model-invocation: true\n") }));
+    expect(loose).toContain("- a: Checks. Use when: done (");
+    expect(loose).not.toContain("- b:");
   });
 
   it("leaves out what holds a secret, what the user keeps to themself and what it cannot read, and is empty without any", async () => {

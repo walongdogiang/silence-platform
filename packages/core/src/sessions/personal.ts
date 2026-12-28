@@ -158,7 +158,15 @@ const MAX_DESCRIPTION = 300;
 /** What a skill says it is for; undefined: nothing, or the user keeps it for themself (`disable-model-invocation`). */
 async function skillDescription(file: string): Promise<string | undefined> {
   const head = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---/.exec(await readFile(file, "utf8"))?.[1];
-  const meta = head === undefined ? null : (parseYaml(head) as Record<string, unknown> | null);
+  if (head === undefined) return undefined;
+  let meta: Record<string, unknown> | null;
+  try {
+    meta = parseYaml(head) as Record<string, unknown> | null;
+  } catch {
+    // `description: Use when: …` is no YAML, but people write it.
+    const line = (key: string) => new RegExp(`^${key}:[ \\t]*(.+)$`, "m").exec(head)?.[1]?.trim();
+    meta = { description: line("description"), "disable-model-invocation": line("disable-model-invocation") === "true" };
+  }
   if (typeof meta?.description !== "string" || meta["disable-model-invocation"] === true) return undefined;
   const text = meta.description.replace(/\s+/g, " ").trim();
   return text.length > MAX_DESCRIPTION ? `${text.slice(0, MAX_DESCRIPTION)}…` : text;
