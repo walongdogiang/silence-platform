@@ -3,6 +3,7 @@
 
 import type { CatalogModel } from "../models/catalog.js";
 import type { Unasked, UnaskedHow } from "../permissions/unasked.js";
+import type { RepoFiles } from "../repoConfig/review.js";
 
 export type Mode = "agent" | "plan" | "ask";
 export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
@@ -386,8 +387,11 @@ export type HistoryItem =
   | { kind: "tool"; name: string; args: Record<string, unknown>; ok: boolean; ref: string; /** Its output came from outside, as `tool.end` says (T-334). */ untrusted?: true };
 
 export interface Backend {
-  /** `name`: what the user sees. `about`: whose AI it is, for another AI that may pick it (`delegate`). */
-  readonly info: { id: string; name: string; about?: string; version: string; capabilities: Capabilities };
+  /**
+   * `name`: what the user sees. `about`: whose AI it is, for another AI that may pick it (`delegate`). `repoConfig`: the files of a repository
+   * that this AI runs things from. Missing = nobody knows, so it is not started in a repository the user did not allow it in (T-367.7).
+   */
+  readonly info: { id: string; name: string; about?: string; version: string; capabilities: Capabilities; repoConfig?: RepoFiles };
   start(opts: StartOptions, hooks: BackendHooks): Promise<SessionHandle>;
   /**
    * Read the CLI's own history of a session (T-103.12): the core fills in `chat.jsonl` after it died

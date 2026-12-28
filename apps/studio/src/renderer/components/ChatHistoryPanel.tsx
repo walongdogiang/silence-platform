@@ -717,7 +717,6 @@ export function ChatHistoryPanel(props: {
           setEditingId(id);
         }}
         onFold={() => fold(chatKey(id))}
-        onArchive={props.onArchive ? () => archive(r.thread) : undefined}
         onMenu={(trigger) => {
           hide();
           if (menu?.id === id) closeMenu(false);
@@ -782,67 +781,71 @@ export function ChatHistoryPanel(props: {
   return (
     <aside ref={panelRef} className="history-panel" aria-label={tr("history.title")} style={{ width: props.width }}>
       <ColumnGrip edge="right" label={tr("history.resize")} title={tr("shell.resizeColumn")} width={props.width} onResize={props.onResize} onReset={props.onReset} />
-      <button type="button" className="history-action" disabled={!workspace} onClick={() => props.onNewChat()}>
-        <Sparkles size={20} />
-        {tr("history.newChat")}
-      </button>
-      <label className="history-action history-search">
-        <Search size={20} />
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr("history.search")} />
-      </label>
-      <button type="button" className="history-action" onClick={props.onCustomize}>
-        <SlidersHorizontal size={20} />
-        {tr("history.customize")}
-      </button>
       <SoftScroll className="history-list" deps={[groups.map((g) => `${g.key} ${g.rows.length} ${g.more}`).join(), q, show, msgs, threads.length, props.external?.items.length]}>
-        {searching ? null : show !== "active" ? (
-          <div className="history-shown">
-            <span>{tr(show === "archived" ? "chats.archived" : "chats.external")}</span>
-            {filterButton}
-            <button type="button" className="history-head-btn" title={tr("chats.back")} onClick={() => {
-                nextFocus.current = { filter: true };
-                setShow("active");
-              }}>
-              <X size={17} />
-            </button>
-          </div>
-        ) : !groups.length ? (
-          <>
-            <div className="history-shown">
-              <span>{tr("history.title")}</span>
-              {filterButton}
-            </div>
-            <p className="hint">{tr(workspace ? "history.empty" : "history.noWorkspace")}</p>
-          </>
-        ) : null}
-        {groups.map(group)}
-        {!searching && show === "archived" && !groups.length ? <p className="hint">{tr("chats.noArchived")}</p> : null}
-        {!searching && show === "external" ? <ExternalList external={props.external} /> : null}
-        {found ? (
-          <>
-            {foundGroups.map((g) => (
-              <section key={g.key} aria-label={g.name}>
-                <span className="history-group">{g.name}</span>
-                {g.rows.map(row)}
-              </section>
-            ))}
-            <MessageHits
-              state={msgs}
-              workspace={workspace}
-              onOpen={(...hit) => {
-                setShow("active");
-                props.onOpenHit?.(...hit);
-              }}
-            />
-            <ExternalList external={props.external} q={q} />
-            {found.archived.length ? (
-              <section className="history-archived">
-                <span className="history-group">{tr("history.archived", { count: found.archived.length })}</span>
-                {found.archived.map(plain)}
-              </section>
+        <div className="history-scroll">
+          <button type="button" className="history-action" disabled={!workspace} onClick={() => props.onNewChat()}>
+            <Sparkles size={20} />
+            {tr("history.newChat")}
+          </button>
+          <label className="history-action history-search">
+            <Search size={20} />
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr("history.search")} />
+          </label>
+          <button type="button" className="history-action" onClick={props.onCustomize}>
+            <SlidersHorizontal size={20} />
+            {tr("history.customize")}
+          </button>
+          <div className="history-chats">
+            {searching ? null : show !== "active" ? (
+              <div className="history-shown">
+                <span>{tr(show === "archived" ? "chats.archived" : "chats.external")}</span>
+                {filterButton}
+                <button type="button" className="history-head-btn" title={tr("chats.back")} onClick={() => {
+                    nextFocus.current = { filter: true };
+                    setShow("active");
+                  }}>
+                  <X size={17} />
+                </button>
+              </div>
+            ) : !groups.length ? (
+              <>
+                <div className="history-shown">
+                  <span>{tr("history.title")}</span>
+                  {filterButton}
+                </div>
+                <p className="hint">{tr(workspace ? "history.empty" : "history.noWorkspace")}</p>
+              </>
             ) : null}
-          </>
-        ) : null}
+            {groups.map(group)}
+            {!searching && show === "archived" && !groups.length ? <p className="hint">{tr("chats.noArchived")}</p> : null}
+            {!searching && show === "external" ? <ExternalList external={props.external} /> : null}
+            {found ? (
+              <>
+                {foundGroups.map((g) => (
+                  <section key={g.key} aria-label={g.name}>
+                    <span className="history-group">{g.name}</span>
+                    {g.rows.map(row)}
+                  </section>
+                ))}
+                <MessageHits
+                  state={msgs}
+                  workspace={workspace}
+                  onOpen={(...hit) => {
+                    setShow("active");
+                    props.onOpenHit?.(...hit);
+                  }}
+                />
+                <ExternalList external={props.external} q={q} />
+                {found.archived.length ? (
+                  <section className="history-archived">
+                    <span className="history-group">{tr("history.archived", { count: found.archived.length })}</span>
+                    {found.archived.map(plain)}
+                  </section>
+                ) : null}
+              </>
+            ) : null}
+          </div>
+        </div>
       </SoftScroll>
       {menu && menuThread && (
         <ChatMenu anchor={menu.anchor} items={menuItems(menuThread)} onClose={closeMenu} />

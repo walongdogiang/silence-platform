@@ -19,15 +19,15 @@ Nguồn: `theme/tokens.css`, `theme/appearance.ts`. Xám trung tính, không ng�
 | `--workspace` `#191919` | Nền chat |
 | `--surface-1..3` | Cột hai bên, menu nổi, thẻ |
 | `--surface-hover` / `--surface-active` | Dòng dưới con trỏ / dòng đang chọn, nút đang bật. Mọi màu chữ, kể cả đỏ, đạt 4.5:1 trên `--surface-active`. Menu nổi đặt `--surface-hover` = `--surface-active` vì nền của nó gần màu rê chuột |
-| `--btn` `--btn-hover` `--on-btn` | Nút chính: trắng tinh chữ đen (nền sáng: gần đen chữ trắng) |
-| `--btn-glow` `--btn-glow-hover` | Quầng trắng hắt xuống dưới mọi nút chính, rê chuột thì sáng hơn. Không có ở nền sáng, nút đang tắt và nút đỏ (user chọn 2026-12-27) |
+| `--btn` `--btn-hover` `--on-btn` | Nút chính: `#efefef` chữ `#191919` như Claude nền tối (nền sáng: gần đen chữ trắng) |
+| `--btn-2` `--btn-2-hover` | Nút phụ: nền xám `#3b3b3b`. Mọi nút phẳng: không viền, không quầng sáng, chữ nét thường, cao 28px (user chọn 2026-12-28, thay quầng sáng của T-372.2) |
 | `--row-h` 34px (compact 30, spacious 38) | Chiều cao một dòng: chat, menu trái, cột chi tiết, menu nổi |
 | `--accent` `#e5a05b` | Công tắc, viền focus, dấu ✓, tab đang mở |
 | `--on-accent` `#171819` | Chữ trên accent |
 | `--accent-soft` `#f0d4b0` | Auto, điểm nhấn nhẹ |
 | `--text-primary/secondary/muted` | Hệ chữ |
 
-**Nút và viền thẻ chỉ xám và trắng** (T-372.2), không dùng màu nhấn. Đỏ chỉ ở nút của việc nguy hiểm: Allow của lệnh nguy hiểm, nút xác nhận xoá, nhãn Bypass; nút phụ phá huỷ thì chữ đỏ, viền xám.
+**Nút và viền thẻ chỉ xám và trắng** (T-372.2), không dùng màu nhấn. Đỏ chỉ ở nút của việc nguy hiểm: Allow của lệnh nguy hiểm, nút xác nhận xoá, nhãn Bypass; nút phụ phá huỷ thì chữ đỏ, nền xám.
 
 **Ngoại lệ duy nhất: nút Open workspace ở màn hình trống** (`.sky-btn`, `ChatPane.tsx`; user chọn 2026-12-28). Cả bức trời ép vào nút 224×56, chữ trắng chân ngả xanh nhạt, viền mờ xanh đậm quanh nét chữ giữ độ đọc được trên mây. Giống nhau ở nền tối và sáng. Ảnh và phông ở `assets/sky-button/`; phông Nunito (OFL) chỉ có A–Z, a–z và dấu cách: đổi chữ sang ký tự khác thì phải làm lại file phông. Các nút Open workspace khác vẫn là nút thường.
 
@@ -41,7 +41,7 @@ Mỗi màu một nghĩa. Accent do user chọn (cam, xanh da trời, hồng ở 
 | `--accent-text` | Chữ / icon vẽ bằng màu accent | Dấu ✓ menu, tiêu đề nhóm Settings… (thẻ câu hỏi trung tính, không dùng accent) Tối = chính accent; sáng = accent trộn dần với đen tới 4.5:1 trên nền sáng tối nhất (`accentTextFor`). Ở sáng `--accent-soft` (chỉ dùng làm màu chữ) cũng lấy giá trị này |
 | `--attention` + `--on-attention` | Đang chờ bạn (duyệt, câu hỏi, plan) | Nền và dấu trong hình của `WaitMark` ([status.md](status.md) → Dấu "chờ bạn"), chấm ở danh sách chat. Cùng tông vàng của app điện thoại; sáng đậm hơn để đạt 3:1. Gần `--warning` và accent Copper nên **hình và chữ** gánh phần phân biệt: không dùng làm màu chữ. Cố định, không theo accent (T-329) |
 | `--warning` | Cẩn thận / sắp đầy | Mức rủi ro caution, nhãn diff M, context sắp đầy; chấm CI đang chạy của PR (theo màu GitHub, T-351.1) |
-| `--error` + `--on-error` | Lỗi, rủi ro, phá huỷ | Allow ở lệnh mức danger (nền đỏ, chữ `--on-error`), Xoá chat, Bỏ worktree, Rewind (`ConfirmDialog danger`). Deny là nút phụ, không đỏ; nút phụ phá huỷ (Discard worktree) là `perm-ghost danger`: chữ đỏ, viền xám |
+| `--error` + `--on-error` | Lỗi, rủi ro, phá huỷ | Allow ở lệnh mức danger (nền đỏ, chữ `--on-error`), Xoá chat, Bỏ worktree, Rewind (`ConfirmDialog danger`). Deny là nút phụ, không đỏ; nút phụ phá huỷ (Discard worktree) là `perm-ghost danger`: chữ đỏ, nền xám |
 | `--success` / `--info` | Xong / đang chạy, thông tin | Mức safe, sao đang chạy trong hội thoại |
 | `--state-done` / `--state-run` | Chấm ở danh sách chat | [status.md](status.md) → Chấm của danh sách chat |
 
@@ -49,13 +49,13 @@ Giao diện sáng có bản riêng của `--success` `--warning` `--error` `--in
 
 ## Appearance
 
-`silence.appearance.v2`: theme, palette, accent, density, wallpaper, blur, reduceMotion. Chỉnh ở Settings → **Appearance** (`settings/AppearanceSection.tsx`), áp dụng ngay; "Reset to default" cuối mục (nút duy nhất để reset giao diện; bấm hai lần trong 4 giây mới đặt lại) chỉ đặt lại giao diện, giữ ngôn ngữ, model và quyền. Nút phụ `.btn-light` theo theme (nền `--surface-2`, viền `--border-strong`), nút chính `.btn-solid` xám (`--btn`). Settings dùng scrollbar mảnh theo token `--scroll-thumb-idle`.
+`silence.appearance.v2`: theme, palette, accent, density, wallpaper, blur, reduceMotion. Chỉnh ở Settings → **Appearance** (`settings/AppearanceSection.tsx`), áp dụng ngay; "Reset to default" cuối mục (nút duy nhất để reset giao diện; bấm hai lần trong 4 giây mới đặt lại) chỉ đặt lại giao diện, giữ ngôn ngữ, model và quyền. Nút phụ `.btn-light` nền `--btn-2`, nút chính `.btn-solid` nền `--btn`. Settings dùng scrollbar mảnh theo token `--scroll-thumb-idle`.
 
 **Code & terminal** (cuối mục Giao diện, lưu ở `silence.prefs.v1`): font code (mặc định `Cascadia Code, Consolas, monospace`), cỡ chữ 12–15. Khung xem file/diff (`CodeViewer.tsx`) và xterm đọc từ `prefs`; xterm lấy `--workspace` / `--text-primary` / `--accent` / `--surface-active` nên theme Sáng có terminal sáng. Đổi tuỳ chọn cập nhật `term.options`, không tạo lại terminal. Công tắc dùng `.switch` (nền `--accent`, núm trắng), chấm màu có dấu ✓ khi chọn.
 
 ## Scrollbar (Cursor-like)
 
-Token: `--scroll-size` 6px; `--scroll-thumb-idle` (mờ) / `--scroll-thumb` / `--scroll-thumb-hover`. Thumb `border-radius: 999px`. Electron Windows: tắt `OverlayScrollbar` trong `main` để bo tròn có hiệu lực. Áp dụng `.chat-pane`, `.history-list`, panel dưới.
+Token: `--scroll-size` 6px; `--scroll-thumb-idle` (mờ) / `--scroll-thumb` / `--scroll-thumb-hover`. Thumb `border-radius: 999px`. Electron Windows: tắt `OverlayScrollbar` trong `main` để bo tròn có hiệu lực. Áp dụng `.chat-pane`, `.history-list` (lúc nghỉ dùng `--scroll-thumb`, không dùng bản mờ), panel dưới.
 
 ## Icon
 

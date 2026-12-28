@@ -360,7 +360,7 @@ export const TEXT = {
   "no.submodules": ["The project has submodules, which away jobs cannot use yet.", "Dự án có submodule, việc nền chưa dùng được."],
   "no.lfs": ["The project uses Git LFS, which away jobs cannot use yet.", "Dự án dùng Git LFS, việc nền chưa dùng được."],
   "no.git_failed": ["Git could not read the project on the computer.", "Git trên máy tính không đọc được dự án."],
-  "no.config_unapproved": ["The project's Claude configuration was not approved yet. Open a chat in this project in Studio and approve it.", "Cấu hình Claude của dự án chưa được duyệt. Mở một chat của dự án này trong Studio rồi duyệt."],
+  "no.config_unapproved": ["The project's AI configuration was not approved yet. In Studio, open a chat in this project and allow it: with Claude for an away job, else with the AI you picked.", "Cấu hình AI của dự án chưa được duyệt. Trong Studio, mở một chat ở dự án này rồi cho phép: bằng Claude nếu là việc nền, còn lại bằng AI bạn đã chọn."],
   "no.config_changed": ["The project's Claude configuration has uncommitted changes. Commit or undo them on the computer first.", "Cấu hình Claude của dự án có thay đổi chưa commit. Commit hoặc bỏ chúng trên máy tính trước."],
   "no.ai_missing": ["{ai} is not installed on the computer.", "Máy tính chưa cài {ai}."],
   "no.ai_signed_out": ["{ai} is not signed in inside the sandbox on the computer. Sign in there first; Studio says how, on the page Away jobs.", "{ai} chưa đăng nhập trong sandbox trên máy tính. Đăng nhập ở đó trước; cách làm có trong Studio, trang Away jobs."],

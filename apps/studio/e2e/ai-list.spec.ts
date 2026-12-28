@@ -1,5 +1,7 @@
 // T-367.3: the AIs of Studio and the phone come from the core. One that no code of Studio knows is there by itself; one that was
 // removed keeps its name, and its chat goes on only once the user picked another AI.
+import { mkdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import type { Page } from "@playwright/test";
 import { expect, killStudio, launchStudio, startAgain, test } from "./fixtures";
 import { camera, openPhone, rpc } from "./phoneApp";
@@ -26,7 +28,18 @@ test("an AI the core lists is offered everywhere and answers; once removed, its 
     await win.keyboard.press("Escape");
     await win.keyboard.press("Escape");
     await expect(win.getByRole("button", { name: "Add images" })).toBeDisabled();
+    // Nobody knows what this AI runs from a repository, so the user is asked before it starts there (T-367.7).
+    mkdirSync(path.join(studio.repo, ".demo"));
+    writeFileSync(path.join(studio.repo, ".demo", "hooks.json"), "{}");
     await studio.send("hello demo");
+    const trust = win.getByRole("alertdialog", { name: "Let Demo AI work in this repo?" });
+    await expect(trust).toBeVisible({ timeout: 30_000 });
+    await expect(trust.getByRole("button", { name: "Run without repo config" })).toHaveCount(0);
+    await shot("allow");
+    await trust.getByRole("button", { name: /^Show / }).click();
+    await expect(trust.getByText(".demo/hooks.json", { exact: true })).toBeVisible();
+    await shot("allow-open");
+    await trust.getByRole("button", { name: "Allow", exact: true }).click();
     await expect(win.getByText("Demo reply.", { exact: true })).toBeVisible({ timeout: 30_000 });
 
     // Settings: the default of new chats.

@@ -5,6 +5,7 @@
 import { spawn } from "node:child_process";
 import { realpathSync } from "node:fs";
 import path from "node:path";
+import { SETTINGS_FILES } from "../../repoConfig/review.js";
 import type { Backend, BackendErrorCode, BackendEvent, BackendHooks, BackendModel, Capabilities, Connector, CoreTool, CoreToolImage, CoreToolResult, Decision, Effort, HistoryItem, Mode, SessionHandle, StartOptions, ToolCall, UserMessage } from "../types.js";
 import { cannotRead, CliNotFoundError } from "../types.js";
 import { onPath } from "../shared/onPath.js";
@@ -92,7 +93,7 @@ export async function listCodexModels(rpc: RpcPeer, hidden = false): Promise<Bac
 }
 
 export class CodexBackend implements Backend {
-  readonly info = { id: "codex", name: "Codex", about: "OpenAI Codex", version: CHECKED_VERSION, capabilities: CODEX_CAPABILITIES };
+  readonly info = { id: "codex", name: "Codex", about: "OpenAI Codex", version: CHECKED_VERSION, capabilities: CODEX_CAPABILITIES, repoConfig: SETTINGS_FILES };
 
   constructor(private readonly opts: CodexBackendOptions = {}) {}
 

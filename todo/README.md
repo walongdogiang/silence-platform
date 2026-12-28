@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-389
+Mã tiếp theo: T-390
 
 ## Now
 
@@ -45,6 +45,7 @@ Mã tiếp theo: T-389
 - T-388 Cột phải của chat: chọn thông tin nào đáng hiện và bố cục dễ nhìn, tham khảo app Claude, duyệt bản mẫu trước khi code (user chọn 2026-12-28) · blocked-by: T-372 · model: opus · [chi tiết](tasks/T-388-chat-details-content.md)
 - T-010 3.2 Hẹn giờ chạy việc (theo lịch hoặc sự kiện), chạy bù khi máy thức; chạy được trên CLI bất kỳ (Claude, Codex, agy); `/loop` của Claude CLI không chạy bù. Khi thiết kế xét chạy qua việc vắng mặt trong sandbox (T-280). User chọn đưa từ Ideas lên 2026-12-28 · model: opus
 - T-386 Hai lỗi nhỏ ở lõi: bài kiểm AI hiểu nhầm khi AI hết hạn mức, gửi thông báo tới máy chủ MCP có thể chờ mãi; gộp T-385 · model: opus · [chi tiết](tasks/T-386-core-small-fixes.md)
+- T-389 Thẻ "Let {AI} work in this repo?" chỉ rõ file nào vừa đổi khi hỏi lại; nay thẻ liệt kê mọi file vì bản duyệt chỉ lưu mã băm, không lưu danh sách (phát sinh từ T-367.7, user chọn 2026-12-28) · model: opus
 - T-337 Công cụ `Workflow` của Claude chưa có dòng trong `toolMap.ts` nên nếu tài khoản có thì bị hỏi mỗi lần dùng: xem lệnh của AI con trong đó có qua hook không rồi mới bật hay tắt. Phát sinh T-331, user chọn 2026-12-25 · model: opus · [đo ở T-331](tasks/archive/T-331-claude-sdk-update.md)
 - T-328 Khung bản mẫu trong Studio: AI đưa giao diện mẫu bấm thử được ngay cạnh chat, nhiều màn trên một bảng, user chỉ vào chỗ cần sửa rồi bình luận (như khung Artifact của app Claude); gộp T-175 (xem trang AI đang lái, giành lái, chọn phần tử để chỉ cho AI); liên quan T-164 · model: opus · [chi tiết](tasks/T-328-mockup-pane.md)
 - T-287 Trang Away jobs: AI đề xuất 1–5 tiêu chí xong từ yêu cầu, user sửa hoặc đồng ý (thiết kế T-280, mục 8, chưa thuộc việc con nào). Phát sinh T-280.9 · model: opus
@@ -61,7 +62,7 @@ Mã tiếp theo: T-389
 
 <!-- [kit]: tối đa 1 PR mỗi tuần, gom nhiều mục vào một PR; chỉ làm mục tiết kiệm được thời gian đo được (vd /context trước và sau). -->
 
-- T-374 [kit] Test màn hình trên CI đỏ chập chờn: còn ca `main` a5c2ff48, nhóm phone, lượt CI 52113005510 lần 1, chưa đọc được log nên chưa biết test nào. Ca kẹt ở `fixtures.ts:128` đã sửa 2026-12-27 (`Ctrl+O` bấm trước khi giao diện vẽ xong nên mất). Tìm nguyên nhân, không nới hạn chờ. User chọn 2026-12-27 · model: opus
+- T-374 [kit] Test màn hình trên CI đỏ chập chờn: còn ca `main` a5c2ff48, nhóm phone, lượt CI 52113005510 lần 1, chưa đọc được log nên chưa biết test nào. Ca kẹt ở `fixtures.ts:128` đã sửa 2026-12-27 (`Ctrl+O` bấm trước khi giao diện vẽ xong nên mất). Thêm ca `split.spec.ts:58` (dòng nhắc `cd` trong terminal không hiện sau 20 giây), nhóm studio-2, PR 627, lượt CI 52252767808 lần 1; chạy lại thì xanh, ở máy xanh. Tìm nguyên nhân, không nới hạn chờ. User chọn 2026-12-27 · model: opus
 - T-375 [kit] Sửa bốn lỗi của cổng merge PR (`pr-merge.mjs`, `pr-review.mjs`): đọc nhầm lượt CI cũ, báo sai nguyên nhân khi AI soát hỏng, chặn nhầm PR gỡ lỗi, soát quá 2 vòng mà không hỏi user; gộp T-371, T-360, T-368 · model: opus · [chi tiết](tasks/T-375-merge-gate.md)
 - T-300 Codex không biết vì sao một lần sửa file hay chạy lệnh bị từ chối (luật deny, chặn cứng): `packages/core/src/backends/codex/index.ts` chỉ trả `decline`, Codex hiểu là user từ chối. T-274 đã gửi lý do qua `turn/steer` (`tellWhy`), nhưng chỉ cho ca file đổi trong lúc thẻ chờ; xét mở cho các ca còn lại mà không khiến Codex thử lại lệnh bị cấm. Phát sinh T-274 · model: opus
 - T-301 Kiểm agy thật khi có lại hạn mức (khoảng 2027-01-01) và sửa chỗ hỏng: trước hết là bảo mật, công cụ tìm chữ của agy có thể đọc `.env` mà không hỏi (T-356); rồi 3 ca file đổi lúc thẻ chờ, số context và nút nén phiên; gộp T-346, T-356 · model: opus · [chi tiết](tasks/T-301-agy-live-checks.md)

@@ -18,7 +18,6 @@ const ALLOWED: Record<string, string> = {
   "renderer/fileIcons.ts::BY_NAME": "names of icons",
   "main/coreRoute.ts::coreModel": "model ids of Claude saved before T-034",
   "main/coreRoute.ts::coreReviewers": "model ids of Claude saved before T-034",
-  "main/repoReview.ts::callReviewed": "repo config: T-367.7",
   "renderer/components/RepoTrustCard.tsx::RepoTrustCard": "repo config: T-367.7",
   "renderer/components/settings/AccountsSection.tsx::AccountsView": "saved accounts: Claude keeps each login in a folder of its own, so its texts differ (T-227.3)",
   "renderer/components/jobs/useJobs.ts::EMPTY_DRAFT": "away jobs: three AIs",

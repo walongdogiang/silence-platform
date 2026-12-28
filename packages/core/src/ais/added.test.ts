@@ -13,6 +13,8 @@ import { createCoreWithSessions } from "../core.js";
 import { fakeInfo } from "../testing/fakeInfo.js";
 import type { AddedAi } from "./added.js";
 import { type Script, scripted } from "./scripted.testkit.js";
+import { allowing } from "../testing/allowRepo.js";
+import { SETTINGS_FILES } from "../repoConfig/review.js";
 
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
 const program = path.join(tmp("ai-program-"), "foo.exe");
@@ -26,7 +28,7 @@ function core(o: { dataDir?: string; script?: (mode: string) => Script; setup?: 
   const dataDir = o.dataDir ?? tmp("added-data-");
   const sent: string[] = [];
   const mine: Backend = {
-    info: fakeInfo("mine"),
+    info: { ...fakeInfo("mine"), repoConfig: SETTINGS_FILES },
     start: async (_o, hooks) => ({
       send: async (m) => {
         sent.push(m.text);
@@ -40,7 +42,7 @@ function core(o: { dataDir?: string; script?: (mode: string) => Script; setup?: 
   const connect = (origin: "local" | "remote") => {
     const [a, b] = memoryPair();
     c.server.attach(a, origin === "remote" ? { origin, allow: REMOTE_ALLOW } : {});
-    return new RpcClient(b);
+    return allowing(new RpcClient(b));
   };
   const client = connect("local");
   const told: Array<{ method: string; p: unknown }> = [];

@@ -89,6 +89,44 @@ test("the smallest window: nothing sticks out, and the pane gives way to the det
   await expect(win.locator(".composer textarea")).toBeFocused();
 });
 
+test("a long chat list: the whole column scrolls, and its bar covers no row", async ({ studio }, info) => {
+  const { win, app } = studio;
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1100, 720));
+  await studio.send("hello scroll");
+  await expect(win.getByText("Fake reply: hello scroll", { exact: true })).toBeVisible();
+  // More rows than fit, without a turn for each.
+  await win.evaluate(() => {
+    const list = document.querySelector(".history-list .history-chats")!;
+    const row = list.querySelector(".history-item")!;
+    for (let i = 0; i < 30; i++) row.after(row.cloneNode(true));
+  });
+  const rail = win.locator(".history-list .soft-scroll-thumb");
+  await expect(rail).toBeVisible();
+  const bar = (await rail.boundingBox())!;
+  const column = (await chats(win).boundingBox())!;
+  const row = (await chats(win).locator(".history-item").first().boundingBox())!;
+  expect(bar.y - column.y).toBeLessThanOrEqual(3);
+  expect(row.x + row.width).toBeLessThanOrEqual(bar.x);
+  expect(await fits(win)).toBe(true);
+  await win.screenshot({ path: info.outputPath("list-top.png") });
+
+  await expect(newChatButton(win)).toBeInViewport();
+  await win.mouse.move(row.x + 40, row.y + 10);
+  await win.mouse.wheel(0, 400);
+  await expect(newChatButton(win)).not.toBeInViewport();
+  await win.screenshot({ path: info.outputPath("list-scrolled.png") });
+
+  // The bar can be dragged back to the top, and the column's grip beside it still works.
+  const now = (await rail.boundingBox())!;
+  await win.mouse.move(now.x + 2, now.y + 20);
+  await win.mouse.down();
+  await win.mouse.move(now.x + 2, 0, { steps: 5 });
+  await win.mouse.up();
+  await expect(newChatButton(win)).toBeInViewport();
+  await win.getByRole("separator", { name: "Resize the chat list" }).dblclick();
+  await expect.poll(() => width(chats(win))).toBe(220);
+});
+
 test("widths and choices are kept; a profile from before opens with the new columns", async ({ studio }) => {
   const { win } = studio;
   await studio.send("hello widths");

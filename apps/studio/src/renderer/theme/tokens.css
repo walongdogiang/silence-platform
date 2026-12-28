@@ -52,15 +52,15 @@
   --error: #ff7d78;
   --info: #79afc8;
   --on-error: #171819;
-  /* Main buttons: white with a soft glow below, never the accent (T-372.2). Pointed at, only the glow grows. */
-  --btn: #ffffff;
-  --btn-hover: #ffffff;
-  --on-btn: #171717;
-  --btn-glow: 0 6px 16px rgba(255, 255, 255, 0.22);
-  --btn-glow-hover: 0 8px 22px rgba(255, 255, 255, 0.38);
+  /* Buttons as in Claude's dark mode: flat, no border, no shadow, never the accent. Main = near white, second = grey. */
+  --btn: #efefef;
+  --btn-hover: #d7d7d7;
+  --on-btn: #191919;
+  --btn-2: #3b3b3b;
+  --btn-2-hover: #4a4a4a;
   /* Dots of the chat list (T-372.2); waiting = --attention, failed = --error. */
   --state-done: #3ee65c;
-  --state-run: #c8c8c8;
+  --state-run: #e0e0e0;
   --overlay-app: rgba(25, 25, 25, 0.55);
   --overlay-sidebar: rgba(31, 31, 31, 0.82);
   --gap: 12px;
@@ -218,14 +218,14 @@
   --overlay-sidebar: rgba(242, 242, 242, 0.82);
   --border-divider: #dcdcdc;
   --surface-active: #dedede;
-  /* White would vanish on a light page: near black, no glow. */
+  /* White would vanish on a light page: near black. */
   --btn: #1a1a1a;
   --btn-hover: #3a3a3a;
   --on-btn: #ffffff;
-  --btn-glow: none;
-  --btn-glow-hover: none;
+  --btn-2: #e2e2e2;
+  --btn-2-hover: #d4d4d4;
   --state-done: #15803a;
-  --state-run: #6f6f6f;
+  --state-run: #555555;
 }
 
 [data-palette="graphite"][data-theme="light"] {

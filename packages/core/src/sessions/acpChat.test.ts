@@ -8,6 +8,7 @@ import { RpcClient } from "../api/jsonrpc.js";
 import { memoryPair } from "../api/transport.js";
 import { CANCELLED, fakeAcp, NO, YES } from "../backends/acp/acp.testkit.js";
 import { createCoreWithSessions } from "../core.js";
+import { allowing } from "../testing/allowRepo.js";
 
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
 type Ev = Record<string, unknown> & { type: string };
@@ -25,7 +26,7 @@ function setup(o: { dataDir?: string; home?: string; rules?: string } = {}) {
   });
   const [a, b] = memoryPair();
   core.server.attach(a);
-  const client = new RpcClient(b);
+  const client = allowing(new RpcClient(b));
   const events: Array<{ sid: string; ev: Ev }> = [];
   client.onNotification((m, p) => {
     if (m === "session.event") events.push({ sid: (p as { session_id: string }).session_id, ev: (p as { event: Ev }).event });
