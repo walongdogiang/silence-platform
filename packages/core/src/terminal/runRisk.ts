@@ -35,6 +35,11 @@ function installsListed(command: string): boolean {
   return /^\s*(?:pnpm|npm|yarn|bun)(?:\.cmd)?\s+(?:install|i|ci)(?:\s+--?(?:frozen-lockfile|prefer-offline|offline|no-audit|no-fund))*\s*$/i.test(command);
 }
 
+/** `git submodule foreach <command>` starts any command in every submodule, and the policy judges only the `git submodule` around it. */
+function inSubmodules(command: string): boolean {
+  return /\bsubmodule\b.*\bforeach\b/.test(command);
+}
+
 export function judgeRun(command: string, ctx: Pick<RiskCtx, "workspace" | "tainted" | "chatDir" | "coreDir">, platform: NodeJS.Platform = process.platform): RunVerdict {
   const args = { command };
   const judge = (tainted: boolean) => classify("shell", args, { ...ctx, tainted, mcpReadOnly: false, sent: args, shell: platform === "win32" ? "powershell" : "posix" });
@@ -47,7 +52,7 @@ export function judgeRun(command: string, ctx: Pick<RiskCtx, "workspace" | "tain
   const level = levelOf(v);
   if (level === "hard_block") return { ask: "never", codes };
   const call: ToolCall = { callId: "", name: "shell", kind: "shell", args, cwd: ctx.workspace, raw: { tool: "shell", input: args } };
-  if (level === "danger" || v.neverRemember() || impactOf(v, call, false).deletes || outside) return { ask: "always", codes };
+  if (level === "danger" || v.neverRemember() || impactOf(v, call, false).deletes || inSubmodules(command) || outside) return { ask: "always", codes };
   const asks = v.codes.filter((c) => TIER_ORDER[policy().codes[c]?.tier ?? "ask"] >= TIER_ORDER.ask);
   const plain = asks.every((c) => (c === "GIT_NETWORK" && getsCode(command)) || (c === "PKG_INSTALL" && installsListed(command)));
   // A script file is as good as an unknown program: its name says nothing of what it does.

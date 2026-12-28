@@ -178,8 +178,10 @@ export interface CommandActions {
 }
 export const CommandContext = createContext<CommandActions | null>(null);
 
-/** The message of "Ask the AI to fix it". The fence is longer than any in the output, so nothing in there ends it. */
-export function fixMessage(run: Pick<CommandRun, "command" | "ended">, output: string): string {
+/** The message of "Ask the AI to fix it". `output` null: the core that ran it is gone, and with it the text with secrets masked. The fence is longer than any in the output, so nothing in there ends it. */
+export function fixMessage(run: Pick<CommandRun, "command" | "ended">, output: string | null): string {
+  const head = [`This command failed (exit code ${run.ended?.code ?? "unknown"}). Find out why and fix it:`, "", `\`${run.command}\``, ""];
+  if (output === null) return [...head, "Its output was not kept."].join("\n");
   const fence = "`".repeat(Math.max(3, ...[...output.matchAll(/`+/g)].map((m) => m[0].length + 1)));
-  return [`This command failed (exit code ${run.ended?.code ?? "unknown"}). Find out why and fix it:`, "", `\`${run.command}\``, "", "Its output:", `${fence}text`, output || "(none)", fence].join("\n");
+  return [...head, "Its output:", `${fence}text`, output || "(none)", fence].join("\n");
 }
