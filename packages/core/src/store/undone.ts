@@ -26,3 +26,11 @@ export function undoneFiles(records: ChatRecord[]): Map<ChatRecord, Set<string>>
   });
   return out;
 }
+
+/** `records` with the files `undone` says taken out of their `turn_files`: for a log that loses the rewind records it came from. */
+export function withoutUndone(records: ChatRecord[], undone: ReturnType<typeof undoneFiles>): ChatRecord[] {
+  return records.map((r) => {
+    const gone = undone.get(r);
+    return r.type === "turn_files" && gone?.size ? { ...r, files: r.files.filter((f) => !gone.has(f.path)) } : r;
+  });
+}

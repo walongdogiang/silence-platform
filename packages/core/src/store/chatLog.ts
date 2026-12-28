@@ -3,7 +3,7 @@
 // Append-only (rewind, T-103.11, rewrites it whole). Tool calls are one summary line; no tool output,
 // no image data, no attached context. Core-side records that are not the conversation (permission
 // decisions, checks, quota) stay in `events.jsonl` (`eventLog.ts`) so a rewind cannot drop them.
-import { undoneFiles } from "./undone.js";
+import { undoneFiles, withoutUndone } from "./undone.js";
 import { readdir, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import type { ContextRow } from "../backends/types.js";
@@ -259,7 +259,8 @@ export class ChatLog {
 
   /**
    * Cut the conversation before user turn `turn` (rewind, T-103.11): drops the `user` record of that
-   * turn and every record after it, except chat name and archive flag. Returns the records kept.
+   * turn and every record after it, except chat name and archive flag. Returns the records kept;
+   * what a code rewind among those dropped had taken back leaves the `turn_files` that stay.
    * Seq goes on from the highest kept one. `then`: records written in the same step, so that the file never has the cut
    * without what says so, whenever the core goes away (T-381).
    */
@@ -267,7 +268,10 @@ export class ChatLog {
     return this.rewrite(chat, then, (recs) => {
       const cut = recs.findIndex((r) => r.type === "user" && r.turn >= turn);
       if (cut < 0) return recs;
-      return [...recs.slice(0, cut), ...recs.slice(cut).filter((r) => r.type === "title" || r.type === "archived")];
+      const left = recs.slice(0, cut);
+      const known = undoneFiles(left);
+      const undone = new Map([...undoneFiles(recs)].map(([r, files]) => [r, new Set([...files].filter((f) => !known.get(r)?.has(f)))]));
+      return [...withoutUndone(left, undone), ...recs.slice(cut).filter((r) => r.type === "title" || r.type === "archived")];
     });
   }
 
@@ -317,11 +321,9 @@ export class ChatLog {
     const keep = (cut < 0 ? recs : recs.slice(0, cut)).filter((r) =>
       ["user", "assistant", "tool", "turn_end", "turn_files", "new_file", "dispatch", "dispatch_end", "summary", "taint", "compact"].includes(r.type),
     );
-    const undone = undoneFiles(recs);
     let last = 0;
-    for (const r of keep) {
-      const gone = undone.get(r);
-      const { v: _v, seq: _s, ts: _t, ...body } = r.type === "turn_files" && gone?.size ? { ...r, files: r.files.filter((f) => !gone.has(f.path)) } : r;
+    for (const r of withoutUndone(keep, undoneFiles(recs))) {
+      const { v: _v, seq: _s, ts: _t, ...body } = r;
       await this.append(to, body as ChatBody);
       if (r.type === "user") last = Math.max(last, r.turn);
     }

@@ -81,12 +81,18 @@ describe("changesOf", { timeout: 120_000 }, () => {
     expect((await c.list("turn")).every((f) => !f.kept)).toBe(true);
   });
 
-  it("a fork does not count what a code rewind took back before it", async () => {
+  it("neither a fork nor a chat cut after it counts what a code rewind took back", async () => {
     const log = new ChatLog(tmp("chg-log-"));
     const f = (path: string) => ({ path, change: "added" as const, by: "tool" as const });
     for (const b of [{ type: "user", turn: 1, text: "go" }, { type: "turn_files", turn: 1, files: [f("a"), f("b")] }, { type: "turn_end", turn: 1, stop: "completed" }, { type: "rewind", to_turn: 1, code: true, conversation: false, snap: "rewind-1", files: ["b"] }] as ChatBody[]) await log.append("one", b);
     await log.copyConversation("one", "two");
     expect([...touchesOf(await log.read("two"), "chat").keys()]).toEqual(["a"]);
+    // A later turn is cut away, and the rewind record with it.
+    for (const b of [{ type: "user", turn: 2, text: "go" }, { type: "turn_end", turn: 2, stop: "completed" }, { type: "rewind", to_turn: 1, code: true, conversation: false, snap: "rewind-2", files: ["a"] }] as ChatBody[]) await log.append("one", b);
+    const kept = await log.truncate("one", 2);
+    expect(kept.filter((r) => r.type === "rewind")).toHaveLength(1);
+    expect(kept.find((r) => r.type === "turn_files")).toMatchObject({ files: [{ path: "b" }] });
+    expect([...touchesOf(await log.read("one"), "chat").keys()]).toEqual([]);
   });
 
   it("a code rewind takes its files back out, its undo puts them back", async () => {

@@ -193,6 +193,11 @@ export function ChangesTab(props: {
   );
 }
 
+/** Read again and nothing new: what is on screen stays the same object, so its opened parts stay open. */
+function sameText(a: ChangedFileResult | "failed", b: ChangedFileResult | "failed"): boolean {
+  return a !== "failed" && b !== "failed" && "before" in a && "before" in b && a.before === b.before && a.after === b.after;
+}
+
 /** Both versions of the picked file; read again with every new list, showing the old text meanwhile. */
 function useChangedFile(sessionId: string, workspace: string, scope: ChangesScope, file: ChatChangedFile | undefined, list: unknown, again: number): ChangedFileResult | "failed" | null {
   const [got, setGot] = useState<{ key: string; text: ChangedFileResult | "failed" } | null>(null);
@@ -200,7 +205,7 @@ function useChangedFile(sessionId: string, workspace: string, scope: ChangesScop
   useEffect(() => {
     if (!key) return;
     let stale = false;
-    const say = (text: ChangedFileResult | "failed") => !stale && setGot({ key, text });
+    const say = (text: ChangedFileResult | "failed") => !stale && setGot((old) => (old && old.key === key && sameText(old.text, text) ? old : { key, text }));
     void window.silence
       .rpc("session.changed_file", { session_id: sessionId, scope, path: key.slice(scope.length + 1), workspace })
       .then((r) => say(r as ChangedFileResult))
