@@ -55,7 +55,7 @@ Giao diện sáng có bản riêng của `--success` `--warning` `--error` `--in
 
 ## Scrollbar (Cursor-like)
 
-Token: `--scroll-size` 6px; `--scroll-thumb-idle` (mờ) / `--scroll-thumb` / `--scroll-thumb-hover`. Thumb `border-radius: 999px`. Electron Windows: tắt `OverlayScrollbar` trong `main` để bo tròn có hiệu lực. Áp dụng `.chat-pane`, `.history-list`, panel dưới.
+Token: `--scroll-size` 6px; `--scroll-thumb-idle` (mờ) / `--scroll-thumb` / `--scroll-thumb-hover`. Thumb `border-radius: 999px`. Electron Windows: tắt `OverlayScrollbar` trong `main` để bo tròn có hiệu lực. Áp dụng `.chat-pane`, `.history-list` (lúc nghỉ dùng `--scroll-thumb`, không dùng bản mờ), panel dưới.
 
 ## Icon
 
