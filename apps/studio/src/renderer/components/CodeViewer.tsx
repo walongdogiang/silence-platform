@@ -6,7 +6,8 @@ import { withKeys } from "../appMenu";
 import { useT } from "../i18n";
 import { useTokenSets, type Tok } from "../syntax";
 import { pickLine } from "../vscodeTarget";
-import { changeMarks, DiffRowView, hiddenIn, type LineMark } from "./CodeView";
+import { hiddenIn } from "../hiddenChars";
+import { changeMarks, DiffRowView, type LineMark } from "./CodeView";
 
 /** Font and size from Settings → Appearance → Code & terminal. */
 export type CodeFont = { font: string; size: number };

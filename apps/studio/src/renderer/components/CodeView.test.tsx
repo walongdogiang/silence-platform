@@ -1,7 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { diffRows, hunksOf } from "../diffSummary";
-import { DiffTable, hiddenIn, TokenLine } from "./CodeView";
+import { hiddenIn } from "../hiddenChars";
+import { DiffTable, TokenLine } from "./CodeView";
 
 const html = (el: JSX.Element) => renderToStaticMarkup(el);
 

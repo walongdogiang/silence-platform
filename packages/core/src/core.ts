@@ -13,11 +13,13 @@ import { ChatSearch, searchParams } from "./store/chatSearch.js";
 import { RepoApprovals } from "./repoConfig/review.js";
 import { VerifyApprovals } from "./verify/verify.js";
 import { SessionManager, type SessionManagerOptions } from "./sessions/manager.js";
-import { coreDataDir, silenceHome } from "./sessions/personal.js";
+import { coreDataDir, projectFolder, silenceHome } from "./sessions/personal.js";
 import { RpcFailure, ErrorCodes } from "./api/jsonrpc.js";
 import * as wsFs from "./fs/workspaceFs.js";
 import { WorkspaceWatcher } from "./fs/watch.js";
-import { Terminals, type SpawnPty } from "./terminal/terminals.js";
+import { judgeRun, runnable } from "./terminal/runRisk.js";
+import { KnownCommands, Runs, type RunResult } from "./terminal/runs.js";
+import { nodePtySpawn, samePath, Terminals, type SpawnPty } from "./terminal/terminals.js";
 import { REMOTE_ALLOW, RemoteServer } from "./api/remote.js";
 import type { Tailscale } from "./api/tailscale.js";
 import { parsePrInput, PrWatch, readGithubRepos, type GhRun, type PrAttachResult, type PrDetachResult } from "./github/prs.js";
@@ -52,6 +54,8 @@ export interface CoreOptions {
   sessions?: Partial<Omit<SessionManagerOptions, "log" | "audit" | "home" | "approvals" | "verifyApprovals" | "onClosed">>;
   /** Pty for the terminal pane (tests); default node-pty. */
   spawnPty?: SpawnPty;
+  /** Ends a command run from a card and what it started (tests). */
+  killRun?: (pid: number) => Promise<void>;
   /**
    * Remote clients over WebSocket (T-014). Default: started from `remote.json` only in the real Studio core
    * (`host === "electron-utility"`), so tests and fake-AI runs never open a port. `{ port }` starts it (tests: 0).
@@ -89,6 +93,8 @@ export interface Core {
   remote: RemoteServer;
   jobs: Jobs;
   push: Push;
+  /** Commands run from cards (T-394). */
+  runs: Runs;
 }
 
 /**
@@ -104,6 +110,8 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   const server = new RpcServer();
   const dataDir = opts.dataDir ?? coreDataDir();
   const terminals = new Terminals(opts.spawnPty);
+  const runs = new Runs(opts.spawnPty ?? nodePtySpawn, opts.killRun);
+  const knownCommands = new KnownCommands(dataDir);
   const audit = new AuditLog(dataDir);
   // PRs the chats opened (T-101). Tests never reach GitHub: without an injected `gh` only the Studio core reads.
   const prs = new PrWatch({
@@ -155,7 +163,10 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     audit,
     home: opts.home ?? silenceHome(),
     approvals: new RepoApprovals(dataDir),
-    onClosed: (id) => terminals.stop(id),
+    onClosed: (id) => {
+      terminals.stop(id);
+      return runs.close(id);
+    },
     onWaiting: (still) => tellOfChat(still),
     phoneMayWrite: () => phone.chats(),
     verifyApprovals: new VerifyApprovals(dataDir),
@@ -695,7 +706,7 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     return stopAll(sessions, jobs);
   });
   // Studio's tray Quit (T-007): main asks how many chats and away jobs would be stopped.
-  server.register("session.running", () => ({ count: sessions.runningCount().count, jobs: jobs.active }));
+  server.register("session.running", () => ({ count: sessions.runningCount().count, jobs: jobs.active, commands: runs.running }));
   // Studio's page reloaded (T-213): the turns still running and the cards still waiting. Studio only.
   server.register("session.pending", async (_p, ctx) => {
     localOnly(ctx);
@@ -770,13 +781,63 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   });
   server.register("terminal.write", (p) => {
     const q = params(p);
-    terminals.write(text(q.session_id, "session_id"), typeof q.data === "string" ? q.data : "");
+    const data = typeof q.data === "string" ? q.data : "";
+    if (typeof q.run_id === "string") runs.write(text(q.session_id, "session_id"), q.run_id, data);
+    else terminals.write(text(q.session_id, "session_id"), data);
     return { ok: true };
   });
   server.register("terminal.resize", (p) => {
     const q = params(p);
-    terminals.resize(text(q.session_id, "session_id"), termSize(q.cols, 80), termSize(q.rows, 24));
+    if (typeof q.run_id === "string") runs.resize(text(q.session_id, "session_id"), q.run_id, termSize(q.cols, 80), termSize(q.rows, 24));
+    else terminals.resize(text(q.session_id, "session_id"), termSize(q.cols, 80), termSize(q.rows, 24));
     return { ok: true };
+  });
+  // Run on a command card (T-394). Studio only: the phone asks the AI to run it, which goes through its permissions.
+  server.register("terminal.run", async (p, ctx): Promise<RunResult> => {
+    localOnly(ctx);
+    const q = params(p);
+    const sid = text(q.session_id, "session_id");
+    const runId = text(q.run_id, "run_id");
+    const command = text(q.command, "command");
+    if (!runnable(command)) throw new RpcFailure(ErrorCodes.InvalidParams, "only one line that shows all it does can run");
+    const at = await sessions.runContext(sid);
+    if (!at) return { state: "no_folder" };
+    // The chat moved (into its worktree) since the card was drawn: it would run somewhere else than the card says.
+    if (typeof q.cwd === "string" && !samePath(q.cwd, at.cwd)) return { state: "moved", cwd: at.cwd };
+    const { ask, codes } = judgeRun(command, { workspace: at.cwd, tainted: at.tainted, chatDir: at.chatDir, coreDir: at.coreDir });
+    const project = await projectFolder(at.cwd);
+    const told = Array.isArray(q.confirmed) && q.confirmed.length === codes.length && codes.every((c) => (q.confirmed as unknown[]).includes(c));
+    const note = (result: string) => void audit.append({ session: sid, kind: "terminal.run", detail: { command, cwd: at.cwd, codes, ask, result } }).catch(() => undefined);
+    if (ask === "never") {
+      note("blocked");
+      return { state: "blocked", codes };
+    }
+    if (ask !== "run" && !told && !(ask === "first" && (await knownCommands.has(project, command)))) return { state: "ask", ask, codes };
+    const run = runs.start(sid, runId, command, { cwd: at.cwd, cols: termSize(q.cols, 120), rows: termSize(q.rows, 24) }, (event) => ctx.notify("session.event", { session_id: sid, event }));
+    if (!run) return { state: "too_many" };
+    note("started");
+    if (ask === "first") await knownCommands.add(project, command).catch(() => undefined); // not kept: it asks again
+    return { state: "started", run };
+  });
+  server.register("terminal.run_stop", async (p, ctx) => {
+    localOnly(ctx);
+    const q = params(p);
+    await runs.stop(text(q.session_id, "session_id"), text(q.run_id, "run_id"));
+    return { ok: true };
+  });
+  // "Ask the AI to fix it": the end of the output for the user's message. The chat counts as having read outside text from then on.
+  server.register("terminal.run_report", async (p, ctx) => {
+    localOnly(ctx);
+    const q = params(p);
+    const sid = text(q.session_id, "session_id");
+    const report = runs.report(sid, text(q.run_id, "run_id"));
+    await sessions.taintBy(sid, "command output");
+    return { text: report };
+  });
+  // The commands of a chat with their output, for a page that reloaded.
+  server.register("terminal.runs", (p, ctx) => {
+    localOnly(ctx);
+    return { runs: runs.list(text(params(p).session_id, "session_id")) };
   });
   // Settings → Data → Open folder.
   server.register("core.data_dir", () => ({ path: dataDir }));
@@ -974,7 +1035,7 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
       })
       .catch((e) => console.error(`[core] remote: ${(e as Error).message}`));
   }
-  return { server, sessions, accounts, mcp, ais: added, prs, remote, jobs, push };
+  return { server, sessions, accounts, mcp, ais: added, prs, remote, jobs, push, runs };
 }
 
 /** `mcp.save`'s parameters. A refusal names the field, never what is in it. */

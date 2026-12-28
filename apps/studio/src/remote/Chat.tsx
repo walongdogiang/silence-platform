@@ -11,6 +11,7 @@ import { GrowingText } from "./GrowingText";
 import { t } from "./i18n";
 import { errorText, turnError } from "./jobErrors";
 import { Dot } from "./marks";
+import { RunContext } from "./CommandCard";
 import { Markdown } from "./Markdown";
 import type { Unsent } from "./NewChat";
 import { PermissionCard } from "./Permission";
@@ -187,6 +188,9 @@ export function Chat({ client, conn, chat, unsent, mayWrite, mayApprove }: { cli
   };
 
   const now = toolNow(view);
+  /** As for the replies: when a message would go out at once. */
+  const canSay = !view.running && !tried && !shut && !gone && mayWrite && !off && !view.permissions.length && !view.questions.length && !view.waiting.some((m) => !m.held);
+  const runCommand = canSay ? (command: string) => order({ text: t("cmd.say", { command }), images: [], request_id: newRequestId() }) : null;
   return (
     <>
       <main className="page chat">
@@ -197,7 +201,9 @@ export function Chat({ client, conn, chat, unsent, mayWrite, mayApprove }: { cli
               {b.images ? <span className="with-images">{imagesText(b.images)}</span> : null}
             </div>
           ) : b.kind === "assistant" ? (
-            <Markdown key={i} text={b.text} />
+            <RunContext.Provider key={i} value={runCommand}>
+              <Markdown text={b.text} />
+            </RunContext.Provider>
           ) : b.kind === "steps" ? (
             <Ran key={i} tools={b.tools} />
           ) : b.kind === "edits" ? (

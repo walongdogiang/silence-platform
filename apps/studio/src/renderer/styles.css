@@ -1760,6 +1760,31 @@ pre { white-space: pre-wrap; margin: 0; font: var(--font-size-base)/var(--line-h
 .reply-row { display: flex; flex-wrap: wrap; gap: 8px; margin: -10px 0 4px; padding: 8px; width: fit-content; max-width: 100%; border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); }
 .reply-row .perm-btn { height: auto; min-height: var(--control-h-md); padding: 4px 12px; max-width: 100%; white-space: normal; text-align: left; overflow-wrap: anywhere; }
 .reply-over { margin: 0; color: var(--text-secondary); font-size: var(--font-size-sm); }
+/* Command card (T-394, CommandCard.tsx): one line, Run and Copy, and under it how it went. */
+.cmd-card { border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--surface-1); overflow: hidden; font-size: var(--font-size-base); line-height: 20px; }
+.msg-md .cmd-card { margin: 0 0 0.9em; }
+.cmd-head { display: flex; align-items: center; gap: 2px; padding: 8px 8px 8px 14px; }
+.msg-md .cmd-head > code { flex: 1; min-width: 0; font-size: var(--font-size-sm); overflow-wrap: anywhere; }
+.cmd-btn { flex: none; display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--radius-md); background: transparent; color: var(--text-secondary); }
+.cmd-btn:hover:not(:disabled) { background: var(--surface-active); color: var(--text-primary); }
+.cmd-btn:disabled { opacity: 0.45; cursor: default; }
+.cmd-body { display: flex; flex-direction: column; gap: 6px; padding: 8px 8px 8px 14px; border-top: 1px solid var(--border-subtle); }
+.cmd-row { display: flex; align-items: flex-start; gap: 8px; min-height: 24px; }
+.cmd-row > :first-child { flex: none; margin-top: 5px; }
+.cmd-text { flex: 1; min-width: 0; padding: 2px 0; overflow-wrap: anywhere; }
+.cmd-dot { display: inline-grid; place-items: center; width: 14px; height: 14px; border-radius: 50%; color: var(--app-bg); }
+.cmd-dot.ok { background: var(--success); }
+.cmd-dot.bad { background: var(--error); color: var(--on-error); }
+.cmd-ban { color: var(--text-muted); }
+.cmd-show { flex: none; height: 24px; padding: 0 8px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-secondary); font-size: var(--font-size-sm); }
+.cmd-show:hover { background: var(--surface-active); color: var(--text-primary); }
+.msg-md .cmd-out { margin: 0; padding: 0 0 0 22px; border: 0; border-radius: 0; background: none; color: var(--text-muted); font: var(--font-size-xs)/18px var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.cmd-actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 2px 0 4px 22px; }
+/* Terminal tab: the chat's shell, or a command run from a card. */
+.term-runs { flex: none; display: flex; gap: 2px; padding: 4px 8px; overflow-x: auto; scrollbar-width: none; }
+.term-runs button { flex: none; max-width: 200px; height: 26px; padding: 0 10px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-secondary); font-size: var(--font-size-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.term-runs button:hover { background: var(--surface-hover); }
+.term-runs button[aria-pressed="true"] { background: var(--surface-active); color: var(--text-primary); }
 .steps-card { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); font-size: var(--font-size-base); line-height: 20px; }
 .steps-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; }
 .steps-row { display: flex; align-items: flex-start; gap: 8px; min-width: 0; color: var(--text-muted); overflow-wrap: anywhere; }

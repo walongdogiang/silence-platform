@@ -4,22 +4,11 @@ import { rowTokens, sidesOf } from "../codeRows";
 import type { DiffHunk, DiffRow } from "../diffSummary";
 import { languageFor, useTokens, useTokenSets, type Tok } from "../syntax";
 import { inlineChanges, type ParsedDiff } from "../unifiedDiff";
+import { HIDDEN, HIDDEN_SPLIT } from "../hiddenChars";
 import { useT } from "../i18n";
 
 /** A marked range of a line (end exclusive). */
 export type LineMark = { start: number; end: number; className: string; title?: string };
-
-/**
- * Characters that show nothing or reorder the text around them (control, zero-width, bidirectional, blank
- * letters, tags, variation selectors, a return inside a line): code can read differently from what runs. Zero-width joiners and
- * U+FE0F stay: emoji and some scripts need them.
- */
-const HIDDEN =
-  /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u00ad\u034f\u061c\u115f\u1160\u180e\u200b\u200e\u200f\u2028-\u202e\u2060-\u2064\u2066-\u206f\u2800\u3164\ufe00-\ufe0e\ufeff\uffa0\u{e0000}-\u{e007f}\u{e0100}-\u{e01ef}]|\r(?!$)/u;
-const HIDDEN_SPLIT = new RegExp(`(${HIDDEN.source})`, "u");
-
-/** How many hidden characters a line has. */
-export const hiddenIn = (text: string): number => (HIDDEN.test(text) ? (text.split(HIDDEN_SPLIT).length - 1) / 2 : 0);
 
 /** The text with each hidden character boxed under its code (`U+202E`); it stays in the DOM, so a copy is exact. */
 function shown(text: string): ReactNode {
@@ -77,7 +66,8 @@ export function TokenLine(props: { text: string; tokens?: Tok[] | null; marks?: 
   );
 }
 
-export function CopyButton(props: { text: string; label?: string }) {
+/** `bare`: only the icon. */
+export function CopyButton(props: { text: string; label?: string; bare?: boolean }) {
   const tr = useT();
   const [done, setDone] = useState(false);
   useEffect(() => {
@@ -88,15 +78,15 @@ export function CopyButton(props: { text: string; label?: string }) {
   return (
     <button
       type="button"
-      className="code-copy"
+      className={props.bare ? "cmd-btn" : "code-copy"}
       title={done ? tr("code.copied") : tr("code.copy")}
       aria-label={done ? tr("code.copied") : (props.label ?? tr("code.copyCode"))}
       onClick={() => {
         void navigator.clipboard?.writeText(props.text).then(() => setDone(true));
       }}
     >
-      {done ? <Check size={13} /> : <Copy size={13} />}
-      <span>{done ? tr("code.copied") : tr("common.copy")}</span>
+      {done ? <Check size={props.bare ? 16 : 13} /> : <Copy size={props.bare ? 16 : 13} />}
+      {props.bare ? null : <span>{done ? tr("code.copied") : tr("common.copy")}</span>}
     </button>
   );
 }

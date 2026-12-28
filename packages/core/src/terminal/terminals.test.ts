@@ -22,6 +22,8 @@ class FakePty implements Pty {
   onData(cb: (d: string) => void) {
     this.cb = cb;
   }
+  readonly pid = 1;
+  onExit() {}
   emit(d: string) {
     this.cb?.(d);
   }

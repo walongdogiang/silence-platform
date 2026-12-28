@@ -2,15 +2,15 @@
 id: T-394
 title: Thẻ lệnh có nút chạy và kết quả ngay trên thẻ
 type: feature
-status: todo
-phase: plan
+status: done
+phase: verify
 area: [studio, core, docs]
 size: M
 model: opus
 effort: high
 effort-build: medium
 depends: []
-branch:
+branch: feat/T-394-command-cards
 created: 2026-12-28
 updated: 2026-12-28
 ---
@@ -66,21 +66,21 @@ Lệnh AI đưa cho user thì bấm một nút là chạy, thấy ngay xong hay 
 
 ## Kế hoạch
 
-1. [ ] Lõi: chạy, dừng, mã kết thúc, dọn khi đóng và thoát — `terminals.ts`, `core.ts`, `utility.ts`. Kiểm: `vitest run src/terminal`.
-2. [ ] Lõi: luật an toàn (`terminal/runRisk.ts`) và RPC, protocol, `coreRoute.ts`. Kiểm: bảng lệnh thật qua RPC; `remote.test.ts`.
-3. [ ] Studio: `commandBlock.ts`, `runs.ts`, `CommandCard.tsx`, nối `MarkdownMessage`, `ChatPane`, `App`, `SidePanel`. Kiểm: vitest từng file.
-4. [ ] Điện thoại: thẻ lệnh ở `remote/Markdown.tsx`. Kiểm: vitest `src/remote`.
-5. [ ] Lời dặn AI; thử Claude và Codex thật.
-6. [ ] E2E `command-card.spec.ts`; ảnh sáng, tối, hẹp, điện thoại; tự soát so với bản mẫu.
-7. [ ] Docs (`chat.md`, `phone.md`, `layout.md`, `codemap.md`, `protocol.md`, `security/permissions.md`), soát code, PR.
+1. [x] Lõi: chạy, dừng, mã kết thúc, dọn khi đóng và thoát — `terminals.ts`, `core.ts`, `utility.ts`. Kiểm: `vitest run src/terminal`.
+2. [x] Lõi: luật an toàn (`terminal/runRisk.ts`) và RPC, protocol, `coreRoute.ts`. Kiểm: bảng lệnh thật qua RPC; `remote.test.ts`.
+3. [x] Studio: `commandBlock.ts`, `runs.ts`, `CommandCard.tsx`, nối `MarkdownMessage`, `ChatPane`, `App`, `SidePanel`. Kiểm: vitest từng file.
+4. [x] Điện thoại: thẻ lệnh ở `remote/Markdown.tsx`. Kiểm: vitest `src/remote`.
+5. [x] Lời dặn AI; thử Claude và Codex thật.
+6. [x] E2E `command-card.spec.ts`; ảnh sáng, tối, hẹp, điện thoại; tự soát so với bản mẫu.
+7. [x] Docs (`chat.md`, `phone.md`, `layout.md`, `codemap.md`, `protocol.md`, `security/permissions.md`), soát code, PR.
 
 ## Tiêu chí xong
 
-- [ ] Bấm ▷ chạy đúng thư mục, báo đúng xong hay hỏng, gõ trả lời được, dừng trong 5 giây, chat của lần mở trước cũng chạy — kiểm: `vitest run src/terminal`, `command-card.spec.ts`
-- [ ] Đúng bảng an toàn; điện thoại không gọi được `terminal.run` — kiểm: test RPC với lệnh thật, `remote.test.ts`
-- [ ] Nạp lại trang vẫn thấy lệnh đang chạy; đóng chat và thoát app không để sót tiến trình — kiểm: `command-card.spec.ts`, `rpc.test.ts`
-- [ ] Khối không chạy được thì chỉ có Copy — kiểm: `commandBlock.test.ts`
-- [ ] Claude và Codex viết lệnh đúng khối — kiểm: bài thử live
+- [x] Bấm ▷ chạy đúng thư mục, báo đúng xong hay hỏng, gõ trả lời được, dừng trong 5 giây, chat của lần mở trước cũng chạy — kiểm: `vitest run src/terminal`, `command-card.spec.ts` → đạt; dừng dưới 5 giây với tiến trình thật
+- [x] Đúng bảng an toàn; điện thoại không gọi được `terminal.run` — kiểm: test RPC với lệnh thật, `remote.test.ts` → đạt, chấm lệnh thật bằng `classify`
+- [x] Nạp lại trang vẫn thấy lệnh đang chạy; đóng chat và thoát app không để sót tiến trình — kiểm: `command-card.spec.ts`, `rpc.test.ts` → đạt; thoát app: `runs.shutdown` nằm trong danh sách dừng của lõi, chưa thử thoát thật
+- [x] Khối không chạy được thì chỉ có Copy — kiểm: `commandBlock.test.ts` → đạt
+- [x] Claude và Codex viết lệnh đúng khối — kiểm: bài thử live → `commands.live.test.ts` 2/2
 - [ ] Toàn bộ test lõi, Studio, e2e xanh (CI)
 - [ ] (user) Dùng thử với việc thật
 
@@ -92,3 +92,9 @@ Lệnh AI đưa cho user thì bấm một nút là chạy, thấy ngay xong hay 
 - Phát hiện: thử node-pty 8 lệnh, mã kết thúc đúng cả 8; `taskkill /T` dừng `node` trong ~1 giây; mở một lệnh mất ~2,5 giây vì nạp profile PowerShell.
 - Phản biện độc lập 1 vòng: 5 lỗi nặng, 13 lỗi vừa. Đã chạy lại hoặc đọc code để xác nhận các lỗi nặng, sửa hết vào Thiết kế. Bản sửa chưa được rà độc lập lần hai.
 - Đã thử, bỏ: chỉ hỏi khi `danger` hoặc xoá dữ liệu → `gh repo delete`, `npm publish`, `docker system prune` chạy ngay.
+
+### 2026-12-28 · build · Opus
+
+- Quyết định: `RUN_SCRIPT` (chạy file script) vẫn hỏi lần đầu dù Risk Engine xếp mức an toàn, vì tên file không nói nó làm gì. Mã trong `never_remember` luôn hỏi lại.
+- Quyết định: ghi taint ngay khi user bấm nhờ AI sửa, không đợi gửi: đơn giản và chỉ khiến hỏi nhiều hơn.
+- Phát hiện: `git apply --3way` để lại dấu xung đột trong `styles.css` mà build vẫn qua, thẻ mất viền; chỉ thấy khi soát ảnh.

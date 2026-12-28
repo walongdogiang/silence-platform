@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = "0.1.63";
+export const PROTOCOL_VERSION = "0.1.64";
 
 /** Schema version of one line in a session `events.jsonl`. */
 export const EVENT_LOG_VERSION = 1;
@@ -9,6 +9,23 @@ export const EVENT_LOG_VERSION = 1;
  * and the start of the message) once that answer is not the last of the chat or a turn runs; it never waits in line.
  */
 export type ReplyOffer = { id: string; items: string[] };
+
+/**
+ * `terminal.run { session_id, run_id, command, cwd?, confirmed?, cols?, rows? }` (0.1.64, T-394), Studio only: the user clicked Run on a command
+ * an AI wrote. It runs in the chat's folder, in a process of its own. `ask`: show `codes` and send the call again with `confirmed: codes`;
+ * `first` = once per command and project, `always` = each time. `cwd`: the folder the card names; another one now → `moved`.
+ * `terminal.run_report { session_id, run_id }` → `{ text }`: the end of its output for the AI, secrets masked.
+ * Then `terminal.write` / `terminal.resize` with `run_id`, `terminal.run_stop { session_id, run_id }`, `terminal.runs { session_id }`.
+ */
+export type TerminalRunResult =
+  | { state: "started"; run: TerminalRun }
+  | { state: "ask"; ask: "first" | "always"; codes: string[] }
+  | { state: "blocked"; codes: string[] }
+  | { state: "moved"; cwd: string }
+  | { state: "no_folder" | "too_many" };
+export type TerminalRun = { run_id: string; command: string; cwd: string; started_at: number; ended?: { code: number; ms: number; stopped?: true } };
+/** `terminal.runs`: also what they wrote so far, the last 64 KB of each. */
+export type TerminalRuns = { runs: Array<TerminalRun & { output: string; tail: string[] }> };
 
 export type SessionMode = "agent" | "plan" | "ask" | "debug" | "review" | "multitask";
 
@@ -425,7 +442,10 @@ export type SessionEvent =
   | { type: "route"; task_class: string; model_id: string; reason: string; slot?: AutoSlot | ""; escalated?: boolean }
   /** `baseline_usd`: same tokens on the source's strongest model ("all Opus"). */
   | { type: "cost"; input_tokens: number; output_tokens: number; usd: number; slot?: AutoSlot | ""; baseline_usd?: number; cache_read_tokens?: number; cache_write_tokens?: number }
-  | { type: "terminal"; data: string }
+  /** `run_id` (0.1.64): output of a command run from a card (`terminal.run`), not of the chat's shell; `tail`: its last lines as plain text. */
+  | { type: "terminal"; data: string; run_id?: string; tail?: string[] }
+  /** That command ended (0.1.64). `stopped`: by the user, so `code` says nothing. */
+  | { type: "terminal_exit"; run_id: string; code: number; ms: number; stopped?: true }
   /** Background process (`proc_start`) started, printed a localhost URL, or ended (0.1.17). `status`: running | stopped | exited <code> | exited. */
   | { type: "proc"; id: string; command: string; status: string; urls: string[] }
   /** Agent's headless browser (0.1.18): address, title, small JPEG `frame` (data URL), totals of console errors / failed requests. Empty `url` = closed. Not logged. */
