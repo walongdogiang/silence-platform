@@ -109,8 +109,15 @@ test("a pane that fills the window steps back for a card, and closing a tab deni
   await win.keyboard.press("Escape");
   await win.waitForTimeout(500);
   await expect(allow).toBeVisible();
-  // Nor does opening one from the list of tools, whose row goes away.
+  // Nor does opening one from the list of tools, whose row goes away, or with its key from there and from another tool.
   await tool(win, "Changes").click();
+  await expect(tab(win, "Changes")).toBeFocused();
+  await pane(win).getByRole("button", { name: "Close Changes" }).click();
+  await expect(tool(win, "Changes")).toBeFocused();
+  await win.keyboard.press("Control+Shift+F");
+  await expect(tab(win, "Files")).toBeFocused();
+  await pane(win).getByRole("textbox", { name: "Filter files" }).focus();
+  await win.keyboard.press("Control+Shift+D");
   await expect(tab(win, "Changes")).toBeFocused();
   await win.keyboard.press("Escape");
   await win.waitForTimeout(500);

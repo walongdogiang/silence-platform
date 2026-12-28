@@ -3263,8 +3263,8 @@ export function App() {
   const prsById = useMemo(() => prsByThread(threads, prs), [threads, prs]);
   const attentionInput: AttentionInput = { threads, workspace, activeId: activeThreadId, runs, perms, questions, plans, cuts, now: attentionNow };
   const attention = chatAttention(attentionInput);
-  // Changes tab (T-372.4): read again when a turn starts or ends, the chat moves to another folder, or files were put back.
-  const changesStamp = `${busyHere}:${fileTick}:${chatDir}`;
+  // Changes tab (T-372.4): read again when a turn starts or ends, the chat moves to another folder, files were put back, or the conversation was cut.
+  const changesStamp = `${busyHere}:${fileTick}:${contextTick}:${chatDir}`;
   const allChanges = useChatChanges({ on: coreOn && (paneShows("changes") || paneShows("home")), sessionId, workspace, scope: "chat", stamp: changesStamp });
   const lastChanges = useChatChanges({ on: coreOn && paneShows("changes") && changesScope === "turn", sessionId, workspace, scope: "turn", stamp: changesStamp });
   useEffect(() => setChangesScope("chat"), [sessionId]);

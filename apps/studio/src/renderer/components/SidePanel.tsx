@@ -51,23 +51,28 @@ export function SidePanel(props: {
 }) {
   const tr = useT();
   const section = useRef<HTMLElement>(null);
-  /** The button that was pressed goes away: a closed tab, a tool of the list. */
-  const handOn = useRef(false);
+  const closedTab = useRef(false);
+  /** What had the focus last in the pane. */
+  const focused = useRef<Element | null>(null);
   const shown = [...props.tabs, ...(props.browser ? (["browser"] as const) : [])];
-  // With the focus on nothing, Esc would deny a waiting approval card.
+  // A tab closes, or another one comes up by a click or a key, and what had the focus goes away with it: with the focus on
+  // nothing, Esc would deny a waiting approval card.
   useEffect(() => {
-    if (!handOn.current) return;
-    handOn.current = false;
+    const at = document.activeElement;
+    const lost = (at === document.body || !at?.checkVisibility()) && focused.current !== null && !focused.current.checkVisibility();
+    if (!props.open || !(closedTab.current || lost)) return;
+    closedTab.current = false;
     section.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"], .tool-row')?.focus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the pane that closes is App's
   }, [props.tabs, props.tab]);
   const close = (t: OwnTab) => {
-    handOn.current = true;
+    closedTab.current = true;
     props.onCloseTab(t);
   };
   const name = (t: Exclude<PaneTab, "home">) => (TOOL[t].cmd ? withKeys(tr(TOOL[t].label), TOOL[t].cmd) : tr(TOOL[t].label));
   const max = props.maximized ? tr("panel.restore") : tr(props.maxOff ? "panel.maximizeOff" : "panel.maximize");
   return (
-    <section ref={section} className={`side-panel${props.open ? "" : " hidden"}`} aria-label={tr("panel.label")}>
+    <section ref={section} className={`side-panel${props.open ? "" : " hidden"}`} aria-label={tr("panel.label")} onFocus={(e) => (focused.current = e.target)}>
       {!props.maximized ? (
         <ColumnGrip
           edge="left"
@@ -121,10 +126,7 @@ export function SidePanel(props: {
                 const cmd = TOOL[t].cmd;
                 return (
                   <li key={t}>
-                    <button type="button" className="tool-row" onClick={() => {
-                      handOn.current = true;
-                      props.onTab(t);
-                    }}>
+                    <button type="button" className="tool-row" onClick={() => props.onTab(t)}>
                       <Icon size={18} aria-hidden />
                       <span className="tool-name">{tr(TOOL[t].label)}</span>
                       {t === "changes" && props.changed ? <span className="tool-home-note">{tr(props.changed === 1 ? "changed.count1" : "changed.count", { n: props.changed })}</span> : null}
