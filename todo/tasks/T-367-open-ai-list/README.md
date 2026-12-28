@@ -82,7 +82,7 @@ Thêm một AI mới bằng cách nhập lệnh chạy của nó, không sửa c
 - [x] T-367.6 Tự kiểm và thêm / bỏ AI ở lõi · [chi tiết](T-367.6-ai-check.md) · blocked-by: T-367.5
 - [ ] T-367.7 Hỏi về cấu hình repo cho mọi AI · [chi tiết](T-367.7-repo-gate.md) · blocked-by: T-367.2
 - [ ] T-367.8 Màn hình thêm AI trong Settings · [chi tiết](T-367.8-add-ai-screen.md) · blocked-by: T-367.3, T-367.6, T-367.7, T-367.11
-- [ ] T-367.9 AI mới giao việc cho AI khác và được giao việc · [chi tiết](T-367.9-core-tools.md) · blocked-by: T-367.6
+- [ ] T-367.9 AI mới giao việc cho AI khác và được giao việc; làm chung một PR với T-379.6 (MCP dùng chung cho AI mới) · [chi tiết](T-367.9-core-tools.md) · blocked-by: T-367.6
 - [ ] T-367.10 Bỏ các chỗ chỉ chạy bằng Claude: bài học, lời commit, hồ sơ và skill · [chi tiết](T-367.10-no-special-claude.md) · blocked-by: T-367.2
 - [x] T-367.11 Cho dùng AI không có công cụ tải web, có điều kiện · [chi tiết](T-367.11-no-web-tool.md) · blocked-by: T-367.6
 
