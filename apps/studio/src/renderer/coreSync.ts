@@ -1,7 +1,7 @@
 // Studio keeps its own copy of each chat, with more in it than the core has (steps, diffs, cards). It falls behind when the page is
 // loaded again in the middle of a rewind, and when 5ilence goes away before Chromium wrote the page's store to the disk
 // (it takes its time: more than 16 s, measured). The core's `chat.jsonl` is right in both: here the copy is put right by it (T-381).
-import { withMissing } from "./cutOff";
+import { MASK, SECRET, withMissing } from "./cutOff";
 import type { ChatLine } from "./models";
 import { linesOfRecords } from "./openedChat";
 import type { ChatRecordLite } from "./types";
@@ -61,9 +61,6 @@ export const unmarkRemoved = (sid: string): void => {
 export const wasRemoved = (sid: string): boolean => removed().includes(sid);
 
 const bare = (s: string) => s.replace(/\s+/g, "");
-const MASK = "[REDACTED]";
-/** What the core masks looks so (`packages/core/src/store/redact.ts`), roughly: a key block, a name and its value, a long word or one with a digit. */
-const SECRET = /-----BEGIN |[:=]\s*\S{8}|bearer\s+\S|(?=\S*\d)\S{8}|\S{16}/i;
 
 /** `shown` is the message the core has, where secrets may be masked. Studio writes the number of pictures of the phone's below its text. */
 function sameMessage(r: ChatRecordLite, shown: string): boolean {
@@ -200,7 +197,9 @@ export function syncLines(shown: ChatLine[], records: ChatRecordLite[], asked: n
   const wentOn = last?.lines.some((l) => l.kind === "error") && turn?.records.some((r) => r.type === "turn_end" && !FAILED.has(r.stop ?? ""));
   if (!goesOn && last?.lines[0]?.kind === "user" && turn && (wentOn || !last.lines.some((l) => CLOSED.has(l.kind)))) {
     const text = last.lines[0].text;
-    const answers = turn.records.flatMap((r) => (r.type === "assistant" && r.text && !r.notice ? [r.text] : []));
+    // What the AI's program said of an error is on its card, when that was saved.
+    const card = last.lines.some((l) => l.kind === "error");
+    const answers = turn.records.flatMap((r) => (r.type === "assistant" && r.text && !(r.notice && card) ? [r.text] : []));
     let lines = withMissing(last.lines, { text, answers });
     const end = turn.records.find((r) => r.type === "turn_end");
     const worked = end && end.stop !== "lost" ? linesOfRecords(turn.records).find((l) => l.kind === "worked") : undefined;

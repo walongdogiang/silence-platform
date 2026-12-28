@@ -31,6 +31,26 @@ describe("withMissing (T-359)", () => {
     expect(withMissing([user, step, error], cut("Hi."))).toEqual([user, step, token("Hi."), error]);
   });
 
+  it("goes on with an answer that was cut behind a secret, which the core has masked", () => {
+    const answer = "Put [REDACTED] in .env, then run pnpm dev.";
+    for (const shown of ["Put password=hunter22 in .env, then ru", "Put password=hunter22 in", "Put password=hun", "Put"]) {
+      const lines = withMissing([user, token(shown)], cut(answer));
+      expect(lines).toEqual([user, token(answer)]);
+      expect(withMissing(lines, cut(answer))).toBe(lines);
+    }
+    expect(withMissing([user, token("First. Put password=hunter22 in .e")], cut("First.", answer))).toEqual([user, token(`First. ${answer}`)]);
+    // Another sentence that begins like it stays.
+    expect(withMissing([user, token("Put it there.")], cut("Put it there.", answer))).toEqual([user, token(`Put it there.\n\n${answer}`)]);
+  });
+
+  it("adds an answer that is all secret once, and not below the secret itself", () => {
+    const once = withMissing([user, token("Here it is.")], cut("Here it is.", "[REDACTED]"));
+    expect(once).toEqual([user, token("Here it is.\n\n[REDACTED]")]);
+    expect(withMissing(once, cut("Here it is.", "[REDACTED]"))).toBe(once);
+    const key = [user, token("sk-ant-api03-abcdefgh12345678")];
+    expect(withMissing(key, cut("[REDACTED]"))).toBe(key);
+  });
+
   it("gives the same lines back when nothing is missing, a secret is masked or it is about another message", () => {
     const all = [user, token("Looking.\n\nNow  the fix.")];
     expect(withMissing(all, cut("Looking.", "Now the fix."))).toBe(all);

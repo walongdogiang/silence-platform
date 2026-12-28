@@ -11,14 +11,16 @@ import { createCoreWithSessions } from "../core.js";
 import { ChatLog } from "../store/chatLog.js";
 
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
-const CUT_MS = 150;
+/** For an AI that hangs: enough for all that does not, on a slow machine too. */
+const CUT_MS = 600;
 const prompt = (uuid: string, text: string) => ({ type: "user", uuid, message: { role: "user", content: text }, parent_tool_use_id: null });
 const answer = (uuid: string) => ({ type: "assistant", uuid, message: { role: "assistant", content: [{ type: "text", text: "ok" }] }, parent_tool_use_id: null });
 const TRANSCRIPT = [prompt("u1", "one"), answer("a1"), prompt("u2", "two"), answer("a2"), prompt("u3", "three"), answer("a3")] as never[];
 
 type Hold = (o: StartOptions) => Promise<void> | undefined;
 
-function run(o: { dataDir?: string; hold?: Hold; revertTo?: SessionHandle["revertTo"] } = {}) {
+/** `hangs`: an AI does not answer in this test, so the core is not to wait long. */
+function run(o: { hangs?: true; dataDir?: string; hold?: Hold; revertTo?: SessionHandle["revertTo"] } = {}) {
   const started: StartOptions[] = [];
   const hooks: BackendHooks[] = [];
   const closed: number[] = [];
@@ -54,7 +56,7 @@ function run(o: { dataDir?: string; hold?: Hold; revertTo?: SessionHandle["rever
       deleteBackend: async () => {},
       worktreeBase: tmp("sync-wt-"),
       newId: () => `c-${++n}`,
-      cutMs: CUT_MS,
+      cutMs: o.hangs ? CUT_MS : 20_000,
     },
   });
   const [a, b] = memoryPair();
@@ -98,7 +100,7 @@ function gate() {
 
 describe("a CLI that hangs in a rewind or a fork (T-381)", () => {
   it("rewind: answers in time, the chat is cut, and the next message starts a new session with the turns that stay", async () => {
-    const t = run();
+    const t = run({ hangs: true });
     const id = await t.three();
     const g = gate();
     t.hold(() => g.wait);
@@ -126,7 +128,7 @@ describe("a CLI that hangs in a rewind or a fork (T-381)", () => {
   });
 
   it("the next rewind does not look for the older turns in the new session, which never had them", async () => {
-    const t = run();
+    const t = run({ hangs: true });
     const id = await t.three();
     t.hold(() => new Promise(() => {}));
     await t.client.call("session.rewind", { session_id: id, keep_user_turns: 2, text: "three" });
@@ -142,7 +144,7 @@ describe("a CLI that hangs in a rewind or a fork (T-381)", () => {
 
   it("Codex that does not go back: the same; one that does keeps its session", async () => {
     let stuck = false;
-    const t = run({ revertTo: () => (stuck ? new Promise(() => {}) : Promise.resolve()) });
+    const t = run({ hangs: true, revertTo: () => (stuck ? new Promise(() => {}) : Promise.resolve()) });
     const id = await t.three("codex");
     await expect(t.client.call("session.rewind", { session_id: id, keep_user_turns: 2, text: "three" })).resolves.toEqual({ ok: true });
     expect((await t.chat(id)).filter((x) => x.type === "link").at(-1)).toMatchObject({ session: "codex-1" });
@@ -162,7 +164,7 @@ describe("a CLI that hangs in a rewind or a fork (T-381)", () => {
   });
 
   it("fork: the copy is there in time and its next message starts a new session with the turns copied", async () => {
-    const t = run();
+    const t = run({ hangs: true });
     const id = await t.three();
     t.hold(() => new Promise(() => {}));
     const r = await t.client.call<{ session_id: string; ai_lost?: string }>("session.fork", { session_id: id, keep_user_turns: 2, text: "three" });
@@ -176,7 +178,7 @@ describe("a CLI that hangs in a rewind or a fork (T-381)", () => {
   });
 
   it("a copy of the whole chat after that does not go on from the session that still has what was cut", async () => {
-    const t = run();
+    const t = run({ hangs: true });
     const id = await t.three();
     t.hold(() => new Promise(() => {}));
     await t.client.call("session.rewind", { session_id: id, keep_user_turns: 1, text: "two" });
@@ -190,7 +192,7 @@ describe("a CLI that hangs in a rewind or a fork (T-381)", () => {
 
   it.each(["claude", "codex"])("%s: a rewind in a copy whose AI started anew does not look for the copied turns in its session", async (cli) => {
     const reverted: string[] = [];
-    const t = run({ revertTo: async (ref) => void reverted.push(ref) });
+    const t = run({ hangs: true, revertTo: async (ref) => void reverted.push(ref) });
     const id = await t.three(cli);
     t.hold(() => new Promise(() => {}));
     await t.client.call("session.rewind", { session_id: id, keep_user_turns: 2, text: "three" }); // Codex goes back, Claude hangs
@@ -212,7 +214,7 @@ describe("a CLI that hangs in a rewind or a fork (T-381)", () => {
   });
 
   it("a copy of a chat whose AI started anew: a rewind there does not look for the older turns either", async () => {
-    const t = run();
+    const t = run({ hangs: true });
     const id = await t.three();
     t.hold(() => new Promise(() => {}));
     await t.client.call("session.rewind", { session_id: id, keep_user_turns: 2, text: "three" });
@@ -237,7 +239,7 @@ describe("a CLI that hangs in a rewind or a fork (T-381)", () => {
   it("Codex that started anew and went back once: going back to before its first turn starts anew again, with the older turns", async () => {
     const reverted: string[] = [];
     let stuck = true;
-    const t = run({ revertTo: (ref) => (stuck ? new Promise(() => {}) : Promise.resolve(void reverted.push(ref))) });
+    const t = run({ hangs: true, revertTo: (ref) => (stuck ? new Promise(() => {}) : Promise.resolve(void reverted.push(ref))) });
     const id = await t.three("codex");
     await t.client.call("session.rewind", { session_id: id, keep_user_turns: 1, text: "two" });
     stuck = false;
@@ -255,7 +257,7 @@ describe("a CLI that hangs in a rewind or a fork (T-381)", () => {
   });
 
   it("two rewinds in a row, the first of all that the new session had: the second one finds its message", async () => {
-    const t = run();
+    const t = run({ hangs: true });
     const id = await t.three();
     t.hold(() => new Promise(() => {}));
     await t.client.call("session.rewind", { session_id: id, keep_user_turns: 2, text: "three" });
@@ -311,7 +313,7 @@ describe("a CLI that hangs in a rewind or a fork (T-381)", () => {
   });
 
   it("it is told to end; and the next message fails in time when it still hangs, and can be sent again", async () => {
-    const t = run();
+    const t = run({ hangs: true });
     const id = await t.three();
     t.hold(() => new Promise(() => {}));
     await t.client.call("session.rewind", { session_id: id, keep_user_turns: 1, text: "two" });
@@ -324,7 +326,7 @@ describe("a CLI that hangs in a rewind or a fork (T-381)", () => {
   });
 
   it("a chat deleted during a rewind does not come back", async () => {
-    const t = run();
+    const t = run({ hangs: true });
     const id = await t.three();
     t.hold(() => new Promise(() => {}));
     const cut = t.client.call("session.rewind", { session_id: id, keep_user_turns: 1, text: "two" });
