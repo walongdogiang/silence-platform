@@ -14,7 +14,7 @@ code:
 
 Một lớp (`AcpBackend`) cho mọi AI user thêm bằng lệnh của nó (T-367.5), không nhánh theo tên AI. Phiên và lượt nằm ở lớp nền `backends/shared/acp/session.ts`, dùng chung với agy. Claude, Codex, agy giữ đầu nối riêng.
 
-**Chưa mở cho user:** lõi đã nhận lệnh thêm AI (T-367.6), nhưng giao diện chưa gọi được: màn hình là T-367.8, sau cấu hình repo (T-367.7). Công cụ của lõi: T-367.9. Số đo trên AI thật: `todo/tasks/T-367-open-ai-list/T-367.1-acp-spike.md`.
+**Chưa mở cho user:** lõi đã nhận lệnh thêm AI (T-367.6), nhưng giao diện chưa gọi được: màn hình là T-367.8, sau cấu hình repo (T-367.7). Số đo trên AI thật: `todo/tasks/T-367-open-ai-list/T-367.1-acp-spike.md`.
 
 ## Thêm, kiểm, bỏ (`ais/added.ts`)
 
@@ -86,7 +86,26 @@ Xét theo thứ tự, **không theo `kind`** (tuỳ chọn, chỉ là nhãn):
 | Còn lại | theo `kind`; loại lạ là `other` |
 
 - **Đọc không ra** (`unreadable`, mã `UNREADABLE_CALL`): thiếu lệnh hay đường dẫn, chỉ có tiêu đề, đọc hay tìm kèm tham số lạ hoặc nội dung mới, lệnh kèm tham số lạ, chạy ngoài thư mục chat, file có tên mà không có diff, hai phần nói khác nhau. Luôn hỏi, thẻ hiện nguyên yêu cầu.
-- **Tên:** `raw.tool` là `<mã AI>__<loại>`, nên "Luôn cho phép" chỉ mở đúng AI đó. Tên AI gửi chỉ để hiện (`tool <tên>`). `mcp__silence__…` bị từ chối.
+- **Tên:** `raw.tool` là `<mã AI>__<loại>`, nên "Luôn cho phép" chỉ mở đúng AI đó. Tên AI gửi chỉ để hiện (`tool <tên>`). `mcp__silence__…` bị từ chối: AI biết công cụ của lõi dưới tên khác.
+
+## Công cụ của lõi và máy chủ MCP dùng chung (T-367.9, T-379.6)
+
+AI nhận `delegate`, `update_steps` và các [máy chủ MCP dùng chung](shared-mcp.md) qua `mcpServers` của `session/new`: mỗi máy chủ là một cầu nhỏ nối về lõi qua named pipe, có token riêng, không biết khoá. Công cụ trình duyệt không đưa (khả năng `browserTools`).
+
+**Lõi xét khi lời gọi tới, không khi AI xin phép.** AI được phép gọi MCP mà không hỏi (Codex qua ACP từng làm vậy, T-367.1; đo lại 2026-12-28 thì nó có hỏi), nên yêu cầu của AI không phải chỗ tin được.
+
+1. AI xin phép cho lời gọi này → trả `allow_once` ngay, không thẻ: chưa có gì chạy. Chỉ khi **tên công cụ** (do chương trình của AI đặt) là `mcp__<máy chủ của lõi>__<công cụ>`, hoặc AI không gửi tên mà có dấu `_meta.is_mcp_tool_call` kèm `server` + `tool` (Codex). Riêng `server` + `tool` trong tham số thì model tự viết được vào lời gọi khác, nên không bao giờ là lý do cho qua.
+2. Lời gọi tới pipe → `mayRun` → `decide` (thẻ, luật, chế độ như mọi AI) → chạy **đúng tham số vừa xét**. Vì vậy mỗi lời gọi chỉ hỏi một lần, AI có hỏi trước hay không cũng vậy.
+3. Từ chối → câu trả của công cụ là `denied by 5ilence: <lý do>`; AI đọc được và làm tiếp.
+
+- **Không chạy và không hiện thẻ** khi lượt đã xong, đang Dừng, phiên đã đóng, AI đang bị tắt, hay cầu đã ngắt. "Cho phép" tới sau những lúc đó cũng không chạy.
+- **Nhận ra lời gọi đã xong là của lõi** bằng tên như trên, hoặc `server` + `tool` khi AI không gửi tên và tham số không có gì khác; không kèm lệnh hay diff. Tên máy chủ ngẫu nhiên mỗi phiên (`silence-5i<8 hex>`) nên repo không khai trùng trước được. Tiêu đề không tính.
+- **Đối chiếu:** lời gọi mang tên của lõi đã xong mà pipe không nhận lời gọi nào của công cụ đó với cùng tham số → việc khác đã chạy dưới tên này → `hooks.unasked` với `changed`, dừng lượt. Đã tới pipe thì không xét lại ở mục **Làm mà không hỏi**.
+- **Quá 50 giây** (tính cả lúc thẻ chờ): trả "still running (id …)", AI gọi `core_wait`. Thư viện MCP phổ biến bỏ cuộc sau 60 giây.
+- **Danh sách máy chủ đổi:** `outdated()`; tin kế mở tiến trình mới và đưa lại cả cuộc trò chuyện. ACP không thêm được máy chủ vào phiên đang mở.
+- **Pipe không mở được, hay AI từ chối mở phiên có máy chủ:** chat mở như thường, không có các công cụ này và không có lời nhắn về chúng.
+- **Được giao việc, soát code:** AI thêm nhận như mọi AI khác, ở mức chỉ đọc, không có công cụ nào ở trên.
+- Đo thật 2026-12-28: `claude-agent-acp` 0.120.1 và `codex-acp` 2.18.0 gọi được cả hai loại, mỗi lời gọi một lần hỏi, bị từ chối thì đi tiếp.
 
 ## Xin phép và từ chối
 
@@ -112,8 +131,10 @@ Kết luận có ngay, trước khi đọc dòng kế của AI: lời gọi, ch�
 - AI tự thoát trên Windows thì lệnh con nó để lại không tìm được.
 - Tìm chỉ có `query` mà không có thư mục có thể là tìm web: kết quả bị đánh dấu dữ liệu ngoài, nhưng luật deny `WebSearch` không giữ được.
 - Tin của phiên phụ (mã phiên khác) không hiện.
+- Công cụ của lõi: AI có xin phép mà không gửi tên `mcp__…` hay dấu MCP thì có thể hỏi hai lần. AI tự bác tham số sai của model mà lại báo là lời gọi đã xong (`completed`) thì lượt bị dừng nhầm. Mở lại vì đổi danh sách máy chủ thì mất lệnh nền của AI. `delegate` không giới hạn được số vòng của AI qua ACP; Dừng thì vẫn dừng nó.
+- Claude qua ACP tra công cụ bằng `ToolSearch` trước lần gọi đầu; lõi coi đó là công cụ lạ, nên chat bị đánh dấu dữ liệu ngoài.
 - Hai `diff` cùng một file trong một yêu cầu: hỏi như "đọc không ra".
 
 ## Kiểm
 
-`packages/core/src/backends/acp/*.test.ts` (AI giả, tiến trình thật cho `command.test.ts`), `sessions/acpChat.test.ts` (cả đường chat), `permissions/unasked.test.ts`, `ais/check.test.ts`, `ais/added.test.ts`; AI thật: `acp.live.test.ts`, `ais/check.live.test.ts`, chạy tay.
+`packages/core/src/backends/acp/*.test.ts` (AI giả, tiến trình thật cho `command.test.ts`), `backends/acp/coreTools.test.ts` (công cụ của lõi, cầu thật), `sessions/acpChat.test.ts` và `sessions/acpTools.test.ts` (cả đường chat), `permissions/unasked.test.ts`, `ais/check.test.ts`, `ais/added.test.ts`; AI thật: `acp.live.test.ts`, `ais/check.live.test.ts`, chạy tay.

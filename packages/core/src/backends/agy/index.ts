@@ -27,7 +27,7 @@ import { beganLimited, ensureTaskGuard, fired, isTaskLook, isTaskTyping, limited
 import { toAgyHistory } from "./history.js";
 import { isOwnFile } from "./ownFiles.js";
 import { lastRetry, noCapacity, RetryWatch } from "./retryLog.js";
-import { SharedServers } from "./sharedMcp.js";
+import { AgySharedServers } from "./sharedMcp.js";
 import { badSharedCall, breaksStrict, callFiles, coreToolOf, hasReservedName, isUntrusted, permissionCall, shown, type AgyCoreTools } from "./toolMap.js";
 
 /** Starts `agy` with `args` in folder `cwd` (agy treats its own working folder as a workspace too). */
@@ -88,6 +88,7 @@ export const AGY_CAPABILITIES: Capabilities = {
   externalSessions: false,
   planTool: false,
   sharedMcp: true,
+  browserTools: true,
   // Not `historyTellsEnd`: its history does not say why it stopped, and reading it starts agy in a folder whose config the user may not have approved.
 };
 
@@ -390,7 +391,7 @@ class AgySession extends AcpSession {
   private worked = false;
   /** How agy names the core tools (T-152.5). */
   private core: AgyCoreTools | undefined;
-  private shared: SharedServers | undefined;
+  private shared: AgySharedServers | undefined;
   /** agy loads the session again with other shared servers: no message before it is done. */
   private reloading: Promise<void> | undefined;
   /** Stop came while a message waited for that. */
@@ -484,7 +485,7 @@ class AgySession extends AcpSession {
     await pipe.listen();
     this.pipe = pipe;
     const server = coreServerName(this.start.sessionId);
-    this.shared = mcp && new SharedServers(mcp, pipe, this.dir, server);
+    this.shared = mcp && new AgySharedServers(mcp, pipe, this.dir, server);
     this.core = { server, has: (n) => pipe.has(n), ...(this.shared ? { shared: this.shared } : {}) };
     return this.servers();
   }

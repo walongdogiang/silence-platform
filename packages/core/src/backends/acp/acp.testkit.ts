@@ -1,4 +1,6 @@
 // An AI over ACP that a test plays by hand: no process, no model.
+import { spawn } from "node:child_process";
+import { createInterface } from "node:readline";
 import { FakeServer } from "../shared/fakeServer.testkit.js";
 import type { AcpProcess } from "./command.js";
 import { type AcpAi, AcpBackend, type AcpBackendOptions } from "./index.js";
@@ -74,3 +76,30 @@ export function fakeAcp(o: { ai?: Partial<AcpAi>; opts?: AcpBackendOptions; setu
 }
 
 export const tick = (ms = 15) => new Promise((r) => setTimeout(r, ms));
+
+/** A server of `mcpServers`, as the AI is given it. */
+export type Given = { name: string; command: string; args: string[]; env: Array<{ name: string; value: string }> };
+export const givenTo = (ai: FakeAi): Given[] => (ai.sent("session/new")[0]!.params as { mcpServers: Given[] }).mcpServers;
+
+/** The bridge of `s`, really started, and spoken to as an AI does. */
+export function startBridge(s: Given) {
+  const proc = spawn(s.command, s.args, { env: { ...process.env, ...Object.fromEntries(s.env.map((v) => [v.name, v.value])) }, stdio: ["pipe", "pipe", "ignore"], windowsHide: true });
+  const waiting = new Map<number, (m: Msg) => void>();
+  createInterface({ input: proc.stdout }).on("line", (l) => {
+    const m = JSON.parse(l) as Msg;
+    waiting.get(m.id as number)?.(m.result as Msg);
+  });
+  let n = 0;
+  const say = (method: string, params: Msg) => new Promise<Msg>((r) => {
+    waiting.set(++n, r);
+    proc.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: n, method, params })}\n`);
+  });
+  return {
+    tools: async () => (await say("tools/list", {})).tools as Array<{ name: string; description: string }>,
+    call: async (name: string, args: Msg = {}) => {
+      const r = (await say("tools/call", { name, arguments: args })) as { content: Array<{ text?: string }>; isError?: boolean };
+      return `${r.isError ? "ERROR " : ""}${r.content[0]?.text}`;
+    },
+    stop: () => void proc.kill(),
+  };
+}

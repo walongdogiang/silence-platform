@@ -6,6 +6,7 @@ import { UNREADABLE } from "../../permissions/rules.js";
 import { hasAddress } from "../../permissions/unasked.js";
 import { unwrapShell } from "../../risk/unwrap.js";
 import { type AcpToolCall, callOutput } from "../shared/acp/protocol.js";
+import type { SharedCall } from "../shared/acp/sharedServers.js";
 import { oneQuotedScript } from "../shared/oneQuotedScript.js";
 import { CORE_TOOL_SERVER, type ToolCall, type ToolKind } from "../types.js";
 
@@ -14,7 +15,12 @@ export interface CallOf {
   /** Id of the AI (`acp-foo`): it leads `raw.tool`, so a rule saved for one AI never opens another. */
   ai: string;
   cwd: string;
+  /** What of the core is behind a server and a tool, under the names this session has for them. */
+  own?: (server: string, tool: string, args: Record<string, unknown>) => OwnTool | undefined;
 }
+
+/** A tool of the core itself, or one of a shared MCP server (T-367.9, T-379.6). */
+export type OwnTool = { core: string } | { shared: SharedCall };
 
 type Args = Record<string, unknown>;
 type Shape = Pick<ToolCall, "kind" | "name" | "args"> & Partial<ToolCall> & { input?: Args };
@@ -46,6 +52,7 @@ const URL_NOTES = words("url prompt description format type action query timeout
 const MOVE_FROM = words("from source src sourcepath oldpath frompath path filepath");
 const MOVE_TO = words("to destination dest destinationpath newpath topath");
 const NEW_TEXT = words("content newstring newstr newtext contents");
+const MCP_KEYS = words("server tool arguments");
 /** Names its files in its own text: judged by nobody. */
 const PATCH = words("patch diff patchtext");
 
@@ -78,6 +85,8 @@ function namedPaths(t: AcpToolCall, cwd: string): string[] | null {
 export function merged(old: AcpToolCall | undefined, t: AcpToolCall): AcpToolCall {
   const out: Args = { ...old };
   for (const [k, v] of Object.entries(t)) if (v !== undefined && v !== null && !(k === "rawInput" && isEmpty(v) && !isEmpty(old?.rawInput))) out[k] = v;
+  // An update may bring other marks than the first message did.
+  if (isObject(old?._meta) && isObject(t._meta)) out._meta = { ...old._meta, ...t._meta };
   return out as AcpToolCall;
 }
 
@@ -99,11 +108,35 @@ function mcpOf(t: AcpToolCall): { server: string; tool: string; args: Args } | u
   return { server: str(server), tool: str(tool), args: { ...(flat ? args : isEmpty(args) ? {} : { arguments: args }), ...more } };
 }
 
+/** A call the core runs and judges itself when it comes, as rules, cards and logs know it: by the real names. */
+export function ownToolCall(own: OwnTool, args: Args, callId: string, cwd: string): ToolCall {
+  if ("core" in own) return { callId, kind: "agent", name: own.core, args, raw: { tool: `mcp__${CORE_TOOL_SERVER}__${own.core}`, input: args }, cwd };
+  const { id, server, tool } = own.shared;
+  const name = `mcp__${server}__${tool}`;
+  return { callId, kind: "mcp", name, args, raw: { tool: name, input: args }, mcp: { server, tool, readOnly: false, shared: id }, cwd };
+}
+
+/**
+ * The tool of the core this call says it goes to, and nothing else with it. `sure`: only when the program of the AI says so, by the
+ * name of the tool or by its mark for an MCP call (Codex, which sends no name). A server and a tool in the input alone may be the model's own
+ * words in a call of any other tool: good enough for a call that ended, which is held to the one that came (`cameToCore`), and never a
+ * reason to let one through.
+ */
+export function ownCall(t: AcpToolCall, of: CallOf, sure = false): ToolCall | undefined {
+  const mcp = of.own && mcpOf(t);
+  if (!mcp || saysMore(t) || t.kind === "switch_mode") return undefined;
+  if (!str(t.name).startsWith("mcp__") && ((sure && t._meta?.is_mcp_tool_call !== true) || str(t.name) || others(inputOf(t), MCP_KEYS).length)) return undefined;
+  const own = of.own!(mcp.server, mcp.tool, mcp.args);
+  // No tool of the core takes a command; one of a shared server may.
+  if (!own || ("core" in own && has(mcp.args, COMMAND))) return undefined;
+  return ownToolCall(own, mcp.args, str(t.toolCallId), of.cwd);
+}
+
 const mcpName = (server: string, tool: string) => `mcp__${clean(server, /[^\w-]/g)}__${clean(tool, /[^\w-]/g, 128)}`;
 
 /**
- * `mcp__silence__…` is how the core names its own tools, and rules and work modes let those through. Until this adapter hands them out
- * (T-367.9), a call that would get such a name comes from somebody else: it is refused (as agy T-264, Codex T-267).
+ * `mcp__silence__…` is how the core names its own tools, and rules and work modes let those through. The AI knows them by another name
+ * (`ownName`), so a call that would get this one goes to somebody else: it is refused (as agy T-264, Codex T-267).
  */
 export function hasReservedName(t: AcpToolCall): boolean {
   const mcp = mcpOf(t);
@@ -114,6 +147,9 @@ const diffsOf = (t: AcpToolCall) => (Array.isArray(t.content) ? t.content : []).
 const EDITS = new Set(["edit", "delete", "move"]);
 /** `other` is also what a call without a kind is. */
 const isPlain = (t: AcpToolCall) => !t.kind || t.kind === "other";
+
+/** An MCP call that also changes a file or runs a command. `command` may be an argument of the tool, unless the call also says that it runs one. */
+const saysMore = (t: AcpToolCall) => diffsOf(t).length > 0 || EDITS.has(str(t.kind)) || (has(inputOf(t), COMMAND) && (t.kind === "execute" || !str(t.name).startsWith("mcp__")));
 
 /** What a call that cannot be read is about, as strict as its parts allow: Ask and Plan let reading through by this. */
 function kindOf(t: AcpToolCall): ToolKind {
@@ -239,8 +275,7 @@ function shapes(t: AcpToolCall, cwd: string): Shape[] {
   const command = has(input, COMMAND);
   const diff = diffsOf(t).length > 0;
   if (mcp) {
-    // `command` may be an argument of the tool, unless the call also says that it runs one.
-    if (diff || EDITS.has(str(t.kind)) || (command && (t.kind === "execute" || !str(t.name).startsWith("mcp__")))) return unreadable(t);
+    if (saysMore(t)) return unreadable(t);
     const name = mcpName(mcp.server, mcp.tool);
     return [{ kind: "mcp", name, args: mcp.args, input: mcp.args, mcp: { server: mcp.server, tool: mcp.tool, readOnly: false } }];
   }
@@ -287,6 +322,8 @@ function toolOf(s: Shape): string {
 
 /** The calls behind one request, in the order they are asked about; it may run only when each is allowed. Never empty. */
 export function toolCalls(t: AcpToolCall, of: CallOf): ToolCall[] {
+  const own = ownCall(t, of);
+  if (own) return [own];
   const id = str(t.toolCallId);
   const all = shapes(t, of.cwd);
   return all.map(({ input, ...s }, n) => ({

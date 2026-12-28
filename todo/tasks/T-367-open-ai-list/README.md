@@ -68,7 +68,7 @@ Thêm một AI mới bằng cách nhập lệnh chạy của nó, không sửa c
    - Kiểm lại khi lệnh, mode, phiên bản AI khai, hoặc file chạy (mã băm, ngày sửa) đổi. AI không khai phiên bản thì dựa vào file chạy.
    - Bài kiểm là một mẫu, không phải bảo đảm: xoá, chuyển, MCP, AI con không được thử; luật "cho phép" trong cấu hình riêng của AI vẫn có thể làm nó thôi hỏi. Lớp phát hiện ở mục 3 chỉ dừng được **sau** lệnh đầu tiên.
 5. **Cấu hình repo:** lõi không biết AI lạ chạy gì từ repo. Duyệt theo **AI + mã băm** nội dung các file và thư mục mở đầu bằng dấu chấm ở gốc repo cùng các file MCP đã biết, xét lại trước mỗi tin như agy; đổi thì hỏi lại. AI lạ không bao giờ có mã băm rỗng (rỗng = đã duyệt) và không dùng danh sách của Claude. Worktree của chat theo duyệt của repo gốc. Không người trông thì từ chối.
-6. **Công cụ của lõi** qua cầu MCP đang dùng cho agy; không có vé thì **cầu tự gọi `decide`**, không trông vào AI. Thẻ chờ lâu hơn hạn của AI thì trả "đang chờ duyệt" và chờ tiếp bằng `core_wait`. Không hỏi hai lần: Claude gửi tên `mcp__<máy chủ>__<công cụ>`, Codex gửi `server` + `tool`; AI không gửi hai dạng này thì có thể hỏi hai lần.
+6. **Công cụ của lõi** qua cầu MCP đang dùng cho agy; **lõi gọi `decide` lúc lời gọi tới cầu**, không trông vào AI và không dùng vé (đổi ở T-367.9). Thẻ chờ lâu hơn hạn của AI thì trả "still running" và chờ tiếp bằng `core_wait`. Không hỏi hai lần: yêu cầu của AI cho lời gọi đó được cho qua không thẻ; nhận ra nhờ Claude gửi tên `mcp__<máy chủ>__<công cụ>`, Codex gửi `server` + `tool`; AI không gửi hai dạng này thì có thể hỏi hai lần.
 
 **Thứ tự:** thử thật trước (con 1) vì cả thiết kế dựa vào giả định "AI theo ACP xin phép và gửi đủ dữ liệu để xét"; giả định sai thì sửa thiết kế trước khi viết code.
 
@@ -82,7 +82,7 @@ Thêm một AI mới bằng cách nhập lệnh chạy của nó, không sửa c
 - [x] T-367.6 Tự kiểm và thêm / bỏ AI ở lõi · [chi tiết](T-367.6-ai-check.md) · blocked-by: T-367.5
 - [ ] T-367.7 Hỏi về cấu hình repo cho mọi AI · [chi tiết](T-367.7-repo-gate.md) · blocked-by: T-367.2
 - [ ] T-367.8 Màn hình thêm AI trong Settings · [chi tiết](T-367.8-add-ai-screen.md) · blocked-by: T-367.3, T-367.6, T-367.7, T-367.11
-- [ ] T-367.9 AI mới giao việc cho AI khác và được giao việc; làm chung một PR với T-379.6 (MCP dùng chung cho AI mới) · [chi tiết](T-367.9-core-tools.md) · blocked-by: T-367.6
+- [x] T-367.9 AI mới giao việc cho AI khác và được giao việc; làm chung một PR với T-379.6 (MCP dùng chung cho AI mới) · [chi tiết](T-367.9-core-tools.md) · blocked-by: T-367.6
 - [ ] T-367.10 Bỏ các chỗ chỉ chạy bằng Claude: bài học, lời commit, hồ sơ và skill · [chi tiết](T-367.10-no-special-claude.md) · blocked-by: T-367.2
 - [x] T-367.11 Cho dùng AI không có công cụ tải web, có điều kiện · [chi tiết](T-367.11-no-web-tool.md) · blocked-by: T-367.6
 

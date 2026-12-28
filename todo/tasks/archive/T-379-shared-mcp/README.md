@@ -2,8 +2,8 @@
 id: T-379
 title: "MCP dùng chung: thêm một lần, mọi tài khoản và mọi AI đều dùng, token không rời lõi"
 type: feature
-status: todo
-phase: build
+status: done
+phase: verify
 area: [core, studio, docs]
 size: L
 model: opus
@@ -71,15 +71,15 @@ User khai một máy chủ MCP trong Settings một lần; chat nào, tài kho�
 - [x] T-379.3 Cầu và vé, đưa cho Claude và Codex · [chi tiết](T-379.3-mcp-claude-codex.md)
 - [x] T-379.4 agy (đã có cầu) · [chi tiết](T-379.4-mcp-agy.md)
 - [x] T-379.5 Settings → Tools; xem và thu hồi "Always allow"; Connectors của Claude; ADR 0007 Decision 9 · [chi tiết](T-379.5-mcp-settings.md)
-- [ ] T-379.6 AI thêm qua ACP; làm chung một PR với T-367.9 (user chọn 2026-12-28), phạm vi ghi ở file T-367.9 · blocked-by: T-367.9
+- [x] T-379.6 AI thêm qua ACP; làm chung một PR với T-367.9 (user chọn 2026-12-28); phạm vi và kết quả ghi ở file của T-367.9
 
 ## Tiêu chí chung (mỗi việc con chia lại)
 
-- [ ] Token giả không xuất hiện trong file nào của lõi, nhật ký, audit, sự kiện, dòng lệnh và biến môi trường của AI — kiểm: test quét toàn bộ thư mục dữ liệu và tiến trình giả
+- [x] Token giả không xuất hiện trong file nào của lõi, nhật ký, audit, sự kiện, dòng lệnh và biến môi trường của AI — kiểm: test quét toàn bộ thư mục dữ liệu và tiến trình giả → `sharedMcp.test.ts`, `acpTools.test.ts` (cả lệnh, biến môi trường và tin gửi AI), chạy thật ở T-379.3, T-379.4
 - [x] Gọi thẳng vào pipe bằng token của cầu, không có vé → bị từ chối — kiểm: test
 - [x] Sửa hay tráo file danh sách → máy chủ không chạy — kiểm: `mcp.test.ts` → đạt (T-379.1)
 - [x] agy: từ chối lời gọi khi repo có máy chủ cùng tên → không máy chủ nào chạy — kiểm: test và chạy thật
-- [ ] Từng AI: deny, ask, allow, Ask, Plan, `unattended` đúng; allow `mcp__silence` không mở máy chủ nào — kiểm: test theo từng adapter
+- [x] Từng AI: deny, ask, allow, Ask, Plan, `unattended` đúng; allow `mcp__silence` không mở máy chủ nào — kiểm: test theo từng adapter → luật ở `decide` chung mọi AI (`sharedMcp.test.ts`), đường riêng từng AI ở test adapter và `acpTools.test.ts`
 
 ## Nhật ký
 

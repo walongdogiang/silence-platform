@@ -473,6 +473,7 @@ Máy chủ user khai một lần trong 5ilence ([shared-mcp.md](../adapters/shar
 - **Check tools chạy chương trình ngoài `decide`** (T-379.5, user duyệt 2026-12-28): không có thẻ quyền, vì chính user bấm sau khi thấy đúng chương trình, từng tham số và tên biến. Máy chủ đã đổi so với lúc user nhìn thì không chạy. AI và điện thoại không gọi được `mcp.*`.
 - **Phím trên thẻ:** đang mở hộp thoại (Settings…) thì thẻ quyền và thẻ câu hỏi không nhận focus hay phím nào; đóng hộp thoại mới nhận (`renderer/cardFocus.ts`).
 - **Từ chối không hỏi:** chat không người trông, AI phụ do lõi mở, máy chủ vừa bị tắt hay sửa (kể cả trong lúc thẻ chờ).
+- **AI thêm qua ACP** (T-379.6; công cụ của lõi như `delegate` cũng vậy, T-367.9): lõi xét lúc lời gọi tới, đúng tham số sẽ chạy, không dựa vào việc AI có xin phép hay không. Sau khi lượt xong, Dừng, đóng chat hay AI bị tắt thì từ chối luôn, không hiện thẻ. Ai đọc trộm được token của cầu cũng chỉ mở được một lần hỏi như vậy. Lời gọi mang tên của lõi mà không tới lõi → dừng lượt.
 - **Claude, trùng tên:** máy chủ của user hay của repo có tên trùng máy chủ dùng chung của chat (không phân biệt hoa thường, `-` và `_`) thì bị từ chối kèm lý do, vì thẻ không cho thấy hai cái khác nhau.
 
 ## Khoá trong tham số

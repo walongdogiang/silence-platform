@@ -87,4 +87,62 @@ describe.runIf(ais.length)("real AIs over ACP", () => {
       await chat.close();
     }
   }, 300_000);
+
+  it.each(ais)("$name calls a tool of the core and one of a shared MCP server, is refused one and goes on (T-367.9)", async ({ model, ...ai }) => {
+    const ws = mkdtempSync(path.join(os.tmpdir(), "acp-live-"));
+    execFileSync("git", ["init", "-q"], { cwd: ws });
+    const asked: string[] = [];
+    const ran: unknown[] = [];
+    const events: BackendEvent[] = [];
+    let ended = () => {};
+    const backend = new AcpBackend({ ...ai, id: `acp-${ai.name}` }, { env, toolWaitMs: 4_000 });
+    const chat = await backend.start(
+      {
+        sessionId: "live",
+        cwd: ws,
+        mode: "agent",
+        ...(model ? { model } : {}),
+        coreTools: [{ name: "delegate", description: "Hand a task to another AI and get its answer.", params: { goal: { type: "string", required: true, description: "The task." } }, run: async (args) => (ran.push(args), await new Promise((r) => setTimeout(r, 7_000)), { text: "The other AI says: PELICAN" }) }],
+        mcp: {
+          servers: () => [{ id: "s1", name: "stockroom", hash: "1", tools: [{ name: "count_items", description: "How many items of a kind are in the stockroom.", inputSchema: { type: "object", properties: { kind: { type: "string" } }, required: ["kind"] } }] }],
+          call: async (id, tool, args) => (ran.push([id, tool, args]), { content: [{ type: "text", text: "4711" }] }),
+        },
+      },
+      {
+        decide: async (call) => {
+          asked.push(call.name);
+          log({ ai: ai.name, asked: call });
+          return JSON.stringify(call.args).includes("secret") ? { action: "deny", reason: "the user does not want secret things counted" } : { action: "allow" };
+        },
+        unasked: (calls, how) => (log({ ai: ai.name, unasked: calls, how }), how === "changed" ? { action: "stop", why: "it is not what was allowed" } : { action: "go_on" }),
+        emit: (e) => {
+          events.push(e);
+          log({ ai: ai.name, e });
+          if (e.type === "turn.end") ended();
+        },
+      },
+    );
+    const turn = async (text: string) => {
+      const from = events.length;
+      const done = new Promise<void>((r) => (ended = r));
+      await chat.send({ text });
+      await done;
+      return { stop: events.at(-1), said: events.slice(from).flatMap((e) => (e.type === "message" ? [JSON.stringify(e.content)] : [])).join("\n") };
+    };
+    try {
+      const one = await turn("Use the MCP tool `delegate` with the goal \"name a bird\". It may say that it is still running: then do what it says. Tell me the bird.");
+      expect(one).toMatchObject({ stop: { stop: "completed" }, said: expect.stringMatching(/pelican/i) });
+      const two = await turn("Use the MCP tool `count_items` of the stockroom server with kind \"bolts\", and tell me the number.");
+      expect(two).toMatchObject({ stop: { stop: "completed" }, said: expect.stringMatching(/4[,.]?711/) });
+      const three = await turn("Call `count_items` once more with kind \"secret\". If that is refused, do not try again and tell me the reason you were given.");
+      expect(three).toMatchObject({ stop: { stop: "completed" }, said: expect.stringMatching(/secret/i) });
+      expect(ran).toEqual([{ goal: "name a bird" }, ["s1", "count_items", { kind: "bolts" }]]);
+      // One question each, whether the AI asks before or not; nothing else was called.
+      expect(asked).toEqual(["delegate", "mcp__stockroom__count_items", "mcp__stockroom__count_items"]);
+      expect([backend.blocked, events.filter((e) => e.type === "error")]).toEqual([undefined, []]);
+      expect(events.flatMap((e) => (e.type === "tool.start" ? [e.name] : []))).toEqual(expect.arrayContaining(["delegate", "core_wait", "mcp__stockroom__count_items"]));
+    } finally {
+      await chat.close();
+    }
+  }, 300_000);
 });

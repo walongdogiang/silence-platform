@@ -176,7 +176,7 @@ export abstract class AcpSession implements SessionHandle {
   }
 
   /** Ask the core; a failure is a deny, never an allow. */
-  private async decide(call: ToolCall): Promise<Decision> {
+  protected async decide(call: ToolCall): Promise<Decision> {
     try {
       return await this.hooks.decide(call);
     } catch (e) {

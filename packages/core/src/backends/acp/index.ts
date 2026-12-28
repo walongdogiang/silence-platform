@@ -3,16 +3,22 @@
 //
 // ACP leaves it to the AI whether it asks before it acts. So it runs in the one mode that was checked (`ais/check.ts`) and is stopped when it
 // leaves it, every request goes to `hooks.decide`, and what it did without asking goes to `hooks.unasked`, which may turn it off.
+//
+// The tools of the core and the shared MCP servers (T-367.9, T-379.6) are the one thing it cannot run on its own: a call comes back into
+// the core, is judged there, and only then runs. So it does not matter whether the AI asks before it.
 import { secretArgs } from "../../risk/secretArgs.js";
 import { UNREADABLE } from "../../permissions/rules.js";
 import type { Unasked, UnaskedHow } from "../../permissions/unasked.js";
 import { type AcpPermissionOption, type AcpPermissionOutcome, type AcpToolCall, CANCELLED, configIdOf, configOption, errorCode, initializeParams, ACP_PROTOCOL_VERSION, selectOption, takesImages, valuesOf } from "../shared/acp/protocol.js";
 import { AcpSession, type AcpUpdate, errMsg } from "../shared/acp/session.js";
+import { CoreToolPipe, WAIT_TOOL } from "../shared/acp/coreToolPipe.js";
+import { bridgeConfig, ownName, SharedServers } from "../shared/acp/sharedServers.js";
 import { RpcError } from "../shared/jsonRpc.js";
 import type { Backend, BackendHooks, Capabilities, Effort, Mode, SessionHandle, StartOptions, ToolCall, UserMessage } from "../types.js";
-import { CannotResume, CliNotFoundError, LoginNeeded } from "../types.js";
+import { canonical as sameKey } from "../../mcp/tools.js";
+import { CannotResume, CliNotFoundError, CORE_TOOL_SERVER, LoginNeeded } from "../types.js";
 import { type AcpProcess, badCommand, type FileStamp, findProgram, sameFiles, startProgram } from "./command.js";
-import { canChange, hasReservedName, isReadable, merged, result, row, sinceAllowed, takesAddress, toolCalls, type CallOf } from "./toolMap.js";
+import { canChange, hasReservedName, isReadable, merged, type OwnTool, ownCall, ownToolCall, result, row, sinceAllowed, takesAddress, toolCalls, type CallOf } from "./toolMap.js";
 
 export interface AcpAi {
   /** `acp-<name>`, given by the core and never used again for another AI: saved rules carry it. */
@@ -34,6 +40,8 @@ export interface AcpBackendOptions {
   openMs?: number;
   /** Time a stopped turn may take to end before its process is ended (default 10 s). */
   stopMs?: number;
+  /** How long a call to a tool of the core may take before its answer is to be fetched with `core_wait` (default 50 s). */
+  toolWaitMs?: number;
   /** What it was when it was checked (T-367.6). It does not start as anything else. */
   checked?: { files: FileStamp[]; version: string };
   /** It cannot be used until it is checked again: it did what it had to ask for (`breach`), or is not what was checked any more. */
@@ -66,11 +74,17 @@ export const ACP_CAPABILITIES: Capabilities = {
   images: true, // each version says so when it opens: `refusesImages`
   externalSessions: false,
   planTool: false,
+  sharedMcp: true,
 };
 
 const INIT_PARAMS = initializeParams({ name: "silence", title: "5ilence", version: "0.1.0" });
 /** How often in a turn the reasons of refused calls go back to an AI that stops when it is refused something. */
 const MAX_DENIED_CONTINUES = 3;
+/** The common MCP library gives a call up after 60 s, and an AI may not say how long it waits. */
+const TOOL_WAIT_MS = 50_000;
+/** Of calls whose end an AI never tells, only so many are kept. */
+const MAX_ARRIVED = 200;
+const TURN_OVER = "the turn is over or was stopped, so nothing runs. Do not retry it.";
 /** ACP's own code for "sign in first". */
 const AUTH_REQUIRED = -32000;
 
@@ -194,6 +208,15 @@ class AcpChat extends AcpSession {
   private signIn: string[] = [];
   private stopTimer: NodeJS.Timeout | undefined;
   private readonly of: CallOf;
+  /** The name of the core's own server in this session. */
+  private readonly coreName = ownName(CORE_TOOL_SERVER);
+  private shared: SharedServers | undefined;
+  /** Calls that came to the core and of which the AI has not said yet that they ended. */
+  private arrived: Array<{ tool: string; args: Record<string, unknown> }> = [];
+  /** Calls to the core that were matched with one that came, by their id: when judged, and when ended. */
+  private readonly judged = new Set<string>();
+  private readonly matched = new Set<string>();
+  private coreCalls = 0;
 
   constructor(
     private readonly backend: AcpBackend,
@@ -202,7 +225,7 @@ class AcpChat extends AcpSession {
     private readonly core: BackendHooks,
   ) {
     super(program.proc, { process: backend.ai.name, name: backend.ai.name }, start, core);
-    this.of = { ai: backend.ai.id, cwd: start.cwd };
+    this.of = { ai: backend.ai.id, cwd: start.cwd, own: (server, tool, args) => this.own(server, tool, args) };
   }
 
   // ---- opening ---------------------------------------------------------------------------------
@@ -242,7 +265,7 @@ class AcpChat extends AcpSession {
   }
 
   /** `initialize` and a session: what the AI is, and the modes it can be put in. */
-  private async hello(): Promise<{ version: string; modes: AcpMode[]; res: Record<string, unknown> | undefined }> {
+  private async hello(servers = async (): Promise<unknown[]> => []): Promise<{ version: string; modes: AcpMode[]; res: Record<string, unknown> | undefined }> {
     const { ai, opts } = this.backend;
     const init = await this.rpc.request<Record<string, unknown>>("initialize", INIT_PARAMS);
     if (init?.protocolVersion !== ACP_PROTOCOL_VERSION) throw new Error(`${ai.name} speaks version ${String(init?.protocolVersion)} of the Agent Client Protocol, 5ilence version ${ACP_PROTOCOL_VERSION}.`);
@@ -250,7 +273,7 @@ class AcpChat extends AcpSession {
     const version = str((init.agentInfo as Record<string, unknown> | undefined)?.version);
     if (opts.checked && opts.checked.version !== version) throw this.backend.stale(`is version ${version || "?"} now, and was checked as ${opts.checked.version || "?"}`);
     this.images = takesImages(init);
-    const res = await this.newSession({ cwd: this.start.cwd, mcpServers: [] });
+    const res = await this.sessionWith(await servers());
     if (!this.sessionId) throw new Error(`${ai.name} opened no session.`);
     this.modeOption = configIdOf(res, "mode");
     const { availableModes, currentModeId } = (res?.modes ?? {}) as { availableModes?: Array<{ id?: unknown; name?: unknown }>; currentModeId?: unknown };
@@ -264,7 +287,7 @@ class AcpChat extends AcpSession {
 
   private async handshake(): Promise<void> {
     const { ai } = this.backend;
-    const { version, modes, res } = await this.hello();
+    const { version, modes, res } = await this.hello(() => this.openServers());
     this.readConfig(res, { model: configIdOf(res, "model"), effort: configIdOf(res, "thought_level") }, this.images);
     if (ai.mode === undefined ? modes.length > 0 : !modes.some((m) => m.id === ai.mode)) throw this.backend.stale(`no longer has the modes it was checked with${ai.mode === undefined ? "" : ` ("${ai.mode}" is gone)`}`);
     await this.setModel(this.start.model, this.start.effort);
@@ -272,6 +295,101 @@ class AcpChat extends AcpSession {
     this.setting--;
     this.opened = true;
     this.emit({ type: "ready", backendSessionId: this.sessionId, model: this.model || ai.name, tools: [], backendVersion: version, auth: { source: ai.id } });
+  }
+
+  // ---- the tools of the core ----------------------------------------------------------------------
+
+  /** Without them when the pipe cannot be made: the chat opens all the same. */
+  private async openServers(): Promise<unknown[]> {
+    const { coreTools: tools = [], mcp } = this.start;
+    if (!tools.length && !mcp) return [];
+    const pipe = new CoreToolPipe(tools, this.backend.opts.toolWaitMs ?? TOOL_WAIT_MS, (name, args, signal) => this.mayRun({ core: name }, args, signal));
+    try {
+      await pipe.listen();
+    } catch (e) {
+      console.warn(`[core] no tools of the core for ${this.backend.ai.name}: ${errMsg(e)}`);
+      return [];
+    }
+    if (this.closed) {
+      pipe.close();
+      return [];
+    }
+    this.pipe = pipe;
+    this.shared = mcp && new SharedServers(mcp, pipe, this.coreName, (call, signal) => this.mayRun({ shared: call }, call.args, signal));
+    return [bridgeConfig(this.coreName, pipe.env), ...(this.shared?.configs() ?? [])];
+  }
+
+  /** Every AI must take servers, by the protocol. One that does not was seen without them when it was checked, and works without them. */
+  private async sessionWith(mcpServers: unknown[]): Promise<Record<string, unknown> | undefined> {
+    const params = { cwd: this.start.cwd, mcpServers };
+    try {
+      return await this.newSession(params);
+    } catch (e) {
+      if (!mcpServers.length || this.closed || !(e instanceof RpcError) || this.wantsLogin(e.code, errMsg(e))) throw e;
+      console.warn(`[core] ${this.backend.ai.name} opens no session with the tools of the core, so it gets none: ${errMsg(e)}`);
+      this.pipe?.close();
+      this.pipe = undefined;
+      this.shared = undefined;
+      return this.newSession({ ...params, mcpServers: [] });
+    }
+  }
+
+  private own(server: string, tool: string, args: Record<string, unknown>): OwnTool | undefined {
+    if (server === this.coreName) return this.pipe?.has(tool) ? { core: tool } : undefined;
+    const shared = this.shared?.call(server, tool, args);
+    return shared && { shared };
+  }
+
+  /**
+   * The one place where a call to a tool of the core is judged: when it comes, with the arguments it runs with. An AI that asked before got
+   * a yes without a card, one that does not ask gets no further than this. Also for whoever else found the way in.
+   */
+  private async mayRun(own: OwnTool, args: Record<string, unknown>, signal: AbortSignal): Promise<string | undefined> {
+    const call = ownToolCall(own, args, "", this.start.cwd);
+    this.arrived = [...this.arrived.slice(-MAX_ARRIVED), { tool: call.raw.tool, args }];
+    const { turn } = this;
+    const over = () => !this.running || this.interrupting || this.closed || this.turn !== turn || signal.aborted || this.backend.blocked !== undefined;
+    if (over()) return TURN_OVER;
+    if ("core" in own && own.core === WAIT_TOOL) return undefined;
+    call.callId = this.idOf(call);
+    const d = await this.decide(call);
+    if (d.action === "deny") return d.reason;
+    // The arguments cannot be changed or answered on the way.
+    if (d.action !== "allow") return "5ilence could not apply this call as asked";
+    return over() ? TURN_OVER : undefined;
+  }
+
+  /** The id the AI told this call under, for the row in the chat. Not every AI tells before it calls. */
+  private idOf(call: ToolCall): string {
+    for (const [id, t] of this.calls) {
+      if (this.judged.has(id) || this.ended.has(id) || this.isOld(id)) continue;
+      const told = ownCall(t, this.of);
+      if (told?.raw.tool !== call.raw.tool || !tells(told.args, call.args)) continue;
+      this.judged.add(id);
+      return id;
+    }
+    return `core-${++this.coreCalls}`;
+  }
+
+  /**
+   * An ended call in the name of a tool of the core: `true` when one came, and the core judged that. When none came, something else ran
+   * under this name. `undefined`: no such call.
+   */
+  private cameToCore(t: AcpToolCall): boolean | undefined {
+    const told = ownCall(t, this.of);
+    if (!told) return undefined;
+    const id = str(t.toolCallId);
+    if (this.matched.has(id)) return true;
+    // An AI that tells no arguments leaves nothing to tell two calls apart by.
+    const i = this.arrived.findIndex((a) => a.tool === told.raw.tool && (!Object.keys(told.args).length || tells(told.args, a.args)));
+    if (i < 0) return false;
+    this.arrived.splice(i, 1);
+    this.matched.add(id);
+    return true;
+  }
+
+  outdated(): boolean {
+    return this.shared?.changed() === true;
   }
 
   // ---- its mode --------------------------------------------------------------------------------
@@ -346,7 +464,7 @@ class AcpChat extends AcpSession {
 
   /** Its id stands for another call from now on. */
   private forget(id: string): void {
-    for (const s of [this.asked, this.started, this.ended, this.refused, this.ran]) s.delete(id);
+    for (const s of [this.asked, this.started, this.ended, this.refused, this.ran, this.judged, this.matched]) s.delete(id);
     for (const m of [this.calls, this.allowed, this.endedIn, this.seenIn]) m.delete(id);
   }
 
@@ -381,7 +499,13 @@ class AcpChat extends AcpSession {
     };
     if (t.kind === "switch_mode") return no("changing the mode: 5ilence sets it, and the user switches between Ask, Plan and Agent there");
     if (hasReservedName(t)) return no(`${row(t, this.of).name}: its MCP server has a name that is kept for 5ilence; rename the server`);
-    const calls = toolCalls(t, this.of);
+    // It runs nothing yet: the call comes to the core next, and the card with it.
+    if (ownCall(t, this.of, true)) {
+      this.allowed.set(id, t);
+      return selectOption(options, "allow_once");
+    }
+    // Whatever else it says about itself, it is no tool of the core.
+    const calls = toolCalls(t, { ai: this.of.ai, cwd: this.of.cwd });
     let outcome: AcpPermissionOutcome = CANCELLED;
     for (const call of calls) {
       this.judging.add(id);
@@ -429,6 +553,7 @@ class AcpChat extends AcpSession {
 
   /** An ended call, held to what was said when it was asked about. `changed`: it says something else than when it ended. */
   private judgeRun(id: string, t: AcpToolCall, changed = false): void {
+    if (this.cameToCore(t) !== undefined) return this.unasked(t);
     if (!hasRun(t)) return;
     this.ran.add(id);
     const allowed = this.allowed.get(id);
@@ -451,6 +576,9 @@ class AcpChat extends AcpSession {
    * turn may be in the same piece.
    */
   protected unasked(t: AcpToolCall, how: UnaskedHow = "unasked"): void {
+    const came = this.cameToCore(t);
+    if (came) return;
+    if (came === false) how = "changed";
     if (!hasRun(t)) return;
     this.ran.add(str(t.toolCallId));
     const calls = toolCalls(t, this.of);
@@ -523,8 +651,8 @@ class AcpChat extends AcpSession {
     this.beginTurn();
     // Another chat may have shown what this AI does.
     if (this.backend.blocked) return this.broken(this.backend.blocked);
-    // What the core says to a chat is about its own tools, which this adapter does not hand out yet (T-367.9).
-    const intro = this.firstPrompt && !this.start.coreTools?.length ? this.start.systemAppend : "";
+    // What the core says to a chat is about its own tools.
+    const intro = this.firstPrompt && (!this.start.coreTools?.length || this.pipe) ? this.start.systemAppend : "";
     this.firstPrompt = false;
     this.prompt(intro ? `${intro}\n\n---\n\n${msg.text}` : msg.text, msg.images);
   }
@@ -556,10 +684,14 @@ class AcpChat extends AcpSession {
   override close(): Promise<void> {
     clearTimeout(this.stopTimer);
     this.closed = true;
+    this.pipe?.close();
     // The tree first: once stdin is closed the root may end, and what it started runs on where nobody finds it.
     return (this.closing ??= this.program.stop().catch(() => {}).then(() => this.rpc.close()));
   }
 }
+
+/** Do the arguments an AI told say the same as those that came? It may add some the tool does not know. */
+const tells = (told: Record<string, unknown>, came: Record<string, unknown>) => Object.keys(came).every((k) => sameKey(told[k]) === sameKey(came[k]));
 
 /** Is `outcome` a yes? */
 const allows = (outcome: AcpPermissionOutcome, options: AcpPermissionOption[]) => outcome.outcome.outcome === "selected" && outcome.outcome.optionId === options.find((o) => o.kind === "allow_once")?.optionId;

@@ -7,6 +7,9 @@
 // a missing token, a missing ticket or other arguments run nothing. A refused call answers with the
 // reason, so the model reads it in its turn (as on Claude and Codex) instead of agy ending the turn.
 //
+// An AI over ACP that nobody checked one by one may call without asking (Codex does, T-367.1). For those the
+// adapter gives a `judge`: each call is judged when it comes, and there are no tickets (T-367.9).
+//
 // agy cancels an MCP call after ~180 s (measured on 1.5.25; MCP progress does not extend it). A call
 // still running after `waitMs` is parked: the answer says so, and `core_wait {id}` waits again.
 import { randomBytes } from "node:crypto";
@@ -48,15 +51,21 @@ function declared(tool: CoreTool, args: Record<string, unknown>): Record<string,
 
 const keyOf = (name: string, args: Record<string, unknown>) => `${name}\n${JSON.stringify(args)}`;
 
+/** The core's answer to a call that came: why it does not run, or nothing. Told of `core_wait` too, which runs nothing. */
+export type PipeJudge = (name: string, args: Record<string, unknown>, signal: AbortSignal) => Promise<string | undefined>;
+
+export const deniedText = (why: string) => `denied by 5ilence: ${why}`;
+
 export class CoreToolPipe {
   private readonly pipe = new LocalPipe("agy");
-  readonly token = this.pipe.add({ list: () => this.list(), call: (tool, args) => this.call(tool, args) });
+  readonly token = this.pipe.add({ list: () => this.list(), call: (tool, args, signal) => this.call(tool, args, signal) });
   private readonly tickets = new Map<string, Tickets>();
   private readonly parked = new Map<string, Promise<object>>();
 
   constructor(
     private readonly tools: CoreTool[],
     private readonly waitMs = DEFAULT_WAIT_MS,
+    private readonly judge?: PipeJudge,
   ) {}
 
   get path(): string {
@@ -128,8 +137,10 @@ export class CoreToolPipe {
   }
 
   /** One `tools/call` from the bridge. */
-  async call(name: string, rawArgs: Record<string, unknown>): Promise<Result> {
+  async call(name: string, rawArgs: Record<string, unknown>, signal = new AbortController().signal): Promise<Result> {
     if (name === WAIT_TOOL) {
+      const no = await this.judge?.(name, rawArgs, signal);
+      if (no !== undefined) return { text: deniedText(no), isError: true };
       const id = typeof rawArgs.id === "string" ? rawArgs.id : "";
       const p = this.parked.get(id);
       if (!p) return { text: `no running 5ilence call with id ${JSON.stringify(id)} (it finished and was read, or the turn ended)`, isError: true };
@@ -137,14 +148,29 @@ export class CoreToolPipe {
     }
     const tool = this.tools.find((t) => t.name === name);
     if (!tool) return { text: `unknown tool ${name}`, isError: true };
-    const t = this.tickets.get(keyOf(name, declared(tool, rawArgs)));
+    return this.waitFor(randomBytes(6).toString("hex"), this.judge ? this.judged(tool, declared(tool, rawArgs), signal) : this.approved(tool, declared(tool, rawArgs)));
+  }
+
+  /** Runs what was judged: the arguments the tool declares, and no others. */
+  private async judged(tool: CoreTool, args: Record<string, unknown>, signal: AbortSignal): Promise<Result> {
+    const no = await this.judge!(tool.name, args, signal);
+    return no === undefined ? this.run(tool, args) : { text: deniedText(no), isError: true };
+  }
+
+  private async approved(tool: CoreTool, asked: Record<string, unknown>): Promise<Result> {
+    const t = this.tickets.get(keyOf(tool.name, asked));
     const args = t?.approved.shift();
-    if (!args) return { text: t?.denied !== undefined ? `denied by 5ilence: ${t.denied}` : `not approved by 5ilence: ${name} with these arguments was not asked for`, isError: true };
-    const run = tool.run(args).then(
-      (r): Result => ({ text: r.text, ...(r.isError ? { isError: true } : {}), ...(r.images?.length ? { images: r.images } : {}) }),
-      (e: unknown): Result => ({ text: `${name} failed: ${e instanceof Error ? e.message : String(e)}`, isError: true }),
-    );
-    return this.waitFor(randomBytes(6).toString("hex"), run);
+    if (!args) return { text: t?.denied !== undefined ? deniedText(t.denied) : `not approved by 5ilence: ${tool.name} with these arguments was not asked for`, isError: true };
+    return this.run(tool, args);
+  }
+
+  private async run(tool: CoreTool, args: Record<string, unknown>): Promise<Result> {
+    try {
+      const r = await tool.run(args);
+      return { text: r.text, ...(r.isError ? { isError: true } : {}), ...(r.images?.length ? { images: r.images } : {}) };
+    } catch (e) {
+      return { text: `${tool.name} failed: ${e instanceof Error ? e.message : String(e)}`, isError: true };
+    }
   }
 
   private async waitFor<T extends object>(id: string, p: Promise<T>, of = ""): Promise<T | Result> {
