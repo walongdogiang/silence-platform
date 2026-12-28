@@ -36,3 +36,7 @@ Chạy thật nốt 3 ca agy của T-274 khi agy có quota (ghi lại cả file,
 ### T-346
 
 Kiểm số context và nút nén phiên (T-344) của agy thật qua 5ilence khi agy có lại hạn mức (khoảng 2027-01-01): `SILENCE_LIVE_CONTEXT=agy pnpm exec vitest run context.live` trong `packages/core`. Tiêu chí còn thiếu của T-343, user chọn merge trước 2026-12-26
+
+### T-390
+
+Nút trả lời nhanh với agy thật: `SILENCE_LIVE_REPLIES=agy pnpm exec vitest run replies.live` trong `packages/core`, chạy 3–5 lượt. agy hay quên như Codex thì nhắc mỗi tin (`REPLIES_NOTE`).

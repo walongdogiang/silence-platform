@@ -66,19 +66,20 @@ describe("mode table", () => {
     const ask = Object.fromEntries(Object.entries(CALLS).map(([k, c]) => [k, askModeAllows(c, verdict(c))]));
     expect(ask).toEqual({ read: true, gitStatus: true, edit: false, test: false, install: false, pushMain: false, curlSh: false, regAdd: false, format: false, tamper: false, mcp: false });
   });
-  it("Ask/Plan offer the core's `delegate` and list of steps but not its browser tools (T-152.1, T-348)", () => {
+  it("Ask/Plan offer the core's `delegate` and list of steps but not its browser tools (T-152.1, T-348, T-390)", () => {
     const allows = (c: ToolCall) => askModeAllows(c, verdict(c));
     expect(allows(call("mcp__silence__delegate", { goal: "review" }))).toBe(true);
     expect(allows(call("mcp__silence__update_steps", { current: "1", steps: ["a"] }))).toBe(true);
     expect(allows(coreToolCall({ callId: "c", tool: "update_steps", arguments: { current: "1" } }, WS))).toBe(true);
+    expect(allows(call("mcp__silence__suggest_replies", { replies: ["Yes"] }))).toBe(true);
     expect(allows(call("mcp__silence__browser_open", { url: "http://localhost:5173/" }))).toBe(false);
     expect(allows(call("mcp__silence__browser_snapshot", {}))).toBe(false);
     // The same calls from Codex (core tools under the same rule name).
     expect(allows(coreToolCall({ callId: "c", tool: "browser_act", arguments: { ref: "e1", action: "click" } }, WS))).toBe(false);
     expect(allows(coreToolCall({ callId: "c", tool: "delegate", arguments: { goal: "x" } }, WS))).toBe(true);
   });
-  it("the list of steps never asks (T-348)", () => {
-    const c = call("mcp__silence__update_steps", { current: "2" });
+  it.each([["update_steps", { current: "2" }], ["suggest_replies", { replies: ["Yes"] }]])("%s never asks (T-348, T-390)", (tool, args) => {
+    const c = call(`mcp__silence__${tool}`, args);
     expect((["manual", "accept_edits", "auto", "bypass"] as const).map((m) => modeAction(m, c, verdict(c)).kind)).toEqual(["allow", "allow", "allow", "allow"]);
   });
   it("Manual: reading runs, everything else asks, hard blocks are refused", () => {

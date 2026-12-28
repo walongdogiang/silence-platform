@@ -15,6 +15,7 @@ import { Markdown } from "./Markdown";
 import type { Unsent } from "./NewChat";
 import { PermissionCard } from "./Permission";
 import { QuestionForm } from "./Question";
+import { Replies } from "./Replies";
 import { useSendOnce } from "./sendOnce";
 import { Steps } from "./Steps";
 import { imagesText, WaitingList } from "./WaitingList";
@@ -25,6 +26,8 @@ interface Order {
   images: string[];
   request_id: string;
   gone?: number;
+  /** A button under the answer with this offer (T-390). */
+  reply_to?: string;
 }
 
 const store = window.localStorage;
@@ -40,10 +43,10 @@ export function Chat({ client, conn, chat, unsent, mayWrite, mayApprove }: { cli
   const [images, setImages] = useState<string[]>(unsent?.images ?? []);
   const [reading, setReading] = useState(false);
   /** Sent, and not known to have arrived. It can be sent again as it is: the core takes it once. */
-  const [tried, setTried] = useState<Order | null>(() => (was.sent ? { text: was.sent.text, images: [], request_id: was.sent.id, ...(was.sent.images ? { gone: was.sent.images } : {}) } : null));
+  const [tried, setTried] = useState<Order | null>(() => (was.sent ? { text: was.sent.text, images: [], request_id: was.sent.id, ...(was.sent.images ? { gone: was.sent.images } : {}), ...(was.sent.replyTo ? { reply_to: was.sent.replyTo } : {}) } : null));
   // iPhone ends an app in the background, and the user may look at another chat.
   useEffect(() => {
-    saveSay(store, id, { text, images: images.length, ...(tried ? { sent: { id: tried.request_id, text: tried.text, images: tried.gone ?? tried.images.length } } : {}) });
+    saveSay(store, id, { text, images: images.length, ...(tried ? { sent: { id: tried.request_id, text: tried.text, images: tried.gone ?? tried.images.length, ...(tried.reply_to ? { replyTo: tried.reply_to } : {}) } } : {}) });
   }, [id, text, images.length, tried]);
   const box = useRef<HTMLDivElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
@@ -114,7 +117,7 @@ export function Chat({ client, conn, chat, unsent, mayWrite, mayApprove }: { cli
   const lastSays = JSON.stringify(view.lines[view.lines.length - 1]);
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: "end" });
-  }, [view.lines.length, lastSays, view.permissions.length, view.questions.length, view.waiting.length, tried]);
+  }, [view.lines.length, lastSays, view.permissions.length, view.questions.length, view.waiting.length, view.offer?.id, tried]);
 
   /** It did not go out: back into the box, in front of what was written since. */
   const back = (o: Order) => {
@@ -126,12 +129,16 @@ export function Chat({ client, conn, chat, unsent, mayWrite, mayApprove }: { cli
     conn,
     async (o) => {
       // The bubble that stays comes from the core (`user_prompt`, or `waiting` while a turn runs).
-      await client.call("session.prompt", { session_id: id, text: o.text, ...(o.images.length ? { images: o.images } : {}), request_id: o.request_id });
+      await client.call("session.prompt", { session_id: id, text: o.text, ...(o.images.length ? { images: o.images } : {}), request_id: o.request_id, ...(o.reply_to ? { reply_to: o.reply_to } : {}) });
       setTried(null);
       if (view.opensAs) await refresh();
     },
     (e, o) => {
-      back(o);
+      // The words of a button are no draft: in the box they could go out as an answer to something else.
+      if (o.reply_to) {
+        setTried(null);
+        void refresh();
+      } else back(o);
       setError(errorText(e));
     },
   );
@@ -226,6 +233,9 @@ export function Chat({ client, conn, chat, unsent, mayWrite, mayApprove }: { cli
               </button>
             )}
           </div>
+        )}
+        {view.offer && !view.running && !tried && !shut && !gone && mayWrite && !view.permissions.length && !view.questions.length && !view.waiting.some((m) => !m.held) && (
+          <Replies offer={view.offer} off={off} onReply={(words) => order({ text: words, images: [], request_id: newRequestId(), reply_to: view.offer!.id })} />
         )}
         {tried && !shown && (
           <div className="waits">

@@ -233,7 +233,8 @@ export function phoneRecord(r: ChatRecord): Record<string, unknown> | null {
     case "turn_files":
       return r.files.length ? { ...at, type: r.type, turn: r.turn, ...phoneFiles(r.files) } : null;
     case "turn_end":
-      return { ...at, type: r.type, turn: r.turn, stop: r.stop };
+      // The words of `replies` hold nothing that would be masked (`checkReplies`).
+      return { ...at, type: r.type, turn: r.turn, stop: r.stop, ...(r.replies ? { replies: r.replies } : {}) };
     default:
       return null;
   }

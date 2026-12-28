@@ -291,6 +291,17 @@ describe("CodexBackend approvals go through decide", () => {
     expect(seen.map((c) => c.parentCallId)).toEqual([undefined, "th-child"]);
   });
 
+  it("is reminded of the replies with each message, outside the user's words, when it has the tool (T-390)", async () => {
+    const tool = (name: string): CoreTool => ({ name, description: "d", params: {}, run: async () => ({ text: "ok" }) });
+    for (const [name, told] of [["suggest_replies", true], ["delegate", false]] as const) {
+      const { srv, h } = await open({ coreTools: [tool(name)] });
+      await h.send({ text: "which one?" });
+      const p = srv.sent("turn/start")[0]!.params as { input: unknown[]; additionalContext?: Record<string, { kind: string }> };
+      expect(p.input).toEqual([{ type: "text", text: "which one?" }]);
+      expect(Object.values(p.additionalContext ?? {}).map((x) => x.kind)).toEqual(told ? ["application"] : []);
+    }
+  });
+
   it("a core tool's images reach the model as inputImage data URLs; events keep the text only (T-152.4)", async () => {
     const tool: CoreTool = { name: "browser_screenshot", description: "s", params: {}, run: async () => ({ text: "Screenshot", images: [{ mimeType: "image/jpeg", data: "SU1H" }] }) };
     const { srv, events } = await open({ coreTools: [tool] }, async () => ({ action: "allow" }));

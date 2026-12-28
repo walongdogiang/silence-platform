@@ -32,6 +32,7 @@
 //            (a rewind or a fork starts one, T-381; `SILENCE_E2E_CUT_MS` = how long the core waits for it);
 //   "shared-tool" → calls `echo` of the first shared MCP server it was given, with the message as `text` (T-379.5); says
 //            "Fake reply: the server said <answer>.", "Fake reply: the call was refused." or "Fake reply: no shared server.";
+//   "offer-replies" → says "The cart is fixed.", offers `FAKE_REPLIES` with `suggest_replies` as Claude does, and asks (T-390);
 //   anything else → replies "Fake reply: <message>".
 // T-228: a call soft-stopped because an Auto chat moves to a worktree first ends the turn ("Moving to its
 // own worktree first."); the core's "go on" message (`<silence-continue>`) then runs the same script again.
@@ -46,6 +47,8 @@ import type { CoreOptions } from "../core.js";
 type Msg = Record<string, unknown>;
 type HookOut = { continue?: boolean; hookSpecificOutput?: { permissionDecision?: string; permissionDecisionReason?: string } };
 
+/** "offer-replies": what stands on the buttons. */
+export const FAKE_REPLIES = ["Refuse it, keep the cart", "Drop the code", "Show me first what both would look like in the checkout"];
 const SESSION = "fake-session";
 /** The script to run again after a split (T-228); one slot: e2e tests run one such turn at a time. */
 let replay: string | null = null;
@@ -124,10 +127,10 @@ export const fakeClaudeQuery: QueryFn = ({ prompt, options }) => {
     const have = ways.get(instance);
     if (have) return have;
     const waiting = new Map<number, (m: Msg) => void>();
-    const t: { onmessage?: (m: Msg) => void; send(m: Msg): Promise<void> } = { send: async (m) => waiting.get(m.id as number)?.((m.result ?? {}) as Msg) };
+    const t: { onmessage?: (m: Msg) => void; start(): Promise<void>; send(m: Msg): Promise<void> } = { start: async () => {}, send: async (m) => waiting.get(m.id as number)?.((m.result ?? {}) as Msg) };
     await (instance as { connect(t: unknown): Promise<void> }).connect(t);
     let n = 0;
-    const way = (method: string, params: Msg) => new Promise<Msg>((r) => (waiting.set(++n, r), t.onmessage?.({ id: n, method, params })));
+    const way = (method: string, params: Msg) => new Promise<Msg>((r) => (waiting.set(++n, r), t.onmessage?.({ jsonrpc: "2.0", id: n, method, params })));
     ways.set(instance, way);
     return way;
   };
@@ -381,6 +384,16 @@ export const fakeClaudeQuery: QueryFn = ({ prompt, options }) => {
         words = `the server said ${got}`;
       }
       yield* say(`Fake reply: ${words}.`, `fake-msg-${n}-b`);
+      return yield result("end_turn");
+    }
+    if (/\boffer-replies\b/i.test(text)) {
+      yield* say("The cart is fixed.", `fake-msg-${n}-a`);
+      const args = { replies: FAKE_REPLIES };
+      const { id, out } = await hook("mcp__silence__suggest_replies", args, { name: "silence", source: "sdk" });
+      if (out.continue === false) return yield result("tool_use");
+      const r = denied(out) ? { isError: true } : await (await wayTo(mcp.silence!.instance))("tools/call", { name: "suggest_replies", arguments: args });
+      yield toolResult(id, JSON.stringify(r), r.isError === true);
+      yield* say("What should happen to a discount code that has expired?", `fake-msg-${n}-b`);
       return yield result("end_turn");
     }
     yield* say(`Fake reply: ${text.trim()}`, `fake-msg-${n}-a`);

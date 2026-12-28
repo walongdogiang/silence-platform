@@ -236,7 +236,7 @@ describe("MCP and tools nobody knows", () => {
   });
 
   it("the AI's name for a tool never becomes the core's", () => {
-    for (const name of ["delegate", "update_steps", "Bash", "submit_plan"]) {
+    for (const name of ["delegate", "update_steps", "suggest_replies", "Bash", "submit_plan"]) {
       const t = { toolCallId: "c", kind: "other", name, rawInput: { goal: "x" } };
       const c = one(t);
       expect(c).toMatchObject({ kind: "other", name: "other", raw: { tool: "acp-foo__other", input: { tool: name } } });

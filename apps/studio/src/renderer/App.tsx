@@ -68,7 +68,7 @@ import { imagesFromFiles, threadsForStorage } from "./pastedImages";
 import { hydrateImages, needsHydrate, pruneImages, putImages, referencedImageIds } from "./imageStore";
 import { addCost, markStopping, setRetry, startRun, type RunMeter } from "./runStatus";
 import { answerExpired, blockedStep, effectivePermMode, expiredPermText, withExpiredNotes, loadBypassEnabled, loadPermMode, permTarget, ruleSaveFailedText, saveBypassEnabled, savePermMode, takeLegacyAskMode, type UiPermMode } from "./permissionUi";
-import type { PermAnswer, WaitingMessage } from "./types";
+import type { PermAnswer, ReplyOffer, WaitingMessage } from "./types";
 import { PermModeMenu } from "./components/PermModeMenu";
 import { LessonDialog } from "./components/LessonDialog";
 import { JobsPage } from "./components/jobs/JobsPage";
@@ -85,6 +85,7 @@ import { aiName, isGone, OLD_CHAT_AI, getAis, setAis, useAis, whyNotSend } from 
 import { forkPick, needsModelList, promptPick, threadPick, usualPick, withCli, type ChatPick } from "./chatPick";
 import { diffFor, type ChatDiff } from "./chatDiff";
 import { useRemote } from "./components/RemotePanel";
+import { isReplyOver, withoutClick, withoutOffer } from "./replies";
 import { putSteps } from "./steps";
 import { TitleBar } from "./components/TitleBar";
 import { askText } from "./remote";
@@ -177,11 +178,12 @@ function appendTurnMeta(
   lines: ChatLine[],
   startMs: number,
   turnFiles: CheckpointFile[],
+  replies?: ReplyOffer,
 ): ChatLine[] {
   const at = Date.now();
   const ms = startMs > 0 ? Math.max(0, at - startMs) : 0;
   /* Luôn ghi worked khi finalize — tránh Worked for — */
-  const worked: ChatLine = { kind: "worked", ms: Math.max(ms, 1), at };
+  const worked: ChatLine = { kind: "worked", ms: Math.max(ms, 1), at, ...(replies ? { replies } : {}) };
 
   const turnSlice = lines.slice(
     (() => {
@@ -825,6 +827,8 @@ export function App() {
     });
   }, []);
   /** Last code rewind of a chat: what it did, and whether "Undo rewind" still works (until the next message). */
+  /** The chat in which a button under the answer came too late (T-390), until the next message. */
+  const [replyOver, setReplyOver] = useState<string | null>(null);
   const [rewound, setRewound] = useState<Rewound | null>(null);
   /** Message search hit to scroll to once its chat is open (T-180). */
   const [hitReveal, setHitReveal] = useState<Reveal | null>(null);
@@ -1249,9 +1253,9 @@ export function App() {
       };
       if (ev.type === "token") {
         setLines((xs) => {
-          let base = xs;
+          let base = withoutOffer(xs);
           if (tr.thoughtAt) {
-            base = sealThoughtMs(xs, tr.thoughtAt);
+            base = sealThoughtMs(base, tr.thoughtAt);
             tr.thoughtAt = 0;
           }
           const last = base[base.length - 1];
@@ -1463,7 +1467,7 @@ export function App() {
         const { files, thoughtAt: thoughtStart, startedAt: turnStart } = tr;
         setLines((xs) => {
           const sealed = thoughtStart ? sealThoughtMs(xs, thoughtStart) : xs;
-          return appendTurnMeta(sealed, turnStart, files);
+          return appendTurnMeta(sealed, turnStart, files, ev.replies);
         });
         endRunFor(sid);
         if (halfRead.delete(sid)) void readChat(sid);
@@ -2824,7 +2828,8 @@ export function App() {
     }
   }
 
-  async function send(retryText?: string, modeOverride?: SessionMode, retryImages?: string[]) {
+  /** `replyTo`: `retryText` is a button under the last answer (T-390). */
+  async function send(retryText?: string, modeOverride?: SessionMode, retryImages?: string[], replyTo?: string) {
     const text = (retryText ?? prompt).trim();
     // Thử lại (retry): ảnh do nơi gọi đưa vào (Retry trong menu tin nhắn); không thì chỉ gửi lại chữ.
     const turnImages = retryText === undefined ? images : (retryImages ?? []);
@@ -2837,6 +2842,7 @@ export function App() {
     // `mode` là state nên không kịp cập nhật khi vừa setMode: dùng giá trị ghi đè cho lượt này.
     const turnMode = modeOverride ?? mode;
     modeSettledRef.current = true;
+    setReplyOver(null);
     lastPromptRef.current = text;
     // A new turn ends "Undo rewind" (the core refuses it once a turn ran).
     rewindSeqRef.current++;
@@ -2850,9 +2856,10 @@ export function App() {
     const startedAt = Date.now();
     tracksRef.current.set(sessionId, { startedAt, files: [], thoughtAt: startedAt, prompt: text, images: turnImages, mode: turnMode, cli: activeCli });
     const plan = planningStep();
+    const said: ChatLine = { kind: "user", text, ...(turnImages.length ? { images: turnImages } : {}), at: Date.now(), ...(coreOn ? { cli: activeCli } : {}) };
     setLines((xs) => [
       ...xs,
-      { kind: "user", text, ...(turnImages.length ? { images: turnImages } : {}), at: Date.now(), ...(coreOn ? { cli: activeCli } : {}) },
+      said,
       { kind: "narrate", verb: plan.verb, detail: plan.detail },
     ]);
     startRunFor(sessionId, startedAt);
@@ -2908,11 +2915,19 @@ export function App() {
         // Automatic review (T-103.8, T-133): when (Settings) and who (this chat's reviewers; none = no review).
         ...(coreOn ? { auto_review: prefsRef.current.autoReview, reviewers } : {}),
         ...(turnImages.length ? { images: turnImages } : {}),
+        ...(replyTo ? { reply_to: replyTo } : {}),
       });
     } catch (e) {
       // RPC bị từ chối (vd. Engine chưa sẵn sàng): tắt busy, trả prompt, hiện thẻ lỗi chung.
       const message = e instanceof Error ? e.message : String(e);
       const stillHere = sid === sessionIdRef.current;
+      if (replyTo && isReplyOver(message)) {
+        // Not an error to try again: the words were an answer to something that is past.
+        linesFor(sid, (xs) => withoutClick(xs, said, replyTo));
+        setReplyOver(sid);
+        if (!/already running/i.test(message)) endRunFor(sid);
+        return;
+      }
       linesFor(sid, (xs) => [...xs, { kind: "error", message }]);
       setOutputLog((xs) => [...xs.slice(-199), `[error] ${message}`]);
       // A message of the phone was a moment earlier: its turn runs, and its `done` ends the run.
@@ -3424,6 +3439,15 @@ export function App() {
             rewound && rewound.sessionId === sessionId
               ? { text: rewound.text, onUndo: rewound.undo ? () => void undoRewind() : undefined }
               : undefined
+          }
+          replyOver={replyOver === sessionId}
+          onReply={
+            goneAi || folderIsGone || waiting[sessionId]?.some((m) => !m.held)
+              ? undefined
+              : (text, id) => {
+                  void send(text, undefined, undefined, id);
+                  focusComposer();
+                }
           }
           onRetryTurn={goneAi || folderIsGone ? undefined : (userLine) => void rewindTo(userLine, true)}
           onSummarize={(userLine, range) => void summarizeAt(userLine, range)}

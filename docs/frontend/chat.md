@@ -39,6 +39,7 @@ Nhãn trong file này ghi bản tiếng Anh; UI hiện theo ngôn ngữ đã ch�
 [3] AI text
 [4] Footer: Copy · Fork Chat                         ← không hiện thời gian tin nhắn
 [5] Danh sách bước, rồi các thẻ báo của lượt          ← chỉ khi AI có gửi (status.md → Danh sách bước)
+[6] Nút trả lời nhanh                                ← chỉ dưới lượt cuối, khi AI có gửi
 ```
 
 - **User bubble có ảnh** (dán / kéo-thả / chọn file ở composer): ảnh nằm trên chữ, bấm để mở lightbox. Chi tiết: mục "Ảnh" và "Lightbox" trong `composer.md`.
@@ -46,7 +47,7 @@ Nhãn trong file này ghi bản tiếng Anh; UI hiện theo ngôn ngữ đã ch�
 ## Câu trả lời AI (Markdown-first)
 
 - **Nguồn sự thật:** mọi `ChatLine` loại `token` trong lượt → `Turn.ai.text` (chuỗi gốc từ model). Mỗi dòng `token` là một đoạn (lúc stream, chữ nối vào dòng `token` cuối; dòng mới nghĩa là có tool, suy nghĩ, vòng kiểm hay review xen giữa), ghép bằng một dòng trống, bỏ đoạn chỉ có khoảng trắng (`replyText.ts::addReplyBlock`, T-126). Copy Markdown và tiêu đề chat ghép cùng cách.
-- **Quy ước format:** system prompt có sẵn của từng CLI (Claude Code, Codex, agy) đã bảo model viết Markdown; lõi chỉ nối thêm `CHAT_SYSTEM` (`packages/core/src/delegate/delegate.ts`): lời dặn cho hai công cụ của lõi, `delegate` và `update_steps`.
+- **Quy ước format:** system prompt có sẵn của từng CLI (Claude Code, Codex, agy) đã bảo model viết Markdown; lõi chỉ nối thêm `CHAT_SYSTEM` (`packages/core/src/delegate/delegate.ts`): lời dặn cho ba công cụ của lõi: `delegate`, `update_steps` và `suggest_replies`.
 - **Hiển thị:** `components/MarkdownMessage.tsx` (`react-markdown` + `remark-gfm`: đậm/nghiêng, danh sách, bảng, task list, code fence). Streaming: fence chưa đóng vẫn ra khối code.
 - **An toàn:** không `rehype-raw` (HTML thô hiện như chữ, không thành phần tử); `javascript:`/`data:`/`file:` không thành link; **ảnh từ xa bị chặn** (URL ảnh là kênh rò rỉ dữ liệu khi model bị prompt-injection); link `http(s)` mở trình duyệt ngoài qua `window.silence.openExternal` (main kiểm lại scheme, từ chối URL kèm user:pass). Main chặn `will-navigate`/`window.open`, link không bao giờ thay giao diện app (`src/main/safeUrl.ts`).
 - **Ảnh trong workspace:** `![alt](out/cat.png)` với đường dẫn tương đối (không `..`, không ổ đĩa) → đọc qua lõi `fs.read_image` (`packages/core/src/fs/workspaceFs.ts::readImage`: chỉ trong workspace, ≤ 5 MB, png/jpg/gif/webp/svg) và hiện tại chỗ (tối đa 480×320); lỗi → `[không mở được ảnh …]`. Link `[x](path)` tương đối thành chip mở file như `` `path` ``.
@@ -349,6 +350,20 @@ Claude gọi `AskUserQuestion` (lõi TS, protocol 0.1.22): lõi gửi `question 
 - **Chân:** **Gửi `Enter`** (nút chính duy nhất được tô nền, luôn sáng; chưa đủ câu trả lời thì `aria-disabled`, bấm hay `Enter` hiện "Pick an answer first" và đưa focus tới lựa chọn đầu của câu chưa trả lời, không gửi) · **Bỏ qua `Esc`** (nút phụ nền xám `.perm-ghost`). Gửi `session.answer { answers }` (câu hỏi → nhãn, nhiều nhãn và chữ Khác nối `, `); Bỏ qua gửi `{ cancel: true }`, lõi báo Claude là người dùng bỏ qua.
 - Thẻ hiện ra thì focus vào khung thẻ; báo ra desktop như thẻ quyền (chỉ gửi câu hỏi đầu). Lượt kết thúc hay Stop thì gỡ thẻ; lượt kết thúc khi thẻ còn chờ (hoặc trả lời đúng lúc thẻ vừa hết hạn, lõi trả `{ ok: false }`) thì log có dòng "Question closed: the turn ended before you answered." (T-107). Sau khi trả lời, log của lượt có bước **Answered** · <câu trả lời đầu> hoặc **Skipped the question**.
 - Claude tự vào Plan (`EnterPlanMode`): lõi gửi `mode_changed`, menu chế độ của thread đang mở chuyển theo.
+
+## Nút trả lời nhanh (T-390)
+
+Câu trả lời kết thúc mà cần user chọn hay đồng ý thì có 1–4 nút ngắn ngay dưới, như app Claude. AI tự gửi bằng công cụ lõi `suggest_replies` ([protocol.md](../adapters/protocol.md) → Công cụ của lõi), giống nhau với mọi AI; AI không có hay không gọi thì không có nút. Studio không đoán nút từ chữ của câu trả lời. Component `ReplyButtons.tsx`, logic `renderer/replies.ts`, dữ liệu ở dòng `worked` của lượt (`replies`).
+
+- **Hiện khi:** đúng lượt cuối (`offerOf`), chat rảnh, không có thẻ quyền, câu hỏi hay plan, không có tin của điện thoại đang chờ, AI và thư mục của chat còn dùng được. Còn sau khi tải lại trang, mở lại chat, fork.
+- **Vẽ:** cuối đoạn chat, khung viền mảnh bo góc, tự xuống hàng. Câu khuyên đứng đầu là nút chính (`perm-allow`), còn lại nút phụ (`perm-ghost`). Chữ thường, hiện đủ, dài thì xuống dòng, không cắt: chữ trên nút là chữ gửi đi.
+- **AI tự nói thêm sau lượt** (Claude, khi một lệnh nền xong): nút của câu trước mất ngay, lõi cũng từ chối (`withoutOffer`, `offerIn`).
+- **Bấm là gửi ngay** như một tin user gõ; chữ và ảnh đang soạn trong ô còn nguyên, focus về ô nhập. Cả hàng khoá sau lần bấm đầu. Không duyệt thẻ nào, không đổi chế độ.
+- **Bàn phím:** `Tab` tới được, có viền focus, nhãn nhóm "Quick replies"; không tự lấy focus, không phím tắt.
+- **Nút đã cũ** (điện thoại vừa gửi trước, chat đã rewind): lõi trả `reply_over`. `withoutClick` gỡ tin vừa vẽ và hàng nút, chỗ đó ghi "That reply was not sent: the chat has moved on since." tới tin kế; không có Retry, không đổ chữ vào ô.
+- **Không có nút:** chat Codex mở trước T-390 (không nhận công cụ mới), việc vắng mặt.
+
+Test: `replies.test.ts`, `ReplyButtons.test.tsx`, e2e `replies.spec.ts` (AI giả "offer-replies"); AI thật `packages/core/src/replies/replies.live.test.ts`.
 
 ## Code block và diff trong câu trả lời
 

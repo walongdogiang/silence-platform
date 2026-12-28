@@ -33,13 +33,13 @@ export type ChatBody =
    * `undelivered` = `cli` could not start, so no AI got it (T-269): kept because the client shows it and counts it
    * (rewind, fork, summary), left out of everything an AI is sent.
    */
-  | { type: "user"; turn: number; text: string; cli?: string; model?: string; effort?: string; images?: number; context_chars?: number; delta_chars?: number; undelivered?: true; /** The phone's `request_id` (T-327.6). */ request?: string }
+  | { type: "user"; turn: number; text: string; cli?: string; model?: string; effort?: string; images?: number; context_chars?: number; delta_chars?: number; undelivered?: true; /** The phone's `request_id` (T-327.6). */ request?: string; /** Not typed: a button under the answer with this offer (T-390). */ reply_to?: string }
   /** `ref` = the CLI's own id of that message. */
   | { type: "assistant"; turn: number; cli: string; text: string; ref?: string; backfilled?: boolean; /** The CLI's words for an error Studio shows as a card (T-381). */ notice?: true }
   /** One line per tool call, e.g. `edit src/x.ts`, `shell npm test`. `paths`: the files of an edit whose summary does not hold them all (T-353). */
   | { type: "tool"; turn: number; cli: string; name: string; summary: string; ok: boolean; paths?: string[]; backfilled?: boolean }
-  /** `ref` = the CLI's own id of the turn (Codex `turn.id`, used to cut its thread on rewind); `checks` = the last checks found something wrong (T-327.1). */
-  | { type: "turn_end"; turn: number; stop: string; ref?: string; checks?: "failed"; backfilled?: boolean }
+  /** `ref` = the CLI's own id of the turn (Codex `turn.id`, used to cut its thread on rewind); `checks` = the last checks found something wrong (T-327.1); `replies` = the buttons under its answer (T-390). */
+  | { type: "turn_end"; turn: number; stop: string; ref?: string; checks?: "failed"; replies?: { id: string; items: string[] }; backfilled?: boolean }
   /**
    * The turn came to its end as 5ilence quit, too late to work out its files (T-359): it stays open for `backfill`, which
    * then writes the `turn_end` with this `stop`. Without it the turn would look cut off.

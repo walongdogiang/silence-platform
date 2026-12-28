@@ -69,10 +69,12 @@ import { formatDuration, pulseLabel, pulseTip, runPhase, runWait, type RunMeter,
 import type { CliId, PermAnswer } from "../types";
 import { PermissionCard } from "./PermissionCard";
 import { QuestionCard, type QuestionReq } from "./QuestionCard";
+import { ReplyButtons } from "./ReplyButtons";
 import { StepsCard } from "./StepsCard";
 import { VerifyCard, type VerifyLine } from "./VerifyCard";
 import { ReviewCard } from "./ReviewCard";
 import type { ReviewLine } from "../reviewView";
+import { offerOf } from "../replies";
 import type { StepsLine } from "../steps";
 import { DiffCard } from "./DiffCard";
 import { BlockedFileCard } from "./BlockedFileCard";
@@ -743,6 +745,10 @@ export function ChatPane(props: {
   onForkFrom?: (userLine: number) => void;
   /** Menu chuột phải trên câu trả lời của lượt cuối → Retry: bỏ câu trả lời, gửi lại tin user. */
   onRetryTurn?: (userLine: number) => void;
+  /** A button under the last answer was clicked (T-390); missing = none are shown. */
+  onReply?: (text: string, id: string) => void;
+  /** The core refused the last click: said where the buttons were. */
+  replyOver?: boolean;
   /** Ghim / bỏ ghim lượt mở bằng dòng user `userLine` làm chương (`title` null = bỏ ghim). */
   onPinChapter?: (userLine: number, title: string | null) => void;
   /** Open "Record a lesson" for a finished turn (needs the TS core). */
@@ -757,6 +763,9 @@ export function ChatPane(props: {
   const t = useT();
   const steps = props.plan ? planSteps(props.plan) : [];
   const turns = useMemo(() => groupTurns(props.lines, Boolean(props.busy)), [props.lines, props.busy]);
+  // Only while nothing else waits for the user, or runs.
+  const offer = useMemo(() => offerOf(props.lines), [props.lines]);
+  const showOffer = offer && props.onReply && !props.busy && !props.plan && !props.perm && !props.question;
   // Names line up with `turns`; a summary row has no reply, so it takes no name.
   const aiNames = useMemo(() => {
     const names = replyAiNames(turns.filter((x) => !x.summary).map((x) => x.cli));
@@ -1248,6 +1257,12 @@ export function ChatPane(props: {
             mergedInto={props.diffMergedInto}
           />
         )}
+        {showOffer ? <ReplyButtons key={offer.id} offer={offer} onReply={props.onReply!} /> : null}
+        {props.replyOver ? (
+          <p className="reply-over" role="status">
+            {t("replies.over")}
+          </p>
+        ) : null}
       </div>
       </SoftScroll>
       {props.rewound ? (

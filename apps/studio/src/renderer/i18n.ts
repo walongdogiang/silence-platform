@@ -377,6 +377,8 @@ const en = {
   "perm.scopeMenu": "Choose how long to allow",
   "perm.scope.once": "Just this once",
   "perm.saveHint": "Saves the rule {rule} in .claude/settings.local.json, so Claude in a terminal uses it too",
+  "replies.label": "Quick replies",
+  "replies.over": "That reply was not sent: the chat has moved on since.",
   "question.cardLabel": "{ai} is asking you",
   "question.title": "{ai} is asking",
   "question.titleMany": "{ai} has {n} questions",

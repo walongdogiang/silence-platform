@@ -487,6 +487,23 @@ footer > .err {
   gap: 8px;
   margin-top: 12px;
 }
+/* Quick replies under the last answer (T-390): never cut, a tap sends just these words. */
+.replies {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: fit-content;
+  max-width: 100%;
+  margin: 12px 0;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
+.replies button {
+  max-width: 100%;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
 .actions button[aria-pressed="true"],
 .pick button[aria-pressed="true"] {
   background: var(--main);
