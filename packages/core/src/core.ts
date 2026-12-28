@@ -423,6 +423,15 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     localOnly(ctx);
     return sessions.overview(p);
   });
+  // Studio's Changes tab (T-372.4): files of this computer, unmasked.
+  server.register("session.changes", (p, ctx) => {
+    localOnly(ctx);
+    return sessions.whenSettled(p, () => sessions.changes(p));
+  });
+  server.register("session.changed_file", (p, ctx) => {
+    localOnly(ctx);
+    return sessions.whenSettled(p, () => sessions.changedFile(p));
+  });
   server.register("session.stop_background", (p, ctx) => {
     localOnly(ctx);
     return sessions.stopBackground(p);

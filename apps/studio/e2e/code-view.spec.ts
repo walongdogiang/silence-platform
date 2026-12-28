@@ -213,12 +213,13 @@ test("only the last file clicked is shown, whatever order the reads answer in (T
   await reads.release("four.ts");
   await settle();
   await win.keyboard.press("Escape");
-  await showsTwo();
+  await expect(image).toHaveCount(0);
+  await expect(win.locator(".code-scroll")).toHaveCount(0); // the tree, as before the two clicks
 
   // Closing the view also drops a file still being read.
   await openFile(win, "five.ts");
   await reads.held("five.ts");
-  await win.getByRole("button", { name: "Close the Changes panel" }).click();
+  await win.getByRole("button", { name: "Close Files" }).click();
   await reads.release("five.ts");
   await settle();
   await expect(win.locator(".code-scroll")).toHaveCount(0);

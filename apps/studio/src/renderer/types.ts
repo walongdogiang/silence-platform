@@ -253,6 +253,10 @@ export type PrInfo = {
 };
 /** Copy of a chat of `CutOffResult` (`packages/protocol`, 0.1.50, T-359): answer of `session.cut_off`. */
 export type CutOffChat = { session_id: string; at: string; cli: CliId; text: string; answers: string[] };
+/** Copies of `packages/protocol` (0.1.62, T-372.4): answers of `session.changes` and `session.changed_file`. */
+export type ChatChangedFile = { path: string; change: "added" | "modified" | "deleted"; by: "tool" | "other"; added?: number; removed?: number; kind?: "symlink" | "mode"; kept?: "mixed" | "part" | "gone" };
+export type ChatChanges = { root?: string; files: ChatChangedFile[]; cut?: true; no_git?: true };
+export type ChangedFileResult = { before: string; after: string } | { binary: true } | { too_big: true } | { gone: true };
 /** Copy of `SessionOverview` and its parts (`packages/protocol`, 0.1.49, T-351.2): answer of `session.overview`. */
 export type ChatEnvironment = { folder: string; name: string; branch?: string; commit?: string; worktree?: true };
 export type ChatOutput = { path: string; view?: true };

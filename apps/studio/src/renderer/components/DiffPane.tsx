@@ -1,24 +1,16 @@
-import { FileCode2, Search, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeft, FileCode2, Search } from "lucide-react";
+import { useMemo, useRef } from "react";
 import { countRows, diffRows, splitLines, type DiffRow } from "../diffSummary";
-import { shortcutLabel, withKeys } from "../appMenu";
-import { useT, type MsgKey } from "../i18n";
+import { withKeys } from "../appMenu";
+import { useT } from "../i18n";
 import type { Diff } from "../models";
 import { tooLargeForColours } from "../syntax";
 import { vscodeTarget } from "../vscodeTarget";
 import { CodeViewer, MAX_ROWS, type CodeFont, type CodeViewerHandle } from "./CodeViewer";
 import { DiffStat, shownPath, splitPath } from "./DiffCard";
-import { PlaceholderView } from "./PlaceholderView";
 import { VsCodeButton } from "./VsCodeButton";
 
-const TAB_LABEL: Record<"changes" | "tests" | "logs", MsgKey> = {
-  changes: "review.changes",
-  tests: "review.tests",
-  logs: "review.logs",
-};
-
-type ReviewTab = "changes" | "tests" | "logs";
-
+/** One file, or the diff of one, read-only: the Files and Changes tabs. */
 export function DiffPane(props: {
   file: string | null;
   fileText: string;
@@ -26,21 +18,17 @@ export function DiffPane(props: {
   /** Worktree and workspace folders: the header shows the path inside them. */
   roots?: (string | undefined)[];
   language: string;
-  /** Đóng panel (đang có diff thì chỉ ẩn, thẻ Diff trong chat vẫn còn). */
-  onClose?: () => void;
-  onReviewTab?: (t: ReviewTab) => void;
-  /** Đổi mỗi lần user bấm mở diff từ thẻ trong chat: đưa về tab Changes. */
-  showChangesSignal?: number;
+  /** What became of the file; without it a diff from nothing is a new file. */
+  change?: "added" | "modified" | "deleted";
+  /** Something to know about this diff, above the code. */
+  note?: string;
+  /** Back to the file tree, when it has no room next to the file. */
+  onBack?: () => void;
   code: CodeFont;
   /** Scroll to this line once; a new `n` asks again. */
   reveal?: { line: number; n: number };
 }) {
   const t = useT();
-  const [sub, setSub] = useState<ReviewTab>("changes");
-  useEffect(() => {
-    if (props.showChangesSignal) pick("changes");
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [props.showChangesSignal]);
   const shown = props.diff?.path ?? props.file;
   const { diff, fileText } = props;
   const all = useMemo<DiffRow[]>(
@@ -53,13 +41,8 @@ export function DiffPane(props: {
   const viewer = useRef<CodeViewerHandle>(null);
   const revealed = useRef(0);
 
-  function pick(t: ReviewTab) {
-    setSub(t);
-    props.onReviewTab?.(t);
-  }
-
   const head = shown ? splitPath(shownPath(shown, props.roots ?? [])) : null;
-  const isNew = diff?.before === "";
+  const change = props.change ?? (diff?.before === "" ? "added" : "modified");
 
   const target = shown ? vscodeTarget(shown, props.roots ?? []) : null;
   const same = sum !== null && sum.added + sum.removed === 0;
@@ -75,79 +58,56 @@ export function DiffPane(props: {
         viewer.current.openFind();
       }}
     >
-      <div className="diff-subtabs">
-        {(["changes", "tests", "logs"] as const).map((id) => (
-          <button key={id} type="button" className={sub === id ? "active" : ""} onClick={() => pick(id)}>
-            {t(TAB_LABEL[id])}
-            {id === "changes" && diff ? <em> 1</em> : null}
-          </button>
-        ))}
-        {props.onClose && (
-          <button
-            type="button"
-            className="icon-btn diff-close"
-            onClick={props.onClose}
-            title={t("panel.close")}
-            aria-label={t("review.closePanel")}
-          >
-            <X size={15} />
-          </button>
-        )}
-      </div>
-
-      {sub === "changes" && (
-        <div className="diff-body">
-          <div className="diff-main">
-            {head && (
-              <div className="diff-filehead">
-                <FileCode2 size={15} aria-hidden />
-                <span className="diff-path">
-                  {head.dir && <span className="dir">{head.dir}</span>}
-                  <span className="name">{head.name}</span>
-                </span>
-                {diff && <i className={`diff-badge ${isNew ? "new" : "mod"}`}>{isNew ? "A" : "M"}</i>}
-                {sum && <DiffStat added={sum.added} removed={sum.removed} />}
-                <span className="diff-filehead-actions">
-                  {!empty && (
-                    <button type="button" className="icon-btn" title={withKeys(t("code.find.open"), "find")} aria-label={t("code.find")} onClick={() => viewer.current?.openFind()}>
-                      <Search size={14} aria-hidden />
-                    </button>
-                  )}
-                  {target && <VsCodeButton root={target.root} path={target.path} line={() => viewer.current?.lineInView()} />}
-                </span>
-              </div>
-            )}
-            {note && !empty ? <p className="code-note">{note}</p> : null}
-            <div className="diff-editor">
-              {empty ? (
-                <div className="placeholder compact">{empty}</div>
-              ) : (
-                <CodeViewer
-                  // Another file starts at its top; the same file read again keeps its place.
-                  key={`${diff ? "diff" : "file"}:${shown}`}
-                  ref={viewer}
-                  rows={rows}
-                  diff={Boolean(diff)}
-                  lang={props.language}
-                  plain={plain}
-                  label={t("code.view", { path: head!.name })}
-                  font={props.code.font}
-                  size={props.code.size}
-                  reveal={props.reveal}
-                  revealed={revealed}
-                />
-              )}
+      <div className="diff-body">
+        <div className="diff-main">
+          {head && (
+            <div className="diff-filehead">
+              {props.onBack ? (
+                <button type="button" className="icon-btn diff-back" title={t("files.back")} onClick={props.onBack}>
+                  <ArrowLeft size={15} aria-hidden />
+                </button>
+              ) : null}
+              <FileCode2 size={15} aria-hidden />
+              <span className="diff-path">
+                {head.dir && <span className="dir">{head.dir}</span>}
+                <span className="name">{head.name}</span>
+              </span>
+              {diff && <i className={`diff-badge ${change === "added" ? "new" : change === "deleted" ? "gone" : "mod"}`}>{change === "added" ? "A" : change === "deleted" ? "D" : "M"}</i>}
+              {sum && <DiffStat added={sum.added} removed={sum.removed} />}
+              <span className="diff-filehead-actions">
+                {!empty && (
+                  <button type="button" className="icon-btn" title={withKeys(t("code.find.open"), "find")} aria-label={t("code.find")} onClick={() => viewer.current?.openFind()}>
+                    <Search size={14} aria-hidden />
+                  </button>
+                )}
+                {target && change !== "deleted" && <VsCodeButton root={target.root} path={target.path} line={() => viewer.current?.lineInView()} />}
+              </span>
             </div>
+          )}
+          {props.note ? <p className="code-note">{props.note}</p> : null}
+          {note && !empty ? <p className="code-note">{note}</p> : null}
+          <div className="diff-editor">
+            {empty ? (
+              <div className="placeholder compact">{empty}</div>
+            ) : (
+              <CodeViewer
+                // Another file starts at its top; the same file read again keeps its place.
+                key={`${diff ? "diff" : "file"}:${shown}`}
+                ref={viewer}
+                rows={rows}
+                diff={Boolean(diff)}
+                lang={props.language}
+                plain={plain}
+                label={t("code.view", { path: head!.name })}
+                font={props.code.font}
+                size={props.code.size}
+                reveal={props.reveal}
+                revealed={revealed}
+              />
+            )}
           </div>
         </div>
-      )}
-
-      {sub === "tests" && (
-        <PlaceholderView title={t("review.tests")} detail={t("review.testsStub")} />
-      )}
-      {sub === "logs" && (
-        <PlaceholderView title={t("review.logs")} detail={t("review.logsStub", { key: shortcutLabel("togglePanel") ?? "" })} />
-      )}
+      </div>
     </div>
   );
 }

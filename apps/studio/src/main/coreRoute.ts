@@ -76,6 +76,9 @@ const PASS = new Set([
   "session.abort",
   "session.answer",
   "session.archive",
+  // The Changes tab (T-372.4).
+  "session.changed_file",
+  "session.changes",
   "session.close",
   "session.compact",
   "session.context",

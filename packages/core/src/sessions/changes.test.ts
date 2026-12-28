@@ -1,0 +1,150 @@
+// `session.changes` (T-372.4): the files a chat changed, over all its turns or the last one.
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { RpcClient } from "../api/jsonrpc.js";
+import { memoryPair } from "../api/transport.js";
+import { createCoreWithSessions } from "../core.js";
+import { KEEP_SNAPSHOTS, keptSnapshots, snapshotRef, takeSnapshot, type SnapshotName } from "../git/snapshot.js";
+import type { ChatBody, ChatRecord } from "../store/chatLog.js";
+import { changedFileOf, changesOf, spanOf, touchesOf } from "./changes.js";
+import { turnFiles } from "./turnFiles.js";
+
+const tmp = (p: string) => realpathSync.native(mkdtempSync(path.join(os.tmpdir(), p)));
+const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["pipe", "pipe", "ignore"] }).trim();
+const put = (root: string, file: string, text: string) => {
+  mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+  writeFileSync(path.join(root, file), text);
+};
+
+function chat() {
+  const root = tmp("chg-");
+  git(root, "init", "-q");
+  git(root, "config", "core.autocrlf", "false");
+  put(root, "a.txt", "one\ntwo\n");
+  put(root, "user.txt", "u\n");
+  git(root, "add", "-A");
+  git(root, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "init");
+  const records: ChatRecord[] = [];
+  const say = (body: ChatBody) => records.push({ v: 1, seq: records.length, ts: "t", ...body });
+  return {
+    root,
+    records,
+    say,
+    /** One turn: `mine` are written by the AI's tools, `others` by something else; null deletes. */
+    async turn(n: number, mine: Record<string, string | null>, others: Record<string, string | null> = {}) {
+      say({ type: "user", turn: n, text: "go" });
+      await takeSnapshot(root, "c", n);
+      for (const [f, text] of Object.entries({ ...mine, ...others })) text === null ? rmSync(path.join(root, f)) : put(root, f, text);
+      const got = await turnFiles(root, "c", n, Object.keys(mine).map((f) => path.join(root, f)));
+      say({ type: "turn_files", turn: n, ...got! });
+      say({ type: "turn_end", turn: n, stop: "completed" });
+    },
+    list: async (scope: "chat" | "turn" = "chat") => (await changesOf(root, "c", records, scope)).files,
+    file: (p: string, scope: "chat" | "turn" = "chat") => changedFileOf(root, "c", records, scope, p),
+  };
+}
+
+describe("changesOf", { timeout: 120_000 }, () => {
+  it("one line per file over all turns; hand edits between them, and files back as they were, are not there", async () => {
+    const c = chat();
+    await c.turn(1, { "a.txt": "one\n2\n", "tmp.txt": "x\n", "deep/new.ts": "1\n" });
+    put(c.root, "user.txt", "by hand\n");
+    await c.turn(2, { "a.txt": "one\n2\n3\n", "tmp.txt": null }, { "made.log": "l\n" });
+    expect(await c.list()).toEqual([
+      { path: "a.txt", change: "modified", by: "tool", added: 2, removed: 1 },
+      { path: "deep/new.ts", change: "added", by: "tool", added: 1, removed: 0 },
+      { path: "made.log", change: "added", by: "other", added: 1, removed: 0 },
+    ]);
+    expect((await c.list("turn")).map((f) => [f.path, f.change, f.added, f.removed])).toEqual([["a.txt", "modified", 1, 0], ["tmp.txt", "deleted", 0, 1], ["made.log", "added", 1, 0]]);
+    expect(await c.file("a.txt")).toEqual({ before: "one\ntwo\n", after: "one\n2\n3\n" });
+    expect(await c.file("a.txt", "turn")).toEqual({ before: "one\n2\n", after: "one\n2\n3\n" });
+    // Only what the chat changed is read.
+    expect(await c.file("user.txt")).toEqual({ gone: true });
+    // A turn that runs, and one that changed nothing.
+    c.say({ type: "user", turn: 3, text: "go" });
+    expect((await c.list("turn")).length).toBe(3);
+    c.say({ type: "turn_end", turn: 3, stop: "completed" });
+    expect(await c.list("turn")).toEqual([]);
+  });
+
+  it("a code rewind takes its files back out, its undo puts them back", async () => {
+    const c = chat();
+    await c.turn(1, { "a.txt": "1\n" });
+    await c.turn(2, { "a.txt": "2\n", "b.txt": "b\n" });
+    c.say({ type: "rewind", to_turn: 2, code: true, conversation: false, snap: "rewind-1", files: ["a.txt", "b.txt"] });
+    expect((await c.list()).map((f) => f.path)).toEqual(["a.txt"]);
+    expect(await c.file("a.txt")).toMatchObject({ after: "1\n" });
+    c.say({ type: "rewind_undo", snap: "rewind-1" });
+    expect((await c.list()).map((f) => f.path)).toEqual(["a.txt", "b.txt"]);
+    expect(await c.file("a.txt")).toMatchObject({ after: "2\n" });
+  });
+
+  it("a binary file, no snapshots (a fork), and no git", async () => {
+    const c = chat();
+    await c.turn(1, { "pic.png": "\0\u0001\0", "a.txt": "1\n" });
+    expect(await c.file("pic.png")).toEqual({ binary: true });
+    const fork = await changesOf(c.root, "other", c.records, "chat");
+    expect(path.resolve(fork.root!)).toBe(path.resolve(c.root));
+    expect(fork.files).toEqual([{ path: "a.txt", change: "modified", by: "tool", kept: "gone" }, { path: "pic.png", change: "added", by: "tool", kept: "gone" }]);
+    expect(await changedFileOf(c.root, "other", c.records, "chat", "a.txt")).toEqual({ gone: true });
+    expect(await changesOf(tmp("chg-nogit-"), "c", [], "chat")).toEqual({ files: [], no_git: true });
+    // The chat's own folder is gone: its repo still has the snapshots.
+    expect((await changesOf(path.join(c.root, "gone"), "c", c.records, "chat")).files).toHaveLength(2);
+  });
+
+  it("a long chat: the first start is kept when old turns are pruned, and says that it is mixed", async () => {
+    const c = chat();
+    await c.turn(1, { "a.txt": "1\n" });
+    const at = git(c.root, "rev-parse", snapshotRef("c", "1-end"));
+    const names = Array.from({ length: KEEP_SNAPSHOTS - 1 }, (_, i) => [`${i + 2}`, `${i + 2}-end`]).flat();
+    execFileSync("git", ["update-ref", "--stdin"], { cwd: c.root, input: names.map((n) => `create ${snapshotRef("c", n)} ${at}\n`).join("") });
+    const last = KEEP_SNAPSHOTS + 1;
+    await c.turn(last, { "a.txt": "last\n", "b.txt": "b\n" });
+    const kept = await keptSnapshots(c.root, "c");
+    expect(kept.starts.get(1)).toBe("first-1");
+    expect(kept.starts.size).toBe(KEEP_SNAPSHOTS + 1);
+    expect(kept.ends.has(1)).toBe(false);
+    // The first turn that touched it is still known exactly: nothing is mixed in.
+    expect(await c.list()).toEqual([
+      { path: "a.txt", change: "modified", by: "tool", added: 1, removed: 2 },
+      { path: "b.txt", change: "added", by: "tool", added: 1, removed: 0 },
+    ]);
+    // A rewind to before the first turn: the new first turn starts anew.
+    await takeSnapshot(c.root, "c", 1);
+    expect(git(c.root, "for-each-ref", "--format=%(refname)", "refs/silence/snap/c/")).toBe("refs/silence/snap/c/1");
+  });
+
+  it("which snapshots a file is compared between", () => {
+    const kept = { starts: new Map([[1, "first-1"], [10, 10], [11, 11], [40, 40]] as Array<[number, SnapshotName]>), ends: new Set([10, 11]) };
+    expect(spanOf([10, 11], kept, 11)).toEqual({ from: 10, to: "11-end" });
+    expect(spanOf([5, 11], kept, 11)).toEqual({ from: "first-1", to: "11-end", kept: "mixed" });
+    expect(spanOf([1, 5], kept, 11)).toEqual({ from: "first-1", to: 10, kept: "mixed" });
+    // 40 is left of a turn that was rewound away.
+    expect(spanOf([12], kept, 12)).toBeNull();
+    expect(spanOf([3, 11], { ...kept, starts: new Map<number, SnapshotName>([[10, 10]]) }, 11)).toEqual({ from: 10, to: "11-end", kept: "part" });
+    expect(spanOf([3], { starts: new Map(), ends: new Set() }, 3)).toBeNull();
+  });
+
+  it("a turn whose AI never started is not the last one", () => {
+    const at = { v: 1, seq: 1, ts: "t" };
+    const f = { path: "a", change: "added" as const, by: "tool" as const };
+    const recs: ChatRecord[] = [{ ...at, type: "user", turn: 1, text: "" }, { ...at, type: "turn_files", turn: 1, files: [f] }, { ...at, type: "turn_end", turn: 1, stop: "completed" }, { ...at, type: "user", turn: 2, text: "", undelivered: true }, { ...at, type: "turn_end", turn: 2, stop: "error" }];
+    expect([...touchesOf(recs, "turn").keys()]).toEqual(["a"]);
+  });
+});
+
+it("both calls are for local clients only, and check the scope", async () => {
+  const core = createCoreWithSessions({ host: "test", dataDir: tmp("chg-data-"), home: tmp("chg-home-"), sessions: { listExternal: async () => [] } });
+  const connect = (origin?: "remote") => {
+    const [a, b] = memoryPair();
+    core.server.attach(a, origin ? { origin } : undefined);
+    return new RpcClient(b);
+  };
+  for (const m of ["session.changes", "session.changed_file"]) {
+    await expect(connect("remote").call(m, { session_id: "x", scope: "chat", path: "a" })).rejects.toThrow(/local/);
+    await expect(connect().call(m, { session_id: "x", scope: "all", path: "a" })).rejects.toThrow(/scope/);
+  }
+});

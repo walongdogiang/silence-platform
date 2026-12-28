@@ -4,18 +4,21 @@ import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import mountains from "./assets/wallpapers/mountains.webp";
-import { SidePanel, type PanelTab } from "./components/SidePanel";
+import { SidePanel } from "./components/SidePanel";
+import { ChangesTab } from "./components/ChangesTab";
+import { FILES_WIDE, FilesTab } from "./components/FilesTab";
+import { type ChangesScope, explainPrompt, useChatChanges } from "./chatChanges";
 import { PreviewPane } from "./components/PreviewPane";
-import { Explorer, clampExplorerWidth, EXPLORER_DEFAULT, type ExplorerBadge } from "./components/Explorer";
-import { shownPath, visibleDiff } from "./components/DiffCard";
+import { Explorer, type ExplorerBadge } from "./components/Explorer";
+import { shownPath } from "./components/DiffCard";
 import { DiffPane } from "./components/DiffPane";
 import { restoreBackground, restorePlan, restoreWaiting, type LiveMark, type PendingSnapshot } from "./pendingRestore";
 import { chatFolder, folderKey, inRoots, readRoot, sameSpelling } from "./chatFolder";
 import { useChatOverview } from "./chatOverview";
 import { showsInApp } from "./outputs";
 import { languageFor } from "./syntax";
-import { CHAT_MIN, CHATS, clampColumn, DETAILS, fitDetails, fitPaneWidth, LEGACY_COLUMN_KEYS, leftColumns, loadColumn, loadPaneWidth, PANE_MIN, roomForDetails } from "./paneLayout";
-import { LEGACY_PANE_KEYS, loadPaneByChat, PANE_BY_CHAT_KEY, paneFor, savePaneByChat, setPaneFor, type PaneState } from "./paneByChat";
+import { CHAT_MIN, CHATS, clampColumn, DETAILS, fitDetails, fitPaneWidth, LEGACY_COLUMN_KEYS, leftColumn, loadColumn, loadPaneWidth, PANE_MIN, roomForDetails } from "./paneLayout";
+import { closeTab as closePaneTab, LEGACY_PANE_KEYS, loadPaneByChat, PANE_BY_CHAT_KEY, paneFor, savePaneByChat, setPaneFor, showTab, toggleTab, type PaneState, type PaneTab } from "./paneByChat";
 import { TerminalBuffers } from "./terminalBuffers";
 import { splitTerminalNote, type TerminalStartResult } from "./terminalFollow";
 import {
@@ -58,7 +61,7 @@ import { KeptWorktreeToast, type KeptReason } from "./components/KeptWorktreeToa
 import { isImagePath, readWorkspaceImage } from "./workspaceImages";
 import { latestOnly } from "./latestOnly";
 import { routeText, type SessionMode } from "./modes";
-import { LangContext, translator } from "./i18n";
+import { LangContext, translator, type MsgKey } from "./i18n";
 import { addSpend, EMPTY_SPEND, loadSpend, saveSpend, type SlotSpend } from "./autoConfig";
 import { imagesFromFiles, threadsForStorage } from "./pastedImages";
 import { hydrateImages, needsHydrate, pruneImages, putImages, referencedImageIds } from "./imageStore";
@@ -337,7 +340,7 @@ export function App() {
   const [activeThreadId, setActiveThreadId] = useState("");
   /** Pane column open/closed and tab per chat (T-099, `silence.shell.paneByChat`); "" = no chat open. */
   const [paneChats, setPaneChats] = useState(() => loadPaneByChat(localStorage.getItem(PANE_BY_CHAT_KEY)));
-  const { open: panelOpen, tab: panelTab } = paneFor(paneChats, activeThreadId);
+  const { open: panelOpen, tab: savedTab, tabs: panelTabs } = paneFor(paneChats, activeThreadId);
   /** Chat whose pane the setters change: a ref, so handlers registered once never write to a chat left behind. */
   const paneChatRef = useRef(activeThreadId);
   paneChatRef.current = activeThreadId;
@@ -345,58 +348,43 @@ export function App() {
     setPaneChats((m) => setPaneFor(m, paneChatRef.current, fn(paneFor(m, paneChatRef.current))));
   const setPanelOpen = (v: boolean | ((open: boolean) => boolean)) =>
     updatePane((s) => ({ ...s, open: typeof v === "function" ? v(s.open) : v }));
-  const setPanelTab = (tab: PanelTab) => updatePane((s) => ({ ...s, tab }));
+  const showPane = (tab: PaneTab) => updatePane((s) => showTab(s, tab));
+  /** Key or button of one tool: show it, or close the pane when it is on screen already. */
+  const togglePane = (tab: PaneTab) => updatePane((s) => toggleTab(s, tab));
   /** Pane column width in px (`silence.shell.paneWidth`); maximize hides the Chat Workspace for a while. */
   const [paneWidth, setPaneWidth] = useState(() => loadPaneWidth(localStorage.getItem("silence.shell.paneWidth"), window.innerWidth));
   const [paneMax, setPaneMax] = useState(false);
-  /** Project files column (Ctrl+Shift+F): closed until asked for (`silence.shell.files`), width `silence.shell.explorerWidth`. */
-  const [explorerOpen, setExplorerOpen] = useState(() => localStorage.getItem("silence.shell.files") === "1");
   /** Bumped when files may have changed (end of a chat turn, window focus): the Explorer reads git labels again (T-086). */
   const [gitTick, setGitTick] = useState(0);
-  const [explorerWidth, setExplorerWidth] = useState(() => {
-    const raw = localStorage.getItem("silence.shell.explorerWidth");
-    return clampExplorerWidth(raw ? Number(raw) : EXPLORER_DEFAULT);
-  });
   /** URL to open in the Preview tab (chat link, Ports); `n` makes repeats count. */
   const [previewReq, setPreviewReq] = useState<{ url: string; n: number } | null>(null);
-  const paneNow = useRef({ open: panelOpen, tab: panelTab });
-  paneNow.current = { open: panelOpen, tab: panelTab };
-  /** Ctrl+Shift+B / globe icon: show the Preview tab, or close the pane when it is already showing. */
-  function togglePreview() {
-    const { open, tab } = paneNow.current;
-    if (open && tab === "preview") {
-      setPanelOpen(false);
-      return;
-    }
-    setPanelTab("preview");
-    setPanelOpen(true);
-  }
   /** Loopback link from chat or Ports → Preview tab (main checks the URL again). */
   function openPreview(url: string) {
     setPreviewReq((r) => ({ url, n: (r?.n ?? 0) + 1 }));
-    setPanelTab("preview");
-    setPanelOpen(true);
+    showPane("preview");
   }
   const [outputLog, setOutputLog] = useState<string[]>([]);
   /** What the agent's headless browser shows (Browser tab); null = none open. */
   const [browserView, setBrowserView] = useState<BrowserView | null>(null);
+  /** The AI closed its browser: its tab is gone. */
+  const panelTab: PaneTab = savedTab === "browser" && !browserView ? "home" : savedTab;
+  const paneShows = (tab: PaneTab) => panelOpen && panelTab === tab;
   /** Chat list, left column (Ctrl+B): `silence.shell.chats` (`0` = hidden), width `silence.shell.chatsWidth`. */
   const [historyHidden, setHistoryHidden] = useState(() => localStorage.getItem("silence.shell.chats") === "0");
   const [chatsWidth, setChatsWidth] = useState(() => loadColumn(localStorage.getItem("silence.shell.chatsWidth"), CHATS));
   /** Details of the open chat, right column (Ctrl+Alt+U): `silence.shell.details` (`0` = hidden), width `silence.shell.detailsWidth`. */
   const [detailsOn, setDetailsOn] = useState(() => localStorage.getItem("silence.shell.details") !== "0");
   const [detailsWidth, setDetailsWidth] = useState(() => loadColumn(localStorage.getItem("silence.shell.detailsWidth"), DETAILS));
-  /* T-220: the chat list folds while the pane and the file tree would leave the chat too narrow; showing it by hand
+  /* T-220: the chat list folds while the pane would leave the chat too narrow; showing it by hand
    * keeps it shown until the pane closes. Neither is saved: `historyHidden` stays the user's own choice. */
   const [winWidth, setWinWidth] = useState(() => window.innerWidth);
   const [historyKept, setHistoryKept] = useState(false);
-  /** The columns left of the chat, as wide as they are shown. */
-  const leftWith = (o: { files?: boolean; chats?: boolean; pane?: boolean }) =>
-    leftColumns({ window: winWidth, files: (o.files ?? explorerOpen) ? explorerWidth : 0, chats: (o.chats ?? !historyHidden) ? chatsWidth : 0, pane: o.pane ?? panelOpen });
-  const historyFolded = panelOpen && !paneMax && !historyHidden && !historyKept && shellView !== "hidden" && !leftWith({}).fits;
+  /** The chat list, as wide as it is shown. */
+  const listWith = (shown: boolean) => leftColumn({ window: winWidth, chats: shown ? chatsWidth : 0, pane: panelOpen });
+  const historyFolded = panelOpen && !paneMax && !historyHidden && !historyKept && shellView !== "hidden" && !listWith(!historyHidden).fits;
   const historyOff = historyHidden || historyFolded;
-  const left = leftWith({ chats: !historyOff });
-  const paneShown = fitPaneWidth(paneWidth, { window: winWidth, explorer: left.files, history: left.chats });
+  const left = listWith(!historyOff);
+  const paneShown = fitPaneWidth(paneWidth, { window: winWidth, chats: left.chats });
 
   const [workspace, setWorkspace] = useState(() => localStorage.getItem("silence.shell.workspace") ?? "");
   const [sessionId, setSessionId] = useState("");
@@ -671,10 +659,11 @@ export function App() {
   const titleRequestedRef = useRef(new Set<string>());
   /** Mode của lượt đang chạy (để ghi nhãn mode vào dòng route). */
   const [termEl, setTermEl] = useState<HTMLDivElement | null>(null);
-  const [showChangesSignal, setShowChangesSignal] = useState(0);
-  /** Panel Changes/file chỉ mở khi user chủ động (bấm card diff, chip file…), không tự bật khi có diff. */
-  const [reviewOpen, setReviewOpen] = useState(false);
-  const [reviewSub, setReviewSub] = useState<"changes" | "tests" | "logs">("changes");
+  /** The diff card in the chat was opened: the Changes tab goes to that edit. */
+  const [pickLatest, setPickLatest] = useState("");
+  const [changesScope, setChangesScope] = useState<ChangesScope>("chat");
+  /** The file on screen in the Changes tab. */
+  const [changedShown, setChangedShown] = useState<string | null>(null);
   const [threads, setThreads] = useState<ChatThread[]>(() => loadThreads());
   const workspaceRef = useRef(workspace);
   workspaceRef.current = workspace;
@@ -1005,6 +994,7 @@ export function App() {
 
   useEffect(() => {
     if (!panelOpen) {
+      opening.cancel(); // a file still being read does not open the pane again
       setPaneMax(false);
       setHistoryKept(false);
     }
@@ -1028,15 +1018,6 @@ export function App() {
     const id = window.setTimeout(() => localStorage.setItem("silence.shell.paneWidth", String(paneWidth)), 200);
     return () => window.clearTimeout(id);
   }, [paneWidth]);
-
-  useEffect(() => {
-    localStorage.setItem("silence.shell.files", explorerOpen ? "1" : "0");
-  }, [explorerOpen]);
-
-  useEffect(() => {
-    const id = window.setTimeout(() => localStorage.setItem("silence.shell.explorerWidth", String(explorerWidth)), 200);
-    return () => window.clearTimeout(id);
-  }, [explorerWidth]);
 
   // Back from another app (an editor, a terminal): files may have changed, read git labels again.
   useEffect(() => {
@@ -1748,7 +1729,7 @@ export function App() {
 
   useEffect(() => {
     if (panelOpen && panelTab === "terminal") fit.current?.fit();
-  }, [panelOpen, panelTab, reviewSub, paneShown, paneMax, shellView, left.chats, left.files]);
+  }, [panelOpen, panelTab, paneShown, paneMax, shellView, left.chats]);
 
   // Another chat became active (T-099): show its own terminal output, make sure its shell runs
   // (a chat opened again from history, T-081) and give that shell the pane's size (T-080).
@@ -1847,7 +1828,6 @@ export function App() {
     setWorkspace(dir);
     setFile(null);
     setFileText("");
-    setReviewOpen(false);
   }
 
   function rememberThread(id: string) {
@@ -2803,8 +2783,9 @@ export function App() {
     const dir = chatDir;
     const root = readRoot(rel, diffRoots);
     const newest = opening.begin();
-    // Not when the user clicked something else, or moved to a chat in another folder, meanwhile (T-082).
-    const wanted = () => newest() && chatDirRef.current === dir;
+    const chat = paneChatRef.current;
+    // Not when the user clicked something else, or moved to another chat, meanwhile (T-082).
+    const wanted = () => newest() && chatDirRef.current === dir && paneChatRef.current === chat;
     if (isImagePath(rel)) {
       // Ảnh không đọc được dạng chữ: mở lightbox (xem, copy, lưu).
       try {
@@ -2823,7 +2804,7 @@ export function App() {
       if (!wanted()) return true;
       fileFromRef.current = dir;
       setFile(rel);
-      setReviewOpen(true);
+      showPane("files");
       setFileText(r.text);
       // A new number each time, so the same reference clicked again scrolls again.
       setReveal(line ? { path: rel, line, n: ++revealSeqRef.current } : null);
@@ -3203,11 +3184,10 @@ export function App() {
   }, [coreOn, sessionId, worktreeHere]);
   // First in the list = the chat's folder; relative paths are read from it.
   const diffRoots = [chatDir || undefined, worktrees[sessionId]?.path, workspace || undefined];
-  /** Folders open in the Explorer, kept across chats: a worktree has the same paths. */
-  const treeOpenRef = useRef(new Map<string, { current: Set<string> }>());
-  if (!treeOpenRef.current.has(workspace)) treeOpenRef.current.set(workspace, { current: new Set() });
-  const paneDiff = visibleDiff(diff, file, diffRoots);
-  const paneLang = languageFor(paneDiff?.path ?? file ?? undefined);
+  /** Folders open in the file tree and its filter, kept across chats: a worktree has the same paths. */
+  const treeOpenRef = useRef(new Map<string, { open: { current: Set<string> }; filter: { current: string } }>());
+  if (!treeOpenRef.current.has(workspace)) treeOpenRef.current.set(workspace, { open: { current: new Set() }, filter: { current: "" } });
+  const treeKept = treeOpenRef.current.get(workspace)!;
   // A file view stays put when a diff arrives (the agent may just have written it), a rewind put files
   // back, or the chat's folder changes (T-082): read it again. A folder without that file closes the view. One effect, so
   // an older read can never overwrite a newer one.
@@ -3244,11 +3224,6 @@ export function App() {
     .split("/")
     .filter(Boolean)
     .pop() ?? "";
-  const showReview = Boolean(diff || file) && reviewOpen;
-  // Diff mới chỉ hiện card trong chat; panel đóng lại trừ khi user đang xem một file.
-  useEffect(() => {
-    if (!file) setReviewOpen(false);
-  }, [diff]);
   const wsThreads = useMemo(
     () =>
       threads
@@ -3288,6 +3263,29 @@ export function App() {
   const prsById = useMemo(() => prsByThread(threads, prs), [threads, prs]);
   const attentionInput: AttentionInput = { threads, workspace, activeId: activeThreadId, runs, perms, questions, plans, cuts, now: attentionNow };
   const attention = chatAttention(attentionInput);
+  // Changes tab (T-372.4): read again when a turn starts or ends, the chat moves to another folder, or files were put back.
+  const changesStamp = `${busyHere}:${fileTick}:${chatDir}`;
+  const allChanges = useChatChanges({ on: coreOn && (paneShows("changes") || paneShows("home")), sessionId, scope: "chat", stamp: changesStamp });
+  const lastChanges = useChatChanges({ on: coreOn && paneShows("changes") && changesScope === "turn", sessionId, scope: "turn", stamp: changesStamp });
+  useEffect(() => setChangesScope("chat"), [sessionId]);
+  /** The edit on the diff card when the running turn began: not one of that turn. */
+  const [diffBefore, setDiffBefore] = useState<Diff | null>(null);
+  useEffect(() => {
+    if (busyHere) setDiffBefore(diff);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- as it was at the start of the turn
+  }, [busyHere, sessionId]);
+  /** The AI asks something in the open chat: the pane may not cover it. */
+  const waitsHere = attention.byId[activeThreadId]?.state === "waiting";
+  useEffect(() => {
+    if (waitsHere) setPaneMax(false);
+  }, [waitsHere, paneMax]);
+  const explainOff: MsgKey | undefined = waitsHere ? "changed.explainWaiting" : busy ? "changed.explainBusy" : !sessionId || goneAi || folderIsGone || whyNotSend(activeCli, 0) ? "changed.explainNot" : undefined;
+  function explainChanges() {
+    if (explainOff) return;
+    setPaneMax(false);
+    // In Plan mode the AI would answer with a plan.
+    void send(explainPrompt(changesScope), mode === "plan" ? "ask" : undefined);
+  }
   const dots = chatDots(attentionInput, prsById);
   useAutoArchive({
     on: coreOn,
@@ -3363,7 +3361,7 @@ export function App() {
   );
 
   const chatMain = (
-    <div className={showReview ? "chat-split" : "chat-col-fill"}>
+    <div className="chat-col-fill">
       <div className="chat-col">
         {worktrees[sessionId] ? <WorktreeBanner w={worktrees[sessionId]!} /> : null}
         <ChatPane
@@ -3407,9 +3405,8 @@ export function App() {
           onLesson={coreOn ? (user, answer) => setLessonFor({ user, answer }) : undefined}
           onShowDiff={() => {
             opening.cancel();
-            setFile(null);
-            setReviewOpen(true);
-            setShowChangesSignal((n) => n + 1);
+            setPickLatest(sessionId);
+            showPane("changes");
           }}
           onForkChat={(endLine) => void forkChat(endLine)}
           onForkFrom={(userLine) => void forkFrom(userLine)}
@@ -3506,28 +3503,17 @@ export function App() {
           </>
         ) : null}
       </div>
-      {showReview ? (
-        <DiffPane
-          file={file}
-          fileText={fileText}
-          reveal={reveal && reveal.path === file ? reveal : undefined}
-          diff={paneDiff}
-          roots={diffRoots}
-          language={paneLang}
-          onClose={() => {
-            opening.cancel();
-            setReviewOpen(false);
-            if (!diff) setFile(null);
-          }}
-          onReviewTab={setReviewSub}
-          showChangesSignal={showChangesSignal}
-          code={{ font: prefs.codeFont, size: prefs.codeFontSize }}
-        />
-      ) : null}
     </div>
   );
 
   const chatHidden = shellView === "hidden";
+  const filesWidth = paneMax || chatHidden ? winWidth - left.chats : paneShown;
+  /** Back from a file to the tree; a file still being read does not come up after that. */
+  function closeFile() {
+    opening.cancel();
+    setFile(null);
+    setFileText("");
+  }
   function toggleHistory() {
     if (historyFolded) setHistoryKept(true);
     else setHistoryHidden((v) => !v);
@@ -3536,33 +3522,30 @@ export function App() {
   /** The open conversation has something to tell: not a chat nobody wrote in, a page or a session from elsewhere. */
   const hasDetails = !chatHidden && !page && !externalView && Boolean(activeThreadId) && activeStarted;
   /** The pane takes the place of the details: closing it brings them back. */
-  const detailsShown = hasDetails && detailsOn && !panelOpen ? fitDetails(detailsWidth, winWidth, left) : 0;
+  const detailsShown = hasDetails && detailsOn && !panelOpen ? fitDetails(detailsWidth, winWidth, left.chats) : 0;
   const showDetails = detailsShown > 0;
   /** Asked for by hand, the details may close other columns; null: not even that makes room (a page zoomed far in). */
-  const detailsRoom = showDetails ? null : roomForDetails({ window: winWidth, files: explorerOpen ? explorerWidth : 0, chats: historyHidden ? 0 : chatsWidth, details: detailsWidth });
+  const detailsRoom = showDetails ? null : roomForDetails({ window: winWidth, chats: historyHidden ? 0 : chatsWidth, details: detailsWidth });
   const canToggleDetails = hasDetails && (showDetails || detailsRoom !== null);
   function toggleDetails() {
     if (!canToggleDetails) return;
-    if (!detailsRoom) return setDetailsOn(false);
+    if (detailsRoom === null) return setDetailsOn(false);
     setDetailsOn(true);
     setPanelOpen(false);
-    if (!detailsRoom.files) setExplorerOpen(false);
-    if (detailsRoom.chats) setChatsWidth(detailsRoom.chats);
+    if (detailsRoom) setChatsWidth(detailsRoom);
   }
-  /** Dragging a left column stops where the column right of the chat would have to go: nothing folds under the pointer. */
-  const roomBeside = (other: number) => winWidth - other - CHAT_MIN - (showDetails ? DETAILS.min : panelOpen ? PANE_MIN : 0);
-  const resizeChats = (w: number) => setChatsWidth(clampColumn(Math.min(w, roomBeside(left.files)), CHATS));
-  const resizeFiles = (w: number) => setExplorerWidth(clampExplorerWidth(Math.min(w, roomBeside(left.chats))));
+  /** Dragging the chat list stops where the column right of the chat would have to go: nothing folds under the pointer. */
+  const resizeChats = (w: number) => setChatsWidth(clampColumn(Math.min(w, winWidth - CHAT_MIN - (showDetails ? DETAILS.min : panelOpen ? PANE_MIN : 0)), CHATS));
 
   // A column went away with the focus in it: with the focus on nothing, Esc would deny a waiting approval card.
   const columnsBefore = useRef<boolean[]>([]);
   useEffect(() => {
-    const now = [!historyOff, showDetails, explorerOpen, panelOpen];
+    const now = [!historyOff, showDetails, panelOpen];
     const gone = columnsBefore.current.some((was, i) => was && !now[i]);
     columnsBefore.current = now;
     // The pane is hidden, not taken away: what had the focus in it keeps it for a moment more.
     if (gone && (document.activeElement === document.body || !document.activeElement?.checkVisibility())) focusComposer();
-  }, [historyOff, showDetails, explorerOpen, panelOpen]);
+  }, [historyOff, showDetails, panelOpen]);
 
   function togglePage(which: "metrics" | "jobs") {
     setExternalView(null);
@@ -3570,9 +3553,9 @@ export function App() {
     setPage((v) => (v === which && shellView === "chat" ? null : which));
   }
 
-  /** File the file view shows (diff or picked file), as "Open File in VS Code" sends it. */
-  const shownFile = showReview ? (paneDiff?.path ?? file) : null;
-  const shownTarget = shownFile ? vscodeTarget(shownFile, diffRoots) : null;
+  /** File on screen in the Files or Changes tab, as "Open File in VS Code" sends it. */
+  const shownFile = paneShows("files") ? file : paneShows("changes") ? changedShown : null;
+  const shownTarget = shownFile ? vscodeTarget(shownFile, [...diffRoots, allChanges.changes?.root]) : null;
 
   async function openInVsCode(req: { root: string; path?: string }) {
     let message = "";
@@ -3584,13 +3567,7 @@ export function App() {
     }
     if (!message) return;
     setOutputLog((xs) => [...xs.slice(-199), `[error] ${t("menu.vscodeFailed", { message })}`]);
-    setPanelTab("output");
-    setPanelOpen(true);
-  }
-
-  function showPane(tab: PanelTab) {
-    setPanelTab(tab);
-    setPanelOpen(true);
+    showPane("output");
   }
 
   /** Title bar menus and their shortcuts (T-217, `appMenu.ts`). */
@@ -3607,14 +3584,15 @@ export function App() {
       case "settings": return openSettings();
       case "closeWindow": return void window.silence?.window.close();
       case "quit": return void window.silence?.appCommand?.("quit");
-      case "toggleExplorer": return setExplorerOpen((v) => !v);
+      case "toggleChanges": return togglePane("changes");
+      case "toggleFiles": return togglePane("files");
       case "toggleChat": return setShellView((v) => (v === "chat" ? "hidden" : "chat"));
       case "toggleAgents": return toggleHistory();
       case "toggleDetails": return toggleDetails();
       case "togglePanel": return setPanelOpen((v) => !v);
       case "terminal": return showPane("terminal");
       case "output": return showPane("output");
-      case "togglePreview": return togglePreview();
+      case "togglePreview": return togglePane("preview");
       case "toggleJobs": return void (coreOn && togglePage("jobs"));
       case "toggleMetrics": return void (coreOn && togglePage("metrics"));
       case "toggleEvals": return;
@@ -3642,13 +3620,14 @@ export function App() {
     canCycleTabs: openTabs.length > 1,
     vscode: vscodeOk,
     fileShown: Boolean(shownTarget),
-    explorerOpen,
+    changesShown: paneShows("changes"),
+    filesShown: paneShows("files"),
     chatShown: !chatHidden,
     agentsShown: !historyOff,
     detailsShown: showDetails,
     canToggleDetails,
     panelOpen,
-    previewOpen: panelOpen && panelTab === "preview",
+    previewOpen: paneShows("preview"),
     ...(coreOn ? { jobs: { open: page === "jobs" && !chatHidden }, metrics: { open: page === "metrics" && !chatHidden } } : {}),
     needingYou: nextNeedingYou(attention.rows, activeThreadId) !== null,
     canStop: Boolean(sessionId && runs[sessionId]),
@@ -3678,8 +3657,8 @@ export function App() {
         panelOpen={panelOpen}
         chatsShown={!historyOff}
         onToggleChats={toggleHistory}
-        explorerOpen={explorerOpen}
-        onToggleExplorer={() => setExplorerOpen((v) => !v)}
+        filesShown={paneShows("files")}
+        onToggleFiles={() => togglePane("files")}
         details={{ open: showDetails, disabled: !canToggleDetails, onToggle: toggleDetails }}
         canBack={threadIdx >= 0 && threadIdx < openTabs.length - 1}
         canForward={threadIdx > 0}
@@ -3692,8 +3671,8 @@ export function App() {
           if (t) openChat(t.id);
         }}
         onTogglePanel={() => setPanelOpen((v) => !v)}
-        previewOpen={panelOpen && panelTab === "preview"}
-        onTogglePreview={togglePreview}
+        previewOpen={paneShows("preview")}
+        onTogglePreview={() => togglePane("preview")}
         onToggleChatWorkspace={() => setShellView((v) => (v === "chat" ? "hidden" : "chat"))}
         onSettings={() => openSettings()}
         jobs={
@@ -3779,22 +3758,6 @@ export function App() {
           onFork={(id) => void forkThread(id)}
           forkDisabled={busy}
           onCustomize={() => openSettings()}
-        />
-      ) : null}
-      {explorerOpen ? (
-        <Explorer
-          key={chatDir}
-          workspace={chatDir}
-          chatCopy={chatDir !== workspace}
-          openDirs={treeOpenRef.current.get(workspace)!}
-          wsName={wsName}
-          activePath={reviewOpen ? file : null}
-          badges={explorerBadges}
-          gitTick={gitTick}
-          width={left.files}
-          onResize={resizeFiles}
-          onOpen={(p) => void openFile(p)}
-          onOpenWorkspace={() => void openWorkspace()}
         />
       ) : null}
       <div className="shell">
@@ -3918,10 +3881,18 @@ export function App() {
         <SidePanel
           open={panelOpen}
           tab={panelTab}
-          onTab={setPanelTab}
+          tabs={panelTabs}
+          onTab={showPane}
+          onCloseTab={(tab) => {
+            if (tab === "files") closeFile();
+            updatePane((s) => closePaneTab(s, tab));
+          }}
           onClose={() => setPanelOpen(false)}
           maximized={paneMax && !chatHidden}
+          maxOff={waitsHere}
           onToggleMax={() => setPaneMax((v) => !v)}
+          width={paneShown}
+          changed={allChanges.changes?.files.length}
           onResize={setPaneWidth}
           termRef={setTermEl}
           output={outputLog}
@@ -3929,7 +3900,59 @@ export function App() {
           onOpenUrl={(url) => {
             if (isLocalUrl(url)) openPreview(url);
           }}
-          preview={<PreviewPane active={panelOpen && panelTab === "preview"} workspace={workspace} request={previewReq} />}
+          preview={<PreviewPane active={paneShows("preview")} workspace={workspace} request={previewReq} />}
+          changes={
+            <ChangesTab
+              key={sessionId}
+              sessionId={sessionId}
+              scope={changesScope}
+              onScope={setChangesScope}
+              read={changesScope === "chat" ? allChanges : lastChanges}
+              coreOn={coreOn}
+              running={busyHere}
+              latest={diff}
+              latestIsNew={busyHere && diff !== diffBefore}
+              pickLatest={pickLatest !== "" && pickLatest === sessionId}
+              onPicked={() => setPickLatest("")}
+              code={{ font: prefs.codeFont, size: prefs.codeFontSize }}
+              explainOff={explainOff}
+              onExplain={explainChanges}
+              onShown={setChangedShown}
+            />
+          }
+          files={
+            <FilesTab
+              width={filesWidth}
+              file={file}
+              tree={
+                <Explorer
+                  key={chatDir}
+                  workspace={chatDir}
+                  chatCopy={chatDir !== workspace}
+                  openDirs={treeKept.open}
+                  filter={treeKept.filter}
+                  wsName={wsName}
+                  activePath={file}
+                  badges={explorerBadges}
+                  gitTick={gitTick}
+                  onOpen={(p) => void openFile(p)}
+                  onOpenWorkspace={() => void openWorkspace()}
+                />
+              }
+              view={
+                <DiffPane
+                  file={file}
+                  fileText={fileText}
+                  reveal={reveal && reveal.path === file ? reveal : undefined}
+                  diff={null}
+                  roots={diffRoots}
+                  language={languageFor(file ?? undefined)}
+                  onBack={filesWidth < FILES_WIDE ? closeFile : undefined}
+                  code={{ font: prefs.codeFont, size: prefs.codeFontSize }}
+                />
+              }
+            />
+          }
         />
       </div>
       </div>

@@ -11,7 +11,7 @@ model-build: opus
 effort-build: medium
 depends: []
 created: 2026-12-27
-updated: 2026-12-27
+updated: 2026-12-28
 ---
 
 ## Ý bạn
@@ -64,7 +64,7 @@ Luôn nằm bên trái: không có tuỳ chọn đổi bên.
 - [x] T-372.1 Ba cột mới: chat bên trái, chi tiết chat bên phải, cây file ẩn sẵn · [chi tiết](T-372.1-columns.md)
 - [x] T-372.2 Màu, chữ, icon, nút và chú thích theo thiết kế chung · [chi tiết](T-372.2-look.md) · blocked-by: T-372.1
 - [x] T-372.3 Danh sách chat: gom theo dự án, icon đứng một cột, chat con, thẻ thông tin, lọc, lưu trữ nhanh · [chi tiết](T-372.3-chat-list.md) · blocked-by: T-372.2
-- [ ] T-372.4 Khung công cụ: mọi file AI đã đổi, cây file thành tab · [chi tiết](T-372.4-tools-panel.md) · blocked-by: T-372.1
+- [x] T-372.4 Khung công cụ: mọi file AI đã đổi, cây file thành tab · [chi tiết](T-372.4-tools-panel.md) · blocked-by: T-372.1
 - [ ] T-372.5 Thanh trên một hàng, bỏ tab và 5 menu, tìm cả trong tin nhắn, màn mở app · [chi tiết](T-372.5-header-start.md) · blocked-by: T-372.3, T-372.4
 - [ ] T-372.6 Ô nhập, ảnh có số, nút Merge và nhờ AI sửa conflict · [chi tiết](T-372.6-composer-actions.md) · blocked-by: T-372.3
 - [ ] T-372.7 AI con của `delegate` nằm dưới chat cha, xem và dừng được · [chi tiết](T-372.7-child-ai.md) · blocked-by: T-372.3

@@ -100,10 +100,12 @@ function makeRepo(root: string): string {
  * reload, or the core failed to create it). Clicking while the app's own chat is still on its way
  * makes two chats, and the second one takes the front (seen on CI).
  */
-/** Open the project files column (Ctrl+Shift+F), closed by default since T-372.1. */
+/** Open the file tree: the Files tab of the pane (Ctrl+Shift+F), without the file that may cover it (T-372.4). */
 export async function showFiles(win: Page): Promise<Locator> {
   const files = win.getByRole("complementary", { name: "Explorer" });
-  if (!(await files.isVisible())) await win.keyboard.press("Control+Shift+F");
+  const back = win.getByRole("button", { name: "Back to the files" });
+  if (await back.isVisible()) await back.click();
+  else if (!(await files.isVisible())) await win.keyboard.press("Control+Shift+F");
   await expect(files.getByRole("treeitem").first()).toBeVisible({ timeout: 30_000 });
   return files;
 }

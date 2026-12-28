@@ -176,6 +176,7 @@ test("Environment, Connectors, Changes and Outputs of the open chat", async ({ s
   await shot("file-open");
 
   await newChatButton(win).click();
+  await expect(win.getByText("How do you want to start?")).toBeVisible();
   await expect(outputs).toHaveCount(0);
   await expect(async () => {
     await studio.send("next");

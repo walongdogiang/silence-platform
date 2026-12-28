@@ -158,7 +158,7 @@ test("no button without VS Code", async () => {
   try {
     const { win } = studio;
     await (await showFiles(win)).getByRole("treeitem", { name: "README.md" }).click();
-    await expect(win.getByRole("button", { name: "Close the Changes panel" })).toBeVisible();
+    await expect(win.getByRole("region", { name: "Code of README.md" })).toBeVisible();
     await expect(win.getByRole("button", { name: /in VS Code/ })).toHaveCount(0);
   } finally {
     await studio.dispose();

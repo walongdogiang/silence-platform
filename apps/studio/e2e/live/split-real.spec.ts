@@ -35,9 +35,7 @@ test("real Claude: questions stay in the repo, the first change moves the chat t
   await expect(banner).toHaveCount(0);
 
   // T-229: open the chat's terminal while it still reads in the repo; nothing is run in it.
-  await win.keyboard.press("Control+J");
-  const terminalTab = win.getByRole("tab", { name: "Terminal", exact: true });
-  if (await terminalTab.isVisible()) await terminalTab.click();
+  await win.keyboard.press("Control+Backquote");
   const rows = win.locator(".xterm-rows");
   await expect(rows).toContainText("PS ", { timeout: 30_000 });
 

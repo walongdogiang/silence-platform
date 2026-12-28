@@ -863,40 +863,6 @@ body.soft-scroll-dragging {
   display: flex;
   flex-direction: column;
 }
-.diff-subtabs {
-  display: flex;
-  gap: 2px;
-  padding: 0 10px;
-  flex: none;
-  border-bottom: 1px solid var(--border-subtle);
-}
-.diff-subtabs button {
-  background: transparent;
-  border: 0;
-  color: var(--text-muted);
-  padding: 7px 10px;
-  border-bottom: 2px solid transparent;
-  font-size: var(--font-size-sm);
-}
-.diff-subtabs button.active {
-  color: var(--text-primary);
-  border-bottom-color: var(--accent);
-}
-/* Cần `.diff-subtabs` đứng trước để thắng rule `.diff-subtabs button` (padding, viền dưới của tab). */
-.diff-subtabs .diff-close {
-  margin-left: auto;
-  align-self: center;
-  display: grid;
-  place-items: center;
-  width: var(--control-h-sm);
-  height: var(--control-h-sm);
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text-muted);
-}
-.diff-subtabs .diff-close:hover { background: var(--surface-hover); color: var(--text-primary); }
 .diff-body {
   flex: 1;
   min-height: 0;
@@ -3002,50 +2968,32 @@ button.ctx-row:hover { color: var(--text-primary); }
   background: var(--surface-1);
 }
 .side-panel.hidden { display: none; }
-/* Sits left of the column edge: the native Preview page covers everything right of it. */
-.side-resize {
-  position: absolute;
-  left: -7px;
-  top: 0;
-  bottom: 0;
-  width: 7px;
-  cursor: col-resize;
-  z-index: 2;
-}
-.side-resize:hover, .side-resize.on { background: color-mix(in srgb, var(--accent) 45%, transparent); }
+/* The native Preview page covers everything right of the column edge: the grip sits left of it. */
+.side-panel > .column-grip.left { left: -7px; }
 .side-tabs {
   display: flex;
   align-items: center;
   flex: none;
-  height: 32px;
-  padding: 0 6px;
+  height: 40px;
+  padding: 0 8px;
   gap: 2px;
-  border-bottom: 1px solid var(--border-subtle);
 }
-.side-tablist {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-  flex: 1;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.side-tablist::-webkit-scrollbar { display: none; }
-.side-tablist > button {
+.side-tablist { display: flex; align-items: center; gap: 2px; min-width: 0; flex: 1; }
+.side-tablist-in { display: flex; align-items: center; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.side-tablist-in::-webkit-scrollbar { display: none; }
+.side-tablist-in > button {
   flex: none;
   white-space: nowrap;
-  height: 32px;
-  padding: 0 8px;
+  height: 28px;
+  padding: 0 10px;
   border: 0;
-  border-bottom: 2px solid transparent;
+  border-radius: var(--radius-sm);
   background: transparent;
-  color: var(--text-muted);
+  color: var(--text-secondary);
   font-size: var(--font-size-sm);
 }
-.side-tablist > button.active {
-  color: var(--text-primary);
-  border-bottom-color: var(--accent);
-}
+.side-tablist-in > button:hover { background: var(--surface-hover); color: var(--text-primary); }
+.side-tablist-in > button.active { background: var(--surface-active); color: var(--text-primary); }
 .side-tab-icon {
   width: 26px;
   height: 26px;
@@ -3068,6 +3016,68 @@ button.ctx-row:hover { color: var(--text-primary); }
   flex-direction: column;
   background: var(--workspace);
 }
+.side-fill { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.side-fill[hidden], .files-tree[hidden] { display: none; }
+/* List of tools (T-372.4). */
+.tool-home { flex: 1; min-height: 0; overflow: auto; display: grid; place-items: center; padding: 16px 24px 48px; }
+.tool-home ul { width: 100%; max-width: 330px; margin: 0; padding: 0; list-style: none; }
+.tool-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 40px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 14px;
+  text-align: left;
+}
+.tool-row:hover { background: var(--surface-hover); }
+.tool-row svg { flex: none; }
+.tool-name { flex: none; }
+.tool-home-note { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); font-size: var(--font-size-sm); }
+.tool-keys { margin-left: auto; flex: none; color: var(--text-secondary); font-size: var(--font-size-sm); }
+/* A long path gives way to the counts and the buttons after it: its folder first, then its name. */
+.diff-path .dir { flex-shrink: 100; }
+.diff-path .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.diff-filehead > :not(.diff-path), .diff-card-head > :not(.diff-card-file) { flex: none; }
+/* Changes tab */
+.changes-tab { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.changes-bar { flex: none; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; padding: 8px 12px; }
+.changes-scopes { display: flex; gap: 2px; }
+.changes-scopes button { height: 28px; padding: 0 10px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-secondary); font-size: var(--font-size-sm); }
+.changes-scopes button:hover { background: var(--surface-hover); }
+.changes-scopes button.on { background: var(--surface-active); color: var(--text-primary); }
+.changes-explain { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px solid var(--border-strong, var(--border-ui)); border-radius: var(--radius-sm); background: transparent; color: var(--text-primary); font-size: var(--font-size-sm); }
+.changes-explain:hover:not(:disabled) { background: var(--surface-hover); }
+.changes-explain:disabled { opacity: 0.5; cursor: default; }
+.changes-note { flex: none; margin: 0; padding: 4px 12px 8px; color: var(--text-secondary); font-size: var(--font-size-sm); }
+.changes-link { min-height: 24px; padding: 0 4px; border: 0; background: transparent; color: var(--text-primary); text-decoration: underline; font: inherit; }
+.changes-empty { flex: 1; display: grid; place-content: center; justify-items: center; gap: 4px; padding: 0 24px 60px; text-align: center; }
+.changes-empty strong { font-weight: 600; }
+.changes-empty span { color: var(--text-secondary); font-size: var(--font-size-sm); }
+.changed-list { flex: none; max-height: 38%; overflow: auto; margin: 0; padding: 0 8px 8px; list-style: none; }
+.changed-row, .changed-others { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 30px; padding: 0 8px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-primary); font-size: 13px; text-align: left; }
+.changed-row:hover, .changed-others:hover { background: var(--surface-hover); }
+.changed-row.on { background: var(--surface-active); }
+.changed-name { flex: 0 1 auto; min-width: 60px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.changed-dir { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); font-size: 12px; }
+.changed-row .diff-stat { flex: none; }
+.changed-others { color: var(--text-secondary); }
+.changed-others svg { flex: none; transition: transform 0.1s; }
+.changed-others svg.open { transform: rotate(90deg); }
+.changed-view { flex: 1; min-height: 0; display: flex; flex-direction: column; border-top: 1px solid var(--border-subtle); }
+.changed-view > .diff-pane, .files-view > .diff-pane { flex: 1; border-top: 0; }
+.changed-say { margin: 0; padding: 16px; color: var(--text-secondary); font-size: var(--font-size-sm); }
+/* Files tab */
+.files-tab { flex: 1; min-height: 0; display: flex; }
+.files-tree { flex: 1; min-width: 0; display: flex; }
+.files-tab.wide .files-tree { flex: 0 0 260px; border-right: 1px solid var(--border-subtle); }
+.files-view { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.diff-back { flex: none; }
 .side-output-scroll {
   flex: 1;
   min-height: 0;
@@ -4343,17 +4353,16 @@ mark.find-cur { background: color-mix(in srgb, var(--warning) 36%, transparent);
 [data-motion="reduce"] .app-tip.on { animation: none; opacity: 1; }
 @media (prefers-reduced-motion: reduce) { .app-tip.on { animation: none; opacity: 1; } }
 
-/* ---- Explorer (cột trái, Ctrl+B; docs/frontend/layout.md → Explorer) ---- */
+/* ---- File tree of the Files tab (docs/frontend/layout.md → Files) ---- */
 .shell-row { flex: 1; min-height: 0; display: flex; }
 .shell-row > .shell { min-width: 0; }
 .explorer {
   position: relative;
-  flex: none;
+  flex: 1;
+  min-width: 0;
   min-height: 0;
   display: flex;
   flex-direction: column;
-  border-right: 1px solid var(--border-ui);
-  background: var(--sidebar-bg);
   font-size: 13px;
   user-select: none;
 }
@@ -4460,8 +4469,6 @@ mark.find-cur { background: color-mix(in srgb, var(--warning) 36%, transparent);
   cursor: pointer;
 }
 .explorer-open-ws:hover { background: var(--surface-hover); }
-.explorer-resize { position: absolute; top: 0; bottom: 0; right: -4px; width: 7px; cursor: col-resize; z-index: 2; }
-.explorer-resize:hover, .explorer-resize.on { background: color-mix(in srgb, var(--accent) 45%, transparent); }
 
 /* Settings → Chat → Default for new chats (T-132): AI segmented, then model and thinking level. */
 /* Reviewers of a chat (T-133): model menu → Review, and Settings → Reviewers for new chats. */

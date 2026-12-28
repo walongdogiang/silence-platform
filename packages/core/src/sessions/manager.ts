@@ -16,6 +16,7 @@ import { changedPaths, changedReason, watchFiles, type FileChange } from "./file
 import { PHONE_FILES } from "../jobs/publish.js";
 import { turnFiles } from "./turnFiles.js";
 import { type ChatEnvironment, type ChatOutputs, environmentOf, outputsOf } from "./overview.js";
+import { type ChangedFileText, type ChangesScope, type ChatChanges, changedFileOf, changesOf, DIFF_MAX, FILE_MAX } from "./changes.js";
 import { backfill } from "./backfill.js";
 import { StopTimes } from "../host/stopTimes.js";
 import { promptText } from "./promptText.js";
@@ -3134,16 +3135,37 @@ export class SessionManager {
     const file = record?.type === "turn_files" ? record.files[index as number] : undefined;
     if (!file) return null;
     const [from, to] = [turn as number, `${turn as number}-end` as const];
-    const diff = await fileDiff(at.cwd, id, from, to, file.path, TURN_DIFF_MAX);
+    const diff = await fileDiff(at.cwd, id, from, to, file.path, DIFF_MAX);
     if (!diff) return null;
     if (diff === "too_big") return diff;
     if (!diff.includes("\n@@ ")) return { path: file.path, diff, before: "", after: "" }; // not a text, or empty
     const [before, after] = await Promise.all([
-      file.change === "added" ? "" : fileAt(at.cwd, id, from, file.path, TURN_FILE_MAX),
-      file.change === "deleted" ? "" : fileAt(at.cwd, id, to, file.path, TURN_FILE_MAX),
+      file.change === "added" ? "" : fileAt(at.cwd, id, from, file.path, FILE_MAX),
+      file.change === "deleted" ? "" : fileAt(at.cwd, id, to, file.path, FILE_MAX),
     ]);
     if (before === "too_big" || after === "too_big") return "too_big";
     return { path: file.path, diff, before: before ?? "", after: after ?? "" };
+  }
+
+  /** `session.changes` (T-372.4): the files the chat changed, in all or in its last turn. Also for a chat of an earlier run. */
+  async changes(params: unknown): Promise<ChatChanges> {
+    const { id, cwd, records, scope } = await this.changesAt(params);
+    return changesOf(cwd, id, records, scope);
+  }
+
+  /** `session.changed_file` (T-372.4): both versions of one of them. */
+  async changedFile(params: unknown): Promise<ChangedFileText> {
+    const { id, cwd, records, scope } = await this.changesAt(params);
+    return changedFileOf(cwd, id, records, scope, String(obj(params).path));
+  }
+
+  private async changesAt(params: unknown): Promise<{ id: string; cwd: string; records: ChatRecord[]; scope: ChangesScope }> {
+    const { session_id, scope } = obj(params);
+    const id = String(session_id);
+    if (scope !== "chat" && scope !== "turn") throw new RpcFailure(ErrorCodes.InvalidParams, "scope is chat or turn");
+    if (this.isLive(id)) return { id, scope, cwd: this.get(id).cwd, records: await this.chatRecords(this.get(id)) };
+    const { cwd, chat } = await this.closedChat(id);
+    return { id, scope, cwd, records: chat };
   }
 
   async close(params: unknown): Promise<{ ok: true }> {
@@ -5498,8 +5520,6 @@ export interface ChatHistory {
 }
 
 /** Longest diff of a file the phone gets, and the largest file one is made of. */
-const TURN_DIFF_MAX = 200_000;
-const TURN_FILE_MAX = 1024 * 1024;
 
 interface ClosedChat {
   cwd: string;
