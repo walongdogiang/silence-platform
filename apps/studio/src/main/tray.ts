@@ -14,21 +14,28 @@ export function closeAction(o: { quitting: boolean; closeToTray: boolean; runnin
   return quitNeedsConfirm(o.running) ? "ask" : "allow";
 }
 
-/** What quitting would stop: chats with a turn running, starting or queued, and away jobs (T-280.9). */
+/** What quitting would stop: chats with a turn running, starting or queued, away jobs (T-280.9) and commands run from a card (T-394). */
 export interface Running {
   chats: number;
   jobs: number;
+  commands?: number;
 }
 
 /** Whether quitting from the tray needs a confirm: only when something may still be running. */
 export function quitNeedsConfirm(running: Running | null): boolean {
-  return running === null || running.chats + running.jobs > 0;
+  return running === null || running.chats + running.jobs + (running.commands ?? 0) > 0;
 }
 
 /** Text of the quit confirm. `null` = the core did not answer in time. */
 export function quitPrompt(running: Running | null): { message: string; detail: string } {
   if (!running) return { message: "Chats or an away job may still be running.", detail: "Quitting 5ilence stops them." };
-  const { chats, jobs } = running;
+  const { chats, jobs, commands = 0 } = running;
+  if (commands) {
+    const what = [...(chats ? [chats === 1 ? "1 chat" : `${chats} chats`] : []), ...(jobs ? ["an away job"] : []), commands === 1 ? "1 command" : `${commands} commands`];
+    const one = chats + jobs + commands === 1;
+    const words = what.length > 1 ? `${what.slice(0, -1).join(", ")} and ${what.at(-1)}` : what[0]!;
+    return { message: `${words[0]!.toUpperCase()}${words.slice(1)} ${one ? "is" : "are"} still running.`, detail: `Quitting 5ilence stops ${one ? "it" : "them"}.${jobs ? " The job goes on by itself the next time 5ilence starts." : ""}` };
+  }
   const chatText = chats === 1 ? "1 chat" : `${chats} chats`;
   // One job at a time runs on this PC.
   const job = "A job at work goes on by itself the next time 5ilence starts. One that was cut off before waits there for you instead. Nothing it did is lost.";
@@ -47,7 +54,7 @@ export function trayPrefs(v: unknown, current: boolean): boolean {
 export function runningCount(v: unknown): Running | null {
   const o = v && typeof v === "object" ? (v as Record<string, unknown>) : {};
   const n = (x: unknown): x is number => typeof x === "number" && Number.isInteger(x) && x >= 0;
-  return n(o.count) && n(o.jobs) ? { chats: o.count, jobs: o.jobs } : null;
+  return n(o.count) && n(o.jobs) ? { chats: o.count, jobs: o.jobs, ...(n(o.commands) && o.commands ? { commands: o.commands } : {}) } : null;
 }
 
 /** Resolves to `fallback` when `p` does not settle within `ms` or rejects. */

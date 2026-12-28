@@ -2,7 +2,7 @@ import { Archive, BarChart3, Database, FileText, FolderOpen, Keyboard, LogOut, S
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import mountains from "./assets/wallpapers/mountains.webp";
 import { SidePanel } from "./components/SidePanel";
 import { ChangesTab } from "./components/ChangesTab";
@@ -19,6 +19,7 @@ import { showsInApp } from "./outputs";
 import { languageFor } from "./syntax";
 import { CHAT_MIN, CHATS, clampColumn, DETAILS, fitDetails, fitPaneWidth, LEGACY_COLUMN_KEYS, leftColumn, loadColumn, loadPaneWidth, PANE_MIN, roomForDetails } from "./paneLayout";
 import { closeTab as closePaneTab, LEGACY_PANE_KEYS, loadPaneByChat, PANE_BY_CHAT_KEY, PANE_DEFAULT_STATE, paneFor, savePaneByChat, setPaneFor, showTab, toggleTab, type OwnTab, type PaneState, type PaneTab } from "./paneByChat";
+import { CommandContext, CommandRuns, fixMessage, type CommandActions } from "./runs";
 import { TerminalBuffers } from "./terminalBuffers";
 import { splitTerminalNote, type TerminalStartResult } from "./terminalFollow";
 import {
@@ -122,7 +123,7 @@ import { threadReviewers } from "./reviewers";
 import { mergeReview } from "./reviewView";
 import { pinnedSessionIds, pruneThreads } from "./retention";
 import { activityAt } from "./threadActivity";
-import { dialogOpen } from "./cardFocus";
+import { dialogOpen, focusWhenFree } from "./cardFocus";
 import { attentionOf, chatAttention, chatDots, type AttentionInput, type PendingPerm } from "./attention";
 import { CMD_LABEL, commandsFor, MORE, nextNeedingYou, shortcutFor, shortcutLabel, stepChat, type MenuCmd } from "./appMenu";
 import { listedIds, useChatList } from "./chatListState";
@@ -592,6 +593,11 @@ export function App() {
   const fit = useRef<FitAddon | null>(null);
   /** Terminal output per chat (T-099), replayed into the one xterm when a chat becomes active. */
   const termBufs = useRef(new TerminalBuffers());
+  /** Commands run from cards (T-394); the terminal shows one of them, or the chat's shell (""). */
+  const [commandRuns] = useState(() => new CommandRuns((method, params) => window.silence.rpc(method, params)));
+  const [termRun, setTermRun] = useState("");
+  const termRunRef = useRef("");
+  termRunRef.current = termRun;
   /** Size of the pane's xterm for a new shell (T-080); 100×16 before the terminal exists. */
   const termSize = () => ({ cols: term.current?.cols || 100, rows: term.current?.rows || 16 });
   const sessionIdRef = useRef(sessionId);
@@ -644,6 +650,7 @@ export function App() {
   };
   /** A chat that is gone for good (deleted, T-192): drop its run and anything it was still waiting on. */
   const forgetSession = (sid: string) => {
+    commandRuns.drop(sid);
     endRunFor(sid);
     setPermFor(sid, null);
     setQuestionFor(sid, null);
@@ -1161,7 +1168,7 @@ export function App() {
   const openFirst = () => {
     if (startedRef.current) return;
     startedRef.current = true;
-    if (!activeThreadRef.current && !startingRef.current && !reopenRef.current && workspaceRef.current) void newChat();
+    if (!activeThreadRef.current && !startingRef.current && !reopenRef.current && workspaceRef.current) void newChat(undefined, { again: true });
   };
 
   useEffect(() => {
@@ -1181,6 +1188,7 @@ export function App() {
           for (const sid of Object.keys(runsRef.current)) handle({ session_id: sid, event: { type: "error", message: t("core.turnLost") } });
           setPerms({});
           setQuestions({});
+          commandRuns.coreGone();
         } else void resync(false); // what the phone had waiting is held now
         return;
       }
@@ -1223,9 +1231,18 @@ export function App() {
       // Terminal output is kept per chat, background chats included (T-099); only the open chat's is drawn.
       if (ev.type === "terminal") {
         if (!p.session_id) return;
+        if (ev.run_id) {
+          commandRuns.output(p.session_id, ev.run_id, ev.data, ev.tail);
+          if (p.session_id === sessionIdRef.current && ev.run_id === termRunRef.current) term.current?.write(ev.data);
+          return;
+        }
         const data = ev.data.replace(/\n/g, "\r\n");
         termBufs.current.append(p.session_id, data);
-        if (p.session_id === sessionIdRef.current) term.current?.write(data);
+        if (p.session_id === sessionIdRef.current && !termRunRef.current) term.current?.write(data);
+        return;
+      }
+      if (ev.type === "terminal_exit") {
+        if (p.session_id) commandRuns.exit(p.session_id, ev.run_id, { code: ev.code, ms: ev.ms, ...(ev.stopped ? { stopped: true } : {}) });
         return;
       }
       // Lỗi cấp Engine/Sidecar không có session_id: gán cho lượt đang chạy duy nhất, không thì tab đang mở.
@@ -1366,7 +1383,7 @@ export function App() {
             const note = splitTerminalNote(r as TerminalStartResult, ev.folder, t);
             if (!note) return;
             termBufs.current.append(sid, note);
-            if (sid === sessionIdRef.current) term.current?.write(note);
+            if (sid === sessionIdRef.current && !termRunRef.current) term.current?.write(note);
           })
           .catch(() => undefined);
       } else if (ev.type === "user_prompt") {
@@ -1711,13 +1728,13 @@ export function App() {
     t.onData((data) => {
       const id = sessionIdRef.current;
       if (!id) return;
-      void window.silence.rpc("terminal.write", { session_id: id, data });
+      void window.silence.rpc("terminal.write", { session_id: id, data, ...(termRunRef.current ? { run_id: termRunRef.current } : {}) }).catch(() => undefined);
     });
     // The shell follows the pane's size (T-080): `terminal.resize` goes to the core.
     t.onResize(({ cols, rows }) => {
       const id = sessionIdRef.current;
       if (!id) return;
-      void window.silence.rpc("terminal.resize", { session_id: id, cols, rows }).catch(() => undefined);
+      void window.silence.rpc("terminal.resize", { session_id: id, cols, rows, ...(termRunRef.current ? { run_id: termRunRef.current } : {}) }).catch(() => undefined);
     });
     term.current = t;
     fit.current = f;
@@ -1759,6 +1776,8 @@ export function App() {
     const x = term.current;
     if (!x) return;
     x.reset();
+    setTermRun("");
+    termRunRef.current = "";
     const sid = sessionId;
     const kept = termBufs.current.get(sid);
     if (kept) x.write(kept);
@@ -1775,6 +1794,57 @@ export function App() {
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionId, termEl]);
+
+  /** The terminal shows a command run from a card, or the shell again. */
+  function showRun(run_id: string) {
+    const x = term.current;
+    const sid = sessionIdRef.current;
+    setTermRun(run_id);
+    termRunRef.current = run_id;
+    if (!x || !sid) return;
+    x.reset();
+    x.write(run_id ? (commandRuns.list(sid).find((r) => r.run_id === run_id)?.output ?? "") : termBufs.current.get(sid));
+    void window.silence.rpc("terminal.resize", { session_id: sid, ...termSize(), ...(run_id ? { run_id } : {}) }).catch(() => undefined);
+    x.focus();
+  }
+  useEffect(() => {
+    if (sessionId && coreOn) void commandRuns.load(sessionId);
+  }, [commandRuns, sessionId, coreOn]);
+  const runsHere = useSyncExternalStore(commandRuns.subscribe, () => commandRuns.list(sessionId));
+  const latestShowRun = useRef(showRun);
+  latestShowRun.current = showRun;
+  const commandActions = useMemo<CommandActions | null>(
+    () =>
+      coreOn
+        ? {
+            runs: commandRuns,
+            ...(folders[sessionId] ? { folder: folders[sessionId] } : {}),
+            onShow: (run_id) => {
+              showPane("terminal");
+              // After the pane is there, so the text is laid out at its width.
+              requestAnimationFrame(() => latestShowRun.current(run_id));
+            },
+            onFix: (run) => {
+              const sid = sessionId;
+              void window.silence
+                .rpc("terminal.run_report", { session_id: sid, run_id: run.run_id })
+                // A core that started again does not know the run: the message goes without its output.
+                .then(
+                  (r) => (r as { text: string }).text,
+                  () => null,
+                )
+                .then((output) => {
+                  if (sessionIdRef.current !== sid) return;
+                  const words = fixMessage(run, output);
+                  setPrompt((was) => (was.trim() ? `${was.trimEnd()}\n\n${words}` : words));
+                  focusComposer();
+                });
+            },
+          }
+        : null,
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- showPane and focusComposer are new each render and read the latest state
+    [coreOn, commandRuns, sessionId, folders[sessionId]],
+  );
 
   /** The title bar menus and their shortcuts (T-217); refreshed every render so keys never act on old state. */
   const menuRef = useRef<(cmd: MenuCmd) => void>(() => undefined);
@@ -2559,6 +2629,8 @@ export function App() {
     if (!again) {
       setPrompt("");
       setImages([]);
+      setDraftPick(null);
+      setDraftReviewers(null);
     }
     setNoChat(null);
     setPaneChats((m) => setPaneFor(m, "", PANE_DEFAULT_STATE));
@@ -2592,11 +2664,19 @@ export function App() {
     if (await folderGone(dir)) window.alert(t("folder.gone", { path: dir }));
   }
 
+  const focusWait = useRef(() => {});
   function focusComposer() {
+    const focus = () => document.querySelector<HTMLTextAreaElement>(".composer textarea")?.focus();
     requestAnimationFrame(() => {
+      focusWait.current();
       // A double click opens the chat and starts its renaming: the name keeps the focus.
-      // A dialog opened since keeps it too: Ctrl+K right after a command lost the letters typed there.
-      if (!renaming() && !dialogOpen()) document.querySelector<HTMLTextAreaElement>(".composer textarea")?.focus();
+      if (renaming()) return;
+      if (!dialogOpen()) return focus();
+      // A dialog keeps it too: Ctrl+K right after a command lost the letters typed there. The veil of a rewind or a fork is one as
+      // well, and may go away a moment later, which leaves the focus on nothing.
+      focusWait.current = focusWhenFree(() => {
+        if (!document.activeElement || document.activeElement === document.body) focus();
+      });
     });
   }
 
@@ -3350,6 +3430,7 @@ export function App() {
   );
 
   const chatMain = (
+    <CommandContext.Provider value={commandActions}>
     <div className="chat-col-fill">
       <div className="chat-col">
         {worktrees[sessionId] ? <WorktreeBanner w={worktrees[sessionId]!} /> : null}
@@ -3503,6 +3584,7 @@ export function App() {
         ) : null}
       </div>
     </div>
+    </CommandContext.Provider>
   );
 
   const filesWidth = paneMax ? winWidth - left.chats : paneShown;
@@ -3882,6 +3964,9 @@ export function App() {
           changed={allChanges.changes?.files.length}
           onResize={setPaneWidth}
           termRef={setTermEl}
+          runs={runsHere}
+          run={termRun}
+          onRun={showRun}
           output={outputLog}
           browser={browserView}
           onOpenUrl={(url) => {

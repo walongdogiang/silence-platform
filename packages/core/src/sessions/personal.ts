@@ -85,18 +85,16 @@ function git(cwd: string, args: string[]): Promise<string | null> {
   });
 }
 
-/**
- * Name of the project for a workspace: the main checkout's folder name, so every git worktree of a
- * repo shares it. Outside git, the workspace folder name.
- */
-export async function projectName(workspace: string): Promise<string> {
+/** Main checkout of a workspace, so every git worktree of a repo shares it. Outside git, the workspace. */
+export async function projectFolder(workspace: string): Promise<string> {
   const common = await git(workspace, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
-  if (common) {
-    const dir = path.basename(common) === ".git" ? path.dirname(common) : common.replace(/\.git$/, "");
-    const name = path.basename(dir);
-    if (name) return name;
-  }
-  return path.basename(path.resolve(workspace));
+  if (!common) return path.resolve(workspace);
+  return path.basename(common) === ".git" ? path.dirname(common) : common.replace(/\.git$/, "");
+}
+
+/** Name of the project for a workspace: the name of that folder. */
+export async function projectName(workspace: string): Promise<string> {
+  return path.basename(await projectFolder(workspace)) || path.basename(path.resolve(workspace));
 }
 
 async function readProfile(file: string, label: string, warnings: string[]): Promise<ProfileFile | null> {

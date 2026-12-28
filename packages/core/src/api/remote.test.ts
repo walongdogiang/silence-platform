@@ -206,6 +206,8 @@ describe("remote access (T-014)", () => {
     const r = await remoteClient(port, token);
     for (const [method, params] of [
       ["terminal.start", { session_id }],
+      ["terminal.run", { session_id, run_id: "r", command: "git status" }],
+      ["terminal.runs", { session_id }],
       ["terminal.write", { session_id, data: "dir\r" }],
       ["fs.read", { workspace: os.homedir(), path: ".ssh/id_rsa" }],
       ["session.set_permission", { session_id, permission: "bypass" }],

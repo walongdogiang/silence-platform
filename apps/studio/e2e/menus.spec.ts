@@ -66,6 +66,14 @@ test("Ctrl+Tab goes down the chat list and round again; Ctrl+W closes a tool, ne
   await expect(win.locator(".delete-chat-confirm")).toHaveCount(0);
   await win.keyboard.press("Control+Shift+Tab");
   await expect(chatName(win)).toHaveText("Charlie");
+  // So does the name box: back on the chat, what is typed is a message.
+  await chatName(win).dblclick();
+  await expect(win.locator(".chat-head input")).toBeFocused();
+  await win.keyboard.press("Control+Tab");
+  await expect(chatName(win)).toHaveText("Bravo");
+  await win.keyboard.press("Control+Shift+Tab");
+  await expect(chatName(win)).toHaveText("Charlie");
+  await expect(win.locator(".composer textarea")).toBeFocused();
 
   // The same with the list away.
   await win.keyboard.press("Control+B");

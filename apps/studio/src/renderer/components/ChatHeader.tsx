@@ -33,8 +33,12 @@ export function ChatHeader(props: {
   /** Chat being renamed, or about to be deleted: by id, so that neither goes over to a chat opened meanwhile. */
   const [renaming, setRenaming] = useState("");
   const [deleting, setDeleting] = useState("");
-  // Another chat came on screen (Ctrl+Tab, F8, a notice): the menu was not opened for that one.
-  useEffect(() => setMenu(null), [chat?.id]);
+  // Another chat came on screen (Ctrl+Tab, F8, a notice): the menu was not opened for that one, and the name box must not be there,
+  // with the focus, when this one comes back.
+  useEffect(() => {
+    setMenu(null);
+    setRenaming("");
+  }, [chat?.id]);
   const close = (refocus: boolean) => {
     setMenu(null);
     if (refocus) more.current?.focus();

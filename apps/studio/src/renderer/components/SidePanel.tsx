@@ -3,6 +3,7 @@ import { useEffect, useRef, type ReactNode, type Ref } from "react";
 import { shortcutLabel, withKeys, type MenuCmd } from "../appMenu";
 import { useT, type MsgKey } from "../i18n";
 import type { OwnTab, PaneTab } from "../paneByChat";
+import type { CommandRun } from "../runs";
 import { SoftScroll } from "./SoftScroll";
 import { isLocalUrl } from "../procs";
 import { shortUrl, type BrowserView } from "../browserView";
@@ -40,6 +41,10 @@ export function SidePanel(props: {
   /** New width in px while the user drags the left edge. */
   onResize: (width: number) => void;
   termRef: Ref<HTMLDivElement>;
+  /** Commands run from cards in this chat (T-394); `run`: the one the terminal shows, "" = the chat's shell. */
+  runs: CommandRun[];
+  run: string;
+  onRun: (run_id: string) => void;
   output: string[];
   onOpenUrl?: (url: string) => void;
   /** What the agent's headless browser shows (`browser` events). */
@@ -146,6 +151,15 @@ export function SidePanel(props: {
                 );
               })}
             </ul>
+          </div>
+        ) : null}
+        {props.tab === "terminal" && props.runs.length ? (
+          <div className="term-runs" role="group" aria-label={tr("cmd.runs")}>
+            {[null, ...props.runs].map((r) => (
+              <button key={r?.run_id ?? ""} type="button" aria-pressed={props.run === (r?.run_id ?? "")} title={r?.command} onClick={() => props.onRun(r?.run_id ?? "")}>
+                {r ? r.command : tr("cmd.shell")}
+              </button>
+            ))}
           </div>
         ) : null}
         <div className={props.tab === "terminal" ? "term-fill" : "term-fill hidden"} ref={props.termRef} />

@@ -33,6 +33,7 @@
 //   "shared-tool" → calls `echo` of the first shared MCP server it was given, with the message as `text` (T-379.5); says
 //            "Fake reply: the server said <answer>.", "Fake reply: the call was refused." or "Fake reply: no shared server.";
 //   "offer-replies" → says "The cart is fixed.", offers `FAKE_REPLIES` with `suggest_replies` as Claude does, and asks (T-390);
+//   "give-commands" → an answer with the commands of `FAKE_COMMANDS`, each in a block of its own (T-394);
 //   anything else → replies "Fake reply: <message>".
 // T-228: a call soft-stopped because an Auto chat moves to a worktree first ends the turn ("Moving to its
 // own worktree first."); the core's "go on" message (`<silence-continue>`) then runs the same script again.
@@ -49,6 +50,8 @@ type HookOut = { continue?: boolean; hookSpecificOutput?: { permissionDecision?:
 
 /** "offer-replies": what stands on the buttons. */
 export const FAKE_REPLIES = ["Refuse it, keep the cart", "Drop the code", "Show me first what both would look like in the checkout"];
+/** "give-commands": what the user is told to run. */
+export const FAKE_COMMANDS = ["git status --short", "git show no-such-commit", "node ask.js", "git reset --hard", "rm -rf /no-such-folder-5ilence", "git switch -c <name>"];
 const SESSION = "fake-session";
 /** The script to run again after a split (T-228); one slot: e2e tests run one such turn at a time. */
 let replay: string | null = null;
@@ -394,6 +397,10 @@ export const fakeClaudeQuery: QueryFn = ({ prompt, options }) => {
       const r = denied(out) ? { isError: true } : await (await wayTo(mcp.silence!.instance))("tools/call", { name: "suggest_replies", arguments: args });
       yield toolResult(id, JSON.stringify(r), r.isError === true);
       yield* say("What should happen to a discount code that has expired?", `fake-msg-${n}-b`);
+      return yield result("end_turn");
+    }
+    if (/\bgive-commands\b/i.test(text)) {
+      yield* say(["Merged. To use it, run these:", ...FAKE_COMMANDS.map((c) => `\`\`\`powershell\n${c}\n\`\`\``)].join("\n\n"), `fake-msg-${n}-a`);
       return yield result("end_turn");
     }
     yield* say(`Fake reply: ${text.trim()}`, `fake-msg-${n}-a`);

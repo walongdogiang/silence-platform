@@ -75,3 +75,13 @@ describe("crashReload", () => {
     expect(crashReload(times, 10 * 60_000 + 1).reload).toBe(true);
   });
 });
+
+describe("commands run from a card (T-394)", () => {
+  it("count before a quit", () => {
+    expect(runningCount({ count: 0, jobs: 0, commands: 2 })).toEqual({ chats: 0, jobs: 0, commands: 2 });
+    expect(quitNeedsConfirm({ chats: 0, jobs: 0, commands: 1 })).toBe(true);
+    expect(quitPrompt({ chats: 0, jobs: 0, commands: 1 })).toEqual({ message: "1 command is still running.", detail: "Quitting 5ilence stops it." });
+    expect(quitPrompt({ chats: 1, jobs: 0, commands: 2 }).message).toBe("1 chat and 2 commands are still running.");
+    expect(quitPrompt({ chats: 1, jobs: 1, commands: 1 }).message).toBe("1 chat, an away job and 1 command are still running.");
+  });
+});

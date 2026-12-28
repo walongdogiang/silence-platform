@@ -10,12 +10,16 @@ export interface Pty {
   resize(cols: number, rows: number): void;
   kill(): void;
   onData(cb: (data: string) => void): void;
+  readonly pid: number;
+  onExit(cb: (code: number) => void): void;
 }
 
 export interface PtyOptions {
   cwd: string;
   cols: number;
   rows: number;
+  /** One command instead of a shell (`runs.ts`). */
+  run?: { file: string; args: string[] };
 }
 
 export type SpawnPty = (opts: PtyOptions) => Pty;
@@ -30,7 +34,7 @@ export function defaultShell(platform: NodeJS.Platform = process.platform): stri
 /** Real pty, loaded on first use so the core still starts when the native module is missing. */
 export const nodePtySpawn: SpawnPty = (opts) => {
   const pty = loadNodePty();
-  const p = pty.spawn(defaultShell(), [], {
+  const p = pty.spawn(opts.run?.file ?? defaultShell(), opts.run?.args ?? [], {
     name: "xterm-256color",
     cwd: opts.cwd,
     cols: opts.cols,
@@ -55,6 +59,10 @@ export const nodePtySpawn: SpawnPty = (opts) => {
     },
     onData: (cb) => {
       p.onData(cb);
+    },
+    pid: p.pid,
+    onExit: (cb) => {
+      p.onExit(({ exitCode }) => cb(exitCode));
     },
   };
 };
@@ -81,7 +89,7 @@ interface Live {
 }
 
 /** Same folder, ignoring a trailing slash and (on Windows) letter case. */
-function samePath(a: string, b: string): boolean {
+export function samePath(a: string, b: string): boolean {
   const norm = (p: string) => (process.platform === "win32" ? path.resolve(p).toLowerCase() : path.resolve(p));
   return norm(a) === norm(b);
 }

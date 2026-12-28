@@ -365,6 +365,28 @@ Câu trả lời kết thúc mà cần user chọn hay đồng ý thì có 1–4
 
 Test: `replies.test.ts`, `ReplyButtons.test.tsx`, e2e `replies.spec.ts` (AI giả "offer-replies"); AI thật `packages/core/src/replies/replies.live.test.ts`.
 
+## Thẻ lệnh (T-394)
+
+Khối code một dòng có nhãn shell (`powershell`, `pwsh`, `ps1`, `bash`, `sh`, `shell`, `zsh`) là lệnh AI đưa cho user: vẽ thành thẻ một dòng có nút chạy và Copy, không có dòng tên ngôn ngữ. Khối nhiều dòng vẫn là code thường. Component `CommandCard.tsx`, trạng thái `renderer/runs.ts`, khối nào chạy được `renderer/commandBlock.ts`. Lời dặn AI viết lệnh: `COMMANDS_HINT` (`packages/core/src/terminal/runs.ts`).
+
+- **Không có nút chạy** (chỉ Copy): câu trả lời đang viết, bản tóm tắt, phiên của app khác; lệnh còn chỗ phải điền (`<tên>`, `...`), có ký tự ẩn hay `[REDACTED]`; trên Windows, lệnh có `&&`, `||`, `export` (PowerShell 5.1 không hiểu).
+- **Bấm là chạy** trong một tiến trình riêng, ở thư mục của chat (tooltip ghi thư mục), không gõ vào shell đang mở. Lệnh nào hỏi lại, lệnh nào không chạy: [permissions.md](../security/permissions.md) → Lệnh user chạy từ thẻ.
+
+| Trạng thái | Dưới lệnh |
+| --- | --- |
+| Đang chạy | vòng quay, "Running · 12s", 3 dòng cuối; nút chạy thành nút dừng |
+| Xong / hỏng | chấm xanh ✓ "Done in 2s" / chấm đỏ ✕ "Failed after 4s (exit code 1)". Có màu vì app tự đo, khác ✓ xám của danh sách bước |
+| Hỏi lại | dấu vàng `!`, lý do; **Run** (lần đầu của lệnh lạ) hoặc **Run anyway** đỏ, và Cancel |
+| Không chạy | "5ilence does not run this." kèm lý do, không có nút chạy |
+| Chat đã đổi thư mục, mất thư mục, 4 lệnh đang chạy | một dòng nói rõ, bấm lại được |
+
+- **Show terminal** mở tab Terminal ở đúng lần chạy đó; gõ trả lời ở đấy ([layout.md](layout.md) → Terminal).
+- **Ask the AI to fix it** (chỉ khi hỏng): điền ô nhập lệnh, mã và 40 dòng cuối đã che bí mật, không tự gửi; từ đó chat tính là đã đọc nội dung ngoài.
+- Trạng thái theo chat, lượt và vị trí khối, nên cùng một lệnh ở hai câu trả lời là hai thẻ. Nạp lại trang thì lấy lại từ lõi (`terminal.runs`); tắt Studio thì mất.
+- Điện thoại: [phone.md](phone.md) → Thẻ lệnh.
+
+Test: `commandBlock.test.ts`, `runs.test.ts`, `CommandCard.test.tsx`; e2e `command-card.spec.ts` (AI giả "give-commands").
+
 ## Code block và diff trong câu trả lời
 
 `CodeView.tsx`, gọi từ `MarkdownMessage` cho mọi code fence (không inline).
