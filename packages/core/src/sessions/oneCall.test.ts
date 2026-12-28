@@ -194,6 +194,22 @@ describe("without Claude", () => {
     await expect(t.client.call("lesson.propose", { text: "x", cli: "codex" })).rejects.toThrow(/Codex is out of quota.*Pick another AI/);
   }, 120_000);
 
+  it("a lesson is tried again at once after the user signed in; a merge tells of the quota once", async () => {
+    let signedIn = false;
+    const ai = fakeAi((h) => void (h.emit(say('{"summary":"s","edits":[]}')), h.emit(over())), { open: () => (signedIn ? Promise.resolve() : Promise.reject(new LoginNeeded("no", "run codex login"))) });
+    const t = await core({ codex: ai.backend });
+    await expect(t.client.call("lesson.propose", { text: "x" })).rejects.toThrow("run codex login");
+    signedIn = true;
+    await expect(t.client.call("lesson.propose", { text: "x" })).resolves.toMatchObject({ summary: "s" });
+
+    const spent = fakeAi((h) => void (h.emit({ type: "quota", status: "exhausted" }), h.emit(over())));
+    const u = await core({ codex: spent.backend });
+    let told = 0;
+    u.client.onNotification((_m, p) => void ((p as { event?: { type?: string } }).event?.type === "quota" && told++));
+    await u.merge(await u.chat("codex"));
+    expect(told).toBe(1);
+  }, 120_000);
+
   it("a lesson is written by the AI that was named, else by one that is there, and a file with a secret is not sent", async () => {
     const home = tmp("one-home-");
     const key = `password = ${"abcdefghij"}${"klmnopqrstu"}`;

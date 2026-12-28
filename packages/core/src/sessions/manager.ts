@@ -3017,9 +3017,12 @@ export class SessionManager {
   private async askOnce(cli: string, o: { system: string; prompt: string; model?: string; timeoutMs: number }, s?: Session): Promise<OneShotResult> {
     if (this.quitting) throw new Error("Studio is quitting");
     const backend = this.known(cli);
-    const why = this.notReady(cli);
+    // A merge goes on without it. Who asks by hand may just have signed in, so that is tried.
+    const why = s && this.notReady(cli);
     if (why) throw new RpcFailure(ErrorCodes.InvalidRequest, notReadyText(this.ais.name(cli), why, this.quotaUntil.get(cli), true));
+    let noted = false;
     const note = (ev: Extract<BackendEvent, { type: "quota" }>) => {
+      if (ev.status === "exhausted") noted = true;
       this.noteQuota(cli, ev);
       if (s) this.emit(s, quotaEvent(cli, ev));
     };
@@ -3039,7 +3042,7 @@ export class SessionManager {
       return res;
     } catch (e) {
       if (e instanceof OutOfQuota) {
-        note({ type: "quota", status: "exhausted", ...(e.resetsAt !== undefined ? { resetsAt: e.resetsAt } : {}) });
+        if (!noted) note({ type: "quota", status: "exhausted", ...(e.resetsAt !== undefined ? { resetsAt: e.resetsAt } : {}) });
         throw new RpcFailure(ErrorCodes.InvalidRequest, notReadyText(this.ais.name(cli), "quota", this.quotaUntil.get(cli), true));
       }
       const reason: Unready | undefined = e instanceof LoginNeeded ? "login" : (e as { code?: unknown }).code === "backend_not_found" ? "not_installed" : undefined;
