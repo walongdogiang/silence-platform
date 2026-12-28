@@ -3,8 +3,8 @@
 // is asked about the repository once for each AI, and again when one of them changes.
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { createReadStream } from "node:fs";
-import { lstat, readdir, readFile, realpath, stat } from "node:fs/promises";
+import type { Stats } from "node:fs";
+import { lstat, open, readdir, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import { levels, type RepoItem } from "./review.js";
 
@@ -56,15 +56,21 @@ async function askGit(top: string, entries: string[]): Promise<Known> {
 
 const real = async (p: string) => key(await realpath(p).catch(() => path.resolve(p)));
 
+export interface Seen {
+  path: string;
+  /** What it was when it was found; null: it could not be looked at. */
+  st: Stats | null;
+}
+
 interface Found {
-  files: string[];
+  files: Seen[];
   /** Links, with where they lead. One is noted by itself: what it leads to may have been seen on another way, or lie outside. */
   links: Array<{ link: string; to: string }>;
 }
 
 /** Files worth noting below the dot entries, those that look like configuration first. Links are followed inside the repository only. */
 async function collect(top: string, entries: string[], known: Known): Promise<Found> {
-  const files: string[] = [];
+  const files: Seen[] = [];
   const links: Found["links"] = [];
   const seen = new Set<string>();
   const root = await real(top);
@@ -80,7 +86,7 @@ async function collect(top: string, entries: string[], known: Known): Promise<Fo
     if (link && (!off || isConfig(name) || st?.isDirectory())) links.push({ link: p, to: inside ? path.relative(root, where) : where });
     if (!st?.isDirectory()) {
       // What lies outside is not the repository's, and is not read: the link itself is noted.
-      if ((!off || isConfig(name)) && !(link && !inside)) files.push(p);
+      if ((!off || isConfig(name)) && !(link && !inside)) files.push({ path: p, st });
       return;
     }
     // Of an ignored folder only what lies directly in it.
@@ -91,21 +97,25 @@ async function collect(top: string, entries: string[], known: Known): Promise<Fo
     for (const n of (await readdir(p).catch(() => [] as string[])).sort()) await walk(path.join(p, n), off);
   };
   for (const e of entries) await walk(e, false);
-  const first = (f: string) => (isConfig(path.basename(f)) ? 0 : 1);
-  return { files: files.sort((a, b) => first(a) - first(b) || (a < b ? -1 : 1)), links };
+  const first = (f: Seen) => (isConfig(path.basename(f.path)) ? 0 : 1);
+  return { files: files.sort((a, b) => first(a) - first(b) || (a.path < b.path ? -1 : 1)), links };
 }
 
 /** What is in a file; the line ends of text do not count, as a worktree of the same commit may have others. */
-async function digest(file: string, without?: string): Promise<string | null> {
+export async function digest({ path: file, st }: Seen, without?: string): Promise<string | null> {
+  if (!st?.isFile()) return null; // gone, or a pipe or a device, which has no end
   const h = createHash("sha256");
+  const f = await open(file, "r").catch(() => null);
+  if (!f) return null;
   try {
-    const st = await stat(file);
-    if (!st.isFile()) return null; // a pipe or a device has no end
-    if (st.size > BIG) {
-      for await (const part of createReadStream(file)) h.update(part as Buffer);
+    // Read what was found, not what another program put in its place since: a link to the outside, say.
+    const now = await f.stat();
+    if (!now.isFile() || now.ino !== st.ino || now.dev !== st.dev) return null;
+    if (now.size > BIG) {
+      for await (const part of f.createReadStream({ autoClose: false })) h.update(part as Buffer);
       return h.digest("hex");
     }
-    let text = (await readFile(file)).toString("latin1").replace(/\r\n/g, "\n");
+    let text = (await f.readFile()).toString("latin1").replace(/\r\n/g, "\n");
     if (without) {
       try {
         const v = JSON.parse(text.replace(/^\u00EF\u00BB\u00BF/, "")) as Record<string, unknown>;
@@ -119,6 +129,8 @@ async function digest(file: string, without?: string): Promise<string | null> {
     return h.update(text, "latin1").digest("hex");
   } catch {
     return null;
+  } finally {
+    await f.close().catch(() => undefined);
   }
 }
 
@@ -141,12 +153,13 @@ export async function anyItems(ws: string, max = MAX_FILES): Promise<RepoItem[]>
   for (let i = 0; i < read.length; i += 64) {
     items.push(
       ...(await Promise.all(
-        read.slice(i, i + 64).map(async (f): Promise<RepoItem[]> => {
+        read.slice(i, i + 64).map(async (seen): Promise<RepoItem[]> => {
+          const f = seen.path;
           const file = rel(f);
           // "Always allow" of the core goes into this file of the machine; as part of the repository it counts whole.
           // Reached over a link it counts whole too: git knows it under another name.
           const own = file.endsWith(".claude/settings.local.json") && !known.tracked(f) && (await real(f)) === key(path.join(root, path.relative(top, f)));
-          const d = await digest(f, own ? "permissions" : undefined);
+          const d = await digest(seen, own ? "permissions" : undefined);
           if (d === "") return [];
           return [d === null ? { kind: "invalid", file, name: path.basename(f), detail: "file cannot be read" } : { kind: "file", file, name: path.basename(f), detail: "", digest: d }];
         }),
@@ -157,7 +170,7 @@ export async function anyItems(ws: string, max = MAX_FILES): Promise<RepoItem[]>
   if (left.length) {
     const h = createHash("sha256");
     for (let i = 0; i < left.length; i += 64) {
-      const facts = await Promise.all(left.slice(i, i + 64).map(async (f) => [rel(f), await stat(f).then((s) => [s.size, s.mtimeMs], () => null)]));
+      const facts = left.slice(i, i + 64).map((f) => [rel(f.path), f.st && [f.st.size, f.st.mtimeMs]]);
       h.update(JSON.stringify(facts));
     }
     items.push({ kind: "invalid", file: ".", name: "files", detail: `more than ${max} files: of the others only name, size and time are watched`, digest: h.digest("hex") });

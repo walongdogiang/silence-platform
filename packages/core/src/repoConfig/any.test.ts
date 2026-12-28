@@ -1,13 +1,13 @@
 // What is noted in a repository for an AI nobody described (T-367.7).
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { CliGate, gatedBackend } from "../accounts/gate.js";
 import { ClaudeBackend } from "../backends/claude/index.js";
 import { addClaudeRule } from "../permissions/rules.js";
-import { anyItems } from "./any.js";
+import { anyItems, digest } from "./any.js";
 import { scanForUnknown, SETTINGS_FILES } from "./review.js";
 
 const put = (ws: string, files: Record<string, string>) => {
@@ -142,6 +142,15 @@ describe("scanForUnknown (T-367.7)", () => {
     }
     expect((await scan(ws)).items.filter((i) => i.file === ".foo/link")).toEqual([expect.objectContaining({ kind: "file", detail: expect.stringContaining("link to ") })]);
     expect(await asksAgain(ws, () => put(outside, { secret: "2" }))).toBe(false);
+  });
+
+  it("a file put in the place of the one that was found is not read", async () => {
+    const ws = repo({ ".foo/a": "1", "other": "2" }, false);
+    const file = path.join(ws, ".foo", "a");
+    const st = statSync(file);
+    expect(await digest({ path: file, st })).toMatch(/^[0-9a-f]{64}$/);
+    renameSync(path.join(ws, "other"), file);
+    expect(await digest({ path: file, st })).toBeNull();
   });
 
   it("many files do not push the configuration out of sight", async () => {
