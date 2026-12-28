@@ -33,6 +33,7 @@ Kiểm trên Codex 0.173.0, Windows 10. Tên request và trường lấy từ `c
 | `model` | `model` (khi có); `delegate` sang Codex không gửi model của chat Claude |
 | `mcp` (T-379.3) | `config["mcp_servers.<tên>-5i<12 hex>"]` cho mỗi máy chủ dùng chung, cả start lẫn resume: cầu về lõi, `prompt`, `tool_timeout_sec: 480` ([shared-mcp.md](shared-mcp.md) → Trong chat) |
 | `coreTools` | `dynamicTools` (`type: "function"`, JSON Schema từ `params`), chỉ gửi lúc `thread/start`: chat Codex mở trước khi có một công cụ (vd `update_steps`, T-348) không bao giờ thấy nó, nên lời dặn viết "If you have the … tool". Lời gọi có `threadId` khác thread của chat là của agent do Codex mở → `parentCallId` |
+| Nhắc gửi nút trả lời nhanh (T-390) | `additionalContext` (`kind: "application"`) của mỗi `turn/start`, khi có công cụ `suggest_replies`: `REPLIES_NOTE`. Chỉ có lời dặn chung thì Codex quên (gửi nút 2/8 câu cần chọn, có lời nhắc 18/18; đo 2026-12-28). Không nằm trong tin của user nên `thread/read` không thấy. Chat cũ không có công cụ thì Codex bỏ qua lời nhắc |
 | (luôn có) | `dynamicTools` thêm `submit_plan { markdown }` của adapter (T-113). `thread/resume` không gửi lại công cụ, nhưng Codex vẫn giữ (kiểm thật 0.173.0) |
 | `mode` `plan` lúc `turn/start` | thêm một mục chữ `PLAN_TURN_NOTE` trước tin user: Plan chỉ đọc, nộp plan bằng `submit_plan` rồi dừng lượt (app-server 0.173.0 không có chế độ Plan để bật) |
 | `limits.maxTurns` | không có tương đương, bỏ qua |

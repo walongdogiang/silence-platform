@@ -5,6 +5,7 @@
 // `askModeAllows`, whatever the CLI does on its side (T-103.9).
 import { CORE_TOOL_SERVER, type ToolCall } from "../backends/types.js";
 import type { Verdict } from "../risk/classify.js";
+import { REPLIES_TOOL } from "../replies/replies.js";
 import { policy, TIER_ORDER } from "../risk/policy.js";
 import { STEPS_TOOL } from "../steps/steps.js";
 
@@ -69,9 +70,9 @@ export function askModeAllows(call: ToolCall, v: Verdict): boolean {
     case "question":
       return true;
     case "agent":
-      // The core's own tools: only `delegate` (its child is read-only) and the list of steps, which is only shown (T-348).
+      // The core's own tools: only `delegate` (its child is read-only), the list of steps and the buttons under its answer, which are only shown (T-348, T-390).
       // The browser runs the user's app, so it is not "reading" (T-152.1). The CLI's own sub-agents (Claude `Task`) stay allowed.
-      return !call.raw.tool.startsWith(`mcp__${CORE_TOOL_SERVER}__`) || call.name === "delegate" || call.name === STEPS_TOOL;
+      return !call.raw.tool.startsWith(`mcp__${CORE_TOOL_SERVER}__`) || call.name === "delegate" || call.name === STEPS_TOOL || call.name === REPLIES_TOOL;
     case "shell":
       return v.codes.length > 0 && v.codes.every((c) => policy().read_only_shell.includes(c));
     default:

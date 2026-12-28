@@ -49,7 +49,10 @@ export type FilePreview = { path: string; before: string; after: string };
 export type Question = { question: string; header: string; options: Array<{ label: string; description: string; recommended?: true }>; multiSelect: boolean };
 
 /** A line of the core's chat log, what Studio reads of it. */
-export type ChatRecordLite = { type: string; ts?: string; text?: string; images?: number; stop?: string; notice?: true };
+export type ChatRecordLite = { type: string; ts?: string; text?: string; images?: number; stop?: string; notice?: true; replies?: ReplyOffer };
+
+/** Short replies the AI offers under its last answer (`packages/protocol`, T-390). A click sends one of `items` with `reply_to: id`. */
+export type ReplyOffer = { id: string; items: string[] };
 
 /** Copy of a chat of `SessionSyncResult` (`packages/protocol`, 0.1.61, T-381). */
 export type SyncedChat = { session_id: string; records: ChatRecordLite[]; running: boolean; opened?: OpenedChat & { archived: boolean } };
@@ -112,7 +115,8 @@ export type SessionEvent =
   | { type: "proc"; id: string; command: string; status: string; urls: string[] }
   /** Agent's headless browser: address, title, small JPEG frame, totals of console errors / failed requests. Empty `url` = closed. */
   | { type: "browser"; url: string; title: string; frame?: string; errors: number; failed: number }
-  | { type: "done"; stop: string }
+  /** `replies` (0.1.62, T-390): buttons under the answer. */
+  | { type: "done"; stop: string; replies?: ReplyOffer }
   /** TS core: a CLI's quota report (T-103.7; copy of `@silence/protocol`). `resets_at` in ms. */
   | { type: "quota"; cli: string; status: "ok" | "warning" | "exhausted"; resets_at?: number; utilization?: number; window?: string }
   /** TS core: checks after a turn (protocol 0.1.21). `final` = no fix round follows. */

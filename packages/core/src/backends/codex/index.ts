@@ -5,6 +5,7 @@
 import { spawn } from "node:child_process";
 import { realpathSync } from "node:fs";
 import path from "node:path";
+import { REPLIES_NOTE, REPLIES_TOOL } from "../../replies/replies.js";
 import { SETTINGS_FILES } from "../../repoConfig/review.js";
 import type { Backend, BackendErrorCode, BackendEvent, BackendHooks, BackendModel, Capabilities, Connector, CoreTool, CoreToolImage, CoreToolResult, Decision, Effort, HistoryItem, Mode, SessionHandle, StartOptions, ToolCall, UserMessage } from "../types.js";
 import { cannotRead, CliNotFoundError } from "../types.js";
@@ -814,6 +815,8 @@ class CodexSession implements SessionHandle {
         ...(msg.images ?? []).map((i) => ({ type: "image", url: `data:${i.mediaType};base64,${i.data}` })),
         { type: "text", text: msg.text },
       ],
+      // Told by the app, not by the user: it is in no message of the chat (T-390).
+      ...(this.start.coreTools?.some((t) => t.name === REPLIES_TOOL) ? { additionalContext: { "5ilence-replies": { value: REPLIES_NOTE, kind: "application" } } } : {}),
       ...(this.away ? { sandboxPolicy: { type: "externalSandbox", networkAccess: "enabled" } } : this.modeChanged ? { sandboxPolicy: sandboxPolicyOf(this.mode) } : {}),
       ...this.nextPick,
     };

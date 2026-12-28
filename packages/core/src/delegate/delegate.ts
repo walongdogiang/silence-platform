@@ -6,6 +6,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import type { AiList } from "../ais/list.js";
 import type { CoreTool } from "../backends/types.js";
+import { REPLIES_HINT } from "../replies/replies.js";
 import { STEPS_HINT } from "../steps/steps.js";
 
 const run = promisify(execFile);
@@ -78,7 +79,7 @@ export const DELEGATE_HINT = [
 ].join(" ");
 
 /** What 5ilence adds to the system prompt of a chat. */
-export const CHAT_SYSTEM = `${DELEGATE_HINT}\n\n${STEPS_HINT}`;
+export const CHAT_SYSTEM = `${DELEGATE_HINT}\n\n${STEPS_HINT}\n\n${REPLIES_HINT}`;
 
 /** System prompt of the child session. */
 export const CHILD_SYSTEM = [

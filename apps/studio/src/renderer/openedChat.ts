@@ -22,7 +22,7 @@ export function linesOfRecords(records: ChatRecordLite[]): ChatLine[] {
       if (reply) reply.text += `\n\n${r.text}`;
       else lines.push((reply = { kind: "token", text: r.text }));
     } else if (r.type === "turn_end") {
-      if (reply) lines.push({ kind: "worked", ms: asked && at > asked ? at - asked : 0, at });
+      if (reply) lines.push({ kind: "worked", ms: asked && at > asked ? at - asked : 0, at, ...(r.replies ? { replies: r.replies } : {}) });
       reply = null;
     }
   }

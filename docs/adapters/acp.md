@@ -92,7 +92,7 @@ Xét theo thứ tự, **không theo `kind`** (tuỳ chọn, chỉ là nhãn):
 
 ## Công cụ của lõi và máy chủ MCP dùng chung (T-367.9, T-379.6)
 
-AI nhận `delegate`, `update_steps` và các [máy chủ MCP dùng chung](shared-mcp.md) qua `mcpServers` của `session/new`: mỗi máy chủ là một cầu nhỏ nối về lõi qua named pipe, có token riêng, không biết khoá. Công cụ trình duyệt không đưa (khả năng `browserTools`).
+AI nhận `delegate`, `update_steps`, `suggest_replies` và các [máy chủ MCP dùng chung](shared-mcp.md) qua `mcpServers` của `session/new`: mỗi máy chủ là một cầu nhỏ nối về lõi qua named pipe, có token riêng, không biết khoá. Công cụ trình duyệt không đưa (khả năng `browserTools`).
 
 **Lõi xét khi lời gọi tới, không khi AI xin phép.** AI được phép gọi MCP mà không hỏi (Codex qua ACP từng làm vậy, T-367.1; đo lại 2026-12-28 thì nó có hỏi), nên yêu cầu của AI không phải chỗ tin được.
 

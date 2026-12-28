@@ -250,8 +250,8 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
       await mayWrite();
       // Only the text and images: the AI, reviewers and model stay as Studio set them.
       const q = params(p);
-      const res = await sessions.promptFromPhone({ session_id: q.session_id, text: q.text, images: q.images, request_id: q.request_id }, ctx, mayUseFolder);
-      remoteAudit("session.prompt", q.session_id, res.waiting ? { waiting: true } : {});
+      const res = await sessions.promptFromPhone({ session_id: q.session_id, text: q.text, images: q.images, request_id: q.request_id, reply_to: q.reply_to }, ctx, mayUseFolder);
+      remoteAudit("session.prompt", q.session_id, { ...(res.waiting ? { waiting: true } : {}), ...(q.reply_to ? { button: true } : {}) });
       return res;
     });
   });

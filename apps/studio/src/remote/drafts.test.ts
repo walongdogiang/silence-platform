@@ -70,7 +70,7 @@ describe("what is written in a chat (T-327.6)", () => {
   it("is kept with the message nobody knows the end of, per chat; nothing left is nothing kept", () => {
     const kept: Record<string, string> = {};
     const store = { getItem: (k: string) => kept[k] ?? null, setItem: (k: string, v: string) => void (kept[k] = v), removeItem: (k: string) => void delete kept[k] };
-    const d = { text: "next", images: 2, sent: { id: "ab", text: "first", images: 1 } };
+    const d = { text: "next", images: 2, sent: { id: "ab", text: "first", images: 1, replyTo: "offer" } };
     saveSay(store, "a", d);
     expect(loadSay(store, "a")).toEqual(d);
     expect(loadSay(store, "b")).toEqual({ text: "" });

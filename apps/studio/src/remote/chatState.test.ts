@@ -27,6 +27,19 @@ describe("phone chat view (T-015.2)", () => {
     expect(v.questions).toHaveLength(1);
   });
 
+  it("the replies of the last answer go with the next message, whoever sent it (T-390)", () => {
+    const replies = { id: "a", items: ["Merge"] };
+    const records = [{ type: "user", text: "hi" }, { type: "assistant", text: "Merge it?" }, { type: "turn_end", replies }];
+    const v = fromHistory({ records, running: false, questions: [] });
+    expect(v.offer).toBe(replies);
+    expect(applyEvent(v, { type: "user_prompt", text: "Merge" }).offer).toBeUndefined();
+    expect(applyEvent(v, { type: "token", text: "a turn of Studio" }).offer).toBeUndefined();
+    expect(applyEvent(v, { type: "waiting", messages: [] }).offer).toBe(replies);
+    expect(fromHistory({ records, running: true, questions: [] }).offer).toBeUndefined();
+    expect(fromHistory({ records: [...records, { type: "user", text: "no" }], running: false, questions: [] }).offer).toBeUndefined();
+    expect(fromHistory({ records: [...records, { type: "user", text: "no" }, { type: "turn_end" }], running: false, questions: [] }).offer).toBeUndefined();
+  });
+
   it("names each tool of the history once, like the running turn does (T-308)", () => {
     const line = (name: string, summary?: string) => {
       const l = fromHistory({ records: [{ type: "tool", name, ...(summary === undefined ? {} : { summary }) }], running: false, questions: [] }).lines[0]!;

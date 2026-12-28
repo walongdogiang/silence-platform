@@ -299,6 +299,8 @@ export function classify(tool: string, args: Record<string, unknown>, ctx: RiskC
     case "update_todos":
     // The core's own list of steps (T-348): only changes what the user sees.
     case "update_steps":
+    // Buttons under its answer (T-390): the same.
+    case "suggest_replies":
     case "proc_logs":
     case "proc_list":
     case "proc_stop":

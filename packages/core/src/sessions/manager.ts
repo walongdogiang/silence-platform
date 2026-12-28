@@ -42,6 +42,8 @@ import { phoneChange } from "../permissions/phoneChange.js";
 import { askModeAllows, ASK_MODE_REASON, movedReason, PLAN_MODE_REASON, PLAN_SUBMITTED_REASON, SPLIT_STOP_REASON, impactOf, levelOf, modeAction, normalizeMode, PERM_MODES, type Level, type ModeAction, type PermMode } from "../permissions/modes.js";
 import { judgeUnasked, type Unasked, type UnaskedHow } from "../permissions/unasked.js";
 import { addClaudeRule, claudeLocalSettings, RuleFileError, claudeUserSettings, defaultClaudeDir, denyShellTool, loadRules, matchRules, projectRulesFile, ruleFor, shellOf, shellSegments, tightensWeb, UNREADABLE, userRulesFile, type Rule, type RuleSet } from "../permissions/rules.js";
+import { checkReplies } from "../replies/check.js";
+import { offerIn, REPLIES_AGAIN, REPLIES_MAIN_ONLY, REPLIES_TOOL, repliesTool, type Offer } from "../replies/replies.js";
 import { nextSteps, STEPS_MAIN_ONLY, STEPS_TOOL, stepsTool, type StepList } from "../steps/steps.js";
 import type { AuditLog } from "../store/audit.js";
 import { backendSession, currentCwd, lastModes, lastMove, type EventLog, type SessionSummary, type WorktreeMode } from "../store/eventLog.js";
@@ -134,7 +136,8 @@ export type ClientEvent =
   | { type: "diff"; path: string; before: string; after: string; applied?: boolean }
   | { type: "trace"; event: string; detail: unknown }
   | { type: "cost"; input_tokens: number; output_tokens: number; usd: number; cache_read_tokens?: number; cache_write_tokens?: number }
-  | { type: "done"; stop: string }
+  /** `replies`: buttons under the answer (T-390). */
+  | { type: "done"; stop: string; replies?: Offer }
   /** A CLI's quota report (T-103.7); `resets_at` in ms. Side runs (review, delegate) report theirs too. */
   | { type: "quota"; cli: string; status: "ok" | "warning" | "exhausted"; resets_at?: number; utilization?: number; window?: string }
   /** Checks after a turn (roadmap 1.8). `final` = no more fix rounds follow this one. */
@@ -485,6 +488,13 @@ interface Session {
   plan?: string;
   /** The steps the AI said it works through in this turn (T-348). */
   steps?: StepList;
+  /** The replies the AI offered in this turn (T-390): shown once it ends well. */
+  replies?: string[];
+  /** The ones under the last answer, for a click to be checked against; null = none, undefined = look in `chat.jsonl`. */
+  offer?: Offer | null;
+  /** The AI wrote since its last tool call, and then called one that no client is told of: what it writes next is a new paragraph. */
+  midText?: boolean;
+  gapBefore?: boolean;
   /** Last assistant answer of this turn: the plan of a Plan turn when the backend has no plan tool. */
   lastAnswer: string;
   /** Claude's own plan file written in Plan (`~/.claude/plans/*.md`): the plan when `ExitPlanMode` comes empty (T-115). */
@@ -1155,7 +1165,7 @@ export class SessionManager {
         ...(s.effort ? { effort: s.effort } : {}),
         ...(resume ? { resume } : {}),
         ...(this.loadsConfig(s) ? { repoConfigOk: () => this.configApproved(s, s.backend) } : { projectConfig: false }),
-        coreTools: [delegateTool((args) => this.runDelegate(s, args, cli), this.ais, cli), stepsTool((args) => this.updateSteps(s, args)), ...(this.ais.can(cli, "browserTools") ? this.browserTools(s) : [])].map((t) => this.tainting(s, t)),
+        coreTools: [delegateTool((args) => this.runDelegate(s, args, cli), this.ais, cli), stepsTool((args) => this.updateSteps(s, args)), repliesTool((args) => this.suggestReplies(s, args)), ...(this.ais.can(cli, "browserTools") ? this.browserTools(s) : [])].map((t) => this.tainting(s, t)),
         systemAppend: CHAT_SYSTEM,
         // The chat's own mode: the user may change it while the CLI starts. Nobody is there to see a search of an unattended chat.
         webSearch: () => s.mode === "agent" && !s.unattended && !tightensWeb(s.rules),
@@ -1552,6 +1562,7 @@ export class SessionManager {
     }
     if (conversation) {
       s.plan = undefined;
+      s.offer = undefined;
       s.measured.clear();
       s.turn = from - 1;
       if (bid && cut) {
@@ -2109,7 +2120,11 @@ export class SessionManager {
     const context = str(p.context);
     // Images alone are a message (T-342).
     if (!text.trim() && !context && !(Array.isArray(p.images) && p.images.length)) throw new RpcFailure(ErrorCodes.InvalidParams, "text is required");
-    if (s.running || s.starting || (line && this.busy(s))) throw new RpcFailure(ErrorCodes.InvalidRequest, "a turn is already running", { code: "chat_busy" });
+    const replyTo = str(p.reply_to);
+    if (replyTo) await this.readOffer(s);
+    if (s.running || s.starting || (line && this.busy(s))) throw replyTo ? replyOver("a turn is already running") : new RpcFailure(ErrorCodes.InvalidRequest, "a turn is already running", { code: "chat_busy" });
+    // No wait since the check above: the answer the button stood under is still the last one.
+    if (replyTo && (s.offer?.id !== replyTo || !s.offer.items.includes(text))) throw replyOver();
     // Bypass lifts hard blocks; only the user at the machine may run a turn in it (T-014).
     const remote = line !== undefined || ctx?.origin === "remote";
     if (remote && s.permMode === "bypass") throw inBypass();
@@ -2161,16 +2176,17 @@ export class SessionManager {
     }
     if (line?.told) this.tellWaiting(s.id);
     // Studio did not type this message: show it there (and on other phones) like its own (T-015).
-    if (remote) this.emit(s, { type: "user_prompt", text, ...(images.length ? { images: images.length } : {}), ...(line ? { request: line.id } : {}) });
+    const request = line?.id ?? (remote ? str(p.request_id) : undefined);
+    if (remote) this.emit(s, { type: "user_prompt", text, ...(images.length ? { images: images.length } : {}), ...(request ? { request } : {}) });
     if (full) {
       // No free slot: wait in line; the turn starts when another one finishes.
       s.queued = true;
-      this.queue.push({ s, cli, start: () => this.startTurn(s, text, context, images, cli, pick) });
+      this.queue.push({ s, cli, start: () => this.startTurn(s, text, context, images, cli, pick, request, replyTo) });
       this.emit(s, { type: "trace", event: "queued", detail: { position: this.queue.length, limit: this.maxConcurrent } });
       return { ok: true, turn: s.turn + 1, queued: true };
     }
     try {
-      await this.startTurn(s, text, context, images, cli, pick, line?.id);
+      await this.startTurn(s, text, context, images, cli, pick, request, replyTo);
     } catch (e) {
       const error = this.startError(s, cli, e);
       // Studio was told a turn started (`user_prompt`) and waits for its end: end it, as `pump` does (T-015).
@@ -2311,7 +2327,7 @@ export class SessionManager {
     return { count };
   }
 
-  private async startTurn(s: Session, text: string, context: string | undefined, images: Array<{ mediaType: string; data: string }>, cli = s.backend, pick: TurnPick | null = null, request?: string): Promise<void> {
+  private async startTurn(s: Session, text: string, context: string | undefined, images: Array<{ mediaType: string; data: string }>, cli = s.backend, pick: TurnPick | null = null, request?: string, replyTo?: string): Promise<void> {
     s.queued = false;
     // The last turn's end snapshot must not see this turn's edits, and its `turn_end` goes before this
     // turn's `user` record (rewind and fork cut `chat.jsonl` at a `user` record).
@@ -2375,6 +2391,7 @@ export class SessionManager {
       ...(s.pick.effort ? { effort: s.pick.effort } : {}),
       ...(images.length ? { images: images.length } : {}),
       ...(request ? { request } : {}),
+      ...(replyTo ? { reply_to: replyTo } : {}),
       ...(context ? { context_chars: context.length } : {}),
       ...(delta ? { delta_chars: delta.length } : {}),
     };
@@ -2398,6 +2415,9 @@ export class SessionManager {
     s.planSubmitted = false;
     s.lastAnswer = "";
     s.steps = undefined;
+    s.replies = undefined;
+    s.offer = null;
+    s.midText = s.gapBefore = false;
     s.splitPending = false;
     s.splitDenies = 0;
     s.splitInterrupted = false;
@@ -2638,6 +2658,7 @@ export class SessionManager {
         this.finishTurn(s, "error");
         return;
       }
+      s.replies = undefined;
       let text = splitContinueText({ from, to: s.cwd, dirty });
       // A new CLI session knows nothing yet: the chat so far goes first (tag first, so rewind skips it).
       if (!resumed) {
@@ -3823,6 +3844,7 @@ export class SessionManager {
       return { action: "deny", reason: STOPPED_REASON, interrupt: true };
     }
     if (call.kind === "agent" && call.name === STEPS_TOOL && call.parentCallId) return deny(STEPS_MAIN_ONLY, "policy");
+    if (call.kind === "agent" && call.name === REPLIES_TOOL && call.parentCallId) return deny(REPLIES_MAIN_ONLY, "policy");
     // 1. A deny rule wins over everything, Bypass included.
     if (rule?.behavior === "deny") {
       this.fileBlocked(s, call, `denied by your rule ${rule.text}`, "rule");
@@ -3997,6 +4019,7 @@ export class SessionManager {
     const requestId = randomUUID();
     return new Promise((resolve) => {
       if (s.cardGen !== gen) return resolve(null); // the turn already ended: no card (T-107)
+      s.replies = undefined; // written before the user answered this
       s.questions.set(requestId, { resolve, questions, at: ++this.cardOrder });
       this.emit(s, { type: "question", request_id: requestId, questions });
       this.o.onWaiting?.(() => s.questions.has(requestId));
@@ -4117,7 +4140,7 @@ export class SessionManager {
     return checked(answer === "allow_always" && !always ? "allow_once" : answer);
   }
 
-  // ---- core tools: list of steps (T-348), browser, delegate (ADR 0007, T-103.1) --------------
+  // ---- core tools: list of steps (T-348), replies (T-390), browser, delegate (ADR 0007, T-103.1) --------------
 
   /** `update_steps` (T-348): the new list goes to the clients. A call that lands after the turn would redraw a finished one. */
   private updateSteps(s: Session, args: Record<string, unknown>): StepList | string {
@@ -4127,6 +4150,37 @@ export class SessionManager {
     s.steps = next;
     this.emit(s, { type: "steps", ...next });
     return next;
+  }
+
+  /** `suggest_replies` (T-390): kept until the turn ends, for what the AI still does may make them wrong. */
+  private suggestReplies(s: Session, args: Record<string, unknown>): string[] | string {
+    this.gap(s);
+    if (!s.running || s.aborted) return "The turn is over: nothing is shown.";
+    if (s.unattended) return "Nobody is there to click: put the question in your answer.";
+    const items = checkReplies(args);
+    if (typeof items !== "string") s.replies = items;
+    return items;
+  }
+
+  /** The core sends the AI back to work in the middle of its turn: what it offered was about the answer before. */
+  private dropReplies(s: Session): string {
+    const had = s.replies !== undefined;
+    s.replies = undefined;
+    return had ? REPLIES_AGAIN : "";
+  }
+
+  /** What is under the last answer, for `prompt` to compare a click with: read once, kept by `finishTurn` after that. */
+  private async readOffer(s: Session): Promise<void> {
+    while (s.cutting) await s.cutting;
+    if (s.offer !== undefined) return;
+    const found = offerIn(await this.chatRecords(s));
+    if (s.offer === undefined) s.offer = found;
+  }
+
+  /** What the AI writes next must not run together with what it wrote before a call that no client is told of. */
+  private gap(s: Session): void {
+    if (s.midText) s.gapBefore = true;
+    s.midText = false;
   }
 
   /** The browser tools of chat `s` (T-152.2): its page outlives CLI switches and rewinds. */
@@ -4372,20 +4426,25 @@ export class SessionManager {
   private finishTurn(s: Session, stop: string): void {
     if (this.quitting) return;
     void this.o.prs?.turnEnded(s.id).catch(() => undefined);
+    let offer: Offer | undefined;
     if (s.openTurn !== undefined) {
       const turn = s.openTurn;
       const ref = s.turnRef;
+      // Only under an answer that is the end of it: not with checks that fail, and a plan has its own buttons.
+      if (s.replies && stop === "completed" && !s.aborted && !s.checksFailed && s.plan === undefined) offer = { id: randomUUID(), items: s.replies };
+      s.offer = offer ?? null;
       s.openTurn = undefined;
       s.turnRef = undefined;
       const edited = editedPaths(s).map((p) => path.resolve(s.cwd, p));
       const seen = s.measured.get(s.backend);
-      const closing = this.closeTurn(s, turn, stop, ref, s.snapReady, edited, s.checksFailed, seen?.turn === turn ? { type: "context", cli: s.backend, ...seen } : undefined);
+      const closing = this.closeTurn(s, turn, stop, ref, s.snapReady, edited, s.checksFailed, seen?.turn === turn ? { type: "context", cli: s.backend, ...seen } : undefined, offer);
       s.closing = closing;
       this.track(closing, "end of turn");
       this.measureAfter(s, turn);
     }
     s.running = false;
     s.steps = undefined;
+    s.replies = undefined;
     s.turnAt = undefined;
     s.ended = { at: new Date().toISOString(), outcome: outcomeOf(stop, s.checksFailed) };
     s.sent = false;
@@ -4396,7 +4455,7 @@ export class SessionManager {
     s.verifyFiles = [];
     s.userImages = undefined;
     const closed = this.cancelPending(s);
-    this.emit(s, { type: "done", stop });
+    this.emit(s, { type: "done", stop, ...(offer ? { replies: offer } : {}) });
     this.announceClosed(s, closed);
     if (stop !== "completed") this.holdWaiting(s, "failed");
     else if (s.plan !== undefined) this.holdWaiting(s, "plan"); // a message answers it, and these were not written for it
@@ -4409,7 +4468,7 @@ export class SessionManager {
    * snapshot) only `turn_end`. Never throws: a failed snapshot only loses the code rewind of this turn.
    * `started`: the turn's start snapshot, maybe still running (T-163).
    */
-  private async closeTurn(s: Session, turn: number, stop: string, ref: string | undefined, started: Promise<void> | undefined, edited: string[], checksFailed = false, context?: ChatBody): Promise<void> {
+  private async closeTurn(s: Session, turn: number, stop: string, ref: string | undefined, started: Promise<void> | undefined, edited: string[], checksFailed = false, context?: ChatBody, replies?: Offer): Promise<void> {
     await started;
     if (s.snapshotTurn === turn) {
       try {
@@ -4425,7 +4484,7 @@ export class SessionManager {
       }
     }
     if (context) await this.chatNow(s, context);
-    await this.chatNow(s, { type: "turn_end", turn, stop, ...(ref ? { ref } : {}), ...(checksFailed ? { checks: "failed" as const } : {}) });
+    await this.chatNow(s, { type: "turn_end", turn, stop, ...(ref ? { ref } : {}), ...(checksFailed ? { checks: "failed" as const } : {}), ...(replies ? { replies } : {}) });
   }
 
   /** Files changed this turn: snapshot diff, or the paths the agent wrote/edited when there is no git. */
@@ -4488,7 +4547,7 @@ export class SessionManager {
         s.verifyRound = round + 1;
         s.verifyFiles = changed;
         s.sent = true;
-        await s.handle.send({ text: fixPrompt(failed, s.verifyRound) });
+        await s.handle.send({ text: `${fixPrompt(failed, s.verifyRound)}${this.dropReplies(s)}` });
         return; // the fix turn ends in another turn.end, which checks again
       }
       if (await this.reviewTurn(s, ok)) return;
@@ -4627,7 +4686,7 @@ export class SessionManager {
     // The writer's reply to the review is read from lastAnswer; an old answer must not stand in for it.
     s.lastAnswer = "";
     s.sent = true;
-    await s.handle.send({ text: writerPrompt(id, findings, (cli) => this.ais.name(cli)) });
+    await s.handle.send({ text: `${writerPrompt(id, findings, (cli) => this.ais.name(cli))}${this.dropReplies(s)}` });
     return true;
   }
 
@@ -4866,7 +4925,12 @@ export class SessionManager {
     if (this.quitting) return; // a CLI being closed may still report an error or the end of its turn
     if (s.compacting && !this.compactEvent(s, ev)) return;
     if (ev.type === "context") return this.noteContext(s, ev);
-    if (this.isStepsCall(s, ev)) return;
+    if (this.isStepsCall(s, ev) || this.isRepliesCall(s, ev)) return;
+    if (ev.type === "text.delta" && ev.text) {
+      if (s.gapBefore) ev = { ...ev, text: `\n\n${ev.text}` };
+      s.gapBefore = false;
+      s.midText = true;
+    } else if (ev.type === "tool.start") s.midText = s.gapBefore = false;
     // The phone's rest of a message goes before the message is in the history, or it would show twice.
     if ((ev.type === "message" && ev.role === "assistant") || ev.type === "turn.end") this.endPhoneText(s);
     this.toChat(s, ev);
@@ -4888,6 +4952,19 @@ export class SessionManager {
       s.toolSummaries.delete(ev.callId);
       if (!ev.ok) this.emit(s, { type: "tool_end", call_id: ev.callId, name: STEPS_TOOL, ok: false, output: ev.output });
     }
+    return true;
+  }
+
+  /** The start or end of a `suggest_replies` call: no step of the work and in no history either (T-390). */
+  private isRepliesCall(s: Session, ev: BackendEvent): boolean {
+    if (ev.type === "tool.start" && ev.name === REPLIES_TOOL) {
+      s.toolNames.set(ev.callId, ev.name);
+      this.gap(s);
+      return true;
+    }
+    if (ev.type !== "tool.end" || s.toolNames.get(ev.callId) !== REPLIES_TOOL) return false;
+    s.toolNames.delete(ev.callId);
+    s.toolSummaries.delete(ev.callId);
     return true;
   }
 
@@ -5213,7 +5290,7 @@ export class SessionManager {
    * A message from the phone; a chat that is not open is reopened with it. `may`: refuses a folder the phone may not use.
    * The same `request_id` is the same message, also after a restart of the core.
    */
-  async promptFromPhone(p: { session_id: unknown; text: unknown; images?: unknown; request_id?: unknown }, ctx: CallContext, may: (folder: string) => Promise<void>): Promise<PhoneSent> {
+  async promptFromPhone(p: { session_id: unknown; text: unknown; images?: unknown; request_id?: unknown; reply_to?: unknown }, ctx: CallContext, may: (folder: string) => Promise<void>): Promise<PhoneSent> {
     const id = String(p.session_id);
     const m = phoneMessage(p);
     const { stops } = this;
@@ -5225,6 +5302,7 @@ export class SessionManager {
       await may(was.cwd);
       const turn = this.waiting.find(id, m.id) ? undefined : takenRequests(was.chat).get(m.id);
       if (turn !== undefined) return { ok: true, turn };
+      if (m.replyTo && offerIn(was.chat)?.id !== m.replyTo) throw replyOver(); // not worth opening the chat for
       return this.say(await this.reopenForPhone(id, was, m.text, ctx), m, ctx, stops);
     });
   }
@@ -5280,7 +5358,7 @@ export class SessionManager {
    * One message of the phone. It stands in line first, on the disk, and goes out at once when nothing is before it; what goes wrong
    * then is the answer, and the phone keeps the text. `stops`: as it was when the phone called; "stop everything" since then holds it.
    */
-  private async say(s: Session, m: { id: string; text: string; images: string[] }, ctx: CallContext, stops: number): Promise<PhoneSent> {
+  private async say(s: Session, m: PhoneMessage, ctx: CallContext, stops: number): Promise<PhoneSent> {
     this.join(s, ctx);
     s.asked ??= this.chatRecords(s).then(
       (chat) => new Map([...takenRequests(chat)].map(([id, turn]) => [id, Promise.resolve<PhoneSent>({ ok: true, turn })])),
@@ -5292,13 +5370,20 @@ export class SessionManager {
     // 5ilence or the chat was closed before it went out, and the phone sends it again: that is the user's word.
     const again = line?.held?.why === "closed" ? line : undefined;
     if (!again && (before || line)) return before ?? { ok: true, turn: s.turn, waiting: true };
-    const answer = again ? this.release(s, again) : this.lineUp(s, m, ctx, stops);
+    const answer = again ? this.release(s, again) : m.replyTo ? this.click(s, m, ctx, stops) : this.lineUp(s, m, ctx, stops);
     asked.set(m.id, answer);
     answer.catch(() => asked.delete(m.id));
     return answer;
   }
 
-  private async lineUp(s: Session, { id, text, images }: { id: string; text: string; images: string[] }, ctx: CallContext, stops: number): Promise<PhoneSent> {
+  /** A button under the answer (T-390). It never waits in line: by the time it went out it would answer something else. */
+  private async click(s: Session, m: PhoneMessage, ctx: CallContext, stops: number): Promise<PhoneSent> {
+    if (this.stops !== stops || this.waiting.next(s.id) || !this.mayGo(s) || this.quitting) throw replyOver();
+    const { turn } = await this.prompt({ session_id: s.id, text: m.text, request_id: m.id, reply_to: m.replyTo }, ctx);
+    return { ok: true, turn };
+  }
+
+  private async lineUp(s: Session, { id, text, images }: PhoneMessage, ctx: CallContext, stops: number): Promise<PhoneSent> {
     if (s.permMode === "bypass") throw inBypass();
     if (this.waiting.of(s.id).length >= WAITING_MAX) throw new RpcFailure(ErrorCodes.InvalidRequest, `${WAITING_MAX} messages wait in this chat already`, { code: "waiting_full" });
     const m = await this.waiting.add(s.id, id, text, images);
@@ -5652,12 +5737,18 @@ function shownRecords(chat: ChatRecord[], max?: unknown, phone = false): ChatRec
 }
 
 /** What the phone sent, checked before anything is opened for it. */
-function phoneMessage(p: { text: unknown; images?: unknown; request_id?: unknown }): { id: string; text: string; images: string[] } {
+/** A message of the phone; `replyTo`: a button under an answer, not typed (T-390). */
+type PhoneMessage = { id: string; text: string; images: string[]; replyTo?: string };
+
+/** The button stood under an answer that is no longer the last one. The code is in the message too: Studio's page gets nothing else. */
+const replyOver = (why = "this answer is no longer the last one of the chat") => new RpcFailure(ErrorCodes.InvalidRequest, `reply_over: ${why}`, { code: "reply_over" });
+
+function phoneMessage(p: { text: unknown; images?: unknown; request_id?: unknown; reply_to?: unknown }): PhoneMessage {
   const text = typeof p.text === "string" ? p.text : "";
   parseImages(p.images); // throws when one is none
   const images = Array.isArray(p.images) ? (p.images as string[]).slice(0, 4) : [];
   if (!text.trim() && !images.length) throw new RpcFailure(ErrorCodes.InvalidParams, "text is required");
-  return { id: typeof p.request_id === "string" && REQUEST_ID.test(p.request_id) ? p.request_id : randomUUID(), text, images };
+  return { id: typeof p.request_id === "string" && REQUEST_ID.test(p.request_id) ? p.request_id : randomUUID(), text, images, ...(typeof p.reply_to === "string" && p.reply_to ? { replyTo: p.reply_to } : {}) };
 }
 
 function reviewNeeded(review: RepoReview): RpcFailure {

@@ -1,6 +1,6 @@
 import type { SessionMode } from "./modes";
 import type { Effort } from "./effort";
-import type { CliId, ErrorInfo, FileBlockedBy, FilePreview, PermissionRisk, ReviewerPick, ReviewerState, ReviewItem } from "./types";
+import type { CliId, ErrorInfo, FileBlockedBy, FilePreview, PermissionRisk, ReviewerPick, ReviewerState, ReviewItem, ReplyOffer } from "./types";
 export type CheckpointFile = { path: string; before: string; after: string };
 
 export type ChatLine =
@@ -29,7 +29,8 @@ export type ChatLine =
   | { kind: "blocked_file"; path: string; reason: string; by: FileBlockedBy }
   /** `note`: what else the failure cut short, e.g. an approval card that expired (T-107). */
   | { kind: "error"; message: string; info?: ErrorInfo; note?: string }
-  | { kind: "worked"; ms: number; at: number }
+  /** End of a turn. `replies`: buttons under its answer, while it is the last (T-390). */
+  | { kind: "worked"; ms: number; at: number; replies?: ReplyOffer }
   /** The AI's list of steps (`steps` event, T-348), one per turn (`steps.ts`). `current`: index of the one it is on; `steps.length` = all done. */
   | { kind: "steps"; steps: string[]; current: number }
   /** Checks after the turn (TS core, `verify` event). One line per round; `final` = no fix follows. */

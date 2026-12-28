@@ -4,7 +4,7 @@
 import { formatAgo } from "../renderer/components/MessageTime";
 import { aiName } from "../renderer/ais";
 import { RETRY_LABEL, type Retry } from "../renderer/runStatus";
-import type { ErrorInfo, Question } from "../renderer/types";
+import type { ErrorInfo, Question, ReplyOffer } from "../renderer/types";
 import { type Key, studioT, t } from "./i18n";
 import { TEXT } from "./text";
 
@@ -152,6 +152,8 @@ export interface ChatView {
   steps?: StepList;
   /** The last turn was cut off when 5ilence went away (T-359). */
   cut?: true;
+  /** Buttons under the last answer (T-390): from the history only, which is read again when a turn ends. */
+  offer?: ReplyOffer;
   /** Errors of the last turn: the history does not keep them (T-307). `turn`: its number, once a history named it. */
   errors?: { list: TurnError[]; turn?: number };
 }
@@ -167,7 +169,7 @@ export function runLine(v: ChatView): string {
 
 /** `session.history` answer (core `SessionManager.history`). */
 export interface History {
-  records: Array<{ type: string; turn?: number; text?: string; name?: string; summary?: string; ok?: boolean; images?: number; request?: string } & Partial<TurnFiles>>;
+  records: Array<{ type: string; turn?: number; text?: string; name?: string; summary?: string; ok?: boolean; images?: number; request?: string; replies?: ReplyOffer } & Partial<TurnFiles>>;
   running: boolean;
   questions: QuestionReq[];
   /** Permission cards that wait on the computer. */
@@ -224,6 +226,7 @@ export function fromHistory(h: History, prev: ChatView = EMPTY_VIEW): ChatView {
     opensAs: h.opens_as,
     steps: h.running ? h.steps : undefined,
     cut: h.running ? undefined : h.cut,
+    offer: h.running ? undefined : h.records.filter((r) => r.type === "user" || r.type === "turn_end").at(-1)?.replies,
   };
 }
 
@@ -245,7 +248,7 @@ const RUNS = new Set(["token", "thinking", "tool_start", "permission", "question
 const runs = (ev: Ev) => RUNS.has(ev.type) || (ev.type === "retrying" && ev.retry !== null) || (ev.type === "trace" && (ev.event === "queued" || ev.event === "dequeued"));
 
 export function applyEvent(before: ChatView, ev: Ev): ChatView {
-  const view = runs(ev) && !before.running ? { ...before, running: true, errors: undefined, cut: undefined } : before;
+  const view = runs(ev) && !before.running ? { ...before, running: true, errors: undefined, cut: undefined, offer: undefined } : before;
   switch (ev.type) {
     case "token": {
       const text = String(ev.text ?? "");
@@ -276,7 +279,7 @@ export function applyEvent(before: ChatView, ev: Ev): ChatView {
       return { ...view, retry: (ev.retry as Retry | null) ?? undefined };
     case "user_prompt": {
       const line: Line = { kind: "user", text: String(ev.text ?? ""), ...(ev.images ? { images: Number(ev.images) } : {}) };
-      return { ...view, running: true, steps: undefined, errors: undefined, cut: undefined, lines: [...view.lines, line], asked: typeof ev.request === "string" ? { request: ev.request, line } : undefined };
+      return { ...view, running: true, steps: undefined, errors: undefined, cut: undefined, offer: undefined, lines: [...view.lines, line], asked: typeof ev.request === "string" ? { request: ev.request, line } : undefined };
     }
     case "waiting":
       return { ...view, waiting: (ev.messages as WaitingMsg[]) ?? [] };
