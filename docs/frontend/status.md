@@ -183,7 +183,7 @@ Trạng thái mỗi chat, xét từ trên xuống:
 | --- | --- | --- |
 | Chờ bạn | `waiting` ở bảng trên | `--attention` |
 | Hỏng | PR của chat xung đột hoặc CI hỏng (đỏ tới khi PR ổn, kể cả chat đang mở; chat lưu trữ thì không). Hoặc chat chưa mở mà lượt cuối kết thúc bằng lỗi, kiểm tra không đạt, hay bị ngắt | `--error` |
-| Đang chạy | `running` | `--state-run`, nhấp nháy 1,8 giây xuống 25% (đứng yên khi giảm chuyển động) |
+| Đang chạy | `running` | `--state-run`, nhấp nháy 1,3 giây xuống 20% (đứng yên khi giảm chuyển động) |
 | Xong, chưa mở | `new`; mở chat thì tắt. Cũng là dấu của "Mark as unread" (chú thích "Unread") trên chat đang mở hoặc đã lưu trữ, chip không đếm | `--state-done` |
 
 Không có gì để báo thì chỗ chấm để trống, tên vẫn thẳng hàng. Chip vẫn đếm `waiting/running/new`: PR hỏng không vào số đếm, chat đang chạy có CI đỏ vẫn nằm trong "running".
