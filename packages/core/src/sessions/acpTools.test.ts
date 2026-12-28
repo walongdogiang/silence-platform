@@ -12,7 +12,7 @@ import { memoryPair } from "../api/transport.js";
 import { type FakeAi, fakeAcp, givenTo, NO, startBridge } from "../backends/acp/acp.testkit.js";
 import type { Backend, StartOptions } from "../backends/types.js";
 import { createCoreWithSessions } from "../core.js";
-import { stdioServer } from "../mcp/fakeServer.testkit.js";
+import { stdioServer, TOOLS } from "../mcp/fakeServer.testkit.js";
 import type { McpCheckResult, McpServerView } from "../mcp/types.js";
 import { fakeInfo } from "../testing/fakeInfo.js";
 import type { ClientEvent } from "./manager.js";
@@ -28,7 +28,7 @@ afterEach(async () => {
 });
 const all = (dir: string): string[] => readdirSync(dir).flatMap((f) => (statSync(path.join(dir, f)).isDirectory() ? all(path.join(dir, f)) : [path.join(dir, f)]));
 
-async function setup(o: { settings?: object; mcp?: true; git?: true } = {}) {
+async function setup(o: { settings?: object; mcp?: true; git?: true; tools?: unknown[] } = {}) {
   const root = mkdtempSync(path.join(os.tmpdir(), "acp-tools-"));
   const [claudeDir, dataDir, ws, srv] = ["claude", "data", "ws", "srv"].map((d) => path.join(root, d)) as [string, string, string, string];
   for (const d of [claudeDir, ws, srv]) mkdirSync(d, { recursive: true });
@@ -59,7 +59,7 @@ async function setup(o: { settings?: object; mcp?: true; git?: true } = {}) {
     cards.push(e);
     void client.call("session.permission", { session_id, request_id: e.request_id, decision: how.answer });
   });
-  const mcp = stdioServer(srv);
+  const mcp = stdioServer(srv, o.tools);
   let id = "";
   if (o.mcp) {
     ({ id } = await client.call<McpServerView>("mcp.save", { type: "stdio", name: "files", command: mcp.command, args: mcp.args, vars: [{ name: "API_KEY", value: KEY }] }));
@@ -203,6 +203,17 @@ describe("a shared MCP server", () => {
     const t = await setup({ mcp: true });
     const c = await t.chat({ unattended: true, permission: "bypass" });
     expect(givenTo(c.ai)).toHaveLength(1);
+  });
+
+  it("Stop takes back a call that runs", async () => {
+    const t = await setup({ mcp: true, tools: [...TOOLS, { name: "slow", inputSchema: { type: "object" } }] });
+    const c = await t.chat();
+    const got = t.use(c.ai, 1, "slow");
+    await until(() => expect(t.mcp.calls()).toEqual([{ name: "slow", args: {} }]));
+    await t.client.call("session.abort", { session_id: c.sid });
+    await until(() => expect(t.mcp.cancelled()).toBe(true));
+    expect(await got).toMatch(/^ERROR/);
+    expect(t.mcp.calls()).toHaveLength(1);
   });
 
   it("turned off while the chat is open: refused at once, and the next message starts the AI again with the whole chat", async () => {
