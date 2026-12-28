@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-387
+Mã tiếp theo: T-389
 
 ## Now
 
@@ -41,6 +41,8 @@ Mã tiếp theo: T-387
 <!-- Không xếp thứ tự. Việc mới mặc định vào đây. Lên Next chỉ khi giải chỗ đau đã gặp khi dùng Studio trong 2 tuần gần nhất. -->
 - T-383 Ba lỗi nhỏ ở Studio: tách nhánh một chat cũ thì AI mất trí nhớ, tên chat đã xoá còn trong danh sách khi app bị giết ngay, Ctrl+J không chạy trong terminal; gộp T-373, T-384 · model: opus · [chi tiết](tasks/T-383-studio-small-fixes.md)
 - T-380 Giới hạn token và số vòng cho chat thường: chạm mức thì AI dừng, báo đã làm tới đâu và hỏi có làm tiếp không; lõi tự đếm cho mọi AI (ý tưởng Quorum, user chọn 2026-12-28) · model: opus · [chi tiết](tasks/T-380-chat-limits.md)
+- T-387 Cho thấy cache của chat còn sống hay hết hạn, và báo trước việc làm mất cache (đổi model, đổi tài khoản, quay lại chat dài đã nguội) kèm số token phải đọc lại; có cả trên điện thoại. Đáng làm khi user chat hằng ngày trong 5ilence (user chọn 2026-12-28) · model: opus · [chi tiết](tasks/T-387-cache-notice.md)
+- T-388 Cột phải của chat: chọn thông tin nào đáng hiện và bố cục dễ nhìn, tham khảo app Claude, duyệt bản mẫu trước khi code (user chọn 2026-12-28) · blocked-by: T-372 · model: opus · [chi tiết](tasks/T-388-chat-details-content.md)
 - T-010 3.2 Hẹn giờ chạy việc (theo lịch hoặc sự kiện), chạy bù khi máy thức; chạy được trên CLI bất kỳ (Claude, Codex, agy); `/loop` của Claude CLI không chạy bù. Khi thiết kế xét chạy qua việc vắng mặt trong sandbox (T-280). User chọn đưa từ Ideas lên 2026-12-28 · model: opus
 - T-386 Hai lỗi nhỏ ở lõi: bài kiểm AI hiểu nhầm khi AI hết hạn mức, gửi thông báo tới máy chủ MCP có thể chờ mãi; gộp T-385 · model: opus · [chi tiết](tasks/T-386-core-small-fixes.md)
 - T-337 Công cụ `Workflow` của Claude chưa có dòng trong `toolMap.ts` nên nếu tài khoản có thì bị hỏi mỗi lần dùng: xem lệnh của AI con trong đó có qua hook không rồi mới bật hay tắt. Phát sinh T-331, user chọn 2026-12-25 · model: opus · [đo ở T-331](tasks/archive/T-331-claude-sdk-update.md)
