@@ -3,6 +3,7 @@
 // Append-only (rewind, T-103.11, rewrites it whole). Tool calls are one summary line; no tool output,
 // no image data, no attached context. Core-side records that are not the conversation (permission
 // decisions, checks, quota) stay in `events.jsonl` (`eventLog.ts`) so a rewind cannot drop them.
+import { undoneFiles } from "./undone.js";
 import { readdir, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import type { ContextRow } from "../backends/types.js";
@@ -306,7 +307,8 @@ export class ChatLog {
 
   /**
    * Copy the conversation of `from` (before user turn `beforeTurn`, or all of it) to the end of `to`
-   * (fork, T-103.11; summaries too, T-103.13). Chat start, CLI links, name, archive flag and rewind records stay with `from`.
+   * (fork, T-103.11; summaries too, T-103.13). Chat start, CLI links, name, archive flag and rewind records stay with `from`;
+   * what a code rewind took back is left out of the copied `turn_files`.
    * Returns the last turn copied (0 = none).
    */
   async copyConversation(from: string, to: string, beforeTurn?: number): Promise<number> {
@@ -315,9 +317,11 @@ export class ChatLog {
     const keep = (cut < 0 ? recs : recs.slice(0, cut)).filter((r) =>
       ["user", "assistant", "tool", "turn_end", "turn_files", "new_file", "dispatch", "dispatch_end", "summary", "taint", "compact"].includes(r.type),
     );
+    const undone = undoneFiles(recs);
     let last = 0;
     for (const r of keep) {
-      const { v: _v, seq: _s, ts: _t, ...body } = r;
+      const gone = undone.get(r);
+      const { v: _v, seq: _s, ts: _t, ...body } = r.type === "turn_files" && gone?.size ? { ...r, files: r.files.filter((f) => !gone.has(f.path)) } : r;
       await this.append(to, body as ChatBody);
       if (r.type === "user") last = Math.max(last, r.turn);
     }

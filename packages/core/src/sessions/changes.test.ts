@@ -6,10 +6,12 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { RpcClient } from "../api/jsonrpc.js";
 import { memoryPair } from "../api/transport.js";
+import type { Backend, BackendHooks } from "../backends/types.js";
 import { createCoreWithSessions } from "../core.js";
 import { KEEP_SNAPSHOTS, keptSnapshots, snapshotRef, takeSnapshot, type SnapshotName } from "../git/snapshot.js";
-import type { ChatBody, ChatRecord } from "../store/chatLog.js";
+import { type ChatBody, ChatLog, type ChatRecord } from "../store/chatLog.js";
 import { changedFileOf, changesOf, spanOf, touchesOf } from "./changes.js";
+import { fakeInfo } from "../testing/fakeInfo.js";
 import { turnFiles } from "./turnFiles.js";
 
 const tmp = (p: string) => realpathSync.native(mkdtempSync(path.join(os.tmpdir(), p)));
@@ -42,8 +44,8 @@ function chat() {
       say({ type: "turn_files", turn: n, ...got! });
       say({ type: "turn_end", turn: n, stop: "completed" });
     },
-    list: async (scope: "chat" | "turn" = "chat") => (await changesOf(root, "c", records, scope)).files,
-    file: (p: string, scope: "chat" | "turn" = "chat") => changedFileOf(root, "c", records, scope, p),
+    list: async (scope: "chat" | "turn" = "chat") => (await changesOf([root], "c", records, scope)).files,
+    file: (p: string, scope: "chat" | "turn" = "chat") => changedFileOf([root], "c", records, scope, p),
   };
 }
 
@@ -70,6 +72,23 @@ describe("changesOf", { timeout: 120_000 }, () => {
     expect(await c.list("turn")).toEqual([]);
   });
 
+  it("says when a file was also edited between the turns that touched it", async () => {
+    const c = chat();
+    await c.turn(1, { "a.txt": "1\n", "b.txt": "1\n" });
+    put(c.root, "a.txt", "by hand\n1\n");
+    await c.turn(2, { "a.txt": "by hand\n2\n", "b.txt": "2\n" });
+    expect((await c.list()).map((f) => [f.path, f.kept])).toEqual([["a.txt", "mixed"], ["b.txt", undefined]]);
+    expect((await c.list("turn")).every((f) => !f.kept)).toBe(true);
+  });
+
+  it("a fork does not count what a code rewind took back before it", async () => {
+    const log = new ChatLog(tmp("chg-log-"));
+    const f = (path: string) => ({ path, change: "added" as const, by: "tool" as const });
+    for (const b of [{ type: "user", turn: 1, text: "go" }, { type: "turn_files", turn: 1, files: [f("a"), f("b")] }, { type: "turn_end", turn: 1, stop: "completed" }, { type: "rewind", to_turn: 1, code: true, conversation: false, snap: "rewind-1", files: ["b"] }] as ChatBody[]) await log.append("one", b);
+    await log.copyConversation("one", "two");
+    expect([...touchesOf(await log.read("two"), "chat").keys()]).toEqual(["a"]);
+  });
+
   it("a code rewind takes its files back out, its undo puts them back", async () => {
     const c = chat();
     await c.turn(1, { "a.txt": "1\n" });
@@ -86,13 +105,13 @@ describe("changesOf", { timeout: 120_000 }, () => {
     const c = chat();
     await c.turn(1, { "pic.png": "\0\u0001\0", "a.txt": "1\n" });
     expect(await c.file("pic.png")).toEqual({ binary: true });
-    const fork = await changesOf(c.root, "other", c.records, "chat");
+    const fork = await changesOf([c.root], "other", c.records, "chat");
     expect(path.resolve(fork.root!)).toBe(path.resolve(c.root));
     expect(fork.files).toEqual([{ path: "a.txt", change: "modified", by: "tool", kept: "gone" }, { path: "pic.png", change: "added", by: "tool", kept: "gone" }]);
-    expect(await changedFileOf(c.root, "other", c.records, "chat", "a.txt")).toEqual({ gone: true });
-    expect(await changesOf(tmp("chg-nogit-"), "c", [], "chat")).toEqual({ files: [], no_git: true });
-    // The chat's own folder is gone: its repo still has the snapshots.
-    expect((await changesOf(path.join(c.root, "gone"), "c", c.records, "chat")).files).toHaveLength(2);
+    expect(await changedFileOf([c.root], "other", c.records, "chat", "a.txt")).toEqual({ gone: true });
+    expect(await changesOf([tmp("chg-nogit-")], "c", [], "chat")).toEqual({ files: [], no_git: true });
+    // The chat's own folder is gone: its project still has the snapshots.
+    expect((await changesOf([path.join(c.root, "gone"), c.root], "c", c.records, "chat")).files).toHaveLength(2);
   });
 
   it("a long chat: the first start is kept when old turns are pruned, and says that it is mixed", async () => {
@@ -107,9 +126,9 @@ describe("changesOf", { timeout: 120_000 }, () => {
     expect(kept.starts.get(1)).toBe("first-1");
     expect(kept.starts.size).toBe(KEEP_SNAPSHOTS + 1);
     expect(kept.ends.has(1)).toBe(false);
-    // The first turn that touched it is still known exactly: nothing is mixed in.
+    // What was done between the two turns is not known any more.
     expect(await c.list()).toEqual([
-      { path: "a.txt", change: "modified", by: "tool", added: 1, removed: 2 },
+      { path: "a.txt", change: "modified", by: "tool", added: 1, removed: 2, kept: "mixed" },
       { path: "b.txt", change: "added", by: "tool", added: 1, removed: 0 },
     ]);
     // A rewind to before the first turn: the new first turn starts anew.
@@ -147,4 +166,30 @@ it("both calls are for local clients only, and check the scope", async () => {
     await expect(connect("remote").call(m, { session_id: "x", scope: "chat", path: "a" })).rejects.toThrow(/local/);
     await expect(connect().call(m, { session_id: "x", scope: "all", path: "a" })).rejects.toThrow(/scope/);
   }
+});
+
+it("a chat whose own worktree was discarded: still read through its project", { timeout: 60_000 }, async () => {
+  const c = chat();
+  let hooks!: BackendHooks;
+  const backend: Backend = {
+    info: fakeInfo("claude", { decide: "callback" }),
+    start: async (_o, h) => ((hooks = h), { send: async () => {}, interrupt: async () => {}, close: async () => {} }),
+  };
+  const core = createCoreWithSessions({ host: "test", dataDir: tmp("chg-data-"), home: tmp("chg-home-"), sessions: { backends: { claude: backend }, listExternal: async () => [], worktreeBase: tmp("chg-wtb-") } });
+  const [a, b] = memoryPair();
+  core.server.attach(a);
+  const client = new RpcClient(b);
+  const { session_id, folder } = await client.call<{ session_id: string; folder: string }>("session.create", { workspace: c.root, permission: "auto", worktree: "on" });
+  expect(path.resolve(folder)).not.toBe(path.resolve(c.root));
+  const done = new Promise<void>((resolve) => client.onNotification((_m, p) => (p as { event?: { type?: string } }).event?.type === "done" && resolve()));
+  await client.call("session.prompt", { session_id, text: "go" });
+  await core.sessions.settle();
+  put(folder, "made.txt", "x\n");
+  hooks.emit({ type: "turn.end", stop: "completed", durationMs: 1 });
+  await done;
+  const ask = () => client.call<{ files: Array<{ path: string }> }>("session.changes", { session_id, scope: "chat", workspace: c.root });
+  expect((await ask()).files.map((f) => f.path)).toEqual(["made.txt"]);
+  await client.call("worktree.discard", { session_id });
+  expect((await ask()).files.map((f) => f.path)).toEqual(["made.txt"]);
+  expect(await client.call("session.changed_file", { session_id, scope: "chat", path: "made.txt", workspace: c.root })).toEqual({ before: "", after: "x\n" });
 });

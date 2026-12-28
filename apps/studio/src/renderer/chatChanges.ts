@@ -8,7 +8,7 @@ export type ChangesRead = { changes?: ChatChanges; failed: boolean; retry: () =>
  * The files a chat changed (`session.changes`, T-372.4), read while `on` and again when `stamp` changes (a turn starts or
  * ends, files were put back). What was read stays while it is read again, so a list on screen never blinks.
  */
-export function useChatChanges(o: { on: boolean; sessionId: string; scope: ChangesScope; stamp: string }): ChangesRead {
+export function useChatChanges(o: { on: boolean; sessionId: string; workspace: string; scope: ChangesScope; stamp: string }): ChangesRead {
   const key = o.on && o.sessionId ? `${o.scope}:${o.sessionId}` : "";
   const [known, setKnown] = useState<Record<string, ChatChanges>>({});
   const [failed, setFailed] = useState("");
@@ -17,7 +17,7 @@ export function useChatChanges(o: { on: boolean; sessionId: string; scope: Chang
     if (!key) return;
     let stale = false;
     void window.silence
-      .rpc("session.changes", { session_id: o.sessionId, scope: o.scope })
+      .rpc("session.changes", { session_id: o.sessionId, scope: o.scope, workspace: o.workspace })
       .then((r) => {
         if (stale) return;
         setFailed("");

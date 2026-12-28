@@ -1342,7 +1342,7 @@ const en = {
   "changed.tooBig": "This change is too large to show here.",
   "changed.mode": "Only the file's permissions changed.",
   "changed.gone": "What changed in this file is not kept any more. 5ilence keeps the last 20 turns of a chat, and a fork does not have those of the chat it came from.",
-  "changed.mixed": "This is a long chat: edits made between the AI's answers may be in here too.",
+  "changed.mixed": "Edits made to this file between the AI's answers, by you or something else, may be in here too.",
   "changed.part": "Only the later changes are kept. The first ones are not in here.",
   "changed.cut": "Only the first 500 files are listed.",
   "img.copied": "Image copied",

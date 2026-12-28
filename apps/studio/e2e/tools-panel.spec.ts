@@ -109,4 +109,10 @@ test("a pane that fills the window steps back for a card, and closing a tab deni
   await win.keyboard.press("Escape");
   await win.waitForTimeout(500);
   await expect(allow).toBeVisible();
+  // Nor does opening one from the list of tools, whose row goes away.
+  await tool(win, "Changes").click();
+  await expect(tab(win, "Changes")).toBeFocused();
+  await win.keyboard.press("Escape");
+  await win.waitForTimeout(500);
+  await expect(allow).toBeVisible();
 });

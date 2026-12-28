@@ -3149,23 +3149,26 @@ export class SessionManager {
 
   /** `session.changes` (T-372.4): the files the chat changed, in all or in its last turn. Also for a chat of an earlier run. */
   async changes(params: unknown): Promise<ChatChanges> {
-    const { id, cwd, records, scope } = await this.changesAt(params);
-    return changesOf(cwd, id, records, scope);
+    const { id, folders, records, scope } = await this.changesAt(params);
+    return changesOf(folders, id, records, scope);
   }
 
   /** `session.changed_file` (T-372.4): both versions of one of them. */
   async changedFile(params: unknown): Promise<ChangedFileText> {
-    const { id, cwd, records, scope } = await this.changesAt(params);
-    return changedFileOf(cwd, id, records, scope, String(obj(params).path));
+    const { id, folders, records, scope } = await this.changesAt(params);
+    return changedFileOf(folders, id, records, scope, String(obj(params).path));
   }
 
-  private async changesAt(params: unknown): Promise<{ id: string; cwd: string; records: ChatRecord[]; scope: ChangesScope }> {
-    const { session_id, scope } = obj(params);
+  /** `workspace`: the chat's project, for a chat whose own folder is gone. Only this chat's snapshots are read there. */
+  private async changesAt(params: unknown): Promise<{ id: string; folders: string[]; records: ChatRecord[]; scope: ChangesScope }> {
+    const { session_id, scope, workspace } = obj(params);
     const id = String(session_id);
     if (scope !== "chat" && scope !== "turn") throw new RpcFailure(ErrorCodes.InvalidParams, "scope is chat or turn");
-    if (this.isLive(id)) return { id, scope, cwd: this.get(id).cwd, records: await this.chatRecords(this.get(id)) };
-    const { cwd, chat } = await this.closedChat(id);
-    return { id, scope, cwd, records: chat };
+    if (!SAFE_SESSION_ID.test(id)) throw chatGone();
+    const live = this.isLive(id) ? this.get(id) : undefined;
+    const cwd = live?.cwd ?? (await this.reopenable(id))?.cwd;
+    const records = live ? await this.chatRecords(live) : await this.o.chats.read(id).catch(() => []);
+    return { id, scope, folders: [cwd, str(workspace)].flatMap((f) => (f ? [f] : [])), records };
   }
 
   async close(params: unknown): Promise<{ ok: true }> {

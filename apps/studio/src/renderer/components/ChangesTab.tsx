@@ -1,5 +1,5 @@
 import { ChevronRight, Sparkles } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { type ChangesRead, type ChangesScope, splitChanges } from "../chatChanges";
 import { useT, type MsgKey } from "../i18n";
 import type { Diff } from "../models";
@@ -25,6 +25,8 @@ const SCOPES: { id: ChangesScope; label: MsgKey; tip: MsgKey }[] = [
  */
 export function ChangesTab(props: {
   sessionId: string;
+  /** Its project, for a chat whose own folder is gone. */
+  workspace: string;
   scope: ChangesScope;
   onScope: (s: ChangesScope) => void;
   read: ChangesRead;
@@ -73,7 +75,11 @@ export function ChangesTab(props: {
   const shown = files.find((f) => f.path === wanted);
   const current = wanted === LATEST ? LATEST : (shown ?? mine[0] ?? (othersOpen ? others[0] : undefined))?.path ?? (latest ? LATEST : "");
   const file = files.find((f) => f.path === current);
-  const text = useChangedFile(props.sessionId, props.scope, file, changes);
+  const [again, setAgain] = useState(0);
+  const text = useChangedFile(props.sessionId, props.workspace, props.scope, file, changes, again);
+  // The same object while the text is the same: the view keeps its opened parts by it.
+  const diff = useMemo<Diff | null>(() => (file && root && text && text !== "failed" && "before" in text ? { path: `${root}/${file.path}`, before: text.before, after: text.after } : null), [file?.path, root, text]);
+  const scopes = useRef<HTMLDivElement>(null);
 
   const path = current === LATEST ? (latest?.path ?? null) : file && root ? `${root}/${file.path}` : null;
   const { onShown } = props;
@@ -87,7 +93,10 @@ export function ChangesTab(props: {
     const badge = BADGE[f.change];
     return (
       <li key={key}>
-        <button type="button" className={`changed-row${key === current ? " on" : ""}`} aria-current={key === current ? "true" : undefined} title={name} onClick={() => setPicked(key)}>
+        <button type="button" className={`changed-row${key === current ? " on" : ""}`} aria-current={key === current ? "true" : undefined} title={name} onClick={() => {
+            setPicked(key);
+            if (key === current && text === "failed") setAgain((n) => n + 1);
+          }}>
           <i className={`diff-badge ${badge[1]}`} aria-label={t(badge[2])}>
             {badge[0]}
           </i>
@@ -107,15 +116,15 @@ export function ChangesTab(props: {
   else if (file) {
     const say: MsgKey | null =
       file.kept === "gone" ? "changed.gone" : file.kind === "mode" ? "changed.mode" : text === null ? "changed.reading" : text === "failed" ? "changed.failed" : "gone" in text ? "changed.gone" : "binary" in text ? "changed.binary" : "too_big" in text ? "changed.tooBig" : null;
-    body = say ? (
+    body = say || !diff ? (
       <p className="changed-say" role="status">
-        {t(say)}
+        {t(say ?? "changed.reading")}
       </p>
     ) : (
       <DiffPane
         file={null}
         fileText=""
-        diff={{ path: `${root}/${file.path}`, ...(text as { before: string; after: string }) }}
+        diff={diff}
         change={file.change}
         note={kept ? t(kept) : undefined}
         roots={[root]}
@@ -128,7 +137,7 @@ export function ChangesTab(props: {
   return (
     <div className="changes-tab">
       <div className="changes-bar">
-        <div className="changes-scopes" role="group" aria-label={t("changed.scope")}>
+        <div className="changes-scopes" ref={scopes} role="group" aria-label={t("changed.scope")}>
           {SCOPES.map((s) => (
             <button key={s.id} type="button" className={props.scope === s.id ? "on" : ""} aria-pressed={props.scope === s.id} title={t(s.tip)} onClick={() => props.onScope(s.id)}>
               {t(s.label)}
@@ -145,7 +154,11 @@ export function ChangesTab(props: {
       {failed ? (
         <p className="changes-note" role="alert">
           {t("changed.listFailed")}{" "}
-          <button type="button" className="changes-link" onClick={retry}>
+          <button type="button" className="changes-link" onClick={() => {
+            // The button goes away with the error: with the focus on nothing, Esc would deny a waiting card.
+            scopes.current?.querySelector<HTMLElement>(".on")?.focus();
+            retry();
+          }}>
             {t("changed.retry")}
           </button>
         </p>
@@ -181,7 +194,7 @@ export function ChangesTab(props: {
 }
 
 /** Both versions of the picked file; read again with every new list, showing the old text meanwhile. */
-function useChangedFile(sessionId: string, scope: ChangesScope, file: ChatChangedFile | undefined, list: unknown): ChangedFileResult | "failed" | null {
+function useChangedFile(sessionId: string, workspace: string, scope: ChangesScope, file: ChatChangedFile | undefined, list: unknown, again: number): ChangedFileResult | "failed" | null {
   const [got, setGot] = useState<{ key: string; text: ChangedFileResult | "failed" } | null>(null);
   const key = file && file.kept !== "gone" && file.kind !== "mode" ? `${scope}:${file.path}` : "";
   useEffect(() => {
@@ -189,12 +202,12 @@ function useChangedFile(sessionId: string, scope: ChangesScope, file: ChatChange
     let stale = false;
     const say = (text: ChangedFileResult | "failed") => !stale && setGot({ key, text });
     void window.silence
-      .rpc("session.changed_file", { session_id: sessionId, scope, path: key.slice(scope.length + 1) })
+      .rpc("session.changed_file", { session_id: sessionId, scope, path: key.slice(scope.length + 1), workspace })
       .then((r) => say(r as ChangedFileResult))
       .catch(() => say("failed"));
     return () => {
       stale = true;
     };
-  }, [sessionId, scope, key, list]);
+  }, [sessionId, workspace, scope, key, list, again]);
   return got && got.key === key ? got.text : null;
 }

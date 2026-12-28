@@ -3265,8 +3265,8 @@ export function App() {
   const attention = chatAttention(attentionInput);
   // Changes tab (T-372.4): read again when a turn starts or ends, the chat moves to another folder, or files were put back.
   const changesStamp = `${busyHere}:${fileTick}:${chatDir}`;
-  const allChanges = useChatChanges({ on: coreOn && (paneShows("changes") || paneShows("home")), sessionId, scope: "chat", stamp: changesStamp });
-  const lastChanges = useChatChanges({ on: coreOn && paneShows("changes") && changesScope === "turn", sessionId, scope: "turn", stamp: changesStamp });
+  const allChanges = useChatChanges({ on: coreOn && (paneShows("changes") || paneShows("home")), sessionId, workspace, scope: "chat", stamp: changesStamp });
+  const lastChanges = useChatChanges({ on: coreOn && paneShows("changes") && changesScope === "turn", sessionId, workspace, scope: "turn", stamp: changesStamp });
   useEffect(() => setChangesScope("chat"), [sessionId]);
   /** The edit on the diff card when the running turn began: not one of that turn. */
   const [diffBefore, setDiffBefore] = useState<Diff | null>(null);
@@ -3905,6 +3905,7 @@ export function App() {
             <ChangesTab
               key={sessionId}
               sessionId={sessionId}
+              workspace={workspace}
               scope={changesScope}
               onScope={setChangesScope}
               read={changesScope === "chat" ? allChanges : lastChanges}

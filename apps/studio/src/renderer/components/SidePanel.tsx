@@ -51,16 +51,17 @@ export function SidePanel(props: {
 }) {
   const tr = useT();
   const section = useRef<HTMLElement>(null);
-  const closedTab = useRef(false);
+  /** The button that was pressed goes away: a closed tab, a tool of the list. */
+  const handOn = useRef(false);
   const shown = [...props.tabs, ...(props.browser ? (["browser"] as const) : [])];
-  // The button that was pressed is gone: with the focus on nothing, Esc would deny a waiting approval card.
+  // With the focus on nothing, Esc would deny a waiting approval card.
   useEffect(() => {
-    if (!closedTab.current) return;
-    closedTab.current = false;
+    if (!handOn.current) return;
+    handOn.current = false;
     section.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"], .tool-row')?.focus();
-  }, [props.tabs]);
+  }, [props.tabs, props.tab]);
   const close = (t: OwnTab) => {
-    closedTab.current = true;
+    handOn.current = true;
     props.onCloseTab(t);
   };
   const name = (t: Exclude<PaneTab, "home">) => (TOOL[t].cmd ? withKeys(tr(TOOL[t].label), TOOL[t].cmd) : tr(TOOL[t].label));
@@ -120,7 +121,10 @@ export function SidePanel(props: {
                 const cmd = TOOL[t].cmd;
                 return (
                   <li key={t}>
-                    <button type="button" className="tool-row" onClick={() => props.onTab(t)}>
+                    <button type="button" className="tool-row" onClick={() => {
+                      handOn.current = true;
+                      props.onTab(t);
+                    }}>
                       <Icon size={18} aria-hidden />
                       <span className="tool-name">{tr(TOOL[t].label)}</span>
                       {t === "changes" && props.changed ? <span className="tool-home-note">{tr(props.changed === 1 ? "changed.count1" : "changed.count", { n: props.changed })}</span> : null}
