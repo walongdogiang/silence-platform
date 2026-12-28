@@ -7,9 +7,8 @@
   --line: #303030;
   --text: #ececec;
   --muted: #a3a3a3;
-  --main: #ffffff;
-  --glow: 0 6px 16px rgba(255, 255, 255, 0.22);
-  --on-main: #151515;
+  --main: #efefef;
+  --on-main: #191919;
   --off: #555555;
   --wait: #f5b83d;
   --run: #6aa8ff;
@@ -34,7 +33,6 @@
   --text: #1a1a1a;
   --muted: #656565;
   --main: #1a1a1a;
-  --glow: none;
   --on-main: #ffffff;
   --off: #c4c4c4;
   --wait: #d97706;
@@ -95,10 +93,6 @@ button:disabled {
 button.primary {
   background: var(--main);
   color: var(--on-main);
-  box-shadow: var(--glow);
-}
-button.primary:disabled {
-  box-shadow: none;
 }
 button.danger {
   color: var(--err);

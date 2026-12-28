@@ -433,7 +433,7 @@ export function PermissionCard(props: {
         <button type="button" className="perm-btn perm-ghost" disabled={props.busy} title="Esc" onClick={() => props.onAnswer("deny")}>
           {t("perm.deny")}
         </button>
-        <button type="button" className="perm-btn perm-ghost perm-icon-btn" aria-label={t("perm.expand")} title={t("perm.expand")} onClick={() => setExpanded(true)}>
+        <button type="button" className="perm-btn perm-quiet perm-icon-btn" aria-label={t("perm.expand")} title={t("perm.expand")} onClick={() => setExpanded(true)}>
           <ChevronUp size={15} />
         </button>
       </div>
@@ -519,14 +519,14 @@ export function PermissionCard(props: {
           <kbd>Esc</kbd>
         </button>
         {props.onDenyNote ? (
-          <button type="button" className="perm-btn perm-ghost" disabled={props.busy} onClick={props.onDenyNote}>
+          <button type="button" className="perm-btn perm-quiet" disabled={props.busy} onClick={props.onDenyNote}>
             <MessageSquare size={14} aria-hidden />
             {t("perm.denyNote")}
           </button>
         ) : null}
         <span className="perm-spacer" />
         {isMcp ? (
-          <button type="button" className="perm-btn perm-ghost" onClick={() => setJson((v) => !v)}>
+          <button type="button" className="perm-btn perm-quiet" onClick={() => setJson((v) => !v)}>
             {json ? t("perm.table") : "JSON"}
           </button>
         ) : null}
