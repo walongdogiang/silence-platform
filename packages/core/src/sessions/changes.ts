@@ -3,7 +3,7 @@
 // what) and the turns' snapshots (what was in the files) when asked; nothing is kept.
 import { changedFiles, fileAt, fileDiff, keptSnapshots, repoTop, repoTopAs, type SnapshotName } from "../git/snapshot.js";
 import type { ChatRecord, TurnFile } from "../store/chatLog.js";
-import { undoneFiles } from "../store/undone.js";
+import { undoneIn, undoneKey } from "../store/undone.js";
 
 export type ChangesScope = "chat" | "turn";
 
@@ -43,14 +43,14 @@ type Touches = Map<string, Map<number, TurnFile>>;
 export function touchesOf(records: ChatRecord[], scope: ChangesScope): Touches {
   const out: Touches = new Map();
   const undelivered = new Set(records.flatMap((r) => (r.type === "user" && r.undelivered ? [r.turn] : [])));
-  const undone = undoneFiles(records);
+  const undone = undoneIn(records);
   let ended = 0;
   for (const r of records) {
     if (r.type === "turn_end" && !undelivered.has(r.turn)) ended = r.turn;
     else if (r.type === "turn_files") {
       for (const turns of out.values()) turns.delete(r.turn); // written again: the last one counts
       for (const f of r.files) {
-        if (undone.get(r)?.has(f.path)) continue;
+        if (undone.has(undoneKey(r.turn, f.path))) continue;
         if (!out.has(f.path)) out.set(f.path, new Map());
         out.get(f.path)!.set(r.turn, f);
       }

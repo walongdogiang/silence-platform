@@ -53,17 +53,18 @@ function chat() {
  * Any run of turns, code rewinds, undos and cuts, with one file whose text names every turn that is in it: what the list
  * counts must be what the text says. `start` holds the text each turn began with, as its snapshot does.
  */
+const RUNS = Number(process.env.CHANGES_RUNS || 80);
 it("what counts as changed is what is in the file, whatever was rewound in which order", async () => {
   let seed = 7;
   const pick = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
-  for (let run = 0; run < 60; run++) {
+  for (let run = 0; run < RUNS; run++) {
     const log = new ChatLog(tmp("chg-any-"));
     let text: number[] = [];
     let turn = 0;
     let undo: { snap: string; text: number[] } | null = null;
     const start = new Map<number, number[]>();
     const did: string[] = [];
-    for (let step = 0; step < 9; step++) {
+    for (let step = 0; step < 14; step++) {
       const what = turn ? pick(5) : 0;
       if (what <= 1) {
         turn++;
@@ -96,6 +97,7 @@ it("what counts as changed is what is in the file, whatever was rewound in which
         }
         // Cut without its code: the turns are gone from the chat, their text stays in the file and in no list.
         if (cut) {
+          undo = null; // its record went with the cut
           turn = to - 1;
           for (const t of [...start.keys()]) if (t > turn) start.delete(t);
           if (!files.length) {
@@ -108,7 +110,27 @@ it("what counts as changed is what is in the file, whatever was rewound in which
       expect(counted, did.join(", ")).toEqual(text);
     }
   }
-}, 120_000);
+}, 600_000);
+
+it("a mark from a later cut is not taken for one of an older cut that is still in the log", async () => {
+  const log = new ChatLog(tmp("chg-cuts-"));
+  const turn = async (n: number, wrote: boolean) => {
+    await log.append("c", { type: "user", turn: n, text: "go" });
+    await log.append("c", { type: "turn_files", turn: n, files: wrote ? [{ path: "b", change: "modified", by: "tool" }] : [] });
+    await log.append("c", { type: "turn_end", turn: n, stop: "completed" });
+  };
+  const back = (to_turn: number, conversation: boolean, code: boolean, snap: string): ChatBody => ({ type: "rewind", to_turn, conversation, code, ...(code ? { snap, files: ["b"] } : {}) });
+  await turn(1, true);
+  await turn(2, false);
+  await log.truncate("c", 2, [back(2, true, false, "")]);
+  await turn(2, true);
+  await turn(3, false);
+  await log.append("c", back(1, false, true, "rewind-1"));
+  await log.truncate("c", 3, [back(3, true, false, "")]);
+  await turn(3, true);
+  await log.truncate("c", 2, [back(2, true, true, "rewind-2")]);
+  expect([...(touchesOf(await log.read("c"), "chat").get("b")?.keys() ?? [])]).toEqual([1]);
+});
 
 describe("changesOf", { timeout: 120_000 }, () => {
   it("one line per file over all turns; hand edits between them, and files back as they were, are not there", async () => {
@@ -150,9 +172,9 @@ describe("changesOf", { timeout: 120_000 }, () => {
     expect([...touchesOf(await log.read("two"), "chat").keys()]).toEqual(["a"]);
     // A later turn is cut away, and the rewind record with it.
     for (const b of [{ type: "user", turn: 2, text: "go" }, { type: "turn_end", turn: 2, stop: "completed" }, { type: "rewind", to_turn: 1, code: true, conversation: false, snap: "rewind-2", files: ["a"] }] as ChatBody[]) await log.append("one", b);
-    const kept = await log.truncate("one", 2);
-    expect(kept.filter((r) => r.type === "rewind")).toHaveLength(1);
-    expect(kept.find((r) => r.type === "turn_files")).toMatchObject({ files: [{ path: "a", undone: true }, { path: "b" }] });
+    const kept = await log.truncate("one", 2, [{ type: "rewind", to_turn: 2, code: false, conversation: true }]);
+    expect(kept.at(-1)).toMatchObject({ type: "rewind", undone: [[1, "a"], [1, "b"]] });
+    expect(kept.find((r) => r.type === "turn_files")).toMatchObject({ files: [{ path: "a" }, { path: "b" }] });
     expect([...touchesOf(await log.read("one"), "chat").keys()]).toEqual([]);
   });
 

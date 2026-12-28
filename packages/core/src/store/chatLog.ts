@@ -3,7 +3,7 @@
 // Append-only (rewind, T-103.11, rewrites it whole). Tool calls are one summary line; no tool output,
 // no image data, no attached context. Core-side records that are not the conversation (permission
 // decisions, checks, quota) stay in `events.jsonl` (`eventLog.ts`) so a rewind cannot drop them.
-import { undoneFiles, markUndone } from "./undone.js";
+import { undoneIn, undoneKey } from "./undone.js";
 import { readdir, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import type { ContextRow } from "../backends/types.js";
@@ -65,8 +65,10 @@ export type ChatBody =
    * A rewind to before turn `to_turn`. `conversation` = records from that turn on were cut;
    * `code` = files were put back (`snap` = snapshot taken just before, `files` = paths written or
    * removed, so `rewind_undo` can put them back).
+   * `undone` = with `conversation`: all changes of the turns that stay which this and earlier code rewinds took back; the
+   * records of those earlier ones may have been cut (`undone.ts`).
    */
-  | { type: "rewind"; to_turn: number; code: boolean; conversation: boolean; snap?: string; files?: string[]; restored?: number; removed?: number; skipped?: number }
+  | { type: "rewind"; to_turn: number; code: boolean; conversation: boolean; snap?: string; files?: string[]; restored?: number; removed?: number; skipped?: number; undone?: Array<[turn: number, path: string]> }
   /**
    * Turns `from_turn`…`to_turn` summarized (T-103.13, like Claude CLI's "Summarize from here / up to
    * here"): the records of those turns stay in the file, but the conversation sent to a CLI uses `text`
@@ -148,7 +150,7 @@ export interface TurnFile {
   kind?: "symlink" | "mode";
   /** Added, but from a commit of before the turn (a pull, another branch, put back): nobody made it here (T-351.2). */
   pulled?: true;
-  /** A code rewind took it back, and its record is not in this log (T-372.4). */
+  /** In a fork: a code rewind of the source had taken it back (T-372.4). Marked, not left out: the phone asks for a file by its place. */
   undone?: true;
 }
 
@@ -261,29 +263,39 @@ export class ChatLog {
 
   /**
    * Cut the conversation before user turn `turn` (rewind, T-103.11): drops the `user` record of that
-   * turn and every record after it, except chat name and archive flag. Returns the records kept;
-   * what a code rewind among those dropped had taken back is marked in the `turn_files` that stay.
+   * turn and every record after it, except chat name and archive flag. Returns the records kept.
+   * The rewind among `then` gets what code rewinds had taken back (`undone`), for their records may be dropped here.
    * Seq goes on from the highest kept one. `then`: records written in the same step, so that the file never has the cut
    * without what says so, whenever the core goes away (T-381).
    */
   truncate(chat: string, turn: number, then: ChatBody[] = []): Promise<ChatRecord[]> {
-    return this.rewrite(chat, then, (recs) => {
-      const cut = recs.findIndex((r) => r.type === "user" && r.turn >= turn);
+    const cutAt = (recs: ChatRecord[]) => recs.findIndex((r) => r.type === "user" && r.turn >= turn);
+    const withUndone = (recs: ChatRecord[]) => {
+      const cut = cutAt(recs);
+      if (cut < 0) return then;
+      const left = recs.slice(0, cut);
+      return then.map((b) => {
+        if (b.type !== "rewind") return b;
+        const gone = undoneIn([...recs, { v: CHAT_VERSION, seq: 0, ts: "", ...b }]);
+        const undone = left.flatMap((r) => (r.type === "turn_files" ? r.files.filter((f) => gone.has(undoneKey(r.turn, f.path))).map((f): [number, string] => [r.turn, f.path]) : []));
+        return undone.length || undoneIn(left).size ? { ...b, undone } : b;
+      });
+    };
+    return this.rewrite(chat, withUndone, (recs) => {
+      const cut = cutAt(recs);
       if (cut < 0) return recs;
-      // What is written with the cut is a rewind too: it may bring back what an earlier one took.
-      const all = [...recs, ...then.map((body) => ({ v: CHAT_VERSION, seq: 0, ts: "", ...body }) as ChatRecord)];
-      return [...markUndone(recs.slice(0, cut), undoneFiles(all)), ...recs.slice(cut).filter((r) => r.type === "title" || r.type === "archived")];
+      return [...recs.slice(0, cut), ...recs.slice(cut).filter((r) => r.type === "title" || r.type === "archived")];
     });
   }
 
-  private async rewrite(chat: string, then: ChatBody[], edit: (recs: ChatRecord[]) => ChatRecord[]): Promise<ChatRecord[]> {
+  private async rewrite(chat: string, then: (recs: ChatRecord[]) => ChatBody[], edit: (recs: ChatRecord[]) => ChatRecord[]): Promise<ChatRecord[]> {
     const file = this.file(chat);
     await this.seqs.get(chat)?.catch(() => 0);
     const kept = rewriteJsonl<ChatRecord>(file, (recs) => {
       const left = edit(recs);
       const last = Math.max(0, ...left.map((x) => x.seq));
       const ts = new Date().toISOString();
-      return [...left, ...then.map((body, i) => ({ v: CHAT_VERSION, seq: last + 1 + i, ts, ...redactValue(body) }) as ChatRecord)];
+      return [...left, ...then(recs).map((body, i) => ({ v: CHAT_VERSION, seq: last + 1 + i, ts, ...redactValue(body) }) as ChatRecord)];
     });
     this.seqs.set(
       chat,
@@ -304,7 +316,7 @@ export class ChatLog {
    * after them belong to turns that stay. `then`: as for `truncate`.
    */
   async dropUndelivered(chat: string, turn: number, then: ChatBody[] = []): Promise<void> {
-    await this.rewrite(chat, then, (recs) => {
+    await this.rewrite(chat, () => then, (recs) => {
       const gone = new Set(recs.flatMap((r) => (r.type === "user" && r.undelivered && r.turn >= turn ? [r.turn] : [])));
       return recs.filter((r) => !((r.type === "user" || r.type === "turn_end") && gone.has(r.turn)));
     });
@@ -323,7 +335,8 @@ export class ChatLog {
       ["user", "assistant", "tool", "turn_end", "turn_files", "new_file", "dispatch", "dispatch_end", "summary", "taint", "compact"].includes(r.type),
     );
     let last = 0;
-    for (const r of markUndone(keep, undoneFiles(recs))) {
+    const gone = undoneIn(recs);
+    for (const r of keep.map((x) => (x.type === "turn_files" ? { ...x, files: x.files.map((f) => (gone.has(undoneKey(x.turn, f.path)) ? { ...f, undone: true as const } : f)) } : x))) {
       const { v: _v, seq: _s, ts: _t, ...body } = r;
       await this.append(to, body as ChatBody);
       if (r.type === "user") last = Math.max(last, r.turn);
