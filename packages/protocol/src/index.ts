@@ -1,10 +1,10 @@
-export const PROTOCOL_VERSION = "0.1.62";
+export const PROTOCOL_VERSION = "0.1.63";
 
 /** Schema version of one line in a session `events.jsonl`. */
 export const EVENT_LOG_VERSION = 1;
 
 /**
- * Short replies the AI offers under its last answer (`suggest_replies`, 0.1.62, T-390). A click is `session.prompt { session_id, text: one of
+ * Short replies the AI offers under its last answer (`suggest_replies`, 0.1.63, T-390). A click is `session.prompt { session_id, text: one of
  * items, reply_to: id }`, also from the phone: an ordinary message of the user, which approves nothing. Refused with `reply_over` (`data.code`,
  * and the start of the message) once that answer is not the last of the chat or a turn runs; it never waits in line.
  */
@@ -430,7 +430,7 @@ export type SessionEvent =
   | { type: "proc"; id: string; command: string; status: string; urls: string[] }
   /** Agent's headless browser (0.1.18): address, title, small JPEG `frame` (data URL), totals of console errors / failed requests. Empty `url` = closed. Not logged. */
   | { type: "browser"; url: string; title: string; frame?: string; errors: number; failed: number }
-  /** `replies` (0.1.62, T-390): buttons under the answer that just ended, the recommended one first; also on the `turn_end` record of `session.history`. */
+  /** `replies` (0.1.63, T-390): buttons under the answer that just ended, the recommended one first; also on the `turn_end` record of `session.history`. */
   | { type: "done"; stop: string; replies?: ReplyOffer }
   /** A CLI's quota report (T-103.7): `resets_at` in ms. Side runs (review, delegate) report theirs too. */
   | { type: "quota"; cli: string; status: "ok" | "warning" | "exhausted"; resets_at?: number; utilization?: number; window?: string }

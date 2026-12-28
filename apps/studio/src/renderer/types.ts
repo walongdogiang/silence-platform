@@ -115,7 +115,7 @@ export type SessionEvent =
   | { type: "proc"; id: string; command: string; status: string; urls: string[] }
   /** Agent's headless browser: address, title, small JPEG frame, totals of console errors / failed requests. Empty `url` = closed. */
   | { type: "browser"; url: string; title: string; frame?: string; errors: number; failed: number }
-  /** `replies` (0.1.62, T-390): buttons under the answer. */
+  /** `replies` (0.1.63, T-390): buttons under the answer. */
   | { type: "done"; stop: string; replies?: ReplyOffer }
   /** TS core: a CLI's quota report (T-103.7; copy of `@silence/protocol`). `resets_at` in ms. */
   | { type: "quota"; cli: string; status: "ok" | "warning" | "exhausted"; resets_at?: number; utilization?: number; window?: string }
