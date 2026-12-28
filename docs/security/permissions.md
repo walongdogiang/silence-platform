@@ -399,9 +399,9 @@ User bấm nút chạy trên lệnh AI viết trong câu trả lời. Chữ đó
 
 | Lệnh | Bấm chạy thì |
 | --- | --- |
-| Mức an toàn; git qua mạng; cài thư viện đã khai (`pnpm install`, không nêu tên gói) | chạy luôn |
-| Vàng khác, và file script (`RUN_SCRIPT`) | hỏi kèm lý do; đúng lệnh đó trong dự án đó thì lần sau chạy luôn |
-| Đỏ, xoá dữ liệu, mã trong `never_remember` | lần nào cũng hỏi |
+| Mức an toàn; `git pull` / `git fetch` từ remote đã có, chỉ với tuỳ chọn thường; cài thư viện đã khai (`pnpm install`, không nêu tên gói) | chạy luôn |
+| Vàng khác (`git push`, `git clone`, `git submodule`, lệnh lạ…), và file script (`RUN_SCRIPT`) | hỏi kèm lý do; đúng lệnh đó trong dự án đó thì lần sau chạy luôn |
+| Đỏ, xoá dữ liệu, `git submodule foreach` (chạy lệnh bất kỳ bên trong), mã trong `never_remember` | lần nào cũng hỏi |
 | Chat đã taint và lệnh không chỉ đọc | lần nào cũng hỏi |
 | Chặn cứng | không chạy |
 

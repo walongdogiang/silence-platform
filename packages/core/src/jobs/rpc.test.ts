@@ -50,9 +50,9 @@ describe("job.*", () => {
     expect(await client.call("job.list")).toEqual({ jobs: [] });
     expect(await client.call("job.check", { workspace: root })).toMatchObject({ ready: true, uncommitted: 0, checks: "none" });
     const { id } = (await client.call("job.start", { workspace: root, goal: "Do it", criteria: ["works"], effort: "low", model: "haiku" })) as { id: string };
-    expect(await client.call("session.running"), "quitting Studio asks first").toEqual({ count: 0, jobs: 1 });
+    expect(await client.call("session.running"), "quitting Studio asks first").toEqual({ count: 0, jobs: 1, commands: 0 });
     await vi.waitFor(() => expect(changed.at(-1)?.job?.state).toBe("done"), { timeout: 100_000, interval: 100 });
-    expect(await client.call("session.running")).toEqual({ count: 0, jobs: 0 });
+    expect(await client.call("session.running")).toEqual({ count: 0, jobs: 0, commands: 0 });
     const got = (await client.call("job.get", { id })) as { job: { result: { commit: string } }; watch: unknown[] };
     expect(got.watch).toEqual([]);
     expect(await client.call("job.diff", { id, index: 0 })).toEqual({ diff: expect.stringContaining("+two") as string });

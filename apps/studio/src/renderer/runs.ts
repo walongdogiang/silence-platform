@@ -38,6 +38,7 @@ export type Rpc = (method: string, params: unknown) => Promise<unknown>;
 const IDLE: CardState = { kind: "idle" };
 /** As much as the core keeps. */
 const MAX_OUTPUT = 64 * 1024;
+const MAX_RUNS = 20;
 /** Between a card and its runs in a run id. */
 const AT = "~";
 
@@ -121,6 +122,14 @@ export class CommandRuns {
     for (const r of runs ?? []) if (!this.byChat.get(chat)?.get(r.run_id)?.command) this.put(chat, r);
   }
 
+  /** The core went away, and what it ran with it. The next one knows none of these. */
+  coreGone(): void {
+    this.loaded.clear();
+    for (const [chat, runs] of this.byChat) for (const r of [...runs.values()]) if (!r.ended) this.put(chat, { ...r, ended: { code: -1, ms: this.now() - r.started_at, stopped: true } });
+    for (const [k, s] of this.cards) if (s.kind === "starting") this.cards.set(k, IDLE);
+    this.tell();
+  }
+
   /** The chat is deleted. */
   drop(chat: string): void {
     this.byChat.delete(chat);
@@ -133,6 +142,10 @@ export class CommandRuns {
   private put(chat: string, run: CommandRun): void {
     const runs = this.byChat.get(chat) ?? new Map<string, CommandRun>();
     this.byChat.set(chat, runs.set(run.run_id, run));
+    for (const [id, old] of runs) {
+      if (runs.size <= MAX_RUNS) break;
+      if (old.ended && id !== run.run_id) runs.delete(id);
+    }
     this.lists.set(chat, [...runs.values()].filter((r) => r.command));
     const block = run.run_id.slice(0, run.run_id.lastIndexOf(AT));
     const shown = this.cards.get(`${chat} ${block}`);
@@ -165,8 +178,10 @@ export interface CommandActions {
 }
 export const CommandContext = createContext<CommandActions | null>(null);
 
-/** The message of "Ask the AI to fix it". The fence is longer than any in the output, so nothing in there ends it. */
-export function fixMessage(run: Pick<CommandRun, "command" | "ended">, output: string): string {
+/** The message of "Ask the AI to fix it". `output` null: the core that ran it is gone, and with it the text with secrets masked. The fence is longer than any in the output, so nothing in there ends it. */
+export function fixMessage(run: Pick<CommandRun, "command" | "ended">, output: string | null): string {
+  const head = [`This command failed (exit code ${run.ended?.code ?? "unknown"}). Find out why and fix it:`, "", `\`${run.command}\``, ""];
+  if (output === null) return [...head, "Its output was not kept."].join("\n");
   const fence = "`".repeat(Math.max(3, ...[...output.matchAll(/`+/g)].map((m) => m[0].length + 1)));
-  return [`This command failed (exit code ${run.ended?.code ?? "unknown"}). Find out why and fix it:`, "", `\`${run.command}\``, "", "Its output:", `${fence}text`, output || "(none)", fence].join("\n");
+  return [...head, "Its output:", `${fence}text`, output || "(none)", fence].join("\n");
 }

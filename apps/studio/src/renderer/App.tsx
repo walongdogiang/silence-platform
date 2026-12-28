@@ -645,6 +645,7 @@ export function App() {
   };
   /** A chat that is gone for good (deleted, T-192): drop its run and anything it was still waiting on. */
   const forgetSession = (sid: string) => {
+    commandRuns.drop(sid);
     endRunFor(sid);
     setPermFor(sid, null);
     setQuestionFor(sid, null);
@@ -1178,6 +1179,7 @@ export function App() {
           for (const sid of Object.keys(runsRef.current)) handle({ session_id: sid, event: { type: "error", message: t("core.turnLost") } });
           setPerms({});
           setQuestions({});
+          commandRuns.coreGone();
         } else void resync(false); // what the phone had waiting is held now
         return;
       }
@@ -1816,13 +1818,17 @@ export function App() {
               const sid = sessionId;
               void window.silence
                 .rpc("terminal.run_report", { session_id: sid, run_id: run.run_id })
-                .then((r) => {
+                // A core that started again does not know the run: the message goes without its output.
+                .then(
+                  (r) => (r as { text: string }).text,
+                  () => null,
+                )
+                .then((output) => {
                   if (sessionIdRef.current !== sid) return;
-                  const words = fixMessage(run, (r as { text: string }).text);
+                  const words = fixMessage(run, output);
                   setPrompt((was) => (was.trim() ? `${was.trimEnd()}\n\n${words}` : words));
                   focusComposer();
-                })
-                .catch(() => undefined);
+                });
             },
           }
         : null,
