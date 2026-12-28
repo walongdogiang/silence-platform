@@ -78,7 +78,7 @@ export function oneCall(backend: Backend, o: OneCallRequest, hooks: OneCallHooks
     const turn = new Promise<void>((r) => (turnOver = r));
     const outcome = (reason: StopReason): OneShotResult | Error => {
       // Also when the turn "completed": its text is the notice then.
-      if (spent) return new OutOfQuota(`${name} is out of quota`, spent.resetsAt);
+      if (spent || reason === "quota") return new OutOfQuota(`${name} is out of quota`, spent?.resetsAt);
       if (reason !== "completed") return login ? new LoginNeeded(failure, failure) : new Error(failure || `${name} stopped (${reason})`);
       // The text it was given may have told it to fetch something from this PC.
       if (unasked || [...told].some((id) => !refused.has(id))) return new Error(`${name} used a tool, so its answer was not taken`);
@@ -107,6 +107,7 @@ export function oneCall(backend: Backend, o: OneCallRequest, hooks: OneCallHooks
           } else if (ev.type === "error") {
             failure = ev.message;
             if (ev.code === "auth_required") login = true;
+            if (ev.code === "quota_exhausted") spent ??= {};
           } else if (ev.type === "quota") {
             hooks.quota(ev);
             if (ev.status === "exhausted") spent = ev.resetsAt !== undefined ? { resetsAt: ev.resetsAt } : {};

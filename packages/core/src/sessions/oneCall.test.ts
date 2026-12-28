@@ -133,6 +133,8 @@ describe("oneCall", () => {
     const spent = ask(fakeAi((h) => void (h.emit({ type: "quota", status: "exhausted", resetsAt: 9 }), h.emit(say("You are out of quota")), h.emit(over()))).backend);
     await expect(spent.answer).rejects.toMatchObject({ code: "quota_exhausted", resetsAt: 9 });
     expect(spent.quota).toHaveLength(1);
+    // As an AI over ACP says it, without a quota event.
+    await expect(ask(fakeAi((h) => void (h.emit({ type: "error", code: "quota_exhausted", message: "429", retryable: false }), h.emit(over("quota")))).backend).answer).rejects.toMatchObject({ code: "quota_exhausted" });
     await expect(ask(fakeAi((h) => void (h.emit({ type: "error", code: "auth_required", message: "log in", retryable: false }), h.emit(over("error")))).backend).answer).rejects.toBeInstanceOf(LoginNeeded);
     const missing = fakeAi(() => {}, { open: () => Promise.reject(new CliNotFoundError("no codex")) });
     const c = ask(missing.backend);
@@ -158,12 +160,14 @@ async function core(backends: Record<string, Backend>, home = tmp("one-home-")) 
   const [a, b] = memoryPair();
   c.server.attach(a);
   const client = new RpcClient(b);
+  const folders = new Map<string, string>();
   const chat = async (cli: string) => {
     const made = await client.call<{ session_id: string; folder: string }>("session.create", { workspace: root, backend: cli, worktree: "on" });
     writeFileSync(path.join(made.folder, "a.txt"), `one\n${cli}\n`);
+    folders.set(made.session_id, made.folder);
     return made.session_id;
   };
-  return { core: c, client, root, dataDir, chat, merge: (id: string) => client.call<{ ok: boolean }>("worktree.merge", { session_id: id, title: "Add a line" }), subject: () => git(root, "log", "-1", "--format=%s", "HEAD^2") };
+  return { core: c, client, root, dataDir, chat, folders, merge: (id: string) => client.call<{ ok: boolean }>("worktree.merge", { session_id: id, title: "Add a line" }), subject: () => git(root, "log", "-1", "--format=%s", "HEAD^2") };
 }
 
 /** Of the starts of a fake, those that were no chat. */
@@ -188,7 +192,7 @@ describe("without Claude", () => {
     await expect(t.merge(id)).resolves.toMatchObject({ ok: true });
     expect(t.subject()).toBe("5ilence: Add a line");
     const again = await t.chat("codex");
-    writeFileSync(path.join(git(t.root, "worktree", "list", "--porcelain").split("\n").filter((l) => l.startsWith("worktree ")).at(-1)!.slice(9), "b.txt"), "b\n");
+    writeFileSync(path.join(t.folders.get(again)!, "b.txt"), "b\n");
     await expect(t.merge(again)).resolves.toMatchObject({ ok: true });
     expect([calls(spent).length, calls(first).length]).toEqual([1, 0]);
     await expect(t.client.call("lesson.propose", { text: "x", cli: "codex" })).rejects.toThrow(/Codex is out of quota.*Pick another AI/);

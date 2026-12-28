@@ -261,10 +261,10 @@ describe("personalText (T-367.10)", () => {
 
   it("leaves out what holds a secret, what the user keeps to themself and what it cannot read, and is empty without any", async () => {
     const key = `token: abcdefghij${"klmnopqrstu"}`;
-    const h = home({ "profile.md": key, "plugin/skills/a/SKILL.md": skill("Does A"), "plugin/skills/b/SKILL.md": skill(`"${key}"`), "plugin/skills/c/SKILL.md": skill("Does C", "disable-model-invocation: true\n"), "plugin/skills/d/SKILL.md": "no head", "plugin/skills/e/SKILL.md": "---\n: [\n---\n" });
+    const h = home({ "profile.md": key, "plugin/skills/a/SKILL.md": skill("Does A"), "plugin/skills/b/SKILL.md": skill(`"${key}"`), "plugin/skills/c/SKILL.md": skill("Does C", "disable-model-invocation: true\n"), "plugin/skills/d/SKILL.md": "no head", "plugin/skills/f/SKILL.md": `${skill("Does F")}${key}\n`, "plugin/skills/e/SKILL.md": "---\n: [\n---\n" });
     const text = await personalText(h);
     expect(text).toMatch(/^The user's skills[^]*- a: Does A/);
-    expect(text).not.toMatch(/abcdefghij|- [bcde]:/);
+    expect(text).not.toMatch(/abcdefghij|- [bcdef]:/);
     expect(await personalText(home({ "profile.md": key }))).toBe("");
     expect(await personalText(path.join(tmp("none-"), "missing"))).toBe("");
   });

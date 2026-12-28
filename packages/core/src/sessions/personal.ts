@@ -155,10 +155,11 @@ async function personalSkills(home: string): Promise<string[]> {
 const MAX_SKILLS = 30;
 const MAX_DESCRIPTION = 300;
 
-/** What a skill says it is for; undefined: nothing, or the user keeps it for themself (`disable-model-invocation`). */
+/** What a skill says it is for; undefined: nothing, its file looks like it holds a secret, or the user keeps it for themself (`disable-model-invocation`). */
 async function skillDescription(file: string): Promise<string | undefined> {
-  const head = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---/.exec(await readFile(file, "utf8"))?.[1];
-  if (head === undefined) return undefined;
+  const all = await readFile(file, "utf8");
+  const head = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---/.exec(all)?.[1];
+  if (head === undefined || looksLikeSecret(all)) return undefined;
   let meta: Record<string, unknown> | null;
   try {
     meta = parseYaml(head) as Record<string, unknown> | null;
@@ -183,7 +184,7 @@ export async function personalText(home: string): Promise<string> {
   for (const name of (await personalSkills(home)).slice(0, MAX_SKILLS)) {
     const file = path.join(home, "plugin", "skills", name, "SKILL.md");
     const about = await skillDescription(file).catch(() => undefined);
-    if (about && !looksLikeSecret(about)) skills.push(`- ${name}: ${about} (${file})`);
+    if (about) skills.push(`- ${name}: ${about} (${file})`);
   }
   return [
     ...(profile && !looksLikeSecret(profile) ? [`The user's own profile, for every project. This project's instructions and what the user says here win over it.\n\n${profile}`] : []),
