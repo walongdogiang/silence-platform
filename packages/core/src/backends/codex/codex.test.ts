@@ -60,6 +60,23 @@ describe("CodexBackend start", () => {
     await expect(started).rejects.toThrow(/Codex CLI not found/);
   });
 
+  it("a start the core no longer waits for ends its process (T-381)", async () => {
+    const srv = new FakeServer();
+    srv.handlers.set("thread/start", () => new Promise(() => {}));
+    const proc = srv.proc();
+    let killed = 0;
+    const kill = proc.kill.bind(proc);
+    proc.kill = () => (killed++, kill());
+    srv.handlers.set("initialize", () => ({ userAgent: "codex/0.173.0" }));
+    const stop = new AbortController();
+    const started = new CodexBackend({ spawnFn: () => proc }).start({ sessionId: "s", cwd: "/r", mode: "ask", signal: stop.signal }, { decide: async () => ({ action: "allow" }), emit: () => {} });
+    await tick();
+    expect(killed).toBe(0);
+    stop.abort();
+    await expect(started).rejects.toThrow(/could not start/);
+    expect(killed).toBeGreaterThan(0);
+  });
+
   it("core tools become dynamicTools (experimental API on)", async () => {
     const tool: CoreTool = { name: "delegate", description: "d", params: { goal: { type: "string", required: true, description: "g" }, scope: { type: "string[]", description: "s" } }, run: async () => ({ text: "ok" }) };
     const { srv } = await open({ coreTools: [tool] });

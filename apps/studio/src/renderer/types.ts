@@ -49,7 +49,10 @@ export type FilePreview = { path: string; before: string; after: string };
 export type Question = { question: string; header: string; options: Array<{ label: string; description: string; recommended?: true }>; multiSelect: boolean };
 
 /** A line of the core's chat log, what Studio reads of it. */
-export type ChatRecordLite = { type: string; ts?: string; text?: string; images?: number };
+export type ChatRecordLite = { type: string; ts?: string; text?: string; images?: number; stop?: string; notice?: true };
+
+/** Copy of a chat of `SessionSyncResult` (`packages/protocol`, 0.1.61, T-381). */
+export type SyncedChat = { session_id: string; records: ChatRecordLite[]; running: boolean; opened?: OpenedChat & { archived: boolean } };
 
 /** A chat the phone opened (T-327.5, `packages/protocol`). `records`: what it held before; missing = ask `session.history`. */
 export type OpenedChat = {

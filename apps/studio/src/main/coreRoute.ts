@@ -108,6 +108,8 @@ const PASS = new Set([
   "session.set_permission",
   "session.stop_background",
   "session.summarize",
+  // What the page missed or had not saved (T-381).
+  "session.sync",
   // The phone's messages that wait (T-327.6).
   "session.waiting_remove",
   "session.waiting_send",

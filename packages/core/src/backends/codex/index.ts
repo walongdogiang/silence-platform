@@ -300,6 +300,7 @@ class CodexSession implements SessionHandle {
       onNotify: (m, p) => this.onNotify(m, (p ?? {}) as Record<string, unknown>),
       onExit: (reason) => this.onExit(reason),
     });
+    start.signal?.addEventListener("abort", () => this.rpc.close(), { once: true });
   }
 
   /** initialize → thread/start (or thread/resume); emits `ready`. Throws with a clear reason. */

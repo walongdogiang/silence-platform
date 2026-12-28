@@ -162,6 +162,7 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     prs,
     ...(opts.sessions?.snapshot ? { snapshot: opts.sessions.snapshot } : {}),
     ...(opts.sessions?.newId ? { newId: opts.sessions.newId } : {}),
+    ...(opts.sessions?.cutMs ? { cutMs: opts.sessions.cutMs } : {}),
     ...(opts.sessions?.oneShot ? { oneShot: opts.sessions.oneShot } : {}),
     claudeHome: async () => (await claudeAccount()).home,
     // Only the real Studio core writes merge commit messages with a model; tests and fake-ai runs do not.
@@ -696,6 +697,11 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   server.register("session.cut_off", (_p, ctx) => {
     localOnly(ctx);
     return sessions.cutOff();
+  });
+  // What Studio's page missed or had not saved (T-381). Studio only.
+  server.register("session.sync", (p, ctx) => {
+    localOnly(ctx);
+    return sessions.sync(p);
   });
   // Full-text search of every chat's messages (T-180); reads `chat.jsonl` only, cached per file.
   const chatSearch = new ChatSearch(dataDir);

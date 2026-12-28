@@ -40,7 +40,6 @@ Mã tiếp theo: T-385
 
 - T-208 `gh issue view`, `gh pr view`, `gh api` đưa chữ người lạ viết (issue, PR, bình luận) vào model mà không taint chat (tầng `logged`, tự chạy). Cần quyết định sản phẩm: taint hết thì gần như mọi chat có PR bị hỏi lại; cân nhắc chỉ taint issue/bình luận của người ngoài repo. Phát sinh T-203 · model: opus
 <!-- Không xếp thứ tự. Việc mới mặc định vào đây. Lên Next chỉ khi giải chỗ đau đã gặp khi dùng Studio trong 2 tuần gần nhất. -->
-- T-381 Màn hình và lõi không lệch tin nhắn: CLI treo lúc rewind hay fork thì báo lỗi và mở khoá màn hình; mất điện hoặc app bị giết thì lấy lại tin thiếu từ lõi; gộp T-382. Phát sinh T-372.3 · model: opus · [chi tiết](tasks/T-381-screen-core-sync.md)
 - T-383 Tách nhánh một chat chưa mở lại từ lần chạy trước thì AI bắt đầu với trí nhớ trống, chỉ báo ở Output (`App.tsx` → `forkLiveSession`): mở lại phiên gốc rồi mới tách để AI nhớ; không được thì nói rõ ngay trong chat. Phát sinh T-372.3, user chọn 2026-12-28 · model: opus
 - T-380 Giới hạn token và số vòng cho chat thường: chạm mức thì AI dừng, báo đã làm tới đâu và hỏi có làm tiếp không; lõi tự đếm cho mọi AI (ý tưởng Quorum, user chọn 2026-12-28) · model: opus · [chi tiết](tasks/T-380-chat-limits.md)
 - T-010 3.2 Hẹn giờ chạy việc (theo lịch hoặc sự kiện), chạy bù khi máy thức; chạy được trên CLI bất kỳ (Claude, Codex, agy); `/loop` của Claude CLI không chạy bù. Khi thiết kế xét chạy qua việc vắng mặt trong sandbox (T-280). User chọn đưa từ Ideas lên 2026-12-28 · model: opus

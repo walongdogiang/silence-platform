@@ -71,6 +71,8 @@ export interface StartOptions {
   webSearch?: () => boolean;
   /** The user's shared MCP servers (T-379.3). Missing: nobody is there to be asked, or the AI does not take them. */
   mcp?: SharedMcp;
+  /** Aborted when the core no longer waits for the start (T-381): what was started for it has to end. */
+  signal?: AbortSignal;
 }
 
 /** A shared MCP server as an AI is given it. Where it is and its keys stay in the core. */
@@ -240,7 +242,8 @@ export type BackendEvent =
   | { type: "ready"; backendSessionId: string; model: string; tools: string[]; backendVersion: string; auth: { source: string; account?: string } }
   | { type: "text.delta"; text: string }
   | { type: "thinking.delta"; text: string }
-  | { type: "message"; role: "assistant" | "user"; content: unknown; messageId: string }
+  /** `notice`: the CLI's own words for an error that has an `error` event too; never streamed (T-381). */
+  | { type: "message"; role: "assistant" | "user"; content: unknown; messageId: string; notice?: true }
   | { type: "tool.start"; callId: string; name: string; args: Record<string, unknown> }
   | { type: "tool.end"; callId: string; ok: boolean; output: string; files?: string[]; untrusted: boolean }
   | { type: "usage"; inputTokens: number; outputTokens: number; cacheRead: number; cacheWrite: number; usd: number; usdKind: "exact" | "estimate" | "none"; model: string }

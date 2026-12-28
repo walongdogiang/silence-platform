@@ -3,7 +3,7 @@
 // Append-only (rewind, T-103.11, rewrites it whole). Tool calls are one summary line; no tool output,
 // no image data, no attached context. Core-side records that are not the conversation (permission
 // decisions, checks, quota) stay in `events.jsonl` (`eventLog.ts`) so a rewind cannot drop them.
-import { rm } from "node:fs/promises";
+import { readdir, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import type { ContextRow } from "../backends/types.js";
 import { appendJsonl, readJsonl, rewriteJsonl } from "./jsonl.js";
@@ -34,7 +34,7 @@ export type ChatBody =
    */
   | { type: "user"; turn: number; text: string; cli?: string; model?: string; effort?: string; images?: number; context_chars?: number; delta_chars?: number; undelivered?: true; /** The phone's `request_id` (T-327.6). */ request?: string }
   /** `ref` = the CLI's own id of that message. */
-  | { type: "assistant"; turn: number; cli: string; text: string; ref?: string; backfilled?: boolean }
+  | { type: "assistant"; turn: number; cli: string; text: string; ref?: string; backfilled?: boolean; /** The CLI's words for an error Studio shows as a card (T-381). */ notice?: true }
   /** One line per tool call, e.g. `edit src/x.ts`, `shell npm test`. `paths`: the files of an edit whose summary does not hold them all (T-353). */
   | { type: "tool"; turn: number; cli: string; name: string; summary: string; ok: boolean; paths?: string[]; backfilled?: boolean }
   /** `ref` = the CLI's own id of the turn (Codex `turn.id`, used to cut its thread on rewind); `checks` = the last checks found something wrong (T-327.1). */
@@ -84,7 +84,8 @@ export type ChatBody =
    * The chat's session in one CLI (ADR 0007 Decision 2); a later link of the same CLI replaces it.
    * `session: ""` = the CLI lost it (a rewind cut turns it took, T-103.5): its next turn starts a new one.
    */
-  | { type: "link"; cli: string; session: string }
+  /** `told`: the turns before it were copied from another chat, and `session` only hears of them in its first message (T-381). */
+  | { type: "link"; cli: string; session: string; told?: true }
   /**
    * How full the session of `cli` was after turn `turn` (T-343); a later `link` of that CLI makes it void.
    * `base` = tokens of the CLI's own prompt and tools (`sessions/contextMeter.ts`); `rows` = Claude's categories.
@@ -258,15 +259,25 @@ export class ChatLog {
   /**
    * Cut the conversation before user turn `turn` (rewind, T-103.11): drops the `user` record of that
    * turn and every record after it, except chat name and archive flag. Returns the records kept.
-   * Seq goes on from the highest kept one.
+   * Seq goes on from the highest kept one. `then`: records written in the same step, so that the file never has the cut
+   * without what says so, whenever the core goes away (T-381).
    */
-  async truncate(chat: string, turn: number): Promise<ChatRecord[]> {
-    const file = this.file(chat);
-    await this.seqs.get(chat)?.catch(() => 0);
-    const kept = rewriteJsonl<ChatRecord>(file, (recs) => {
+  truncate(chat: string, turn: number, then: ChatBody[] = []): Promise<ChatRecord[]> {
+    return this.rewrite(chat, then, (recs) => {
       const cut = recs.findIndex((r) => r.type === "user" && r.turn >= turn);
       if (cut < 0) return recs;
       return [...recs.slice(0, cut), ...recs.slice(cut).filter((r) => r.type === "title" || r.type === "archived")];
+    });
+  }
+
+  private async rewrite(chat: string, then: ChatBody[], edit: (recs: ChatRecord[]) => ChatRecord[]): Promise<ChatRecord[]> {
+    const file = this.file(chat);
+    await this.seqs.get(chat)?.catch(() => 0);
+    const kept = rewriteJsonl<ChatRecord>(file, (recs) => {
+      const left = edit(recs);
+      const last = Math.max(0, ...left.map((x) => x.seq));
+      const ts = new Date().toISOString();
+      return [...left, ...then.map((body, i) => ({ v: CHAT_VERSION, seq: last + 1 + i, ts, ...redactValue(body) }) as ChatRecord)];
     });
     this.seqs.set(
       chat,
@@ -275,13 +286,19 @@ export class ChatLog {
     return kept;
   }
 
+  /** Chats whose file was written since `since` (ms), newest first. */
+  async changed(since: number): Promise<string[]> {
+    const ids = await readdir(path.join(this.dataDir, "chats")).catch(() => [] as string[]);
+    const files = await Promise.all(ids.filter((id) => SAFE_ID.test(id)).map(async (id) => ({ id, at: await stat(this.file(id)).then((x) => x.mtimeMs, () => -1) })));
+    return files.filter((f) => f.at >= 0 && f.at >= since).sort((a, b) => b.at - a.at).map((f) => f.id);
+  }
+
   /**
    * Remove the messages no AI got from turn `turn` on (T-269), nothing else: links, summaries and taint written
-   * after them belong to turns that stay.
+   * after them belong to turns that stay. `then`: as for `truncate`.
    */
-  async dropUndelivered(chat: string, turn: number): Promise<void> {
-    await this.seqs.get(chat)?.catch(() => 0);
-    await rewriteJsonl<ChatRecord>(this.file(chat), (recs) => {
+  async dropUndelivered(chat: string, turn: number, then: ChatBody[] = []): Promise<void> {
+    await this.rewrite(chat, then, (recs) => {
       const gone = new Set(recs.flatMap((r) => (r.type === "user" && r.undelivered && r.turn >= turn ? [r.turn] : [])));
       return recs.filter((r) => !((r.type === "user" || r.type === "turn_end") && gone.has(r.turn)));
     });
