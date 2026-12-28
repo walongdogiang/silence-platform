@@ -110,6 +110,8 @@ test("an AI is added by its command, checked, used, checked again after an updat
   await expect(settings.getByText("Ready", { exact: true })).toBeVisible();
   await button("Close").click();
   await expect(bar).toHaveCount(0);
+  // Its button, which had the focus before, is gone.
+  await expect(win.getByRole("textbox", { name: /for skills, @ for context/ })).toBeFocused();
   await studio.send("and now?");
   await expect(win.getByText("Nova reply.", { exact: true })).toHaveCount(1, { timeout: 30_000 });
 

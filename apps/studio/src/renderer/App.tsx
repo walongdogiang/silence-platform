@@ -3972,7 +3972,13 @@ export function App() {
       {settings ? (
         <SettingsDialog
           open={settings}
-          onClose={() => setSettings(null)}
+          onClose={() => {
+            setSettings(null);
+            // What had the focus before may be gone, such as the bar of an AI that can be used now: on nothing, Esc would deny a waiting card.
+            requestAnimationFrame(() => {
+              if (!document.activeElement || document.activeElement === document.body) focusComposer();
+            });
+          }}
           onAccountSwitched={onAccountSwitched}
           appearance={appearance}
           onAppearance={setAppearance}
