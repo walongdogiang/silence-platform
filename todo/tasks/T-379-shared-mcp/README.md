@@ -71,7 +71,7 @@ User khai một máy chủ MCP trong Settings một lần; chat nào, tài kho�
 - [x] T-379.3 Cầu và vé, đưa cho Claude và Codex · [chi tiết](T-379.3-mcp-claude-codex.md)
 - [x] T-379.4 agy (đã có cầu) · [chi tiết](T-379.4-mcp-agy.md)
 - [x] T-379.5 Settings → Tools; xem và thu hồi "Always allow"; Connectors của Claude; ADR 0007 Decision 9 · [chi tiết](T-379.5-mcp-settings.md)
-- [ ] T-379.6 AI thêm qua ACP · blocked-by: T-367.9
+- [ ] T-379.6 AI thêm qua ACP; làm chung một PR với T-367.9 (user chọn 2026-12-28), phạm vi ghi ở file T-367.9 · blocked-by: T-367.9
 
 ## Tiêu chí chung (mỗi việc con chia lại)
 
