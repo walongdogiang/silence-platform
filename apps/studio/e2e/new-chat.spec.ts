@@ -1,6 +1,8 @@
 // T-372.5: a new chat takes a moment to be made in the core. What the user does meanwhile must land where they see it.
+import { mkdirSync } from "node:fs";
+import path from "node:path";
 import type { ElectronApplication } from "@playwright/test";
-import { expect, newChatButton, test } from "./fixtures";
+import { expect, newChatButton, openNewChat, test } from "./fixtures";
 
 /** The core takes its time to make a session. */
 const slowSessions = (app: ElectronApplication, ms: number) =>
@@ -101,4 +103,44 @@ test("what is chosen and typed while the chat is made is the new chat's, also wh
   await expect(box).toHaveValue("a long message");
   await win.getByRole("button", { name: "Send", exact: true }).click();
   await expect(win.getByText("Fake reply: a long message", { exact: true })).toBeVisible({ timeout: 20_000 });
+});
+
+test("a chat that goes on while the folder dialog is open keeps what came in; what was chosen for a new chat that was left is dropped", async ({ studio }) => {
+  const { win, app, repo } = studio;
+  await studio.send("alpha");
+  await expect(win.getByText("Fake reply: alpha", { exact: true })).toBeVisible();
+  await expect(win.getByRole("button", { name: "Send", exact: true })).toBeVisible();
+  const other = path.join(path.dirname(repo), "site");
+  mkdirSync(other);
+  await app.evaluate(({ dialog }, dir) => {
+    dialog.showOpenDialog = (() =>
+      new Promise((done) => {
+        (globalThis as { pickNow?: () => void }).pickNow = () => done({ canceled: false, filePaths: [dir] });
+      })) as unknown as typeof dialog.showOpenDialog;
+  }, other);
+  await win.keyboard.press("Control+O");
+  await expect.poll(() => app.evaluate(() => typeof (globalThis as { pickNow?: () => void }).pickNow)).toBe("function");
+  await studio.send("bravo");
+  await expect(win.getByText("Fake reply: bravo", { exact: true })).toBeVisible();
+  await app.evaluate(() => (globalThis as { pickNow?: () => void }).pickNow!());
+  await expect(win.getByText("Fake reply: bravo", { exact: true })).toHaveCount(0);
+  await openNewChat(win);
+  const list = win.getByRole("complementary", { name: "Chats" });
+  const alpha = list.getByText("Alpha", { exact: true });
+  await alpha.click();
+  await expect(win.getByText("Fake reply: bravo", { exact: true })).toBeVisible();
+
+  await slowSessions(app, 2500);
+  const model = win.getByRole("button", { name: "AI, model and effort" });
+  const usual = await model.textContent();
+  await newChatButton(win).click();
+  await model.click();
+  await win.locator(".model-list .model-row:not(.model-auto):not(.off):not(.active)").first().click();
+  await win.keyboard.press("Escape");
+  await expect(model).not.toHaveText(usual!);
+  await alpha.click();
+  await expect(win.getByText("Fake reply: bravo", { exact: true })).toBeVisible();
+  await newChatButton(win).click();
+  await expect(win.getByText("Fake reply: bravo", { exact: true })).toHaveCount(0);
+  await expect(model).toHaveText(usual!);
 });

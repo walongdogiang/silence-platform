@@ -55,6 +55,18 @@ test("Ctrl+Tab goes down the chat list and round again; Ctrl+W closes a tool, ne
     await win.keyboard.press("Control+Tab");
     await expect(chatName(win)).toHaveText(next);
   }
+  // The menu of a chat goes with it: a letter typed next is text, not Delete of the chat that came.
+  await win.locator(".chat-head").getByRole("button", { name: "Chat actions" }).click();
+  await expect(win.getByRole("menuitem", { name: /^Delete/ })).toBeVisible();
+  await win.keyboard.press("Control+Tab");
+  await expect(chatName(win)).toHaveText("Bravo");
+  await expect(win.getByRole("menuitem")).toHaveCount(0);
+  await win.keyboard.type("da");
+  await expect(win.locator(".composer textarea")).toHaveValue("da");
+  await expect(win.locator(".delete-chat-confirm")).toHaveCount(0);
+  await win.keyboard.press("Control+Shift+Tab");
+  await expect(chatName(win)).toHaveText("Charlie");
+
   // The same with the list away.
   await win.keyboard.press("Control+B");
   await win.keyboard.press("Control+Shift+Tab");

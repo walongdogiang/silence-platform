@@ -42,12 +42,10 @@ test("the Explorer follows the folder of the open chat", async ({ studio }) => {
   await expect(win.getByText("FROM_THE_WORKTREE")).toHaveCount(0);
 
   // Back to the first chat, then reload the window: the app must ask the core again.
-  await win.getByRole("main").getByRole("button", { name: "Work in the copy", exact: true }).click();
+  await win.getByRole("complementary", { name: "Chats" }).getByText("Work in the copy", { exact: true }).click();
   await expect(inChat).toBeVisible();
   await win.reload();
-  // The window comes back on the newest tab: the plain chat, in the opened folder, with its Files tab.
-  await expect(inMain).toBeVisible({ timeout: 30_000 });
-  await win.getByRole("main").getByRole("button", { name: "Work in the copy", exact: true }).click();
-  await expect(inChat).toBeVisible();
+  // The window comes back on that chat, with its Files tab.
+  await expect(inChat).toBeVisible({ timeout: 30_000 });
   await expect(inMain).toHaveCount(0);
 });

@@ -70,6 +70,8 @@ export function ChatMenu(props: { anchor: MenuAnchor; items: MenuItem[]; onClose
         props.onClose(true);
         return;
       }
+      // The focus went to a text box while the menu was open: what is typed there is text, not a letter of the menu.
+      if (e.target instanceof HTMLElement && !ref.current?.contains(e.target) && e.target.matches("input, textarea")) return props.onClose(false);
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         e.preventDefault();
         const btns = Array.from(ref.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? []);

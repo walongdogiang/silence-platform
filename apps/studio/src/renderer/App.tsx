@@ -122,6 +122,7 @@ import { threadReviewers } from "./reviewers";
 import { mergeReview } from "./reviewView";
 import { pinnedSessionIds, pruneThreads } from "./retention";
 import { activityAt } from "./threadActivity";
+import { dialogOpen } from "./cardFocus";
 import { attentionOf, chatAttention, chatDots, type AttentionInput, type PendingPerm } from "./attention";
 import { CMD_LABEL, commandsFor, MORE, nextNeedingYou, shortcutFor, shortcutLabel, stepChat, type MenuCmd } from "./appMenu";
 import { listedIds, useChatList } from "./chatListState";
@@ -2362,7 +2363,8 @@ export function App() {
     if (!picked) return;
     const dir = sameSpelling(picked, [workspaceRef.current, ...threadsRef.current.map((x) => x.workspace)]);
     setTopProject(dir);
-    await newChat(dir);
+    // The dialog can stay open for long: what the chat got meanwhile, or that another one is open, counts.
+    await newChatRef.current(dir);
   }
 
   async function requestTitle(threadId: string, liveSessionId: string, userText: string, replyText: string) {
@@ -2581,6 +2583,9 @@ export function App() {
     }
   }
 
+  const newChatRef = useRef(newChat);
+  newChatRef.current = newChat;
+
   /** A fork could not be made in `dir`: the reason is in Output, and said aloud when the folder is not there. */
   async function noChatIn(dir: string, e: unknown) {
     logRpcError(e);
@@ -2590,7 +2595,8 @@ export function App() {
   function focusComposer() {
     requestAnimationFrame(() => {
       // A double click opens the chat and starts its renaming: the name keeps the focus.
-      if (!renaming()) document.querySelector<HTMLTextAreaElement>(".composer textarea")?.focus();
+      // A dialog opened since keeps it too: Ctrl+K right after a command lost the letters typed there.
+      if (!renaming() && !dialogOpen()) document.querySelector<HTMLTextAreaElement>(".composer textarea")?.focus();
     });
   }
 
@@ -2612,6 +2618,9 @@ export function App() {
     setChatDiff(null);
     setPrompt("");
     setImages([]);
+    // Chosen for a new chat that did not come.
+    setDraftPick(null);
+    setDraftReviewers(null);
   }
 
   /** Every way to open a chat, of any project: the open folder follows it. `inList`: it was clicked in the chat list. */
