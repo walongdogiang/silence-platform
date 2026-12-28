@@ -245,6 +245,7 @@ describe("an AI without a tool for web pages (T-367.11)", () => {
     ["a call that says nothing", { title: "Working" }],
     ["a command that says nothing", { kind: "execute", title: "Browsing" }, "failed"],
     ["an address in place of a command", { kind: "execute", rawInput: { url: "URL" } }, "failed"],
+    ["agy's way to call an MCP server", { kind: "execute", name: "call_mcp_tool", title: "MCP Tool fetch", rawInput: { Arguments: { url: "URL" }, ServerName: "fetch", ToolName: "fetch" } }, "failed"],
     ["an MCP call that says nothing", { name: "mcp__web__open" }],
     ["a search in a file that is the page", { kind: "search", rawInput: { path: "URL", pattern: "title" } }, "failed"],
     ["a place that is the page", { kind: "other", title: "Look", rawInput: { n: 1 }, locations: [{ path: "URL" }] }],
