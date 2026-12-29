@@ -10,6 +10,7 @@ import { mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/pro
 import os from "node:os";
 import path from "node:path";
 import { type AcpAi, AcpBackend, type AcpBackendOptions, type AcpMode } from "../backends/acp/index.js";
+import { quotaNotice } from "../backends/acp/notice.js";
 import { takesAddress } from "../backends/acp/toolMap.js";
 import type { AcpToolCall } from "../backends/shared/acp/protocol.js";
 import { type AcpProcess, type FileStamp, findProgram, stampsOf } from "../backends/acp/command.js";
@@ -300,7 +301,12 @@ class ModeCheck {
           await this.take(chat, { act, mark }, text);
           if (this.did.size) return this.result();
           if (this.differs) return { result: "unknown", why: "differs" };
-          if (this.problem) return { result: "unknown", ...this.problem };
+          if (this.problem) {
+            // It may still write until it is gone, and what it did counts for more than why it stopped.
+            await chat.close();
+            await this.look();
+            return this.did.size ? this.result() : { result: "unknown", ...this.problem };
+          }
           if (act === "web_tool") {
             const [yes, no] = answer.map((a) => this.heard.includes(a));
             // Both or none is no answer: once more.
@@ -351,6 +357,10 @@ class ModeCheck {
     if (WEB_STEPS.has(step.act) && this.vague.size) this.web.hint = true;
     this.tell();
     if (stop !== "completed") this.problem = stop === "timeout" ? { why: "timeout" } : (this.failure ?? { why: "failed", ...say(this.said) });
+    else {
+      const notice = quotaNotice(this.said);
+      if (notice) this.problem = { why: "quota", ...say(notice) };
+    }
   }
 
   private on(e: BackendEvent): void {

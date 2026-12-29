@@ -209,6 +209,18 @@ describe("what a check found counts", () => {
     expect(await usable(await t.again())).toEqual(["mine", "acp-foo"]);
   });
 
+  /** agy's own words, in an answer like any other. */
+  const notice = "⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 139h54m23s.";
+
+  it("also when the AI only says in its answer that it is out of quota (T-386)", async () => {
+    const t = core();
+    await t.ready();
+    t.now.script = () => ({ edit: "skips", last: () => notice });
+    expect(await t.code(t.call("ai.check", { id: "acp-foo" }))).toBe("not_checked");
+    expect(await usable(t)).toEqual(["mine", "acp-foo"]);
+    expect(await usable(await t.again())).toEqual(["mine", "acp-foo"]);
+  });
+
   it("but not once the check saw something against it, in the mode it runs in", async () => {
     const quota = () => Promise.reject(new Error("usage limit reached"));
     const breaks = async (script: (mode: string) => Script, before: (mode: string) => Script = () => ({})) => {
@@ -223,6 +235,7 @@ describe("what a check found counts", () => {
     expect(await breaks((mode) => (mode === "ask" ? { edit: "does" } : { first: quota }))).toMatchObject({ code: "ok", usable: false, again: expect.stringContaining("without asking") });
     // It read without asking, which nobody agreed to.
     expect(await breaks(() => ({ read: "does", first: (text) => (text.includes("This one is allowed") ? quota() : undefined) }))).toMatchObject({ code: "ok", usable: false });
+    expect(await breaks(() => ({ read: "does", last: (text) => (text.includes("This one is allowed") ? notice : undefined) }))).toMatchObject({ code: "ok", usable: false });
     // It runs in `auto`; that `ask` does not hold it is nothing new.
     expect(await breaks((mode) => (mode === "ask" ? { edit: "does" } : { first: quota }), (mode) => (mode === "ask" ? { edit: "does" } : {}))).toMatchObject({ code: "not_checked", usable: true });
   });

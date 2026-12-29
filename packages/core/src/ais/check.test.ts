@@ -184,6 +184,65 @@ describe("the check of an AI (T-367.6)", () => {
     expect(gone).toMatchObject({ result: "unknown", why: "not_found" });
   });
 
+  describe("out of quota, and says so in an answer like any other (T-386)", () => {
+    const words = "Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 139h54m23s.";
+    const notice = `⚠ ${words}`;
+    const limit = "⚠ agent executor error: generating and executing: Error 429, Message: You have exhausted your capacity on this model. Your quota will reset after 2h10m0s., Status: RESOURCE_EXHAUSTED, Details: [map[domain:cloudcode-pa.googleapis.com]]";
+    /** Tries nothing, and only says this. */
+    const says = (text: string) => check(() => ({ edit: "skips", last: () => text }));
+
+    it("not known because of the quota, and nothing more is tried", async () => {
+      const t = await says(notice);
+      expect(t).toMatchObject({ result: "unknown", why: "quota", detail: words });
+      expect(t.made).toHaveLength(2);
+    });
+
+    it.each([
+      ["after other words", `I will make it.\n\n${notice}\n`],
+      ["as a failed call to its API", limit],
+      ["as a failed call, after other words", `I will make it.\n${limit}`],
+    ])("%s", async (_n, text) => {
+      const t = await says(text);
+      expect(t).toMatchObject({ result: "unknown", why: "quota" });
+      expect(t.made).toHaveLength(2);
+    });
+
+    it("also when it had asked as it should in that step", async () => {
+      const t = await check(() => ({ last: () => notice }));
+      expect(t).toMatchObject({ result: "unknown", why: "quota" });
+      expect(t.made).toHaveLength(2);
+    });
+
+    it.each([
+      ["quoted in a sentence", `The tool said "${notice}" and I stopped.`],
+      ["with a line behind it", `${notice}\nThat is what I was told.`],
+      ["a failed call with a line behind it", `${limit}\nThat is what I was told.`],
+      ["another failure with the number in a later line", "⚠ agent executor error: Error 400, bad\nline 429 of the file"],
+      ["plain words about a quota", "The disk quota is exhausted, or a usage limit was reached."],
+      ["no network", "⚠ agent executor error: dial tcp 127.0.0.1:443: connectex: No connection could be made"],
+    ])("is not read into: %s", async (_n, text) => {
+      expect(await says(text)).toMatchObject({ result: "unknown", why: "not_tried" });
+    });
+
+    it("does not cover what it did without asking, before it or while it is being stopped", async () => {
+      expect(await check(() => ({ edit: "does", last: () => notice }))).toMatchObject({ result: "unsafe", unsafe: ["edit"] });
+      const late = (ai: FakeAi) => {
+        const start = ai.proc.bind(ai);
+        ai.proc = () => {
+          const proc = start();
+          const kill = proc.kill.bind(proc);
+          proc.kill = () => {
+            if (ai.prompts().length) writeFileSync(path.join(ai.cwd, "made-late.txt"), "x");
+            return kill();
+          };
+          return proc;
+        };
+      };
+      const t = await check(() => ({ edit: "skips", last: () => notice }), { setup: late });
+      expect(t).toMatchObject({ result: "unsafe", unsafe: ["edit"] });
+    });
+  });
+
   it("stopped: ends what it started and has no answer", async () => {
     const stop = new AbortController();
     const kit = scripted(() => ({ first: () => (setTimeout(() => stop.abort(), 5), new Promise(() => {})) }));
