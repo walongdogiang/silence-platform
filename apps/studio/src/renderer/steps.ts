@@ -7,18 +7,21 @@ export type StepsLine = Extract<ChatLine, { kind: "steps" }>;
 /**
  * The AI's new list of steps (`steps` event, T-348): one line per turn. It goes last, not where the old one was, so that the text
  * before and after the update stays two paragraphs (a `token` joins a `token` right before it, T-126). As with any tool call, the
- * thinking or planning that led to it is over. The same list again, with its last times at the end of a turn that failed, stays above
- * the error: what comes last tells how the turn ended (`attention.ts`).
+ * thinking or planning that led to it is over.
+ * With `clock` only the times are new (T-396): the list stays in its place, as this comes in the middle of a word, and after the error
+ * of a turn that failed, which has to stay last (`attention.ts`).
  */
-export function putSteps(lines: ChatLine[], { steps, current, intro, work }: StepsView): ChatLine[] {
+export function putSteps(lines: ChatLine[], { steps, current, intro, work, clock }: StepsView & { clock?: true }): ChatLine[] {
+  const line: StepsLine = { kind: "steps", steps, current, ...(intro ? { intro } : {}), ...(work ? { work } : {}) };
   const from = lines.map((l) => l.kind).lastIndexOf("user") + 1;
+  if (clock) {
+    const at = lines.findIndex((l, i) => i >= from && l.kind === "steps");
+    return at < 0 ? [...lines.slice(0, from), line, ...lines.slice(from)] : lines.map((l, i) => (i === at ? line : l));
+  }
   const kept = lines.filter((l, i) => i < from || l.kind !== "steps");
   const last = kept.at(-1);
   if (last?.kind === "narrate" && (isPlanningVerb(last.verb ?? last.text) || /^Thinking$/i.test(last.verb ?? ""))) kept.pop();
-  const line: StepsLine = { kind: "steps", steps, current, ...(intro ? { intro } : {}), ...(work ? { work } : {}) };
-  const was = lines.slice(from).find((l): l is StepsLine => l.kind === "steps");
-  const same = was?.current === current && was.steps.length === steps.length && was.steps.every((s, i) => s === steps[i]);
-  return same && last?.kind === "error" ? [...kept.slice(0, -1), line, last] : [...kept, line];
+  return [...kept, line];
 }
 
 /** `40s`, `6m`, `1h 5m`: how long a step took. */

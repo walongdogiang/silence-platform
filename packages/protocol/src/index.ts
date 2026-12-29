@@ -413,8 +413,9 @@ export type SessionEvent =
   /**
    * 0.1.46 (T-348): the steps the AI says it works through in this turn, always the whole list; each one replaces the last.
    * `current`: index of the step it is on, the ones before it are done; `steps.length` = all done. The phone gets it since 0.1.48, masked.
+   * `clock` (0.1.65, T-396): the same list with new times, sent when a card opens or closes and at the end of the turn. It is no place where the text is cut. Not sent to the phone.
    */
-  | ({ type: "steps" } & StepsView)
+  | ({ type: "steps"; clock?: true } & StepsView)
   /** TS core (0.1.22): the agent asks the user (Claude `AskUserQuestion`); answer with `session.answer`. */
   | { type: "question"; request_id: string; questions: Question[] }
   /** A `question` was answered or skipped by some client: every client closes that card (T-015). */

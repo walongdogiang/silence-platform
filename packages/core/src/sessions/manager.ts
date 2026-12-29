@@ -110,8 +110,8 @@ export type ClientEvent =
   /** `edit_path`: the file of a write/edit card, with or without a preview (T-276, see `packages/protocol`). `phone`: what the phone shows of it and may do (T-327.4). */
   | { type: "permission"; request_id: string; name: string; input: unknown; reason: string; risk?: ReturnType<Verdict["toRisk"]>; preview?: FilePreview; edit_path?: string; phone?: PhoneApproval }
   | { type: "plan"; markdown: string }
-  /** The steps the AI works through (T-348), always the whole list; `current` = index of the one it is on, `steps.length` = all done. */
-  | ({ type: "steps" } & StepsView)
+  /** The steps the AI works through (T-348), always the whole list; `current` = index of the one it is on, `steps.length` = all done. `clock`: only its times are new; it may come in the middle of a word (T-396). */
+  | ({ type: "steps"; clock?: true } & StepsView)
   /** The agent asks the user (Claude `AskUserQuestion`); answer with `session.answer` (0.1.22). */
   | { type: "question"; request_id: string; questions: Question[] }
   /** A `question` was answered or skipped by some client: every client closes that card (T-015). */
@@ -4569,7 +4569,7 @@ export class SessionManager {
     s.verifyFiles = [];
     s.userImages = undefined;
     const closed = this.cancelPending(s);
-    if (steps) this.emit(s, { type: "steps", ...steps });
+    if (steps) this.emit(s, { type: "steps", ...steps, clock: true });
     this.emit(s, { type: "done", stop, ...(offer ? { replies: offer } : {}) });
     this.announceClosed(s, closed);
     if (stop !== "completed") this.holdWaiting(s, "failed");
@@ -5300,7 +5300,7 @@ export class SessionManager {
   /** The clock of the step it is on stands still while a card waits for the user; the clients run their own from what they were told last. */
   private noteWait(s: Session): void {
     const steps = s.steps?.waiting(s.pending.size > 0 || s.questions.size > 0 || s.plan !== undefined);
-    if (steps && s.running && !s.aborted) this.emit(s, { type: "steps", ...steps });
+    if (steps && s.running && !s.aborted) this.emit(s, { type: "steps", ...steps, clock: true });
   }
 
   private hasPhone(s: Session): boolean {

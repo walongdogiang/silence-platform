@@ -163,7 +163,8 @@ export class PhoneStream {
       this.thinking = true;
       return first && wanted ? [{ type: "thinking", text: "" }] : [];
     }
-    if (ev.type === "steps" || (ev.type === "tool_end" && ev.name === STEPS_TOOL)) {
+    // New times only (`clock`) come with a card, so also in the middle of a line: they go on below, like the card.
+    if ((ev.type === "steps" && !ev.clock) || (ev.type === "tool_end" && ev.name === STEPS_TOOL)) {
       this.thinking = false;
       this.gap = this.said;
       return [...this.end(wanted), ...(ev.type === "steps" && wanted ? [phoneEvent(ev)!] : [])];

@@ -161,5 +161,7 @@ describe("update_steps in a chat (T-348)", () => {
     expect((await yes()).action).toBe("allow");
     await expect.poll(() => last(t.events.slice(before))?.work[0]).toHaveProperty("since");
     await t.end();
+    // Only the list the AI sent is a new one: the others come in the middle of what it writes.
+    expect(t.events.filter((e) => e.type === "steps").map((e) => e.clock)).toEqual([undefined, true, true, true]);
   });
 });

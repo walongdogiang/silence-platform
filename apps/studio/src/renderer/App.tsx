@@ -1315,8 +1315,8 @@ export function App() {
           return next;
         });
       } else if (ev.type === "steps") {
-        const thoughtStart = tr.thoughtAt;
-        tr.thoughtAt = 0;
+        const thoughtStart = ev.clock ? 0 : tr.thoughtAt; // new times only: the AI may still be thinking
+        if (!ev.clock) tr.thoughtAt = 0;
         setLines((xs) => putSteps(thoughtStart ? sealThoughtMs(xs, thoughtStart) : xs, ev));
       } else if (ev.type === "tool_end") {
         setLines((xs) => [...xs, { kind: "tool", name: ev.name, output: ev.output }]);

@@ -24,17 +24,16 @@ describe("putSteps (T-348)", () => {
     expect(putSteps([user, read], list(0))).toEqual([user, read, { kind: "steps", ...list(0) }]);
   });
 
-  it("the last times of a turn that failed do not go below its error, so the chat still counts as failed (T-396)", () => {
-    const error: ChatLine = { kind: "error", message: "limit" };
-    const lines = putSteps([user, { kind: "steps", ...list(1) }, error], { ...list(1), work: [{ ms: 5 }, null] });
-    expect(lines).toEqual([user, { kind: "steps", ...list(1), work: [{ ms: 5 }, null] }, error]);
+  it("new times only (`clock`) stay where the list is: no cut in the text, and a turn that failed still counts as failed (T-396)", () => {
+    const timed = { ...list(1), work: [{ ms: 5 }, null] };
+    const word: ChatLine = { kind: "token", text: "half a wo" };
+    expect(putSteps([user, { kind: "steps", ...list(1) }, word], { ...timed, clock: true })).toEqual([user, { kind: "steps", ...timed }, word]);
+    // A Studio that has not seen the list yet.
+    expect(putSteps([user, word], { ...timed, clock: true })).toEqual([user, { kind: "steps", ...timed }, word]);
+
+    const lines = putSteps([user, { kind: "steps", ...list(1) }, { kind: "error", message: "limit" }], { ...timed, clock: true });
     const chat = { id: "a", sessionId: "s", workspace: "w", title: "", preview: "", updatedAt: 0, unread: true, lines };
     const dots = chatDots({ threads: [chat], workspace: "w", activeId: "", runs: {}, perms: {}, questions: {}, plans: {}, now: 0 }, {});
     expect(dots.a?.state).toBe("failed");
-  });
-
-  it("a new list after an error the AI got over goes last (T-396)", () => {
-    const error: ChatLine = { kind: "error", message: "lost" };
-    expect(putSteps([user, { kind: "steps", ...list(0) }, error], list(1))).toEqual([user, error, { kind: "steps", ...list(1) }]);
   });
 });

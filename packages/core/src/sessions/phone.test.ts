@@ -49,6 +49,12 @@ describe("PhoneStream", () => {
     say(s, "password: hunt");
     expect(s.push({ type: "permission_expired", request_id: "p" }).map((e) => e.type)).toEqual(["permission_expired"]);
     expect(say(s, "er2hunter2\n").join("")).toContain("[REDACTED]");
+    // The clock of a step stops and goes on with the card (T-396).
+    say(s, "password: hunt");
+    expect(s.push({ type: "steps", steps: ["a"], current: 0, work: [null], clock: true })).toEqual([{ type: "steps", steps: ["a"], current: 0, work: [null] }]);
+    const rest = say(s, "er2hunter2\n").join("");
+    expect(rest).toContain("[REDACTED]");
+    expect(rest).not.toMatch(/^\n/);
     expect(s.push({ type: "thinking", text: "plan" })).toEqual([{ type: "thinking", text: "" }]);
     expect(s.push({ type: "thinking", text: "more" })).toEqual([]);
   });
