@@ -5,6 +5,11 @@ import { expect, test } from "./fixtures";
 // core's `steps` events itself while a turn runs. What the core sends is tested in `packages/core/src/sessions/steps.test.ts`,
 // and that the real AIs use the tool in `packages/core/src/steps/steps.live.test.ts`.
 const STEPS = ["Đọc quy trình và thiết kế", "Lập kế hoạch", "Viết hàng chờ ở lõi", "Viết test cho từng ca lỗi, kể cả ca mất mạng giữa chừng và ca hai chat cùng ghi một file", "Cập nhật docs"];
+const INTRO = "Tôi viết hàng chờ ở lõi theo kế hoạch đã duyệt, test từng ca lỗi rồi cập nhật docs.";
+const WORK = [
+  { ms: 40_000, files: [], commands: [] },
+  { ms: 180_000, files: ["packages/core/src/queue/queue.ts", "packages/core/src/queue/queue.test.ts"], commands: [{ text: "pnpm --filter @silence/core exec vitest run src/queue/queue.test.ts", ok: true }, { text: "pnpm --filter @silence/core typecheck", ok: false }] },
+];
 
 test("the list of steps follows the turn", async ({ studio }, info) => {
   test.slow(); // two turns, each with a git snapshot (seconds on Windows)
@@ -13,9 +18,10 @@ test("the list of steps follows the turn", async ({ studio }, info) => {
     const w = window as unknown as { sid?: string; silence: { onEvent: (cb: (p: { session_id?: string }) => void) => void } };
     w.silence.onEvent((p) => (w.sid = p.session_id ?? w.sid));
   });
-  const send = async (current: number) => {
+  const send = async (current: number, runs = true) => {
     const session_id = await win.evaluate(() => (window as unknown as { sid?: string }).sid);
-    await app.evaluate(({ BrowserWindow }, p) => BrowserWindow.getAllWindows()[0]!.webContents.send("silence-event", p), { session_id, event: { type: "steps", steps: STEPS, current } });
+    const work = STEPS.map((_s, i) => (i < 2 && i < current ? WORK[i] : i <= current ? { ms: 65_000, files: [], commands: [], ...(i === current && runs ? { since: Date.now() } : {}) } : null));
+    await app.evaluate(({ BrowserWindow }, p) => BrowserWindow.getAllWindows()[0]!.webContents.send("silence-event", p), { session_id, event: { type: "steps", steps: STEPS, current, intro: INTRO, work } });
   };
   const picture = async (name: string, of: Locator) => {
     for (const theme of ["dark", "light"]) {
@@ -35,15 +41,37 @@ test("the list of steps follows the turn", async ({ studio }, info) => {
   await expect(state(1)).toHaveAccessibleName("Done");
   await expect(state(2)).toHaveAccessibleName("In progress");
   await expect(state(3)).toHaveAccessibleName("Not started");
+  await expect(card.locator(".steps-head")).toHaveText(`${INTRO}3/5 · 4m`);
+  await expect(card.locator(".steps-row .steps-time")).toHaveText(["40s", "3m", "1m"]);
+  await expect(card.locator("li.now .steps-doing")).toContainText("echo slow");
   await expect(card).toBeInViewport({ ratio: 1 });
   await picture("working", card);
   await picture("working-window", win.locator("body"));
+
+  // What was done in a step.
+  await card.locator(".steps-more > summary").click();
+  await expect(card.locator(".steps-work")).toContainText("passed");
+  await expect(card.locator(".steps-work")).toContainText("failed");
+  await picture("step-open", card);
+  await card.locator(".steps-more > summary").click();
 
   // Stopped half way: nothing more is ticked.
   await win.getByRole("button", { name: "Stop" }).click();
   await expect(card).toContainText("Last update: step 3 of 5");
   await expect(state(2)).toHaveAccessibleName("Not reported as done");
+  await expect(card.locator(".steps-doing")).toHaveCount(0);
   await picture("unfinished", card);
+
+  // Something still runs without the AI: the card says what.
+  const background = async (running: object[]) => {
+    const session_id = await win.evaluate(() => (window as unknown as { sid?: string }).sid);
+    await app.evaluate(({ BrowserWindow }, p) => BrowserWindow.getAllWindows()[0]!.webContents.send("silence-event", p), { session_id, event: { type: "background", background: { running, finished: 0, failed: 0, stopped: 0 } } });
+  };
+  await background([{ id: "ci", kind: "command", title: "Wait for CI", since: Date.now() }]);
+  await expect(card.locator("li.now .steps-doing")).toHaveText("Still running in the background: Wait for CI");
+  await picture("background", card);
+  await background([]);
+  await expect(card.locator(".steps-doing")).toHaveCount(0);
 
   // The narrowest window: a long step wraps inside the card.
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(700, 720));
@@ -53,19 +81,20 @@ test("the list of steps follows the turn", async ({ studio }, info) => {
 
   await studio.send("ask");
   await expect(win.getByRole("button", { name: "Allow", exact: true })).toBeVisible();
-  await send(3);
+  await send(3, false);
   await expect(win.locator(".steps-card")).toHaveCount(2);
   await expect(state(3)).toHaveAccessibleName("Waiting for approval");
+  await expect(card.locator("li.now .steps-doing")).toHaveText("Waiting for your approval");
   await picture("waiting", card);
 
   // All done: open while the turn runs, one line after it.
   await send(5);
   await expect(card.locator(".steps-list")).toBeVisible();
   await win.getByRole("button", { name: "Allow", exact: true }).click();
-  await expect(card.locator("summary")).toHaveText("5/5 steps");
+  await expect(card.locator("> summary")).toHaveText(/^5 steps done/);
   await expect(card.locator(".steps-list")).toBeHidden();
   await picture("done", card);
-  await card.locator("summary").click();
+  await card.locator("> summary").click();
   await expect(card.locator(".steps-list")).toBeVisible();
   await picture("done-open", card);
   await picture("done-window", win.locator("body"));

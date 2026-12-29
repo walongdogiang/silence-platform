@@ -145,6 +145,8 @@ class ClaudeSession implements SessionHandle {
   /** Command lines of the shell calls that did not answer yet, by call, and of the tasks made of them, by task. */
   private readonly shells = new Map<string, string>();
   private readonly taskCommands = new Map<string, string>();
+  /** Tool call → its task, until the call's result. */
+  private readonly callTasks = new Map<string, string>();
   private backendSessionId = "";
   private turnStartedAt = 0;
   /** A message was sent and its `result` has not come yet. */
@@ -381,7 +383,10 @@ class ClaudeSession implements SessionHandle {
           const id = String(block.tool_use_id ?? "");
           const name = this.toolNames.get(id) ?? "";
           this.shells.delete(id);
-          this.emit({ type: "tool.end", callId: id, ok: block.is_error !== true, output: resultText(block.content).slice(0, 8000), untrusted: isUntrustedOutput(name) });
+          const task = this.callTasks.get(id);
+          this.callTasks.delete(id);
+          const goesOn = block.is_error !== true && ((task !== undefined && this.background.since(task) !== undefined) || typeof (any.tool_use_result as { backgroundTaskId?: unknown } | undefined)?.backgroundTaskId === "string");
+          this.emit({ type: "tool.end", callId: id, ok: block.is_error !== true, output: resultText(block.content).slice(0, 8000), untrusted: isUntrustedOutput(name), ...(goesOn ? { background: true as const } : {}) });
         }
         return;
       }
@@ -432,6 +437,7 @@ class ClaudeSession implements SessionHandle {
     } else if (m.subtype === "task_started") {
       const command = this.shells.get(String(m.tool_use_id ?? ""));
       if (!command) return;
+      this.callTasks.set(String(m.tool_use_id), id);
       this.taskCommands.set(id, command);
       this.background.command(id, command);
     } else if (m.subtype === "task_notification") {

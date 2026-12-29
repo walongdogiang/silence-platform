@@ -61,7 +61,7 @@ function findText(root: HTMLElement | null, query: string): HTMLElement | null {
 import { escalationText, useT, type MsgKey, type T } from "../i18n";
 import type { SessionMode } from "../modes";
 import { formatDuration, pulseLabel, pulseTip, runPhase, runWait, type RunMeter, type RunWait } from "../runStatus";
-import type { CliId, PermAnswer } from "../types";
+import type { BackgroundTask, CliId, PermAnswer } from "../types";
 import { PermissionCard } from "./PermissionCard";
 import { QuestionCard, type QuestionReq } from "./QuestionCard";
 import { ReplyButtons } from "./ReplyButtons";
@@ -274,6 +274,13 @@ function thoughtLabel(turn: Turn, t: T): { label: string; live: boolean } {
   }
   if (turn.thought?.body) return { label: t("meta.thoughtBriefly"), live: false };
   return { label: "", live: false };
+}
+
+/** What the AI does at this moment, in a few words, for the list of steps; nothing while it thinks or writes. */
+function doingNow(turn: Turn, t: T): string | undefined {
+  const s = turn.live && !turn.stepDone ? turn.narrations.at(-1) : undefined;
+  if (!s || isPlanningVerb(s.verb) || /^(Thinking|Thought)$/i.test(s.verb)) return undefined;
+  return [verbText(s.verb, t), s.detail?.replaceAll("`", "")].filter(Boolean).join(" ");
 }
 
 function displaySteps(turn: Turn): { step: NarrateStep; active: boolean }[] {
@@ -674,6 +681,8 @@ export function ChatPane(props: {
   perm: Perm | null;
   /** Câu hỏi agent đang chờ (`AskUserQuestion`, lõi TS); hiện ở dock khi không có thẻ quyền. */
   question?: QuestionReq | null;
+  /** What the AI left running in the background of this chat. */
+  background?: BackgroundTask[];
   questionBusy?: boolean;
   questionError?: boolean;
   /** Name of the AI that takes the turn: who is asking. */
@@ -1136,7 +1145,7 @@ export function ChatPane(props: {
                   />
                 </div>
               ) : null}
-              {turn.steps ? <StepsCard line={turn.steps} phase={turn.live ? runPhase(props.run ?? null, runWait(props.perm, props.question)) : null} /> : null}
+              {turn.steps ? <StepsCard line={turn.steps} doing={turn.live ? doingNow(turn, t) : i === turns.length - 1 && props.background?.length ? t("steps.background", { names: props.background.map((b) => b.title).join(", ") }) : undefined} phase={turn.live ? runPhase(props.run ?? null, runWait(props.perm, props.question)) : null} /> : null}
               {turn.blocked?.map((b) => (
                 <BlockedFileCard key={b.path} file={b} roots={[props.workspace, props.worktreePath]} />
               ))}

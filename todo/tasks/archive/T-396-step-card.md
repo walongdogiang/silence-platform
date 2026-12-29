@@ -2,15 +2,15 @@
 id: T-396
 title: Thẻ các bước rõ hơn, và AI chia bước tốt hơn
 type: feature
-status: todo
-phase: plan
+status: done
+phase: verify
 area: [studio, core, docs]
 size: M
 model: opus
 effort: high
 effort-build: medium
 depends: []
-branch:
+branch: feat/T-396-step-card
 created: 2026-12-28
 updated: 2026-12-28
 ---
@@ -47,20 +47,36 @@ Nhìn thẻ là biết AI đang làm gì, mất bao lâu, và đã làm gì th�
 
 ## Kế hoạch
 
-1. [ ] Đo với AI thật; sửa `STEPS_HINT`, thêm lời nhắc nếu cần; đo lại.
-2. [ ] Lõi, protocol, điện thoại: `intro`, thời gian, số bước trên `tool_start`. Kiểm: `steps.test.ts`, `sessions/steps.test.ts`, `phone` test.
-3. [ ] Studio và điện thoại: thẻ mới. Kiểm: `StepsCard.test.tsx`, `steps.spec.ts`, ảnh mọi trạng thái.
-4. [ ] Docs (`status.md`, `phone.md`, `protocol.md`, `codemap.md`), soát code, PR.
+1. [x] Đo với AI thật; sửa `STEPS_HINT`, thêm lời nhắc nếu cần; đo lại.
+2. [x] Lõi, protocol, điện thoại: `intro`, thời gian, số bước trên `tool_start`. Kiểm: `steps.test.ts`, `sessions/steps.test.ts`, `phone` test.
+3. [x] Studio và điện thoại: thẻ mới. Kiểm: `StepsCard.test.tsx`, `steps.spec.ts`, ảnh mọi trạng thái.
+4. [x] Docs (`status.md`, `phone.md`, `protocol.md`, `codemap.md`), soát code, PR.
 
 ## Tiêu chí xong
 
-- [ ] Claude và Codex tự lập danh sách cho việc từ ba bước, không lập cho câu hỏi — kiểm: `steps.live` trước và sau
-- [ ] Thời gian đúng khi danh sách đổi, nhảy bước, lùi bước, chờ user — kiểm: `steps.test.ts`
-- [ ] Chi tiết bước ghép đúng lệnh với kết quả, lệnh hỏng hiện là hỏng — kiểm: vitest Studio
-- [ ] Thẻ đúng mọi trạng thái của bản mẫu — kiểm: `steps.spec.ts`, ảnh chụp
+- [x] Claude và Codex tự lập danh sách cho việc từ ba bước, không lập cho câu hỏi — kiểm: `steps.live` trước và sau → việc nhiều bước: Claude 4/4 (trước 4/4), Codex 7/8 (trước 5/8); câu hỏi và việc nhỏ: 0 lần lập thừa. `steps.live` (Claude, Codex): 2 pass
+- [x] Thời gian đúng khi danh sách đổi, nhảy bước, lùi bước, chờ user — kiểm: `steps.test.ts` → `track.test.ts`, `sessions/steps.test.ts` pass; sửa thêm: Studio được báo khi đồng hồ dừng và chạy tiếp vì thẻ duyệt
+- [x] Chi tiết bước ghép đúng lệnh với kết quả, lệnh hỏng hiện là hỏng — kiểm: vitest Studio → `StepsCard.test.tsx`, `track.test.ts` pass
+- [x] Thẻ đúng mọi trạng thái của bản mẫu — kiểm: `steps.spec.ts`, ảnh chụp → `steps.spec.ts`, `phone-changes.spec.ts` pass; đã xem ảnh sáng, tối, hẹp, điện thoại
 - [ ] Toàn bộ test xanh (CI)
 - [ ] (user) Dùng thử với việc thật
 
 ## Phát sinh
 
 - Thẻ duyệt plan vẽ thanh tiến độ cố định 8% (`ChatPane.tsx`), không phải số thật.
+
+## Nhật ký
+
+### 2026-12-28 · tóm tắt · chuyển giao từ chat khác
+
+- Codex hay quên lời dặn trong system prompt, nên nhắc thêm theo từng tin (`STEPS_NOTE`): 5/8 → 7/8 việc nhiều bước.
+- Đồng hồ ở client tính tiếp từ `since`, nên lõi phải gửi lại sự kiện `steps` khi thẻ duyệt mở và đóng; thiếu thì giờ chờ bị cộng vào bước.
+- Mũi tên của bước đứng trước giờ, không thì cột giờ lệch.
+- Kèm một lỗi nhỏ của T-394 mà lần soát cuối nêu: lệnh bấm chạy đúng lúc chat đang đóng bị quên và chạy tiếp (`terminal/runs.ts`).
+
+### 2026-12-28 · bàn giao (hết hạn mức) · PR #648 chờ merge
+
+- PR 646 (T-394) đã merge, CI của `main` xanh. Code của T-396 đã xong, việc đã đóng trong nhánh.
+- AI soát PR 648 lần 1: 6 lỗi, đã sửa. Lần 2: 1 lỗi nặng (lệnh Claude chạy nền bị ghi `passed`), đã sửa và thử với Claude thật; chưa được soát lại.
+- Bước kế, ở worktree `T-396`: `node scripts/pr-merge.mjs 648 --wait --session <id>`. Không có file rủi ro cao. Còn lỗi thì sửa, không thì tự merge.
+- Sau merge: release T-396, xoá thư mục ảnh mẫu `5ilence-worktrees/T-396-handoff`, nhắc user mục (user) và Phát sinh (thanh 8% của thẻ duyệt plan).

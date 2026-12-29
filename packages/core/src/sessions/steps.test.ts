@@ -63,9 +63,22 @@ async function setup(mode: "agent" | "ask" = "agent") {
     cli.hooks.emit({ type: "turn.end", stop: "completed", durationMs: 1 });
     await expect.poll(() => events.at(-1)?.type).toBe("done");
   };
+  const tool = (callId: string, name: string, args: Record<string, unknown>, ok = true) => {
+    cli.hooks.emit({ type: "tool.start", callId, name, args });
+    cli.hooks.emit({ type: "tool.end", callId, ok, output: "", untrusted: false });
+  };
   const shown = () => events.filter((e) => e.type === "steps").map((e) => ({ steps: e.steps, current: e.current }));
   const records = async () => (await c.call<{ records: Array<{ type: string; summary?: string }> }>("session.history", { session_id: sid, all: true })).records;
-  return { prompt, call, end, shown, events, records, core };
+  /** The AI asks for a command that waits for the user, who then says yes. */
+  const ask = async (command: string) => {
+    const callId = `s${++n}`;
+    const d = cli.hooks.decide({ callId, kind: "shell", name: "shell", args: { command }, raw: { tool: "Bash", input: { command } }, cwd: "" });
+    await expect.poll(() => events.at(-1)?.type).toBe("permission");
+    const before = events.length;
+    const card = events.at(-1) as Extract<ClientEvent, { type: "permission" }>;
+    return { before, callId, no: async () => (await c.call("session.permission", { session_id: sid, request_id: card.request_id, decision: "deny" }), await d), yes: async () => (await c.call("session.permission", { session_id: sid, request_id: card.request_id, decision: "allow_once" }), await d) };
+  };
+  return { prompt, call, tool, ask, end, shown, events, records, core };
 }
 
 describe("update_steps in a chat (T-348)", () => {
@@ -107,6 +120,48 @@ describe("update_steps in a chat (T-348)", () => {
     expect((await t.call({ current: "1" })).text).toMatch(/turn is over/);
     await t.prompt("something else");
     expect((await t.call({ current: "1" })).text).toMatch(/no list yet/);
-    expect(t.shown()).toHaveLength(1);
+    expect(t.shown()).toHaveLength(2); // as it was told, and once more at the end of its turn with the times
+  });
+
+  it("says what was done in each step, and stops the clock at the end (T-396)", async () => {
+    const t = await setup();
+    await t.prompt("three things");
+    await t.call({ intro: "I fix it and test it.", steps: ["fix", "test"], current: "1" });
+    t.tool("e1", "edit", { path: "a.ts" });
+    await t.call({ current: "2" });
+    t.tool("c1", "shell", { command: "pnpm test" }, false);
+    await t.end();
+    const last = t.events.filter((e) => e.type === "steps").at(-1)!;
+    expect(last).toMatchObject({ intro: "I fix it and test it.", current: 1, work: [{ files: ["a.ts"], commands: [] }, { files: [], commands: [{ text: "pnpm test", ok: false }] }] });
+    expect(last.work[1]).not.toHaveProperty("since");
+    expect(t.events.at(-1)!.type).toBe("done");
+  });
+
+  it("counts an update it refused as no step, and a command the user refused as not run (T-396)", async () => {
+    const t = await setup();
+    await t.prompt("two things");
+    await t.call({ steps: ["fix", "test"], current: "1" });
+    expect((await t.call({ current: "4" })).text).toMatch(/from 1 to 2/);
+    t.tool("e1", "edit", { path: "a.ts" });
+    const { callId, no } = await t.ask("npm install left-pad");
+    expect((await no()).action).toBe("deny");
+    t.tool(callId, "shell", { command: "npm install left-pad" }, false); // Codex tells of it all the same
+    await t.end();
+    const last = t.events.filter((e) => e.type === "steps").at(-1)!;
+    expect(last.work).toMatchObject([{ files: ["a.ts"], commands: [] }, null]);
+  });
+
+  it("tells the clients when the clock stops for a card and when it goes on (T-396)", async () => {
+    const t = await setup();
+    await t.prompt("two things");
+    await t.call({ steps: ["fix", "test"], current: "1" });
+    const { before, yes } = await t.ask("npm install left-pad");
+    const last = (from: ClientEvent[]) => from.filter((e) => e.type === "steps").at(-1);
+    expect(last(t.events)!.work[0]).not.toHaveProperty("since");
+    expect((await yes()).action).toBe("allow");
+    await expect.poll(() => last(t.events.slice(before))?.work[0]).toHaveProperty("since");
+    await t.end();
+    // Only the list the AI sent is a new one: the others come in the middle of what it writes.
+    expect(t.events.filter((e) => e.type === "steps").map((e) => e.clock)).toEqual([undefined, true, true, true]);
   });
 });

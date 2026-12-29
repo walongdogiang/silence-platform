@@ -55,7 +55,9 @@ describe("Runs (real processes)", () => {
     // eslint-disable-next-line no-control-regex
     while (!(pid = Number(/(?:^|[\r\n]|[A-Za-z])(\d{2,})[\r\n]/.exec(runs.list("s")[0]!.output.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "\n"))?.[1] ?? 0))) await new Promise((r) => setTimeout(r, 50));
     const at = Date.now();
-    await runs.close("s");
+    const closed = runs.close("s");
+    expect(() => runs.start("s", "late", "node --version", { cwd: tmp(), cols: 80, rows: 24 }, () => undefined)).toThrow(/being closed/);
+    await closed;
     expect(Date.now() - at).toBeLessThan(5000);
     expect(events.at(-1)).toMatchObject({ type: "terminal_exit", stopped: true });
     expect(() => process.kill(pid, 0)).toThrow();

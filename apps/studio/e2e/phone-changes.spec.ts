@@ -95,7 +95,7 @@ for (const lang of ["en", "vi"] as const) {
       let cards: Json[] = [];
       let refuse = "";
       let states: Json = { session_id: "a", state: "running", steps: { current: 2, total: 5, text: say("Write the tests for the login page", "Viết test cho trang đăng nhập") } };
-      const steps = { current: 2, steps: say("Read the code|Change the login|Write the tests for the login page|Run them|Open a pull request", "Đọc mã|Sửa đăng nhập|Viết test cho trang đăng nhập|Chạy test|Mở pull request").split("|") };
+      const steps = { current: 2, steps: say("Read the code|Change the login|Write the tests for the login page|Run them|Open a pull request", "Đọc mã|Sửa đăng nhập|Viết test cho trang đăng nhập|Chạy test|Mở pull request").split("|"), intro: say("I fix the login, test it and open the pull request.", "Tôi sửa đăng nhập, test lại rồi mở pull request."), work: [{ ms: 360_000 }, { ms: 240_000 }, { ms: 60_000, since: Date.now() }, null, null] };
       let running = true;
       const files = [
         { path: "src/login.ts", change: "modified", added: 2, removed: 1 },
@@ -144,7 +144,9 @@ for (const lang of ["en", "vi"] as const) {
       await expect(plan.locator("summary")).toHaveText(`3/5 · ${steps.steps[2]}`);
       await tall(page, ".plan summary");
       await plan.locator("summary").click();
-      await expect(plan.locator("li")).toHaveText(steps.steps);
+      await expect(plan.locator("li .name")).toHaveText(steps.steps);
+      await expect(plan.locator("li .time")).toHaveText(["6m", "4m", "1m"]);
+      await expect(plan.locator(".intro")).toHaveText(steps.intro);
       await expect(plan.locator("li.done")).toHaveCount(2);
       await look("steps-open");
 

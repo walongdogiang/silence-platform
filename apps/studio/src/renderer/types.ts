@@ -71,6 +71,10 @@ export type OpenedChat = {
   records?: ChatRecordLite[];
 };
 
+/** What the core measured of a step (0.1.65, T-396; copy of `@silence/protocol`). `since`: it runs on from there. The phone gets the times only. */
+export type StepWork = { ms: number; since?: number; files?: string[]; commands?: Array<{ text: string; ok?: boolean }> };
+/** `work`: per step, null = the AI was never in it; missing in a chat saved before. */
+export type StepsView = { steps: string[]; current: number; intro?: string; work?: Array<StepWork | null> };
 export type SessionEvent =
   | { type: "token"; text: string }
   | { type: "thinking"; text: string }
@@ -80,7 +84,7 @@ export type SessionEvent =
   | { type: "permission"; request_id: string; name: string; input: unknown; reason: string; risk?: PermissionRisk; preview?: FilePreview; edit_path?: string }
   | { type: "plan"; markdown: string }
   /** 0.1.46 (T-348): the steps the AI works through, the whole list; `current` = index of the one it is on, `steps.length` = all done. */
-  | { type: "steps"; steps: string[]; current: number }
+  | ({ type: "steps"; clock?: true } & StepsView)
   /** TS core (0.1.22): the agent asks the user; answer with `session.answer`. */
   | { type: "question"; request_id: string; questions: Question[] }
   /** A question was answered or skipped by some client: close that card (T-015). */

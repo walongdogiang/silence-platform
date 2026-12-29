@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = "0.1.64";
+export const PROTOCOL_VERSION = "0.1.65";
 
 /** Schema version of one line in a session `events.jsonl`. */
 export const EVENT_LOG_VERSION = 1;
@@ -26,6 +26,15 @@ export type TerminalRunResult =
 export type TerminalRun = { run_id: string; command: string; cwd: string; started_at: number; ended?: { code: number; ms: number; stopped?: true } };
 /** `terminal.runs`: also what they wrote so far, the last 64 KB of each. */
 export type TerminalRuns = { runs: Array<TerminalRun & { output: string; tail: string[] }> };
+
+/**
+ * The AI's list of steps (`steps` event, `session.history`). Since 0.1.65 (T-396) `intro`, one sentence of the AI above it, and `work`: what the
+ * core measured per step, null = the AI was never in it. `ms`: its time without waits for the user; the current one runs on from `since`
+ * (epoch ms). `files`, `commands`: what was done in it, once it ended, without what the user or a rule refused; a
+ * command without `ok` was started in the background. Not for the phone. The event comes once more when the turn ends.
+ */
+export type StepWork = { ms: number; since?: number; files?: string[]; commands?: Array<{ text: string; ok?: boolean }> };
+export type StepsView = { steps: string[]; current: number; intro?: string; work: Array<StepWork | null> };
 
 export type SessionMode = "agent" | "plan" | "ask" | "debug" | "review" | "multitask";
 
@@ -404,8 +413,9 @@ export type SessionEvent =
   /**
    * 0.1.46 (T-348): the steps the AI says it works through in this turn, always the whole list; each one replaces the last.
    * `current`: index of the step it is on, the ones before it are done; `steps.length` = all done. The phone gets it since 0.1.48, masked.
+   * `clock` (0.1.65, T-396): the same list with new times, sent when a card opens or closes and at the end of the turn. It is no place where the text is cut. Not sent to the phone.
    */
-  | { type: "steps"; steps: string[]; current: number }
+  | ({ type: "steps"; clock?: true } & StepsView)
   /** TS core (0.1.22): the agent asks the user (Claude `AskUserQuestion`); answer with `session.answer`. */
   | { type: "question"; request_id: string; questions: Question[] }
   /** A `question` was answered or skipped by some client: every client closes that card (T-015). */
