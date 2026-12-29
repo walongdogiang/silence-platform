@@ -29,6 +29,7 @@ Chỉ AI viết, đọc và sửa code ở repo này; user đưa ý tưởng, du
 
 - Renderer không gọi model; không fs/shell/MCP trực tiếp; không napi-rs làm IPC chính.
 - Không fork VS Code trong phạm vi năm 1 của [`docs/PRD.md`](docs/PRD.md).
+- File code quá 2.000 dòng được thêm tối đa 10 dòng mỗi PR (job CI `long-files`; thử ở máy: `pnpm check:long-files`): chức năng mới viết ở file riêng, cần thêm dây nối thì chuyển một cụm liên quan ra ngoài trong cùng PR. Không chia PR nhỏ để lách.
 - Sản phẩm: diff + audit; chế độ quyền mặc định **Auto** (an toàn thì tự chạy có hiển thị; vàng/đỏ thì hỏi kèm giải thích; chặn cứng thì từ chối — `docs/security/permissions.md`). **Bypass permissions** chỉ do user tự bật bằng công tắc trong Settings (cấu hình repo không bật được); vẫn hiển thị mọi bước và ghi audit. Chặn cứng ở Manual / Accept edits / Auto: xoá hệ thống (`FS_DELETE_SYSTEM`), phá đĩa/khởi động (`DISK_DESTROY`), sửa file quyền (`POLICY_TAMPER`), gửi bí mật ra ngoài (`SECRET_EXFIL`). Không bind LAN.
 - Nói với user tiếng Việt.
 
@@ -47,7 +48,7 @@ Chỉ AI viết, đọc và sửa code ở repo này; user đưa ý tưởng, du
 - Kiểm Studio trên app thật (kể cả khi user nhờ "mở app test giúp"): Playwright trước, ở máy **chỉ chạy file spec liên quan** (`pnpm --filter @silence/studio test:e2e <tên>.spec.ts`), cả bộ để CI chạy (`docs/testing-e2e.md`); điều khiển máy (computer use) chỉ cho phần Playwright không với tới — hộp thoại Windows, khay, kéo thả từ Explorer, xem bằng mắt. Chi tiết: `.claude/rules/studio-e2e.md`.
 - `packages/protocol/**`: `pnpm --filter @silence/core typecheck` (kiểm cả lõi lẫn protocol).
 - `native/sandbox/**`: đứng trong thư mục đó chạy `cargo clippy --all-targets --locked -- -D warnings` và `cargo test --locked`; máy đã cài sandbox thì thêm bộ tấn công (`docs/security/permissions.md` → Sandbox). Cài và gỡ thật (`attack/lifecycle.mjs`) chỉ CI chạy.
-- `scripts/**`: test cùng tên — `pnpm test:todo` (`todo-*.mjs`), `pnpm test:pr-merge`, `pnpm test:worktree-clean`, `pnpm test:git-hooks` (`.githooks/`). `pnpm test:pr-merge` gồm cả `pr-review.mjs`, `main-state.mjs`. CI chỉ chạy hai lệnh đầu, nên hai lệnh sau phải chạy ở máy.
+- `scripts/**`: test cùng tên — `pnpm test:todo` (`todo-*.mjs`), `pnpm test:pr-merge`, `pnpm test:worktree-clean`, `pnpm test:git-hooks` (`.githooks/`), `pnpm test:long-files`. `pnpm test:pr-merge` gồm cả `pr-review.mjs`, `main-state.mjs`. CI chạy `todo`, `pr-merge`, `long-files`; hai lệnh còn lại phải chạy ở máy.
 - `docs/**`, rule: `pnpm check:docs` / `pnpm check:rules`.
 
 ## Tự chủ
