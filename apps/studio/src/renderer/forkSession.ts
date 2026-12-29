@@ -7,10 +7,11 @@ export type ForkCut = { keep_user_turns?: number; text?: string };
 export type ForkCore = {
   /** `session.fork`. */
   fork(sessionId: string, cut: ForkCut): Promise<{ session_id: string; ai_lost?: string }>;
-  /** `session.folder`: null when the chat cannot be opened again (its folder or its history is gone). */
-  folder(sessionId: string): Promise<string | null>;
-  /** Open a chat of an earlier run again. Another id back: the core no longer has that chat, and this is a new, empty one. */
-  reopen(sessionId: string): Promise<string>;
+  /**
+   * Open a chat of an earlier run again; fails when the chat or its folder is gone (`only_reopen`). The core must not make another
+   * in its place: that one would get the parent's PRs, and the parent stays in the list.
+   */
+  reopen(sessionId: string): Promise<unknown>;
   /** A new, empty chat. */
   create(): Promise<string>;
   /** Start the shell of the copy (`reopen` and `create` start their own). */
@@ -51,29 +52,20 @@ export async function forkSession(core: ForkCore, parentSid: string, cut: ForkCu
     core.failed(message);
     return null;
   };
-  /** The copy, or the chat that stands in for it; null = an empty one is still to be made. */
+  /** The copy; null = an empty chat is still to be made. */
   const carry = async (): Promise<ForkResult | null> => {
     try {
       return await copy();
     } catch (e) {
       if (!/unknown session/i.test(why(e))) return dropped(e);
-      // Reopening a chat that cannot be would make another in its place, and the core moves the chat's PRs to that one; the
-      // parent stays in the list, so they stay with it.
-      if ((await core.folder(parentSid).catch(() => undefined)) === null) {
-        core.failed(why(e));
-        return null;
-      }
     }
-    let opened: string;
     try {
-      opened = await core.reopen(parentSid);
+      await core.reopen(parentSid);
     } catch (e) {
       // Also when it took too long: what hangs here is the parent, not the empty chat.
       core.failed(failure(e));
       return null;
     }
-    // The empty chat just made is the fork: no second one is left in the core.
-    if (opened !== parentSid) return { id: opened, forgot: true };
     return copy().catch(dropped);
   };
   return (parentSid ? await carry() : null) ?? { id: await core.create(), forgot: true };

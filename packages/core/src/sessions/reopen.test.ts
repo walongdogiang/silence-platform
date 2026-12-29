@@ -220,6 +220,23 @@ describe("reopen a chat after a restart", () => {
     expect(engine).toMatchObject({ session_id: "b-2", reopened: false });
   });
 
+  it("only_reopen (a fork, T-383): refused when the chat or its folder is gone, and no chat is made; else as usual", async () => {
+    const ws = tmp("reopen-ws-");
+    const gone = tmp("reopen-gone-");
+    const dataDir = tmp("reopen-data-");
+    const first = run(dataDir, "a");
+    const { session_id: old } = await first.client.call<Created>("session.create", { workspace: ws });
+    const { session_id: lost } = await first.client.call<Created>("session.create", { workspace: gone });
+    rmSync(gone, { recursive: true, force: true });
+
+    const second = run(dataDir, "b");
+    for (const id of [lost, "engine-42"]) {
+      await expect(second.client.call("session.create", { workspace: ws, reopen_session_id: id, only_reopen: true })).rejects.toThrow(/not there any more/);
+    }
+    expect(second.started).toHaveLength(0);
+    expect(await second.client.call<Created>("session.create", { workspace: ws, reopen_session_id: old, only_reopen: true })).toMatchObject({ session_id: old, reopened: true });
+  });
+
   it("another chat running in the same checkout: reopens there anyway (no worktree), says so", async () => {
     const root = repo();
     const dataDir = tmp("reopen-data-");

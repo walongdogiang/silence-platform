@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = "0.1.65";
+export const PROTOCOL_VERSION = "0.1.66";
 
 /** Schema version of one line in a session `events.jsonl`. */
 export const EVENT_LOG_VERSION = 1;
@@ -273,6 +273,11 @@ export type SessionCreateParams = {
    * `shared_with_running: true` when another chat is running in the same checkout.
    */
   reopen_session_id?: string;
+  /**
+   * With `reopen_session_id` (0.1.66, T-383): not found is an error (`code: "chat_gone"`), and no new chat is made. For a caller that keeps
+   * the old chat in its list (a fork): a chat made in its place would get its PRs.
+   */
+  only_reopen?: boolean;
 };
 /**
  * Core only (T-082). `session.create` returns `folder`, the folder the chat's CLI works in (its

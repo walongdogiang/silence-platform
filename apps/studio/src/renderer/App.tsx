@@ -2060,8 +2060,7 @@ export function App() {
     const live = await forkSession(
       {
         fork: (session_id, at) => window.silence.rpc("session.fork", { session_id, ...at }) as Promise<{ session_id: string; ai_lost?: string }>,
-        folder: async (session_id) => ((await window.silence.rpc("session.folder", { session_id })) as { folder: string | null }).folder,
-        reopen: (id) => createLiveSession(dir, { reopen_session_id: id }, pick),
+        reopen: (id) => createLiveSession(dir, { reopen_session_id: id, only_reopen: true }, pick),
         create: () => createLiveSession(dir, {}, pick),
         shell: (session_id) => window.silence.rpc("terminal.start", { session_id, ...termSize() }),
         failed: (message) => setOutputLog((xs) => [...xs.slice(-199), `[warn] ${t("app.forkHistoryFailed", { message })}`]),

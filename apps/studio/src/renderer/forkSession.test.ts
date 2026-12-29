@@ -12,8 +12,7 @@ const cancel = () => new Error(cancelText);
 function core(over: Partial<ForkCore> = {}) {
   const all: ForkCore = {
     fork: async () => ({ session_id: "copy" }),
-    folder: async () => "D:/project",
-    reopen: async (id) => id,
+    reopen: async () => undefined,
     create: async () => "blank",
     shell: async () => undefined,
     failed: () => undefined,
@@ -23,7 +22,6 @@ function core(over: Partial<ForkCore> = {}) {
   return {
     cancelText: all.cancelText,
     fork: vi.fn(all.fork),
-    folder: vi.fn(all.folder),
     reopen: vi.fn(all.reopen),
     create: vi.fn(all.create),
     shell: vi.fn(all.shell),
@@ -44,7 +42,6 @@ describe("forkSession", () => {
     expect(await forkSession(c, "parent", cut)).toEqual({ id: "copy", lost: "too slow" });
     expect(c.fork).toHaveBeenCalledExactlyOnceWith("parent", cut);
     expect(c.shell).toHaveBeenCalledExactlyOnceWith("copy");
-    expect(c.folder).not.toHaveBeenCalled();
     expect(c.reopen).not.toHaveBeenCalled();
     expect(c.create).not.toHaveBeenCalled();
   });
@@ -58,28 +55,10 @@ describe("forkSession", () => {
   it("reopens a chat of an earlier run once, then copies it with the same cut", async () => {
     const c = core({ fork: failing(unknown()) });
     expect(await forkSession(c, "parent", cut)).toEqual({ id: "copy" });
-    expect(c.folder).toHaveBeenCalledExactlyOnceWith("parent");
     expect(c.reopen).toHaveBeenCalledExactlyOnceWith("parent");
     expect(c.fork.mock.calls).toEqual([["parent", cut], ["parent", cut]]);
     expect(c.create).not.toHaveBeenCalled();
     expect(c.failed).not.toHaveBeenCalled();
-  });
-
-  // A reopen would make another chat in its place, and the core would move the parent's PRs to it.
-  it("does not reopen a chat whose folder or history is gone: an empty chat, and why", async () => {
-    const c = core({ fork: failing(unknown()), folder: async () => null });
-    expect(await forkSession(c, "parent", cut)).toEqual({ id: "blank", forgot: true });
-    expect(c.reopen).not.toHaveBeenCalled();
-    expect(c.fork).toHaveBeenCalledOnce();
-    expect(c.create).toHaveBeenCalledOnce();
-    expect(c.failed).toHaveBeenCalledExactlyOnceWith(unknown().message);
-  });
-
-  it("reopens when the core cannot say whether the folder is there", async () => {
-    const c = core({ fork: failing(unknown()), folder: async () => Promise.reject(new Error("no answer")) });
-    expect(await forkSession(c, "parent", cut)).toEqual({ id: "copy" });
-    expect(c.reopen).toHaveBeenCalledOnce();
-    expect(c.create).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -95,17 +74,8 @@ describe("forkSession", () => {
     expect(c.failed).not.toHaveBeenCalled();
   });
 
-  it("takes the empty chat a reopen made, when the core no longer has this one, as the fork", async () => {
-    const c = core({ fork: failing(unknown()), reopen: async () => "other" });
-    expect(await forkSession(c, "parent", cut)).toEqual({ id: "other", forgot: true });
-    expect(c.fork).toHaveBeenCalledOnce();
-    expect(c.create).not.toHaveBeenCalled();
-    // The reopen started its shell already.
-    expect(c.shell).not.toHaveBeenCalled();
-  });
-
   it.each([
-    ["the reopen fails", { fork: failing(unknown()), reopen: async () => Promise.reject(new Error("no folder")) }, "no folder", 1],
+    ["the reopen fails", { fork: failing(unknown()), reopen: async () => Promise.reject(new Error("this chat, or its folder, is not there any more")) }, "this chat, or its folder, is not there any more", 1],
     ["the reopen takes too long", { fork: failing(unknown()), reopen: async () => Promise.reject(silent()) }, silent().message, 1],
     ["the second copy fails", { fork: failing(unknown(), new Error("disk full")) }, "disk full", 1],
     ["the core does not have it the second time either", { fork: failing(unknown(), unknown()) }, unknown().message, 1],

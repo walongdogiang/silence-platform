@@ -134,5 +134,5 @@ User đã duyệt kế hoạch A + C:
 ### 2026-12-30 · verify
 - Quyết định: hai bản làm độc lập từ cùng kế hoạch, một AI riêng soát ẩn danh; hành vi ngang nhau, bản này được chọn vì test canh thêm `cut`, shell và ca tách từ tin đầu tiên.
 - Phát hiện: dòng `app.forkForgot` luôn mất khi gửi tin, nên phép kiểm "không có dòng báo" phải đứng trước lúc gửi.
-- Phát hiện (AI soát PR, lỗi của kế hoạch): bảng ở bước 4 bảo mở lại chat gốc cả khi lõi không mở được nó; `core.ts` → `session.create` khi đó chuyển PR của chat gốc sang chat mới. Giờ hỏi `session.folder` trước, null thì không mở lại.
+- Phát hiện (AI soát PR, lỗi của kế hoạch): bảng ở bước 4 bảo mở lại chat gốc cả khi lõi không mở được nó; `core.ts` → `session.create` khi đó chuyển PR của chat gốc sang chat mới. Hỏi `session.folder` trước vẫn hở (thư mục mất giữa hai lời gọi), nên user chọn sửa ở lõi 2026-12-30: `session.create { only_reopen: true }` báo lỗi thay vì tạo chat thay chỗ.
 - Phát hiện (AI soát PR, lỗi của kế hoạch): user bấm Cancel ở thẻ cấu hình repo bị coi là lỗi thường nên vẫn ra chat trống. Giờ Cancel dừng hẳn. Hai điều này thắng bảng ở bước 4.

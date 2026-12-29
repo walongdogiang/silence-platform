@@ -833,10 +833,10 @@ export class SessionManager {
 
   create(params: unknown, ctx?: CallContext): Promise<Created> {
     const id = str(obj(params).reopen_session_id);
-    return id ? this.inTurn(id, () => this.open(params, ctx)) : this.open(params, ctx);
+    return id ? this.inTurn(id, () => this.open(params, ctx, obj(params).only_reopen === true ? { onlyReopen: true } : {})) : this.open(params, ctx);
   }
 
-  /** `own`: from the core itself, never a client's: the new chat's id, only an old chat and no new one in its place, or a copy of a chat, also of one whose AI is gone. */
+  /** `own`: from the core itself, never a client's (but `only_reopen`): the new chat's id, only an old chat and no new one in its place, or a copy of a chat, also of one whose AI is gone. */
   private async open(params: unknown, ctx?: CallContext, own: { id?: string; onlyReopen?: true; fork?: true } = {}): Promise<Created> {
     const p = obj(params);
     let cwd = str(p.workspace);
