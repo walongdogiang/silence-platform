@@ -120,6 +120,8 @@ type Turn = {
   verify?: VerifyLine[];
   /** Automatic reviews of the turn (T-103.8), one line per review. */
   review?: ReviewLine[];
+  /** What came of something the user did after the turn (T-372.6). */
+  notices?: string[];
   /** Files the agent was refused writing (T-218), one per file. */
   blocked?: BlockedFile[];
   live?: boolean;
@@ -209,6 +211,9 @@ function groupTurns(lines: ChatLine[], busy: boolean): Turn[] {
     } else if (l.kind === "blocked_file") {
       const t = ensure(i);
       t.blocked = addBlocked(t.blocked, l);
+    } else if (l.kind === "sys" && l.notice) {
+      const t = ensure(i);
+      t.notices = [...(t.notices ?? []), l.text];
     } else {
       const t = ensure(i);
       t.traces.push(l);
@@ -218,7 +223,7 @@ function groupTurns(lines: ChatLine[], busy: boolean): Turn[] {
 
   // `worked` alone is not content: an orphan meta line (old history, a stray `done`) must not render
   // "Worked for —" over an empty chat.
-  const out = turns.filter((t) => t.summary || t.user || t.userImages?.length || t.userImageCount || t.ai || t.narrations.length || t.thought || t.errors.length);
+  const out = turns.filter((t) => t.summary || t.user || t.userImages?.length || t.userImageCount || t.ai || t.narrations.length || t.thought || t.errors.length || t.notices?.length);
   for (const t of out) {
     if (t.ai && !t.ai.at && t.worked?.at) t.ai.at = t.worked.at;
   }
@@ -1152,6 +1157,11 @@ export function ChatPane(props: {
               {turn.verify?.length ? <VerifyCard rounds={turn.verify} /> : null}
               {turn.review?.map((r) => (
                 <ReviewCard key={r.id} line={r} sessionId={props.sessionId} />
+              ))}
+              {turn.notices?.map((text, j) => (
+                <p key={`notice-${j}`} className="turn-notice" role="note">
+                  {text}
+                </p>
               ))}
               {turn.errors.map((e, j) => (
                 <ErrorCard

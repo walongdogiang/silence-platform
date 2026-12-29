@@ -145,6 +145,16 @@ export async function openNewChat(win: Page): Promise<Locator> {
   return composer;
 }
 
+/** The open, still empty chat gets a worktree of its own; its folder. A message sent right after waits for it. */
+export async function ownWorktree(win: Page, repo: string): Promise<string> {
+  await win.getByRole("button", { name: /^Worktree:/ }).click();
+  await win.getByRole("menuitemradio", { name: "Worktree: always" }).click();
+  // Git names the copy: the second entry, after the opened folder.
+  const list = () => execFileSync("git", ["worktree", "list", "--porcelain"], { cwd: repo, encoding: "utf8" }).split("\n").filter((l) => l.startsWith("worktree "));
+  await expect.poll(() => list().length, { timeout: 20_000 }).toBe(2);
+  return list()[1]!.slice("worktree ".length);
+}
+
 /** `profile: false` starts Studio without `--user-data-dir`, so it picks its own profile (T-212). */
 export async function launchStudio(opts: { fakeAi: boolean; env?: Record<string, string>; profile?: boolean }): Promise<Studio> {
   const root = mkdtempSync(path.join(os.tmpdir(), "silence-e2e-"));

@@ -38,7 +38,9 @@ export interface FileChange {
 function git(cwd: string, args: string[], timeoutMs = 60_000): Promise<{ ok: boolean; out: string }> {
   return new Promise((resolve) => {
     execFile("git", args, { cwd, timeout: timeoutMs, windowsHide: true, maxBuffer: 16 * 1024 * 1024 }, (err, stdout, stderr) => {
-      resolve({ ok: !err, out: (err ? `${stdout}${stderr}` : stdout).trim() });
+      const out = err ? `${stdout}${stderr}` : stdout;
+      // A name in a `-z` list may start or end with a space.
+      resolve({ ok: !err, out: !err && args.includes("-z") ? out : out.trim() });
     });
   });
 }
@@ -288,20 +290,66 @@ export async function worktreeChanges(w: WorktreeInfo): Promise<{ files: FileCha
   return { files, commits: ahead.ok ? Number(ahead.out) || 0 : 0 };
 }
 
+/** Files with a conflict nobody resolved yet, in the checkout at `dir`. Null when git cannot tell. */
+async function unmerged(dir: string): Promise<string[] | null> {
+  const r = await git(dir, ["diff", "--name-only", "--diff-filter=U", "-z"]);
+  return r.ok ? r.out.split("\0").filter(Boolean) : null;
+}
+
+/** The same, for showing: none when git cannot tell. */
+export const unmergedFiles = async (dir: string): Promise<string[]> => (await unmerged(dir)) ?? [];
+
+/** The commit a merge under way in `dir` takes in. */
+async function mergeHead(dir: string): Promise<string | null> {
+  const r = await git(dir, ["rev-parse", "-q", "--verify", "MERGE_HEAD"]);
+  return r.ok && r.out ? r.out : null;
+}
+
+/** Staged files, also those git takes for binary (`-diff`), that got a whole set of conflict markers since `from`: a heading underlined with `=======` is none. Null when git cannot tell. */
+async function markedFiles(dir: string, from: string): Promise<string[] | null> {
+  const some = await git(dir, ["diff", "--cached", "--name-only", "--no-renames", "--text", "-z", "-G^<<<<<<< ", from]);
+  if (!some.ok) return null;
+  const found: string[] = [];
+  for (const f of some.out.split("\0").filter(Boolean)) {
+    const d = await git(dir, ["diff", "--cached", "--no-renames", "--text", "--no-color", "--no-ext-diff", "-U0", from, "--", `:(literal,top)${f}`]);
+    if (!d.ok) return null;
+    let at = 0;
+    for (const l of d.out.split("\n")) {
+      if (l.startsWith("+<<<<<<< ")) at = 1;
+      else if (at === 1 && l.trimEnd() === "+=======") at = 2;
+      else if (at === 2 && l.startsWith("+>>>>>>> ")) {
+        found.push(f);
+        break;
+      }
+    }
+  }
+  return found;
+}
+
+/** Why nothing may be merged into the main checkout now: it is in the middle of a merge that is not ours, and `--abort` would lose it. */
+async function rootBusy(root: string): Promise<string | null> {
+  const files = await unmerged(root);
+  if (files && !files.length && !(await mergeHead(root))) return null;
+  return `the main checkout (${root}) is in the middle of another merge. Finish it there, or drop it with \`git merge --abort\`, then merge again`;
+}
+
 export interface MergeResult {
   ok: boolean;
   /** Merge commit on the base branch. */
   commit?: string;
-  /** Files in conflict (the merge was aborted, nothing changed). */
+  /** Files in conflict: of this merge (aborted, nothing changed), or not resolved yet in the worktree. */
   conflicts?: string[];
+  /** Files that would bring conflict markers into the base branch; only those named in `allowMarkers` go in. */
+  markers?: string[];
   message?: string;
 }
 
 /**
  * Commit what is left in the worktree, then merge its branch into the branch checked out in the main
- * checkout. A conflict aborts the merge and lists the files; the main checkout is left as it was.
+ * checkout. A conflict aborts the merge and lists the files; the main checkout is left as it was. So is a merge
+ * that was under way in either of them (T-372.6).
  */
-export async function mergeWorktree(w: WorktreeInfo, title: string, ai?: CommitMessageOptions): Promise<MergeResult> {
+export async function mergeWorktree(w: WorktreeInfo, title: string, ai?: CommitMessageOptions, o: { allowMarkers?: string[]; stop?: () => boolean } = {}): Promise<MergeResult> {
   // The agent may have switched the worktree to another branch (T-166): its work is not on `w.branch`,
   // and merging that would report success with nothing merged.
   const on = await git(w.path, ["symbolic-ref", "--short", "-q", "HEAD"]);
@@ -309,9 +357,24 @@ export async function mergeWorktree(w: WorktreeInfo, title: string, ai?: CommitM
     const where = on.ok && on.out ? `on ${on.out}` : "not on a branch";
     return { ok: false, message: `the worktree is ${where}, not ${w.branch}; switch it back to ${w.branch} to merge` };
   }
-  await git(w.path, ["add", "-A"]);
+  const busy = await rootBusy(w.root);
+  if (busy) return { ok: false, message: busy };
+  // Before `add`, which takes a file full of conflict markers for a resolved one.
+  const open = await unmerged(w.path);
+  if (!open) return { ok: false, message: "git could not read the worktree; nothing was changed" };
+  if (open.length) return { ok: false, conflicts: open, message: "the worktree has conflicts that are not resolved yet; nothing was changed" };
+  const taking = await mergeHead(w.path);
+  // One file git cannot take in, and it takes in none: what is committed already must not go in as if it were all.
+  const all = await git(w.path, ["add", "-A"]);
+  if (!all.ok) return { ok: false, message: `git could not take in every file of the worktree; nothing was merged: ${all.out.slice(-300)}` };
+  const from = taking ?? (await mergeBase(w));
+  const marked = from ? await markedFiles(w.path, from) : null;
+  if (!marked) return { ok: false, message: "git could not compare the worktree with its base; nothing was merged" };
+  const markers = marked.filter((f) => !o.allowMarkers?.includes(f));
+  if (markers.length) return { ok: false, markers, message: "conflict markers are still in these files; nothing was merged" };
   const staged = await git(w.path, ["diff", "--cached", "--quiet"]);
-  if (!staged.ok) {
+  // A merge resolved to what the branch had stages nothing, and still has to be concluded.
+  if (!staged.ok || taking) {
     // T-174: a Conventional Commits message from the diff when a model call is given; else (or on any failure) the old one.
     let message: string | null = null;
     if (ai) {
@@ -326,19 +389,28 @@ export async function mergeWorktree(w: WorktreeInfo, title: string, ai?: CommitM
   }
   const cur = await git(w.root, ["rev-parse", "--abbrev-ref", "HEAD"]);
   if (cur.ok && cur.out !== w.base) return { ok: false, message: `the main checkout is on ${cur.out}, not ${w.base}; switch back to ${w.base} to merge` };
+  // The commit that was looked at, not the branch: that may get another one meanwhile.
   const tip = await git(w.path, ["rev-parse", "HEAD"]);
-  const pending = await git(w.root, ["rev-list", "--count", `${w.base}..${w.branch}`]);
+  if (!tip.ok || !tip.out) return { ok: false, message: "git could not read the worktree's last commit; nothing was merged" };
+  const pending = await git(w.root, ["rev-list", "--count", `${w.base}..${tip.out}`]);
   if (pending.ok && pending.out === "0") return { ok: false, message: `nothing to merge: ${w.base} already has everything on ${w.branch}` };
-  const merge =await git(w.root, ["merge", "--no-ff", "--no-edit", "-m", `Merge ${w.branch} (5ilence chat)`, w.branch]);
+  // Again: the commit message may have taken a while.
+  const late = await rootBusy(w.root);
+  if (late) return { ok: false, message: late };
+  // A merge cut off by the end of the core would leave the main checkout half merged.
+  if (o.stop?.()) return { ok: false, message: "5ilence is quitting; nothing was merged" };
+  const merge = await git(w.root, ["merge", "--no-ff", "--no-edit", "-m", `Merge ${w.branch} (5ilence chat)`, tip.out]);
   if (merge.ok) {
     // Everything up to the merged tip is in the base now: the card counts only what comes after.
-    if (tip.ok && tip.out) w.baseSha = tip.out;
+    w.baseSha = tip.out;
     return { ok: true, commit: (await git(w.root, ["rev-parse", "--short", "HEAD"])).out };
   }
-  const unmerged = await git(w.root, ["diff", "--name-only", "--diff-filter=U"]);
-  const conflicts = unmerged.ok ? unmerged.out.split("\n").filter(Boolean) : [];
-  if (conflicts.length) {
-    await git(w.root, ["merge", "--abort"]);
+  // Only a merge of our own commit is ours to abort.
+  if ((await mergeHead(w.root)) === tip.out) {
+    const conflicts = await unmergedFiles(w.root);
+    const undone = await git(w.root, ["merge", "--abort"]);
+    if (!undone.ok) return { ok: false, message: `the merge stopped and could not be undone; run \`git merge --abort\` in ${w.root}: ${undone.out.slice(0, 300)}` };
+    if (!conflicts.length) return { ok: false, message: merge.out.slice(0, 400) || "git merge failed" };
     return { ok: false, conflicts, message: "merge conflict; nothing was changed" };
   }
   return { ok: false, message: merge.out.slice(0, 400) || "git merge failed" };

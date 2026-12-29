@@ -24,7 +24,8 @@ export type ChatLine =
       reason?: string;
       purpose?: string;
     }
-  | { kind: "sys"; text: string }
+  /** `notice`: something the user did had this result (a merge): said under the turn, never folded into its steps (T-372.6). */
+  | { kind: "sys"; text: string; notice?: true }
   /** The agent was refused writing this file (T-218, `file_blocked`): shown under the turn with "Open in VS Code". */
   | { kind: "blocked_file"; path: string; reason: string; by: FileBlockedBy }
   /** `note`: what else the failure cut short, e.g. an approval card that expired (T-107). */

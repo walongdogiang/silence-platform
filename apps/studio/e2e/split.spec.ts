@@ -8,8 +8,8 @@ test("the AI's first change moves an Auto chat into its own worktree, and the tu
   const { win } = studio;
   await studio.send("ask");
   await expect(win.getByText("Moving to its own worktree first.", { exact: true })).toBeVisible({ timeout: 20_000 });
-  const banner = win.getByRole("note").filter({ hasText: "Own worktree" });
-  await expect(banner).toContainText("because the AI started changing files");
+  // The chat details say so, and why (T-372.6).
+  await expect(win.getByRole("group", { name: "Worktree changes" }).locator(".wt-branch")).toHaveAttribute("data-tip", /because the AI started changing files/);
   // The Explorer now shows the chat's own copy, not the opened folder.
   await showFiles(win);
   const copy = win.getByRole("img", { name: /^This chat's own copy \(worktree\): / });

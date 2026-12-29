@@ -79,7 +79,7 @@ import { LessonDialog } from "./components/LessonDialog";
 import { JobsPage } from "./components/jobs/JobsPage";
 import { useJobs } from "./components/jobs/useJobs";
 import { MetricsPage } from "./components/MetricsPage";
-import { WorktreeBanner, WorktreeCard, WorktreeMenu, type MergeOutcome, type WorktreeFile, type WorktreeMode, type WorktreeView } from "./components/Worktree";
+import { filesText, fixPrompt, keptMark, WorktreeMenu, type MergeOutcome, type WorktreeChangesProps, type WorktreeFile, type WorktreeMode, type WorktreeView } from "./components/Worktree";
 import { ExternalSessionView, type ExternalItem, type ExternalLine } from "./components/ExternalSessionView";
 import { SettingsDialog } from "./components/settings/SettingsDialog";
 import { loadSettingsSection, type SettingsSection } from "./settingsIndex";
@@ -549,15 +549,17 @@ export function App() {
   const [folders, setFolders] = useState<Record<string, string>>({});
   /** Per-chat worktree switch (Auto / Always / Never), by thread; only matters before the first message. */
   const [wtModes, setWtModes] = useState<Record<string, WorktreeMode>>({});
-  /** Merge card of the open chat: what its worktree changed; dismissed by "Keep branch" until it changes. */
-  const [wtStatus, setWtStatus] = useState<{ sid: string; files: WorktreeFile[]; commits: number } | null>(null);
+  /** The empty chat is being made again with another choice: a message sent now would go to the session that is thrown away. */
+  const [wtChanging, setWtChanging] = useState(false);
+  /** What the open chat's worktree changed and has in conflict (T-372.6). */
+  const [wtStatus, setWtStatus] = useState<{ sid: string; files: WorktreeFile[]; commits: number; unmerged: string[] } | null>(null);
+  /** By session, "Keep branch": Merge is put away until something changes (`keptMark`). */
   const [wtKept, setWtKept] = useState<Record<string, string>>({});
-  const [wtBusy, setWtBusy] = useState(false);
-  const [wtOutcome, setWtOutcome] = useState<MergeOutcome | null>(null);
-  /** Files of the last merge, for the card's "Merged N files" state. */
-  const [wtMerged, setWtMerged] = useState<WorktreeFile[]>([]);
-  /** The diff card shown when the merge ran: its edit is in the base now, so it loses Undo. */
-  const [wtMergedDiff, setWtMergedDiff] = useState<Diff | null>(null);
+  /** Sessions whose worktree is being merged or discarded. */
+  const [wtBusy, setWtBusy] = useState<Record<string, true>>({});
+  /** By session, how the last merge went. `files`: what went in; `diff`: the diff card shown then, whose edit is in the base now, so it loses Undo. */
+  const [wtMerges, setWtMerges] = useState<Record<string, { outcome: MergeOutcome; files: WorktreeFile[]; diff: Diff | null }>>({});
+  const dropMerge = (sid: string) => setWtMerges(({ [sid]: _old, ...rest }) => rest);
   /** A page in place of the conversation: Metrics (roadmap 1.10) or Away jobs (T-280.9). Opening a chat closes it. */
   const [page, setPage] = useState<"metrics" | "jobs" | null>(null);
   const jobs = useJobs(coreOn, (job) => {
@@ -924,25 +926,44 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `usual` is a new object with every change of the settings
   }, [coreOn, usual.cli, usual.model, usual.effort, prefs.autoReview, usualReviewers]);
 
-  // Merge card: refresh what the open chat's worktree changed when it opens and after each turn.
+  // What the open chat's worktree changed: read when it opens, after each turn, and when the user comes back (they may have solved a conflict by hand).
+  const [wtTick, setWtTick] = useState(0);
+  /** Goes up when a merge or discard starts and ends: an answer asked for before that is about files that are no longer so. */
+  const wtGen = useRef(0);
   useEffect(() => {
-    if (!sessionId || !worktrees[sessionId] || busy) return;
+    const again = () => setWtTick((n) => n + 1);
+    window.addEventListener("focus", again);
+    return () => window.removeEventListener("focus", again);
+  }, []);
+  useEffect(() => {
+    if (!coreOn || !sessionId || busy) return;
     let live = true;
+    const gen = wtGen.current;
     window.silence
       .rpc("worktree.status", { session_id: sessionId })
       .then((r) => {
-        const x = r as { files?: WorktreeFile[]; commits?: number };
-        if (!live) return;
-        setWtStatus({ sid: sessionId, files: x.files ?? [], commits: x.commits ?? 0 });
-        // New changes after a merge: back to the merge card for them.
-        if (x.files?.length) setWtOutcome((o) => (o?.ok ? null : o));
+        const x = r as { files?: WorktreeFile[]; commits?: number; unmerged?: string[]; worktree?: WorktreeView | null };
+        if (!live || gen !== wtGen.current) return;
+        // The page was loaded again, or the app started: it does not know the chat's worktree yet.
+        const own = x.worktree;
+        if (!own) return setWtStatus(null);
+        setWorktrees((all) => (all[sessionId] ? all : { ...all, [sessionId]: own }));
+        setWtStatus({ sid: sessionId, files: x.files ?? [], commits: x.commits ?? 0, unmerged: x.unmerged ?? [] });
+        // New changes after a merge: Merge is back for them.
+        if (x.files?.length) setWtMerges((all) => (all[sessionId]?.outcome.ok ? Object.fromEntries(Object.entries(all).filter(([sid]) => sid !== sessionId)) : all));
       })
       .catch(() => live && setWtStatus(null));
     return () => {
       live = false;
     };
-  }, [sessionId, busy, worktrees]);
-  useEffect(() => setWtOutcome(null), [sessionId]);
+  }, [coreOn, sessionId, busy, worktrees[sessionId], wtTick]);
+  // A merge that failed is about the files as they were: a new turn changes them.
+  useEffect(() => {
+    setWtMerges((all) => {
+      const keep = Object.entries(all).filter(([sid, m]) => m.outcome.ok || !runs[sid]);
+      return keep.length === Object.keys(all).length ? all : Object.fromEntries(keep);
+    });
+  }, [runs]);
 
   // "Undo rewind" when a chat is opened again, also after a restart (T-121): the core reads `chat.jsonl`.
   useEffect(() => {
@@ -1399,7 +1420,7 @@ export function App() {
         if (permsRef.current[sid]?.request_id === ev.request_id) setPermFor(sid, null);
       } else if (ev.type === "worktree_split") {
         // The chat moved into its own worktree mid-turn, when the AI first changed something (T-228):
-        // the banner, merge card, file tree and diffs follow it.
+        // the chat details, file tree and diffs follow it.
         const w = ev.worktree;
         setWorktrees((all) => ({ ...all, [sid]: w }));
         setFolders((all) => ({ ...all, [sid]: ev.folder }));
@@ -2949,7 +2970,7 @@ export function App() {
     const text = (retryText ?? prompt).trim();
     // Thử lại (retry): ảnh do nơi gọi đưa vào (Retry trong menu tin nhắn); không thì chỉ gửi lại chữ.
     const turnImages = retryText === undefined ? images : (retryImages ?? []);
-    if (!sessionId || (!text && turnImages.length === 0) || busy) return;
+    if (!sessionId || (!text && turnImages.length === 0) || busy || wtChanging) return;
     if (folderIsGone || whyNotSend(activeCli, turnImages.length)) {
       // The box or the bar above it says why. What was written elsewhere (the note on a card) must not be lost.
       setPrompt((p) => (p.trim() ? p : text));
@@ -3087,6 +3108,7 @@ export function App() {
   async function changeWorktreeMode(next: WorktreeMode) {
     if (!workspace || !activeThreadId || activeStarted || busy) return;
     setWtModes((all) => ({ ...all, [activeThreadId]: next }));
+    setWtChanging(true);
     const old = sessionId;
     try {
       const sid = await createLiveSession(workspace, { worktree: next });
@@ -3096,41 +3118,72 @@ export function App() {
       if (old) void window.silence.rpc("session.delete", { session_ids: [old] }).catch(() => undefined);
     } catch (e) {
       setOutputLog((xs) => [...xs.slice(-199), `[error] ${e instanceof Error ? e.message : String(e)}`]);
+    } finally {
+      setWtChanging(false);
     }
   }
 
-  async function mergeWorktreeHere() {
-    const w = worktrees[sessionId];
-    if (!w || busy) return;
-    setWtBusy(true);
+  const wtWorking = (sid: string, on: boolean) => {
+    wtGen.current++;
+    setWtBusy(({ [sid]: _was, ...rest }) => (on ? { ...rest, [sid]: true } : rest));
+    if (!on) setWtTick((n) => n + 1);
+  };
+  /** A chat of an earlier run is opened in the core first, as a message would. */
+  async function wtCall(sid: string, method: "worktree.merge" | "worktree.discard", params: Record<string, unknown> = {}): Promise<unknown> {
+    const call = () => window.silence.rpc(method, { session_id: sid, ...params });
     try {
-      const r = (await window.silence.rpc("worktree.merge", { session_id: sessionId, title: threadTitleRef.current })) as MergeOutcome;
-      // Keep what went in: after the merge the branch has nothing left to show.
-      setWtMerged(r.ok && wtStatus?.sid === sessionId ? wtStatus.files : []);
-      setWtMergedDiff(r.ok ? diff : null);
-      setWtOutcome(r);
-      if (r.ok) setWtStatus((st) => (st && st.sid === sessionId ? { ...st, files: [], commits: 0 } : st));
+      return await call();
     } catch (e) {
-      setWtOutcome({ ok: false, message: e instanceof Error ? e.message : String(e) });
-    } finally {
-      setWtBusy(false);
+      if (!/unknown session/i.test(e instanceof Error ? e.message : String(e)) || !workspace) throw e;
+      await createLiveSession(workspace, { reopen_session_id: sid }, pick);
+      return call();
     }
+  }
+
+  /** How it went is kept with the chat and said in its conversation: the details may be hidden by then, or another chat open. */
+  async function mergeWorktreeHere(allowMarkers?: string[]) {
+    const sid = sessionId;
+    const w = worktrees[sid];
+    if (!w || busy || wtBusy[sid]) return;
+    // What goes in: after the merge the branch has nothing left to show.
+    const files = wtStatus?.sid === sid ? wtStatus.files : [];
+    wtWorking(sid, true);
+    let r: MergeOutcome;
+    try {
+      r = (await wtCall(sid, "worktree.merge", { title: threadTitleRef.current, ...(allowMarkers ? { allow_markers: allowMarkers } : {}) })) as MergeOutcome;
+    } catch (e) {
+      r = { ok: false, message: e instanceof Error ? e.message : String(e) };
+    }
+    wtWorking(sid, false);
+    setWtMerges((all) => ({ ...all, [sid]: { outcome: r, files: r.ok ? files : [], diff: r.ok ? diff : null } }));
+    if (r.ok) setWtStatus((st) => (st?.sid === sid ? { ...st, files: [], commits: 0, unmerged: [] } : st));
+    const stuck = r.conflicts ?? r.markers;
+    const text = r.ok
+      ? t("wt.mergedTitle", { files: filesText(files.length, t), base: w.base, commit: r.commit ?? "" })
+      : stuck?.length
+        ? t("wt.saidStuck", { base: w.base, files: filesText(stuck.length, t) })
+        : t("wt.saidRefused", { base: w.base, message: r.message ?? "" });
+    linesFor(sid, (xs) => [...xs, { kind: "sys", text, notice: true }]);
   }
 
   async function discardWorktreeHere() {
     const sid = sessionId;
-    if (!worktrees[sid] || busy) return;
-    setWtBusy(true);
+    if (!worktrees[sid] || busy || wtBusy[sid]) return;
+    wtWorking(sid, true);
     try {
-      await window.silence.rpc("worktree.discard", { session_id: sid });
+      await wtCall(sid, "worktree.discard");
       setWorktrees(({ [sid]: _gone, ...rest }) => rest);
       setFolders((all) => ({ ...all, [sid]: "" }));
-      setWtStatus(null);
-      setLines((xs) => [...xs, { kind: "sys", text: t("wt.discarded") }]);
+      setWtStatus((st) => (st?.sid === sid ? null : st));
+      dropMerge(sid);
+      linesFor(sid, (xs) => [...xs, { kind: "sys", text: t("wt.discarded"), notice: true }]);
+      // The block the focus was in is gone.
+      if (sessionIdRef.current === sid) focusComposer();
     } catch (e) {
-      setWtOutcome({ ok: false, message: e instanceof Error ? e.message : String(e) });
+      const message = e instanceof Error ? e.message : String(e);
+      setWtMerges((all) => ({ ...all, [sid]: { outcome: { ok: false, message }, files: [], diff: null } }));
     } finally {
-      setWtBusy(false);
+      wtWorking(sid, false);
     }
   }
 
@@ -3404,6 +3457,36 @@ export function App() {
     if (waitsHere) setPaneMax(false);
   }, [waitsHere, paneMax]);
   const explainOff: MsgKey | undefined = waitsHere ? "changed.explainWaiting" : busy ? "changed.explainBusy" : !sessionId || goneAi || folderIsGone || whyNotSend(activeCli, 0) ? "changed.explainNot" : undefined;
+  const fixOff: MsgKey | undefined = waitsHere
+    ? "changed.explainWaiting"
+    : busy
+      ? "changed.explainBusy"
+      : mode === "ask" || mode === "plan"
+        ? "wt.fixReadOnly"
+        : !sessionId || goneAi || folderIsGone || whyNotSend(activeCli, 0)
+          ? "changed.explainNot"
+          : undefined;
+  const wtHere = worktrees[sessionId];
+  const wtNow = wtStatus?.sid === sessionId ? wtStatus : null;
+  const wtMerge = wtMerges[sessionId];
+  /** The open chat's worktree, in the Changes part of the details. */
+  const wtBlock: WorktreeChangesProps | undefined = wtHere && {
+    w: wtHere,
+    files: wtNow?.files,
+    unmerged: wtNow?.unmerged ?? [],
+    working: wtBusy[sessionId],
+    busy,
+    kept: wtNow ? wtKept[sessionId] === keptMark(wtNow.files, wtNow.commits) : false,
+    outcome: wtMerge?.outcome,
+    merged: wtMerge?.files,
+    fixOff: fixOff && t(fixOff),
+    onMerge: (allowMarkers) => void mergeWorktreeHere(allowMarkers),
+    onFix: (files) => void (fixOff ? undefined : send(fixPrompt(wtHere, files, t))),
+    onKeep: (keep) => setWtKept((all) => ({ ...all, [sessionId]: keep && wtNow ? keptMark(wtNow.files, wtNow.commits) : "" })),
+    sharedWith: async () => ((await window.silence.rpc("worktree.status", { session_id: sessionId, shared: true })) as { shared?: string[] }).shared ?? [],
+    onDiscard: () => void discardWorktreeHere(),
+    onClose: () => dropMerge(sessionId),
+  };
   function explainChanges() {
     if (explainOff) return;
     setPaneMax(false);
@@ -3442,7 +3525,7 @@ export function App() {
             onOpenSettings={() => openSettings("permissions")}
             readOnly={mode === "ask" || mode === "plan"}
           />
-          {/* Chosen once, before the first message (T-139); WorktreeBanner shows it afterwards. */}
+          {/* Chosen once, before the first message (T-139); the chat details show it afterwards. */}
           {coreOn && workspace && activeThreadId && !activeStarted && !busy ? (
             <WorktreeMenu mode={wtModes[activeThreadId] ?? "auto"} onMode={(m) => void changeWorktreeMode(m)} />
           ) : null}
@@ -3476,7 +3559,7 @@ export function App() {
       {...(coreOn ? { reviewers, onReviewers: setReviewers } : {})}
       busy={busyHere}
       onStop={() => void stop()}
-      disabled={!sessionId || busyElsewhere || folderIsGone}
+      disabled={!sessionId || busyElsewhere || folderIsGone || wtChanging}
       context={contextUsage}
       onContextOpen={() => setContextTick((n) => n + 1)}
       {...(coreOn && !goneAi ? { onCompact: compactChat, compacting: compacting.includes(sessionId) } : {})}
@@ -3491,7 +3574,6 @@ export function App() {
     <CommandContext.Provider value={commandActions}>
     <div className="chat-col-fill">
       <div className={`chat-col${blank ? " start" : ""}`}>
-        {worktrees[sessionId] ? <WorktreeBanner w={worktrees[sessionId]!} /> : null}
         <ChatPane
           transcript={prefs.transcript}
           lines={lines}
@@ -3511,7 +3593,7 @@ export function App() {
           wsName={wsName}
           workspace={chatDir || undefined}
           worktreePath={worktrees[sessionId]?.path}
-          diffMergedInto={wtOutcome?.ok && diff && diff === wtMergedDiff ? worktrees[sessionId]?.base : undefined}
+          diffMergedInto={wtMerges[sessionId]?.outcome.ok && diff && diff === wtMerges[sessionId]?.diff ? worktrees[sessionId]?.base : undefined}
           busy={busyHere}
           run={busyHere ? run : null}
           mode={mode}
@@ -3584,20 +3666,6 @@ export function App() {
           onAttachEdited={attachEdited}
           reveal={hitReveal && hitReveal.threadId === activeThreadId ? hitReveal : null}
         />
-        {worktrees[sessionId] && wtStatus?.sid === sessionId && (wtStatus.files.length > 0 || wtOutcome) && wtKept[sessionId] !== wtStatus.files.map((f) => f.path).join("|") ? (
-          <WorktreeCard
-            w={worktrees[sessionId]!}
-            files={wtStatus.files}
-            commits={wtStatus.commits}
-            busy={wtBusy || busy}
-            outcome={wtOutcome}
-            merged={wtMerged}
-            onClose={() => setWtOutcome(null)}
-            onMerge={() => void mergeWorktreeHere()}
-            onKeep={() => setWtKept((all) => ({ ...all, [sessionId]: wtStatus.files.map((f) => f.path).join("|") }))}
-            onDiscard={() => void discardWorktreeHere()}
-          />
-        ) : null}
         {activeThreadId && waiting[sessionId]?.length ? (
           <WaitingMessages
             messages={waiting[sessionId]!}
@@ -3926,6 +3994,7 @@ export function App() {
             onReset={() => setDetailsWidth(DETAILS.start)}
             overview={overview.overview}
             changes={{
+              worktree: wtBlock,
               prs: prsById[activeThreadId] ?? [],
               onOpen: (url) => void window.silence?.openExternal(url),
               onRefresh: coreOn ? (url) => refreshPr(activeThreadId, url) : undefined,

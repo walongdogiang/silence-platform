@@ -5,12 +5,18 @@ import { PR_TONE, prKind, prRow, prsNeedYou } from "../prBadge";
 import type { PrInfo } from "../types";
 import { ChatMenu, type MenuItem } from "./chatMenu";
 import { OverviewSection } from "./OverviewSection";
+import { DiffStat } from "./DiffCard";
 import { PrIcon } from "./PrIcon";
+import { WorktreeChanges, type WorktreeChangesProps, type WorktreeFile } from "./Worktree";
+
+const sum = (files: WorktreeFile[], what: "added" | "removed") => files.reduce((n, f) => n + f[what], 0);
 
 /** PRs shown before "Show n more". */
 const SHOWN = 3;
 
 export interface ChatChangesProps {
+  /** The chat's own worktree (T-372.6); missing = it works in the opened folder. */
+  worktree?: WorktreeChangesProps;
   /** Most important first (`prsByThread`). */
   prs: PrInfo[];
   /** "2m" for a time. */
@@ -24,7 +30,7 @@ export interface ChatChangesProps {
 }
 
 /**
- * The open chat's PRs, a part of `ChatOverview` (T-351.1), whose `key` is the chat: "Show n more" and the menu belong
+ * The open chat's worktree and PRs, a part of `ChatOverview` (T-351.1), whose `key` is the chat: "Show n more" and the menu belong
  * to one chat. Words and colours come from `prBadge.ts`.
  */
 export function ChatChanges(props: ChatChangesProps) {
@@ -41,7 +47,8 @@ export function ChatChanges(props: ChatChangesProps) {
     return () => window.clearTimeout(id);
   }, [note]);
 
-  if (!props.prs.length) return null;
+  const { worktree } = props;
+  if (!props.prs.length && !worktree) return null;
   const shown = all ? props.prs : props.prs.slice(0, SHOWN);
   const more = props.prs.length - shown.length;
   const menuPr = menu && props.prs.find((p) => p.url === menu.url);
@@ -174,11 +181,13 @@ export function ChatChanges(props: ChatChangesProps) {
       onToggle={() => setMenu(null)}
       brief={
         <>
-          {props.prs.length === 1 ? `#${props.prs[0]!.number}` : tr("pr.many", { count: props.prs.length })}
-          {prsNeedYou(props.prs) ? <span className="chat-pr-dot fail" role="img" aria-label={tr("changes.needsYou")} title={tr("changes.needsYou")} /> : null}
+          {props.prs.length > 1 ? tr("pr.many", { count: props.prs.length }) : props.prs.length ? `#${props.prs[0]!.number}` : worktree?.files?.length ? <DiffStat added={sum(worktree.files, "added")} removed={sum(worktree.files, "removed")} /> : null}
+          {prsNeedYou(props.prs) || worktree?.unmerged.length || worktree?.outcome?.ok === false ? <span className="chat-pr-dot fail" role="img" aria-label={tr("changes.needsYou")} title={tr("changes.needsYou")} /> : null}
         </>
       }
     >
+      {/* A closed PR took nothing in: the work can still be merged here. */}
+      {worktree ? <WorktreeChanges {...worktree} hasPr={props.prs.some((p) => p.state !== "closed")} /> : null}
       <ul>
         {shown.map(row)}
         {more > 0 || all ? (

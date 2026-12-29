@@ -227,9 +227,22 @@ Cột riêng bên phải hội thoại (T-372.1, [layout.md](layout.md) → Cộ
 - Không làm (user chọn 2026-12-27): Instructions, Memory, công tắc Remote control trong Environment. Memory files có ở bảng Context; Remote control có nút ở thanh tiêu đề và bật cho cả máy, không cho riêng chat.
 - Code: `renderer/components/ChatOverview.tsx`, `OverviewSection.tsx`, `outputs.ts`, `chatOverview.ts` (khi nào đọc lại), `App.tsx::openOutput`; lõi `sessions/overview.ts`, RPC `session.overview`, `session.output_path`; e2e `chat-overview.spec.ts`.
 
+### Worktree của chat (T-372.6)
+
+Đứng đầu mục Changes, khi chat chạy trong worktree riêng, có PR hay chưa. Chat ở thư mục chung thì không có: số dòng sẽ lẫn phần của bạn và của chat khác.
+
+- **Một dòng:** tên nhánh (chú thích: ← base, vì sao tách, thư mục), `N files +n −m` so với base; bấm số file thì mở danh sách. ⋯: **Keep branch** (cất nút Merge tới khi có commit, file hay dòng mới; **Show Merge again** để lấy lại) · Copy folder path · **Discard…**
+- **Merge into «base»:** khi có thay đổi và chat không có PR đang mở hay đã merge (PR đã đóng thì vẫn gộp được). Lõi commit phần còn lại rồi gộp vào checkout chính, trên máy, không đẩy đi đâu. Gộp xong thì ghi `Merged N files into «base» («commit»)` và nút Close; có thay đổi mới thì Merge trở lại, chỉ tính phần mới.
+- **Conflict:** không gì được gộp. Kể file, nút chính là **Ask the AI to fix it**: gửi một tin cố định cho AI của chat (gộp base vào nhánh ngay trong worktree, giữ ý của cả hai bên, kiểm, commit, kể phần đã bỏ), không đụng bản nháp. Nút mờ kèm lý do khi AI đang chạy, đang chờ bạn, chat ở Ask / Plan, hay AI không dùng được. AI xong thì bạn bấm Merge lại.
+- **Gộp dở trong worktree** (AI bị dừng giữa chừng, app mở lại): lõi đọc từ git (`worktree.status` → `unmerged`) nên vẫn hiện như conflict, và Merge bị từ chối. Còn dấu `<<<<<<<` trong file thì cũng dừng, có **Merge anyway** cho đúng các file đang kể, khi chúng cố ý chứa dấu đó.
+- **Từ chối, kèm lý do:** checkout chính đang gộp dở việc khác (không bao giờ bỏ nó đi), đang ở nhánh khác, worktree đã sang nhánh khác, chat khác đang chạy trong cùng worktree, đang có lần gộp khác. Tin gửi trong lúc gộp thì chờ gộp xong.
+- **Kết quả cũng ghi dưới lượt cuối của chat** (dòng `notice`), nên cột đang ẩn hay đã sang chat khác vẫn thấy.
+- **Discard…** hỏi lại rồi xoá nhánh và thư mục, chat kết thúc. Chat khác cũng làm ở đó (fork dùng chung thư mục, kể cả chat đã đóng) thì nói tên chat đó, không có nút xoá (T-198); lõi vẫn tự kiểm lần nữa (T-196).
+- Code: `components/Worktree.tsx` (`WorktreeChanges`, `fixPrompt`, `keptMark`), `App.tsx` (`wtBlock`, `mergeWorktreeHere`); lõi `worktrees.ts::mergeWorktree`, `manager.ts::worktreeMerge`; e2e `worktree-merge.spec.ts`, `discard-shared-worktree.spec.ts`.
+
 ### Changes (T-351.1)
 
-Mọi PR của chat, không phải rê chuột vào huy hiệu. Khi gập ghi số PR, thêm chấm đỏ nếu có PR xung đột hoặc CI hỏng.
+Mọi PR của chat, không phải rê chuột vào huy hiệu. Khi gập ghi số PR (chưa có thì số dòng của worktree), thêm chấm đỏ nếu có PR xung đột, CI hỏng, hoặc worktree có conflict hay gộp không được.
 
 - **Một PR:** icon và màu như huy hiệu, tên (bấm mở GitHub; tooltip có repo và "Checked 2m ago"), `#số +n −m`, chấm CI bên phải (xanh đạt, vàng nhấp nháy đang chạy, đỏ hỏng; không có check thì không có chấm). Chấm chỉ nói về CI: PR xung đột mà CI đạt thì chấm vẫn xanh.
 - **Dòng dưới,** chỉ khi có chuyện: **Merge conflicts** · **CI failed: tên check**, nhiều check thì **CI failed (2): …** (tên các check hỏng trong tooltip, bấm mở trang checks) · **Draft** · **CI running** · **Could not refresh**. Nhiều chuyện thì hiện đủ.
@@ -244,7 +257,7 @@ Mọi PR của chat, không phải rê chuột vào huy hiệu. Khi gập ghi s�
   - Cất xong có thông báo "Archived …" kèm nút **Open** trong 8 giây (không đếm khi cửa sổ đang ẩn).
   - Studio quyết định vì chỉ nó biết chat nào được ghim; lõi kiểm lần cuối (`session.archive` với `if_idle`) và từ chối khi chat chưa xong, Studio hỏi lại sau 30 giây. Studio phải đang chạy (kể cả ở khay); đã thoát thì cất ở lần mở sau.
 - **Đọc lại:** ngoài nhịp của huy hiệu, lõi đọc PR còn mở của chat khi mở chat và khi quay lại cửa sổ Studio (PR vừa đọc trong 30 giây thì thôi), khi bấm Refresh (đọc ngay), và khi một PR cùng repo vừa merge vì nó có thể làm các PR khác xung đột. GitHub đang tính lại xung đột thì giữ kết quả cũ. Chạy lại một job của cùng lượt workflow thì chỉ tính lần mới nhất.
-- Chưa có: Create PR và số dòng đã đổi khi chưa có PR (T-089); Auto-fix, Merge when ready, Convert to draft (T-009).
+- Chưa có: Create PR (T-089); Auto-fix, Merge when ready, Convert to draft (T-009).
 - Code: `renderer/components/ChatChanges.tsx`, `PrIcon.tsx`, chữ và màu ở `prBadge.ts::prRow`; `App.tsx::refreshPr`; Auto-archive ở `renderer/autoArchive.ts`, `ArchivedToast.tsx`; lõi `PrWatch.refresh`, `readChecks`, RPC `pr.refresh`; e2e `pr-card.spec.ts`.
 
 ### Background tasks (T-351.3)

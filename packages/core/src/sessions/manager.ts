@@ -24,7 +24,7 @@ import { type HeldWhy, REQUEST_ID, type ShownWaiting, Waiting, WAITING_MAX, type
 import { cliCut, cutPoint, startsAlike, type CliCut } from "./rewind.js";
 import { applyRewind, lastUndoable, previewRewind, undoRewind, type RewindApplied, type RewindPreview } from "./rewindCode.js";
 import { realExistingPrefix } from "../fs/workspaceFs.js";
-import { canSplitAt, createWorktree, dirtyFiles, discardWorktree, findWorktree, restoreWorktree, isDirty, isInside, mergeWorktree, removeIfDone, repoPrefix, repoRoot, worktreeBase, worktreeChanges, type KeepReason, type WorktreeInfo, type WorktreeReason } from "../worktrees/worktrees.js";
+import { canSplitAt, createWorktree, dirtyFiles, discardWorktree, findWorktree, restoreWorktree, isDirty, isInside, mergeWorktree, removeIfDone, repoPrefix, repoRoot, unmergedFiles, worktreeBase, worktreeChanges, type KeepReason, type WorktreeInfo, type WorktreeReason } from "../worktrees/worktrees.js";
 import { COMMIT_TIMEOUT_MS } from "../worktrees/commitMessage.js";
 import type { AddedAis } from "../ais/added.js";
 import { AiList, type AiListResult } from "../ais/list.js";
@@ -796,6 +796,8 @@ export class SessionManager {
   private readonly sideRuns = new Map<string, number>();
   /** Questions to an AI outside a chat (`askOnce`) whose process is not gone yet. */
   private readonly oneCalls = new Set<OneCall>();
+  /** Merges under way, by main checkout: the worktree each takes in, and when it is over (T-372.6). */
+  private readonly merges = new Map<string, { path: string; over: Promise<void> }>();
   /** Openings, closings and deletions of one chat, one after the other (`inTurn`, T-327.5). */
   private readonly turns = new Map<string, Promise<void>>();
   /** Messages of the phone that wait for a turn to end or for a slot (T-327.6). */
@@ -1482,6 +1484,7 @@ export class SessionManager {
     return this.whileCutting(s, async () => {
       s.rewinding = true;
       try {
+        await this.mergeOver(s);
         return await this.rewindInner(s, params);
       } finally {
         s.rewinding = false;
@@ -1634,6 +1637,22 @@ export class SessionManager {
   /** `session.rewind_undo` (T-103.11): put the files of the last code rewind back as they were before it. */
   async rewindUndo(params: unknown): Promise<{ ok: true; restored: number; removed: number }> {
     const c = await this.liveOrClosed(obj(params).session_id);
+    const s = c.s;
+    if (!s) return this.undoNow(c);
+    return this.whileCutting(s, async () => {
+      // Busy, so that no merge takes in files that are half put back (T-372.6).
+      s.rewinding = true;
+      try {
+        return await this.undoNow(c);
+      } finally {
+        s.rewinding = false;
+        this.pump();
+      }
+    });
+  }
+
+  private async undoNow(c: Awaited<ReturnType<SessionManager["liveOrClosed"]>>): Promise<{ ok: true; restored: number; removed: number }> {
+    await this.mergeOver(c);
     if (c.s && (c.s.running || c.s.queued)) throw new RpcFailure(ErrorCodes.InvalidRequest, "a turn is running");
     const last = lastUndoable(await c.records());
     if (!last) throw new RpcFailure(ErrorCodes.InvalidRequest, "no code rewind to undo (a turn ran since, or it was undone)");
@@ -2175,6 +2194,8 @@ export class SessionManager {
       s.turnCli = cli;
       // The page was loaded again while its rewind was under way (T-381).
       await s.cutting;
+      await this.mergeOver(s);
+      if (this.sessions.get(s.id) !== s) throw new RpcFailure(ErrorCodes.InvalidParams, `unknown session: ${s.id}`); // discarded meanwhile
       // Automatic review (T-103.8, T-133): when (the app's setting) and who (the chat's reviewers), per turn; missing = none.
       // A remote turn (the phone, T-015) sends neither: it takes Studio's current choice (`turn_defaults`), else
       // what Studio set for this chat's last turn.
@@ -3019,12 +3040,46 @@ export class SessionManager {
     return res;
   }
 
-  /** The chat's worktree and what it changed so far (merge card). */
-  async worktreeStatus(params: unknown): Promise<{ worktree: PublicWorktree | null; files: Awaited<ReturnType<typeof worktreeChanges>>["files"]; commits: number }> {
-    const s = this.get(obj(params).session_id);
-    if (!s.worktree) return { worktree: null, files: [], commits: 0 };
-    const ch = await worktreeChanges(s.worktree);
-    return { worktree: publicWorktree(s.worktree), ...ch };
+  /**
+   * The chat's worktree, what it changed so far and what is in conflict in it (T-372.6). With `shared`, also the names of the
+   * other chats that work in it: that reads every chat, so only before a Discard (T-198). Also for a chat of an earlier run
+   * that is not open yet: a conflict left in it must show before the next message.
+   */
+  async worktreeStatus(params: unknown): Promise<{ worktree: PublicWorktree | null; files: Awaited<ReturnType<typeof worktreeChanges>>["files"]; commits: number; unmerged: string[]; shared?: string[] }> {
+    const p = obj(params);
+    const c = await this.liveOrClosed(p.session_id);
+    const w = c.s ? c.s.worktree : await restoreWorktree(c.cwd, (dir) => this.worktreeRecord(dir), this.o.worktreeBase);
+    if (!w) return { worktree: null, files: [], commits: 0, unmerged: [] };
+    if (p.shared === true) await this.settle();
+    const [ch, unmerged, shared] = await Promise.all([
+      worktreeChanges(w),
+      unmergedFiles(w.path),
+      p.shared === true ? this.otherChatsIn(w.path, c.id).then((ids) => this.chatNames(ids)) : undefined,
+    ]);
+    return { worktree: publicWorktree(w), ...ch, unmerged, ...(shared ? { shared } : {}) };
+  }
+
+  /** Holds a worktree and its main checkout for one merge or discard at a time; what comes to that worktree meanwhile waits (`mergeOver`). */
+  private async holding<T>(w: WorktreeInfo, work: () => Promise<T>): Promise<T> {
+    const root = path.resolve(w.root).toLowerCase();
+    if (this.merges.has(root)) throw new RpcFailure(ErrorCodes.InvalidRequest, "another merge into this checkout is under way; try again when it is done");
+    let done = () => {};
+    this.merges.set(root, { path: w.path, over: new Promise((r) => (done = r)) });
+    try {
+      return await work();
+    } finally {
+      this.merges.delete(root);
+      done();
+    }
+  }
+
+  /** Waits while the worktree `s` works in is being merged or discarded: nothing may change in it then. */
+  private async mergeOver(s: { cwd: string }): Promise<void> {
+    for (;;) {
+      const merge = [...this.merges.values()].find((m) => isInside(m.path, s.cwd));
+      if (!merge) return;
+      await merge.over;
+    }
   }
 
   /** One question to `cli` outside any chat, or for `s` (T-367.10). Its process may outlive the answer: until then `cli` counts as busy. */
@@ -3065,17 +3120,28 @@ export class SessionManager {
     }
   }
 
-  /** Merge the chat's worktree into its base branch (conflict → aborted, files listed). */
+  /**
+   * Merge the chat's worktree into its base branch (conflict → aborted, files listed). One at a time into a checkout, and not
+   * while any chat works in the worktree; a message or a rewind that comes meanwhile waits (`mergeOver`).
+   */
   async worktreeMerge(params: unknown): Promise<Awaited<ReturnType<typeof mergeWorktree>>> {
     const p = obj(params);
     const s = this.get(p.session_id);
     if (!s.worktree) throw new RpcFailure(ErrorCodes.InvalidRequest, "this chat has no worktree");
-    if (s.running) throw new RpcFailure(ErrorCodes.InvalidRequest, "wait for the turn to finish before merging");
+    const w = s.worktree;
+    // No wait between these checks and `holding`: a message claims its chat before its first wait too.
+    if (this.busy(s)) throw new RpcFailure(ErrorCodes.InvalidRequest, "wait for the turn to finish before merging");
+    if ([...this.sessions.values()].some((x) => x !== s && this.busy(x) && isInside(w.path, x.cwd))) throw new RpcFailure(ErrorCodes.InvalidRequest, "another chat is working in this worktree; wait for it to finish before merging");
+    return this.holding(w, () => this.mergeNow(s, w, p));
+  }
+
+  private async mergeNow(s: Session, w: WorktreeInfo, p: Record<string, unknown>): Promise<Awaited<ReturnType<typeof mergeWorktree>>> {
+    const allowed = Array.isArray(p.allow_markers) ? p.allow_markers.filter((f): f is string => typeof f === "string") : [];
     // The AI of the chat has seen this code. When it cannot answer, no other one is sent the diff: the merge takes the plain message.
     const ask = (system: string, prompt: string) => this.askOnce(s.backend, { system, prompt, timeoutMs: COMMIT_TIMEOUT_MS }, s);
     const ai = this.o.oneShot ?? (this.o.aiCommitMessage ? ask : undefined);
-    const res = await mergeWorktree(s.worktree, str(p.title) ?? "chat changes", ai ? { oneShot: ai } : undefined);
-    await this.o.audit.append({ session: s.id, kind: "worktree.merge", path: s.worktree.path, detail: { branch: s.worktree.branch, base: s.worktree.base, ...res } });
+    const res = await mergeWorktree(w, str(p.title) ?? "chat changes", ai ? { oneShot: ai } : undefined, { allowMarkers: allowed, stop: () => this.quitting });
+    await this.o.audit.append({ session: s.id, kind: "worktree.merge", path: w.path, detail: { branch: w.branch, base: w.base, ...(allowed.length ? { allow_markers: allowed } : {}), ...res } });
     return res;
   }
 
@@ -3118,6 +3184,10 @@ export class SessionManager {
   private async discardWorktreeOf(s: Session): Promise<{ ok: true }> {
     if (!s.worktree) throw new RpcFailure(ErrorCodes.InvalidRequest, "this chat has no worktree");
     const w = s.worktree;
+    return this.holding(w, () => this.discardNow(s, w));
+  }
+
+  private async discardNow(s: Session, w: WorktreeInfo): Promise<{ ok: true }> {
     await this.settle();
     const others = await this.otherChatsIn(w.path, s.id);
     if (others.length) {
@@ -3861,6 +3931,7 @@ export class SessionManager {
       call.quit();
       closing.push(times.watch("side AI", call.ended));
     }
+    for (const m of this.merges.values()) closing.push(times.watch("merge", m.over));
     this.quitStart.abort();
     const timers: Array<ReturnType<typeof setTimeout>> = [];
     const after = (ms: number) => new Promise<void>((r) => timers.push(setTimeout(r, ms)));

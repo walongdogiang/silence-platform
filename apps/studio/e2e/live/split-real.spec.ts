@@ -23,7 +23,7 @@ test("real Claude: questions stay in the repo, the first change moves the chat t
     await win.getByRole("menuitem", { name: /Haiku/ }).first().click({ timeout: 2_000 });
   }).toPass({ timeout: 30_000 });
   await win.keyboard.press("Escape");
-  const banner = win.getByRole("note").filter({ hasText: "Own worktree" });
+  const own = win.getByRole("group", { name: "Worktree changes" });
   const idle = win.getByRole("button", { name: "Send" });
 
   await composer.fill("Without changing anything: what is the first line of README.md? Use only the Read tool, no shell commands. Answer in one short sentence.");
@@ -32,7 +32,7 @@ test("real Claude: questions stay in the repo, the first change moves the chat t
   await composer.fill("Without changing anything: how many lines does README.md have? Use only the Read tool, no shell commands. Answer in one short sentence.");
   await composer.press("Enter");
   await expect(idle).toBeVisible({ timeout: 120_000 });
-  await expect(banner).toHaveCount(0);
+  await expect(own).toHaveCount(0);
 
   // T-229: open the chat's terminal while it still reads in the repo; nothing is run in it.
   await win.keyboard.press("Control+Backquote");
@@ -43,8 +43,8 @@ test("real Claude: questions stay in the repo, the first change moves the chat t
   await composer.press("Enter");
   // Auto-mode may ask before the edit: allow it.
   const allow = win.getByRole("button", { name: "Allow", exact: true });
-  await expect(banner).toBeVisible({ timeout: 180_000 });
-  await expect(banner).toContainText("because the AI started changing files");
+  await expect(own).toBeVisible({ timeout: 180_000 });
+  await expect(own.locator(".wt-branch")).toHaveAttribute("data-tip", /because the AI started changing files/);
   for (let i = 0; i < 40 && !(await idle.isVisible()); i++) {
     if (await allow.isVisible().catch(() => false)) await allow.click().catch(() => undefined);
     await win.waitForTimeout(3_000);

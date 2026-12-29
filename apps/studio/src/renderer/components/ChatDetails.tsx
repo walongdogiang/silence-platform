@@ -32,7 +32,7 @@ export function ChatDetails(props: {
       {/* The strip under the window's corner: it moves the window. */}
       <div className="col-head" />
       <div className="chat-details-body">
-      {hasOverview(props.overview, props.changes.prs) ? (
+      {hasOverview(props.overview, props.changes) ? (
         <ChatOverview overview={props.overview} changes={{ ...props.changes, ago: (ts) => relativeTime(ts, now) }} onOpenOutput={props.onOpenOutput} onStopTask={props.onStopTask} />
       ) : (
         <p className="hint">{tr("details.empty")}</p>

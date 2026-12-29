@@ -6,20 +6,17 @@ import type { ReviewLine } from "../reviewView";
 import { DiffCard } from "./DiffCard";
 import { ErrorCard } from "./ErrorCard";
 import { ReviewCard } from "./ReviewCard";
-import { WorktreeCard, type WorktreeView } from "./Worktree";
 
 // One button system for every chat card (T-223): at most one main button (perm-allow), the rest grey
 // (perm-ghost), the one that destroys work red (danger), and no old .primary / .ghost / .icon-btn.
 const noop = () => {};
 const en = (node: JSX.Element) => renderToStaticMarkup(<LangContext.Provider value="en">{node}</LangContext.Provider>);
-const w: WorktreeView = { path: "C:\\wt\\a", branch: "silence/a", base: "main", reason: "other_running" };
 const diff = { path: "D:/p/a.ts", before: "a\n", after: "b\n" } as Diff;
 const review: ReviewLine = { kind: "review", id: "r1", phase: "done", reviewer: "codex", cross: true, findings: [{ n: 1, level: "bug", file: "a.ts", scenario: "x" }] };
 const count = (html: string, cls: string) => html.split(cls).length - 1;
 
 const cards: { name: string; html: string; main: number; ghost: number }[] = [
   { name: "error with retry", html: en(<ErrorCard message="x" info={{ code: "rate_limited", retryable: true, detail: "rate limited" }} onRetry={noop} />), main: 1, ghost: 0 },
-  { name: "worktree merge card", html: en(<WorktreeCard w={w} files={[{ path: "a", added: 1, removed: 0 }]} commits={1} onMerge={noop} onKeep={noop} onDiscard={noop} />), main: 1, ghost: 2 },
   { name: "diff card (already written: no buttons)", html: en(<DiffCard diff={diff} onShow={noop} />), main: 0, ghost: 0 },
   { name: "review finding", html: en(<ReviewCard line={review} sessionId="s1" />), main: 0, ghost: 2 },
 ];
@@ -39,12 +36,6 @@ describe("card buttons", () => {
       }
     });
   }
-
-  it("Discard is the only button with red words and it has a label", () => {
-    const html = cards.find((c) => c.name === "worktree merge card")!.html;
-    expect(count(html, "danger")).toBe(1);
-    expect(html).toMatch(/perm-ghost danger sm[^>]*>Discard</);
-  });
 
   it("Right / Wrong carry a text label next to the icon", () => {
     const html = cards.find((c) => c.name === "review finding")!.html;

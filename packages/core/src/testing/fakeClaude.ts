@@ -34,10 +34,13 @@
 //            "Fake reply: the server said <answer>.", "Fake reply: the call was refused." or "Fake reply: no shared server.";
 //   "offer-replies" → says "The cart is fixed.", offers `FAKE_REPLIES` with `suggest_replies` as Claude does, and asks (T-390);
 //   "give-commands" → an answer with the commands of `FAKE_COMMANDS`, each in a block of its own (T-394);
+//   the message of "Ask the AI to fix it" (T-372.6) → really merges the base branch into the chat's worktree, keeps both sides of
+//            README.md and commits; says "Fake reply: conflict resolved.";
 //   anything else → replies "Fake reply: <message>".
 // T-228: a call soft-stopped because an Auto chat moves to a worktree first ends the turn ("Moving to its
 // own worktree first."); the core's "go on" message (`<silence-continue>`) then runs the same script again.
-import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Options, Query, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { ClaudeBackend, type QueryFn } from "../backends/claude/index.js";
@@ -230,6 +233,20 @@ export const fakeClaudeQuery: QueryFn = ({ prompt, options }) => {
       await new Promise((r) => setTimeout(r, 3000));
       yield { type: "stream_event", parent_tool_use_id: null, event: { type: "message_start", message: {} } };
       yield* say("Fake reply: back again.", `fake-msg-${n}-a`);
+      return yield result("end_turn");
+    }
+    const fix = /^Merging this chat's branch \S+ into (\S+) runs into conflicts/.exec(text);
+    if (fix) {
+      const cwd = options.cwd ?? "";
+      try {
+        execFileSync("git", ["merge", fix[1]!], { cwd, stdio: "ignore" });
+      } catch {
+        // the conflict it is asked about
+      }
+      const file = path.join(cwd, "README.md");
+      writeFileSync(file, readFileSync(file, "utf8").replace(/^(<<<<<<<|=======|>>>>>>>).*\r?\n/gm, ""));
+      execFileSync("git", ["commit", "-q", "-am", "Merge the base branch"], { cwd, stdio: "ignore" });
+      yield* say("Fake reply: conflict resolved.", `fake-msg-${n}-a`);
       return yield result("end_turn");
     }
     if (/\bbad-request\b/i.test(text)) return yield* apiError("unknown", "API Error: 400 messages: something is wrong", { api_error_status: 400, api_error_type: "invalid_request_error" });

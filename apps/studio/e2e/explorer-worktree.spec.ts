@@ -1,9 +1,8 @@
 // The Explorer and the code view show the open chat's own folder (T-082): a chat split into a
 // worktree reads that copy, a chat in the opened folder reads the folder, also after a window reload.
-import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
-import { expect, test, newChatButton, showFiles } from "./fixtures";
+import { expect, test, newChatButton, ownWorktree, showFiles } from "./fixtures";
 
 test("the Explorer follows the folder of the open chat", async ({ studio }) => {
   const { win, repo } = studio;
@@ -11,15 +10,7 @@ test("the Explorer follows the folder of the open chat", async ({ studio }) => {
   const inChat = explorer.getByRole("treeitem", { name: "only-in-chat.txt" });
   const inMain = explorer.getByRole("treeitem", { name: "only-in-main.txt" });
 
-  await win.getByRole("button", { name: /^Worktree:/ }).click();
-  await win.getByRole("menuitemradio", { name: "Worktree: always" }).click();
-  const banner = win.locator(".wt-banner");
-  await expect(banner).toBeVisible({ timeout: 20_000 });
-  // Git names the copy: the second entry, after the opened folder.
-  const worktree = execFileSync("git", ["worktree", "list", "--porcelain"], { cwd: repo, encoding: "utf8" })
-    .split("\n")
-    .filter((l) => l.startsWith("worktree "))[1]!
-    .slice("worktree ".length);
+  const worktree = await ownWorktree(win, repo);
   await studio.send("work in the copy");
   await expect(win.getByText("Fake reply: work in the copy")).toBeVisible();
 

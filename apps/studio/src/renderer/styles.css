@@ -1396,12 +1396,6 @@ pre { white-space: pre-wrap; margin: 0; font: var(--font-size-base)/var(--line-h
 /* Lý do từ Risk Engine (docs/security/permissions.md): tiêu đề đậm + giải thích. */
 .perm-reasons { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 2px; font-size: var(--font-size-sm); color: var(--text-secondary); }
 .perm-reasons strong { color: var(--text-primary); font-weight: var(--font-weight-semibold); }
-/* Parallel chats (roadmap 1.11): why a chat runs in a worktree, and the merge card. */
-/* Banner and merge card share the chat column's width (like .perm-dock), not the full pane. */
-.wt-banner { flex: none; display: flex; align-items: center; gap: 6px; width: calc(100% - 24px); max-width: 760px; margin: 6px auto 0; padding: 4px 6px 4px 10px; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: var(--surface-1); font-size: var(--font-size-sm); color: var(--text-secondary); }
-.wt-banner > svg { flex: none; color: var(--accent-text); }
-.wt-banner-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.wt-banner-copy { flex: none; }
 /* An AI out of quota (T-103.7): above the message box, same width as the worktree banner. */
 .quota-bar { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; width: calc(100% - 24px); max-width: 760px; margin: 6px auto 0; padding: 4px 6px 4px 10px; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: var(--surface-1); font-size: var(--font-size-sm); color: var(--text-secondary); }
 .quota-bar > svg { flex: none; color: var(--warning); }
@@ -1419,17 +1413,24 @@ pre { white-space: pre-wrap; margin: 0; font: var(--font-size-base)/var(--line-h
 .phone-waiting .quota-bar-text > span { display: block; }
 .phone-waiting-said { color: var(--text-primary); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 6em; overflow-y: auto; }
 .phone-waiting > p { width: calc(100% - 24px); max-width: 760px; margin: 4px auto 0; font-size: var(--font-size-sm); color: var(--error); }
-.wt-card { flex: none; width: calc(100% - 24px); max-width: 760px; margin: 0 auto 8px; padding: 8px 10px; border: 1px solid var(--border-ui); border-radius: var(--radius-md); background: var(--surface-1); display: flex; flex-direction: column; gap: 6px; font-size: var(--font-size-sm); }
-.wt-card.done { border-color: var(--border-subtle); }
-.wt-card.done header > svg { color: var(--success); }
-.wt-card header { display: flex; align-items: center; gap: 6px; }
-.wt-card header strong { margin-right: auto; color: var(--text-primary); }
-.wt-done-note { margin: 0 auto 0 0; }
 .diff-card-merged { font-size: var(--font-size-sm); }
 .wt-files { margin: 0; padding: 0; list-style: none; max-height: 140px; overflow: auto; display: flex; flex-direction: column; gap: 2px; }
 .wt-files li { display: flex; align-items: center; gap: 8px; }
 .wt-files code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wt-actions { flex-wrap: wrap; }
+/* The chat's own worktree, in the Changes part of the chat details (T-372.6). */
+.wt-changes { padding-bottom: 6px; }
+.wt-changes .wt-branch { min-width: 0; padding: 2px 0; font-size: var(--font-size-base); color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-pr .wt-count { min-height: 24px; color: var(--text-muted); }
+.chat-pr .wt-count:hover { color: var(--text-primary); text-decoration: underline; }
+.wt-changes .chat-pr-sub { align-items: center; }
+.wt-changes .wt-files, .wt-changes .wt-said, .wt-changes .wt-actions { margin: 4px 8px 4px 34px; font-size: var(--font-size-xs); }
+.wt-changes .wt-said { color: var(--text-secondary); line-height: 1.5; overflow-wrap: anywhere; }
+.wt-said > svg { vertical-align: -2px; color: var(--success); }
+.wt-said.error { color: var(--error); }
+.wt-said .wt-files { margin: 2px 0 0; color: var(--text-secondary); }
+.wt-changes .wt-actions:empty { display: none; }
+.wt-actions .perm-btn[aria-disabled="true"] { opacity: 0.45; cursor: not-allowed; }
 /* Metrics page (roadmap 1.10): stat tiles + plain tables, text tokens only (no series colours). */
 .metrics-page, .external-view { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .metrics-head, .external-head { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--border-subtle); }
@@ -1544,6 +1545,7 @@ pre { white-space: pre-wrap; margin: 0; font: var(--font-size-base)/var(--line-h
 .blocked-file-head { color: var(--text-primary); overflow-wrap: anywhere; }
 .blocked-file-by, .blocked-file-reason { color: var(--text-secondary); }
 .blocked-file-reason { margin: 2px 0 0; }
+.turn-notice { margin: 8px 0 0; font-size: var(--font-size-sm); color: var(--text-secondary); overflow-wrap: anywhere; }
 .verify-card { margin-top: 8px; padding: 8px 10px; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: var(--surface-1); display: flex; flex-direction: column; gap: 6px; font-size: var(--font-size-sm); }
 .verify-card header { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .verify-card header strong { color: var(--text-primary); }
