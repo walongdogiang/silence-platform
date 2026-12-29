@@ -2195,6 +2195,7 @@ export class SessionManager {
       // The page was loaded again while its rewind was under way (T-381).
       await s.cutting;
       await this.mergeOver(s);
+      if (this.sessions.get(s.id) !== s) throw new RpcFailure(ErrorCodes.InvalidParams, `unknown session: ${s.id}`); // discarded meanwhile
       // Automatic review (T-103.8, T-133): when (the app's setting) and who (the chat's reviewers), per turn; missing = none.
       // A remote turn (the phone, T-015) sends neither: it takes Studio's current choice (`turn_defaults`), else
       // what Studio set for this chat's last turn.
@@ -3041,23 +3042,38 @@ export class SessionManager {
 
   /**
    * The chat's worktree, what it changed so far and what is in conflict in it (T-372.6). With `shared`, also the names of the
-   * other chats that work in it: that reads every chat, so only before a Discard (T-198).
+   * other chats that work in it: that reads every chat, so only before a Discard (T-198). Also for a chat of an earlier run
+   * that is not open yet: a conflict left in it must show before the next message.
    */
   async worktreeStatus(params: unknown): Promise<{ worktree: PublicWorktree | null; files: Awaited<ReturnType<typeof worktreeChanges>>["files"]; commits: number; unmerged: string[]; shared?: string[] }> {
     const p = obj(params);
-    const s = this.get(p.session_id);
-    if (!s.worktree) return { worktree: null, files: [], commits: 0, unmerged: [] };
-    const w = s.worktree;
+    const c = await this.liveOrClosed(p.session_id);
+    const w = c.s ? c.s.worktree : await restoreWorktree(c.cwd, (dir) => this.worktreeRecord(dir), this.o.worktreeBase);
+    if (!w) return { worktree: null, files: [], commits: 0, unmerged: [] };
     if (p.shared === true) await this.settle();
     const [ch, unmerged, shared] = await Promise.all([
       worktreeChanges(w),
       unmergedFiles(w.path),
-      p.shared === true ? this.otherChatsIn(w.path, s.id).then((ids) => this.chatNames(ids)) : undefined,
+      p.shared === true ? this.otherChatsIn(w.path, c.id).then((ids) => this.chatNames(ids)) : undefined,
     ]);
     return { worktree: publicWorktree(w), ...ch, unmerged, ...(shared ? { shared } : {}) };
   }
 
-  /** Waits while the worktree `s` works in is being merged: nothing may change in it then. */
+  /** Holds a worktree and its main checkout for one merge or discard at a time; what comes to that worktree meanwhile waits (`mergeOver`). */
+  private async holding<T>(w: WorktreeInfo, work: () => Promise<T>): Promise<T> {
+    const root = path.resolve(w.root).toLowerCase();
+    if (this.merges.has(root)) throw new RpcFailure(ErrorCodes.InvalidRequest, "another merge into this checkout is under way; try again when it is done");
+    let done = () => {};
+    this.merges.set(root, { path: w.path, over: new Promise((r) => (done = r)) });
+    try {
+      return await work();
+    } finally {
+      this.merges.delete(root);
+      done();
+    }
+  }
+
+  /** Waits while the worktree `s` works in is being merged or discarded: nothing may change in it then. */
   private async mergeOver(s: { cwd: string }): Promise<void> {
     for (;;) {
       const merge = [...this.merges.values()].find((m) => isInside(m.path, s.cwd));
@@ -3113,19 +3129,10 @@ export class SessionManager {
     const s = this.get(p.session_id);
     if (!s.worktree) throw new RpcFailure(ErrorCodes.InvalidRequest, "this chat has no worktree");
     const w = s.worktree;
-    const root = path.resolve(w.root).toLowerCase();
-    // No wait between these checks and `set`: a message claims its chat before its first wait too.
-    if (this.merges.has(root)) throw new RpcFailure(ErrorCodes.InvalidRequest, "another merge into this checkout is under way; try again when it is done");
+    // No wait between these checks and `holding`: a message claims its chat before its first wait too.
     if (this.busy(s)) throw new RpcFailure(ErrorCodes.InvalidRequest, "wait for the turn to finish before merging");
     if ([...this.sessions.values()].some((x) => x !== s && this.busy(x) && isInside(w.path, x.cwd))) throw new RpcFailure(ErrorCodes.InvalidRequest, "another chat is working in this worktree; wait for it to finish before merging");
-    let done = () => {};
-    this.merges.set(root, { path: w.path, over: new Promise((r) => (done = r)) });
-    try {
-      return await this.mergeNow(s, w, p);
-    } finally {
-      this.merges.delete(root);
-      done();
-    }
+    return this.holding(w, () => this.mergeNow(s, w, p));
   }
 
   private async mergeNow(s: Session, w: WorktreeInfo, p: Record<string, unknown>): Promise<Awaited<ReturnType<typeof mergeWorktree>>> {
@@ -3177,7 +3184,10 @@ export class SessionManager {
   private async discardWorktreeOf(s: Session): Promise<{ ok: true }> {
     if (!s.worktree) throw new RpcFailure(ErrorCodes.InvalidRequest, "this chat has no worktree");
     const w = s.worktree;
-    await this.mergeOver(s);
+    return this.holding(w, () => this.discardNow(s, w));
+  }
+
+  private async discardNow(s: Session, w: WorktreeInfo): Promise<{ ok: true }> {
     await this.settle();
     const others = await this.otherChatsIn(w.path, s.id);
     if (others.length) {

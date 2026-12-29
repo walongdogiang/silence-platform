@@ -928,19 +928,26 @@ export function App() {
 
   // What the open chat's worktree changed: read when it opens, after each turn, and when the user comes back (they may have solved a conflict by hand).
   const [wtTick, setWtTick] = useState(0);
+  /** Goes up when a merge or discard starts and ends: an answer asked for before that is about files that are no longer so. */
+  const wtGen = useRef(0);
   useEffect(() => {
     const again = () => setWtTick((n) => n + 1);
     window.addEventListener("focus", again);
     return () => window.removeEventListener("focus", again);
   }, []);
   useEffect(() => {
-    if (!sessionId || !worktrees[sessionId] || busy) return;
+    if (!coreOn || !sessionId || busy) return;
     let live = true;
+    const gen = wtGen.current;
     window.silence
       .rpc("worktree.status", { session_id: sessionId })
       .then((r) => {
-        const x = r as { files?: WorktreeFile[]; commits?: number; unmerged?: string[] };
-        if (!live) return;
+        const x = r as { files?: WorktreeFile[]; commits?: number; unmerged?: string[]; worktree?: WorktreeView | null };
+        if (!live || gen !== wtGen.current) return;
+        // The page was loaded again, or the app started: it does not know the chat's worktree yet.
+        const own = x.worktree;
+        if (!own) return setWtStatus(null);
+        setWorktrees((all) => (all[sessionId] ? all : { ...all, [sessionId]: own }));
         setWtStatus({ sid: sessionId, files: x.files ?? [], commits: x.commits ?? 0, unmerged: x.unmerged ?? [] });
         // New changes after a merge: Merge is back for them.
         if (x.files?.length) setWtMerges((all) => (all[sessionId]?.outcome.ok ? Object.fromEntries(Object.entries(all).filter(([sid]) => sid !== sessionId)) : all));
@@ -949,7 +956,7 @@ export function App() {
     return () => {
       live = false;
     };
-  }, [sessionId, busy, worktrees, wtTick]);
+  }, [coreOn, sessionId, busy, worktrees[sessionId], wtTick]);
   // A merge that failed is about the files as they were: a new turn changes them.
   useEffect(() => {
     setWtMerges((all) => {
@@ -3116,7 +3123,22 @@ export function App() {
     }
   }
 
-  const wtWorking = (sid: string, on: boolean) => setWtBusy(({ [sid]: _was, ...rest }) => (on ? { ...rest, [sid]: true } : rest));
+  const wtWorking = (sid: string, on: boolean) => {
+    wtGen.current++;
+    setWtBusy(({ [sid]: _was, ...rest }) => (on ? { ...rest, [sid]: true } : rest));
+    if (!on) setWtTick((n) => n + 1);
+  };
+  /** A chat of an earlier run is opened in the core first, as a message would. */
+  async function wtCall(sid: string, method: "worktree.merge" | "worktree.discard", params: Record<string, unknown> = {}): Promise<unknown> {
+    const call = () => window.silence.rpc(method, { session_id: sid, ...params });
+    try {
+      return await call();
+    } catch (e) {
+      if (!/unknown session/i.test(e instanceof Error ? e.message : String(e)) || !workspace) throw e;
+      await createLiveSession(workspace, { reopen_session_id: sid }, pick);
+      return call();
+    }
+  }
 
   /** How it went is kept with the chat and said in its conversation: the details may be hidden by then, or another chat open. */
   async function mergeWorktreeHere(allowMarkers?: string[]) {
@@ -3128,7 +3150,7 @@ export function App() {
     wtWorking(sid, true);
     let r: MergeOutcome;
     try {
-      r = (await window.silence.rpc("worktree.merge", { session_id: sid, title: threadTitleRef.current, ...(allowMarkers ? { allow_markers: allowMarkers } : {}) })) as MergeOutcome;
+      r = (await wtCall(sid, "worktree.merge", { title: threadTitleRef.current, ...(allowMarkers ? { allow_markers: allowMarkers } : {}) })) as MergeOutcome;
     } catch (e) {
       r = { ok: false, message: e instanceof Error ? e.message : String(e) };
     }
@@ -3149,7 +3171,7 @@ export function App() {
     if (!worktrees[sid] || busy || wtBusy[sid]) return;
     wtWorking(sid, true);
     try {
-      await window.silence.rpc("worktree.discard", { session_id: sid });
+      await wtCall(sid, "worktree.discard");
       setWorktrees(({ [sid]: _gone, ...rest }) => rest);
       setFolders((all) => ({ ...all, [sid]: "" }));
       setWtStatus((st) => (st?.sid === sid ? null : st));

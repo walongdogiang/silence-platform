@@ -246,6 +246,8 @@ describe("reopen a chat after a restart", () => {
     writeFileSync(path.join(made.worktree!.path, "new.txt"), "from chat\n");
 
     const second = run(dataDir, "b", [], undefined, wtBase);
+    // Before it is opened again: Studio shows the worktree, and a conflict left in it, as soon as the chat is on screen (T-372.6).
+    expect(await second.client.call("worktree.status", { session_id: made.session_id })).toMatchObject({ worktree: { path: made.worktree!.path, base: "main" }, files: [{ path: "new.txt" }], unmerged: [] });
     const r = await second.client.call<Created>("session.create", { workspace: root, reopen_session_id: made.session_id });
     expect(r).toMatchObject({ session_id: made.session_id, reopened: true, worktree: { path: made.worktree!.path, branch: made.worktree!.branch, base: "main", reason: "forced" } });
     const st = await second.client.call<{ files: Array<{ path: string }> }>("worktree.status", { session_id: made.session_id });

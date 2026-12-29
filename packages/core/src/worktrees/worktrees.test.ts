@@ -404,6 +404,20 @@ describe("parallel sessions", () => {
     expect(t.sent.at(-1)?.m.text).toBe("more");
   }, 120_000);
 
+  it("a merge and a discard of one worktree never overlap: one goes through, the other is refused (T-372.6)", async () => {
+    const root = repo();
+    const t = setup();
+    const b = await t.client.call<Created>("session.create", { workspace: root, worktree: "on" });
+    writeFileSync(path.join(b.worktree!.path, "a.txt"), "chat\n");
+    const [discard, merge] = await Promise.allSettled([t.client.call("worktree.discard", { session_id: b.session_id }), t.client.call("worktree.merge", { session_id: b.session_id, title: "x" })]);
+    const lost = [discard, merge].filter((r) => r.status === "rejected");
+    expect(lost).toHaveLength(1);
+    expect(String((lost[0] as PromiseRejectedResult).reason)).toMatch(/under way/);
+    // Whichever came first did all of its work, and only that.
+    expect(existsSync(b.worktree!.path)).toBe(merge.status === "fulfilled");
+    expect(readFileSync(path.join(root, "a.txt"), "utf8")).toBe(merge.status === "fulfilled" ? "chat\n" : "one\n");
+  }, 60_000);
+
   it("status tells what is in conflict in the worktree, and who shares it when asked (T-372.6, T-198)", async () => {
     const root = repo();
     const t = setup();

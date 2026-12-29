@@ -39,6 +39,11 @@ test("a conflict is handed to the AI, then the chat merges; how it went stays in
   expect(await own.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
   await shot("conflict-small-light");
 
+  // The page is loaded again, with a merge left half done in the worktree: the block is still there, and says so.
+  expect(() => execFileSync("git", ["merge", "main"], { cwd: worktree, stdio: "ignore" })).toThrow();
+  await win.reload();
+  await expect(own.getByRole("alert")).toContainText("A merge is not finished here", { timeout: 30_000 });
+
   // A draft is not touched by the button.
   const box = win.getByRole("textbox", { name: /for skills, @ for context/ });
   await box.fill("my draft");
