@@ -123,6 +123,7 @@ import { renaming, useAutoArchive } from "./autoArchive";
 import { ArchivedToast } from "./components/ArchivedToast";
 import { loadPrefs, savePrefs, type Prefs } from "./prefs";
 import { threadReviewers } from "./reviewers";
+import { forkSession, type ForkCut, type ForkResult } from "./forkSession";
 import { mergeReview } from "./reviewView";
 import { pinnedSessionIds, pruneThreads } from "./retention";
 import { activityAt } from "./threadActivity";
@@ -1776,6 +1777,8 @@ export function App() {
     t.loadAddon(f);
     t.open(termEl);
     f.fit();
+    // The app's own keys are not the shell's: the xterm lets them through to `onKey` below (`SHORTCUTS` says which).
+    t.attachCustomKeyEventHandler((e) => !shortcutFor(e, true));
     t.onData((data) => {
       const id = sessionIdRef.current;
       if (!id) return;
@@ -2052,35 +2055,31 @@ export function App() {
     await forkLines(id, src, { cut: {} });
   }
 
-  /**
-   * New live session for a fork: `session.fork` copies the parent's model history (cut like the
-   * UI lines). Old Engine / lost session: an empty session, as before 0.1.16 (warned in Output).
-   */
-  async function forkLiveSession(dir: string, parentSid: string, cut: { keep_user_turns?: number; text?: string }, pick: ChatPick): Promise<{ id: string; lost?: string }> {
-    if (parentSid) {
-      try {
-        const r = (await window.silence.rpc("session.fork", { session_id: parentSid, ...cut })) as { session_id: string; ai_lost?: string };
-        await window.silence.rpc("terminal.start", { session_id: r.session_id, ...termSize() }).catch(() => undefined);
-        return { id: r.session_id, lost: r.ai_lost };
-      } catch (e) {
-        const message = e instanceof Error ? e.message : String(e);
-        // It hangs (T-381): an empty chat in place of the copy would only hang as well.
-        if (/did not answer within/i.test(message)) {
-          const line = t("app.forkFailed", { message });
-          setOutputLog((xs) => [...xs.slice(-199), `[error] ${line}`]);
-          window.alert(line);
-          return { id: "" };
-        }
-        setOutputLog((xs) => [...xs.slice(-199), `[warn] ${t("app.forkHistoryFailed", { message })}`]);
-      }
+  /** New live session for a fork (`forkSession.ts`). No id: the AI hangs, which is said aloud. */
+  async function forkLiveSession(dir: string, parentSid: string, cut: ForkCut, pick: ChatPick): Promise<ForkResult> {
+    const live = await forkSession(
+      {
+        fork: (session_id, at) => window.silence.rpc("session.fork", { session_id, ...at }) as Promise<{ session_id: string; ai_lost?: string }>,
+        reopen: (id) => createLiveSession(dir, { reopen_session_id: id }, pick),
+        create: () => createLiveSession(dir, {}, pick),
+        shell: (session_id) => window.silence.rpc("terminal.start", { session_id, ...termSize() }),
+        failed: (message) => setOutputLog((xs) => [...xs.slice(-199), `[warn] ${t("app.forkHistoryFailed", { message })}`]),
+      },
+      parentSid,
+      cut,
+    );
+    if (live.hung !== undefined) {
+      const line = t("app.forkFailed", { message: live.hung });
+      setOutputLog((xs) => [...xs.slice(-199), `[error] ${line}`]);
+      window.alert(line);
     }
-    return { id: await createLiveSession(dir, {}, pick) };
+    return live;
   }
 
   async function forkLines(
     parentId: string,
     src: ChatLine[],
-    opts: { cut: { keep_user_turns?: number; text?: string }; prompt?: string; images?: string[] },
+    opts: { cut: ForkCut; prompt?: string; images?: string[] },
   ) {
     if (!workspace) return;
     const sliced = src.map((l) => ({ ...l }));
@@ -2106,13 +2105,17 @@ export function App() {
       reviewers: parent ? threadReviewers(parent) : undefined,
     });
     if (live.lost) tellAiLost(live.id, pick.cli, live.lost);
+    if (live.forgot && sliced.some((l) => l.kind === "user")) warnAboveBox(live.id, t("app.forkForgot", { ai: aiName(pick.cli) }));
     if (opts.prompt !== undefined) setPrompt(opts.prompt);
     if (opts.images?.length) setImages(opts.images);
   }
 
   /** Chat `sid` is as the user asked, but its AI did not follow (T-381): said above the box until the next message, below what was put back. */
   function tellAiLost(sid: string, cli: CliId, message: string) {
-    const text = t("app.aiLost", { ai: aiName(cli), message: message.replace(/[.\s]+$/, "") });
+    warnAboveBox(sid, t("app.aiLost", { ai: aiName(cli), message: message.replace(/[.\s]+$/, "") }));
+  }
+
+  function warnAboveBox(sid: string, text: string) {
     setOutputLog((xs) => [...xs.slice(-199), `[warn] ${text}`]);
     setRewound((r) => (r?.sessionId === sid ? { ...r, text: `${r.text}. ${text}` } : { sessionId: sid, text, undo: false }));
   }

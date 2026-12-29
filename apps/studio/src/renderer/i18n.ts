@@ -327,6 +327,7 @@ const en = {
   "app.forkFailed": "Could not fork the chat: {message}",
   "app.aiLost": "{ai} could not go on in its session: {message}. Your next message starts a new one, with the messages above.",
   "app.forkHistoryFailed": "The fork starts without the earlier conversation on the model's side: {message}",
+  "app.forkForgot": "{ai} does not have the messages above: they could not be carried into this fork. Tell it again what it needs to know.",
   "app.reopenLost": "Could not continue this chat's earlier Claude session (its folder is gone or it is an old Engine chat): Claude starts over.",
   "app.reopenShared": "Another chat is running in the same folder: both can edit the same files.",
   "hub.title": "What should the AI do in {project}?",

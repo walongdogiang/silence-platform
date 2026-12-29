@@ -88,6 +88,8 @@ Nhãn trong file này ghi bản tiếng Anh; UI hiện theo ngôn ngữ đã ch�
 - Tạo thread mới: `lines` cắt từ đầu → hết turn đó; title `Fork · …`; `forkedFromId` = thread gốc.
 - Chat fork chép AI · model · effort và danh sách AI review của chat gốc (`chatPick.ts::forkPick`, T-137), không lấy mặc định chat mới; session CLI của fork cũng khởi động bằng model đó.
 - Session mới tạo bằng `session.fork` (protocol 0.1.16): lõi fork phiên của CLI (Claude: `forkSession`) cắt đúng chỗ UI cắt, nên model thấy hội thoại trước đó; xem `docs/adapters/claude-sdk.md` → Rewind, fork.
+- Chat gốc của lần chạy trước chưa mở trong lõi (`unknown session`) → Studio mở lại nó một lần, trong dự án của nó, rồi mới tách (`renderer/forkSession.ts`, T-383).
+- Không mang hội thoại theo được (lõi không còn chat gốc, mở lại hay tách bị lỗi) → chat mới có đủ tin trên màn hình nhưng AI không có chúng: dòng ngay trên ô soạn tin (mất khi gửi tin kế, cũng ghi Output) nói `app.forkForgot`: "Claude does not have the messages above: they could not be carried into this fork. Tell it again what it needs to know." Chat mới không có tin nào (tách từ tin đầu) thì không hiện.
 - Thread gốc không đổi; không revert file workspace (khác Rewind có trả code).
 - AI treo lúc nhân bản: xem **Màn hình và lõi luôn cùng số tin**.
 
