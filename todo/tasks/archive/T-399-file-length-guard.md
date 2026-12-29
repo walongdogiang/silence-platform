@@ -43,7 +43,7 @@ File code đã quá 2.000 dòng thì không dài thêm được nữa; chức n�
 
 ## Tiêu chí xong
 
-- [x] Thêm 11 dòng vào file quá ngưỡng thì đỏ, 10 dòng thì đạt. `node --test scripts/check-long-files.test.mjs` → 15/15 pass.
+- [x] Thêm 11 dòng vào file quá ngưỡng thì đỏ, 10 dòng thì đạt. `node --test scripts/check-long-files.test.mjs` → 16/16 pass.
 - [x] Đỏ đúng file trên nhánh PR #656 (trước khi nó merge): `App.tsx` 4138 → 4207, `i18n.ts` 2088 → 2103, `manager.ts` 5902 → 5973; nhánh T-399 đạt.
 - [ ] PR của T-399 có job `long-files` xanh, nằm trong `ci-ok`. (CI)
 - [x] `pnpm check:docs`, `pnpm check:rules` xanh (chạy bằng `node scripts/…`).

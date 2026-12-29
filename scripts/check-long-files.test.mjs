@@ -3,12 +3,20 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const script = path.join(path.dirname(fileURLToPath(import.meta.url)), "check-long-files.mjs");
+
+test("job long-files chạy cả trên main: chỉ bước so độ dài là riêng của PR", () => {
+  const ci = readFileSync(path.join(path.dirname(script), "..", ".github", "workflows", "ci.yml"), "utf8").replaceAll("\r", "");
+  const job = /^ {2}long-files:\n((?: {4}.*\n|\n)+)/m.exec(ci)?.[1] ?? "";
+  assert.match(job, /check-long-files\.mjs HEAD\^1/);
+  // Job bị bỏ qua trên `main` thì main-state.mjs không bao giờ thấy nó xanh và đọc hết lượt cũ mỗi lần merge.
+  assert.doesNotMatch(job, /^ {4}if:/m);
+});
 
 /** `n` dòng khác nhau (để git nhận ra đổi tên), `tag` để thêm dòng mới không trùng dòng cũ. */
 const lines = (n, tag = "line") => Array.from({ length: n }, (_, i) => `${tag} ${i}\n`).join("");
