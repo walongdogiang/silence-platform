@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-402
+Mã tiếp theo: T-404
 
 ## Now
 
@@ -38,6 +38,8 @@ Mã tiếp theo: T-402
 
 - T-208 `gh issue view`, `gh pr view`, `gh api` đưa chữ người lạ viết (issue, PR, bình luận) vào model mà không taint chat (tầng `logged`, tự chạy). Cần quyết định sản phẩm: taint hết thì gần như mọi chat có PR bị hỏi lại; cân nhắc chỉ taint issue/bình luận của người ngoài repo. Phát sinh T-203 · model: opus
 <!-- Không xếp thứ tự. Việc mới mặc định vào đây. Lên Next chỉ khi giải chỗ đau đã gặp khi dùng Studio trong 2 tuần gần nhất. -->
+- T-403 Kiểm lại agy đúng lúc nó mất đăng nhập thì agy mất kết quả kiểm cũ: agy báo lỗi đăng nhập trong câu trả lời thường nên bài kiểm ghi `not_tried` thay vì `login`. Hướng: `backends/acp/notice.ts` nhận thêm câu báo này; ảnh hưởng việc một AI có được dùng tiếp không nên là mức Rủi ro. Suy từ code, chưa thấy thật. Phát sinh T-386, user chọn 2026-12-30 · model: opus
+- T-402 Chat với agy thêm bằng lệnh (đầu nối chung `AcpBackend`): agy hết hạn mức thì câu báo hiện như câu trả lời thường, lõi không biết nó hết hạn mức. Hướng: dùng lại `quotaNotice` (`backends/acp/notice.ts`) để kết thúc lượt là `quota`, như đầu nối agy riêng. Đọc code thấy, chưa chạy thử. Phát sinh T-386, user chọn 2026-12-30 · model: opus
 - T-401 Hiếm gặp, mất việc đang làm: Discard thư mục riêng của một chat đúng lúc chat đó được Fork thì bản fork mất thư mục và thay đổi; xét cả xoá chat cùng lúc Fork (`tidyWorktree`). Hướng: mọi đường vào thư mục (`sessions/manager.ts::open`) và đường xoá (`holding`) đi qua một khoá chung. Đọc code thấy, chưa tái hiện. AI soát PR 656 nêu, user chọn để riêng 2026-12-29 · model: opus
 - T-400 Tách dần `manager.ts` (5.902 dòng) rồi `App.tsx` (4.138 dòng) để các chat bớt sửa đụng nhau: mỗi PR một cụm, không đổi hành vi (user chọn 2026-12-29) · blocked-by: T-372, T-399 · model: opus · [chi tiết](tasks/T-400-split-long-files.md)
 - T-395 Nút trả lời nhanh (T-390) có lúc bị từ chối dù vẫn đúng, không gửi nhầm gì: (1) thoát 5ilence ngay khi lượt vừa xong, lúc git chưa chụp xong, nên `turn_stop` và `backfill` không mang `replies`; (2) gửi tin rất nhanh sau câu trả lời rồi về sau rewind về đó, vì `startTurn` xoá `s.offer` trước khi `closeTurn` ghi `turn_end`. Sửa ở `packages/core/src/sessions/manager.ts` (`closeTurn`). AI soát PR 639 nêu, user chọn 2026-12-28 · model: sonnet
