@@ -56,7 +56,7 @@ Hỏi user trước khi một chat sửa file mà chat khác đang sửa dở.
 - Không làm: chặn hẳn; phát hiện hai file khác nhau mâu thuẫn ý.
 
 **Chi phí và rủi ro**
-- Cỡ M, 1–3 phiên. Đề xuất: Opus · high — Code: Sonnet · medium.
+- Cỡ M, 1–3 phiên. Đề xuất: Opus · high — Code: Opus · medium.
 - Sửa settings (rủi ro cao) → user duyệt trước khi merge.
 
 **Agent sẽ làm**
@@ -71,7 +71,7 @@ Việc tiếp theo là **việc cha** (`reference.md` → **Việc cha / việc 
 
 ```
 **Việc con**
-- Tiến độ 2/5; kế tiếp T-070.3 Bật lõi mặc định (Sonnet).
+- Tiến độ 2/5; kế tiếp T-070.3 Bật lõi mặc định (Opus · medium).
 - Còn lại: T-070.4, T-070.5 (chờ T-070.3).
 ```
 
@@ -154,7 +154,7 @@ Mẫu cho luật `CLAUDE.md` → **Kết thúc lượt** (vị trí, điều ki�
 
 ```
 🏁 Đã xong T-072: PR #97 đã merge.
-➡️ **Tiếp (chat mới, Opus · high):** gõ `/todo` → T-039: đánh mã việc con, cần `/model opus` vì là việc thiết kế.
+➡️ **Tiếp (chat mới, Opus · high):** gõ `/todo` → T-039: đánh mã việc con, cần lập kế hoạch ở mức cao vì nhiều chat cùng ghi một sổ.
 ⏳ Đang dở T-072: 2/3 tiêu chí · bước kế: chờ CI của PR #97 rồi merge.
 ⛔ Chờ bạn T-072: duyệt merge PR #97 (đụng CLAUDE.md)?
 ```
@@ -192,7 +192,7 @@ Nguồn: skill `todo` → **Vòng đời và cổng duyệt**. Tóm tắt là ph
 - 4 tiêu chí, kiểm bằng test; 1 tiêu chí bạn tự thử trên app.
 
 **Chi phí và rủi ro**
-- Code: Sonnet · medium, khoảng 1 phiên.
+- Code: Opus · medium, khoảng 1 phiên.
 - Đụng settings (rủi ro cao): agent vẫn tự merge sau khi bạn duyệt ở đây.
 
 **Agent sẽ làm**

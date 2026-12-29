@@ -11,44 +11,30 @@ const hours = (h) => new Date(t0.getTime() + h * 36e5);
 
 const task = (fm, body = "") => `---\n${fm}\n---\n\n${body}`;
 
-test("suggestModel: Opus mặc định, Sonnet cho việc nhẹ", () => {
-  assert.equal(suggestModel(task("type: feature\nsize: S")), "Opus");
-  assert.equal(suggestModel(task("type: docs\nsize: M")), "Sonnet");
-  assert.equal(suggestModel(task("type: chore\nsize: L")), "Sonnet");
-  assert.equal(suggestModel(task("type: fix\nsize: S")), "Sonnet");
-  assert.equal(suggestModel(task("type: fix\nsize: S", "## Câu hỏi mở\n\n- [ ] A hay B?\n")), "Opus");
-  assert.equal(suggestModel(task("type: fix\nsize: M")), "Opus");
+test("suggestModel: Opus cho mọi loại việc, field model/model-build ghi đè theo pha", () => {
+  for (const fm of ["type: feature\nsize: S", "type: docs\nsize: M", "type: chore\nsize: L", "type: fix\nsize: S", "type: docs\nmodel: gpt"])
+    assert.equal(suggestModel(task(fm)), "Opus", fm);
   assert.equal(suggestModel(""), "Opus");
-});
-
-test("field model/model-build ghi đè gợi ý theo type, tách pha suy nghĩ và build", () => {
-  assert.equal(suggestModel(task("type: docs\nmodel: opus")), "Opus");
   assert.equal(suggestModel(task("type: feature\nmodel: Sonnet  # nhẹ")), "Sonnet");
-  assert.equal(suggestModel(task("type: docs\nmodel: gpt")), "Sonnet");
   const t = task("type: feature\nmodel: opus\nmodel-build: sonnet");
   assert.equal(modelFor(t, "design"), "Opus");
   assert.equal(modelFor(t, "plan"), "Opus");
   assert.equal(modelFor(t, "build"), "Sonnet");
   assert.equal(modelFor(t, "verify"), "Sonnet");
-  assert.equal(modelHint(t), "Opus/high, build Sonnet/medium");
-  assert.equal(modelHint(task("type: feature\nmodel-build:")), "Opus/high");
+  assert.equal(modelHint(t), "Opus/medium, build Sonnet/medium");
+  assert.equal(modelHint(task("type: feature\nmodel-build:")), "Opus/medium");
 });
 
-test("T-215 effort: theo model của pha (Opus high, Sonnet medium); field effort/effort-build ghi đè, tách pha", () => {
-  assert.equal(suggestEffort(task("type: feature\nsize: S")), "high");
-  assert.equal(suggestEffort(task("type: docs\nsize: M")), "medium");
-  assert.equal(suggestEffort(task("type: fix\nsize: S")), "medium");
-  assert.equal(suggestEffort(task("type: fix\nsize: S", "## Câu hỏi mở\n\n- [ ] A hay B?\n")), "high");
-  assert.equal(suggestEffort(""), "high");
-  assert.equal(suggestEffort(task("type: docs\neffort: XHigh  # kiến trúc")), "xhigh");
+test("effort: mặc định medium, trần high; effort chỉ cho kế hoạch, effort-build cho code", () => {
+  assert.equal(suggestEffort(task("type: feature\nsize: L")), "medium");
+  assert.equal(suggestEffort(""), "medium");
+  assert.equal(suggestEffort(task("type: docs\neffort: XHigh  # kiến trúc")), "high", "xhigh trong file cũ hạ xuống high");
   assert.equal(suggestEffort(task("type: docs\neffort: max")), "medium", "giá trị lạ thì bỏ qua");
-  assert.equal(suggestEffort(task("type: docs\nmodel: opus")), "high", "trống thì theo model của pha");
-  assert.equal(modelHint(task("type: feature\neffort: xhigh\nmodel-build: sonnet")), "Opus/xhigh, build Sonnet/xhigh", "effort-build trống = như effort");
-  const t = task("type: feature\nmodel: opus\nmodel-build: sonnet\neffort: xhigh\neffort-build: medium");
-  assert.equal(effortFor(t, "plan"), "xhigh");
-  assert.equal(effortFor(t, "verify"), "medium");
-  assert.equal(modelHint(t), "Opus/xhigh, build Sonnet/medium");
-  assert.equal(modelHint(task("type: chore\neffort-build:")), "Sonnet/medium");
+  const t = task("type: feature\neffort: high\neffort-build:");
+  assert.equal(effortFor(t, "plan"), "high");
+  assert.equal(effortFor(t, "verify"), "medium", "code không theo effort của kế hoạch");
+  assert.equal(modelHint(t), "Opus/high, build Opus/medium");
+  assert.equal(modelHint(task("type: fix\neffort: xhigh\neffort-build: xhigh")), "Opus/high");
 });
 
 test("claim: mỗi phiên một việc, không giới hạn số việc, không lấy việc của phiên khác", () => {
@@ -115,8 +101,8 @@ test("brief: hiện phiên này, ai giữ việc ở Now, gợi ý model cho vi�
   claim(book, "T-001", "other-session", { now: t0, worktree: "D:/wt" });
   const out = brief(md, (p) => files[p] ?? null, { session: "me", book, now: hours(3) });
   assert.match(out, /Phiên này: me/);
-  assert.match(out, /T-001 Việc A \(pha build · tiêu chí 1\/2 · PR #70 · phiên other-se đang giữ, 3 giờ trước · model: Opus\/high\)/);
-  assert.match(out, /Sau đó: T-003 Việc C \(model: Sonnet\/medium\)/);
+  assert.match(out, /T-001 Việc A \(pha build · tiêu chí 1\/2 · PR #70 · phiên other-se đang giữ, 3 giờ trước · model: Opus\/medium\)/);
+  assert.match(out, /Sau đó: T-003 Việc C \(model: Opus\/medium\)/);
   const mine = brief(md, (p) => files[p] ?? null, { session: "other-session", book, now: hours(3) });
   assert.match(mine, /phiên này đang giữ/);
 });
@@ -639,11 +625,11 @@ test("brief: việc cha hiện con k/n, con kế tiếp, model của con kế, c
   const out = brief(md, (p) => files[p] ?? null, { session: "me", book, now: hours(1) });
   assert.match(
     out,
-    /Đang làm \(Now\): T-070 Xoá Engine Rust \(tiêu chí 0\/1 · con 1\/3 · tiếp: T-070\.2 Lõi nhận fs · T-070\.2 phiên other-se đang giữ, 1 giờ trước · model: Sonnet\/medium\)/,
+    /Đang làm \(Now\): T-070 Xoá Engine Rust \(tiêu chí 0\/1 · con 1\/3 · tiếp: T-070\.2 Lõi nhận fs · T-070\.2 phiên other-se đang giữ, 1 giờ trước · model: Opus\/medium\)/,
   );
   assert.match(out, /Sau đó: T-071 Việc khác/, "T-033 còn bị chặn vì T-070.2 chưa tick");
   const md2 = ["## Now", "## Next", row].join("\n");
-  assert.match(brief(md2, (p) => files[p] ?? null, {}), /Việc tiếp theo: T-070 Xoá Engine Rust \(tiêu chí 0\/1 · con 1\/3 · tiếp: T-070\.2 Lõi nhận fs · model: Sonnet\/medium\)/);
+  assert.match(brief(md2, (p) => files[p] ?? null, {}), /Việc tiếp theo: T-070 Xoá Engine Rust \(tiêu chí 0\/1 · con 1\/3 · tiếp: T-070\.2 Lõi nhận fs · model: Opus\/medium\)/);
 });
 
 test("holdingLine: việc con lấy tên từ danh sách con của cha", () => {

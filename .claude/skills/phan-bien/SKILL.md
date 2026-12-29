@@ -27,6 +27,8 @@ Hai kiểu, chọn trước khi bắt đầu:
 
 ## Phản biện độc lập
 
+**Việc làm theo skill `giao-viec`** (`/todo`, `/sprint`, `/giao-viec`): chỉ mức Rủi ro mới rà độc lập, đúng một vòng; mức khác tự rà, trừ khi user gõ `/phan-bien`. Dưới đây là cho các trường hợp còn lại.
+
 **Khi nào:** rà kế hoạch thì mặc định có, trừ việc nhỏ (1–2 file, cách sửa rõ, không đụng protocol/quyền/bảo mật) thì tự rà một lượt. Bàn ý tưởng: khi user nói "kỹ" / "độc lập", hoặc quyết định khó hoàn tác (kiến trúc, bảo mật, xoá dữ liệu).
 
 **Mỗi vòng** một subagent mới, chỉ đọc. Đưa: vấn đề, kế hoạch, dữ kiện đã kiểm, chỗ đọc code. Không đưa: kết luận của mình, lỗi mình đang nghi. Đòi: mỗi lỗi có mức nặng/vừa/nhỏ, bằng chứng (`file:dòng` hoặc lệnh đã chạy), kịch bản hỏng, cách sửa nhỏ nhất; và phần nào cắt được.
