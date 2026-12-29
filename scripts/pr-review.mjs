@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// AI độc lập soát PR lớn thay cho user (T-352). scripts/pr-merge.mjs tự gọi; chạy tay chỉ để trả lời hoặc xem:
+// AI độc lập soát PR lớn, hoặc PR đụng `reviewPaths` của .claude/git-policy.json, thay cho user (T-352). scripts/pr-merge.mjs tự gọi; chạy tay chỉ để trả lời hoặc xem:
 //   node scripts/pr-review.mjs reply <số-PR> --file <file .md>   trả lời các lỗi của vòng gần nhất (lỗi nào báo nhầm, vì sao)
+//   node scripts/pr-review.mjs decide <số-PR> --file <file .md>  ghi điều user đã chọn sau khi script dừng vì hết số vòng
 //   node scripts/pr-review.mjs show <số-PR>                      xem kết quả các vòng
 // - Người soát: Claude Opus ở tiến trình mới (chính) và Codex, chạy cùng lúc, chỉ đọc, trên bản chép tạm đúng commit cuối.
 //   Codex hỏng thì chỉ cần Claude. Claude hỏng thì coi như chưa soát (đo 2026-12-26: 4 lỗi cài sẵn, Claude thấy 3, Codex 1).
@@ -19,7 +20,7 @@ import { load, update } from "./todo-store.mjs";
 const REVIEW_LIMIT_MS = 12 * 60_000;
 /** Diff dài hơn thì AI không đọc hết: phải chia PR. */
 const MAX_DIFF_CHARS = 1_200_000;
-/** Quá số vòng còn lỗi nặng này thì hỏi user. */
+/** Tới số vòng còn lỗi nặng này thì dừng vá: thiết kế lại, hỏi user. Đo 2026-12-29: 58/142 vòng chạy sau vòng hỏng thứ ba. */
 export const MAX_BLOCKING_ROUNDS = 2;
 /** PR không ai đụng quá chừng này thì xoá khỏi sổ. */
 const KEEP_DAYS = 30;
@@ -66,7 +67,7 @@ ${JSON.stringify(earlier.findings.filter((f) => f.severity === "blocking"), null
 <author_answer>
 ${earlier.reply ?? "(none)"}
 </author_answer>
-`
+${earlier.decision ? `The user has decided the following. Do not report again what this accepts; every other bug still counts.\n<user_decision>\n${earlier.decision}\n</user_decision>\n` : ""}`
     : "";
   return `You review one pull request that another AI wrote. You did not take part, and no person reads this code before it is merged.
 The current folder is the repository with the pull request applied. The full diff against main is at the end.
@@ -151,16 +152,32 @@ export function combine(claude, codex) {
 
 const blocking = (round) => round.findings.filter((f) => f.severity === "blocking");
 
+/** Vòng gần nhất của PR còn lỗi nặng không. */
+export const openFindings = (rounds) => Boolean(rounds?.length && blocking(rounds.at(-1)).length);
+
+/** Số vòng còn lỗi nặng, tính từ lần user quyết gần nhất. */
+const badRounds = (rounds) => rounds.slice(rounds.findLastIndex((r) => r.decision) + 1).filter((r) => blocking(r).length).length;
+
+/**
+ * PR đã hết số vòng vá: commit mới không được soát tiếp cho tới khi ghi quyết định của user (`decide`).
+ * Trả lời "báo nhầm" trên đúng commit đó thì được soát lại một lần, vì code không đổi.
+ */
+export function exhausted(rounds, sha) {
+  if (!openFindings(rounds) || badRounds(rounds) < MAX_BLOCKING_ROUNDS) return false;
+  const last = rounds.at(-1);
+  const answeredOnce = last.reply && last.sha === sha && rounds.at(-2)?.sha !== sha;
+  return !answeredOnce;
+}
+
 /**
  * Các vòng soát của một PR nói gì về commit `sha`:
  * `none` (phải soát) · `pass` · `fix` (có lỗi nặng, chat phải sửa hoặc trả lời) · `ask` (hỏi user, kèm `items`).
  */
 export function verdict(rounds, sha) {
   const r = rounds?.at(-1);
-  if (!r || r.sha !== sha || r.reply) return { state: "none" };
+  if (!r || r.sha !== sha || r.reply || r.decision) return { state: "none" };
   const bad = blocking(r);
-  const count = rounds.filter((x) => blocking(x).length).length;
-  if (bad.length && count <= MAX_BLOCKING_ROUNDS) return { state: "fix", round: r };
+  if (bad.length && badRounds(rounds) < MAX_BLOCKING_ROUNDS) return { state: "fix", round: r };
   const items = [...r.needsUser, ...bad.map((f) => `${f.file}:${f.line} ${f.problem}`)];
   return items.length ? { state: "ask", items, round: r } : { state: "pass", round: r };
 }
@@ -175,15 +192,19 @@ export function addRound(file, pr, round, now = new Date()) {
   });
 }
 
-/** Ghi lời trả lời vào vòng gần nhất; vòng đó hết hiệu lực nên lần chạy sau soát lại. */
-export function addReply(file, pr, text) {
-  return update(file, (book) => {
+/** Ghi thêm vào vòng gần nhất; vòng đó hết hiệu lực nên lần chạy sau soát lại. */
+const note = (key, allowed = () => true) => (file, pr, text) =>
+  update(file, (book) => {
     const r = book.reviews?.[pr]?.at(-1);
-    if (!r) return false;
-    r.reply = text;
+    if (!r || !allowed(book.reviews[pr])) return false;
+    r[key] = text;
     return true;
   });
-}
+
+/** Lời trả lời của chat viết PR cho các lỗi của vòng gần nhất. */
+export const addReply = note("reply");
+/** Điều user đã chọn sau khi PR hết số vòng; đếm lại từ đầu. Chưa hết số vòng thì không ghi. */
+export const addDecision = note("decision", (rounds) => openFindings(rounds) && badRounds(rounds) >= MAX_BLOCKING_ROUNDS);
 
 /** `codex.exe` trong gói npm: `codex` và `codex.cmd` không chạy được từ Node trên Windows. */
 export function findCodex(env = process.env) {
@@ -288,19 +309,20 @@ function main([cmd, pr, ...rest]) {
   const file = gateFile(process.cwd());
   if (cmd === "show" && pr) {
     const rounds = roundsOf(file, pr);
-    console.log(rounds.length ? rounds.map((r) => [...describeRound(r), ...(r.reply ? [`Trả lời: ${r.reply}`] : [])].join("\n")).join("\n\n") : "Chưa có vòng soát nào.");
+    console.log(rounds.length ? rounds.map((r) => [...describeRound(r), ...(r.reply ? [`Trả lời: ${r.reply}`] : []), ...(r.decision ? [`User đã chọn: ${r.decision}`] : [])].join("\n")).join("\n\n") : "Chưa có vòng soát nào.");
     return 0;
   }
-  const text = cmd === "reply" && pr && rest[0] === "--file" && rest[1] ? readFileSync(rest[1], "utf8").trim() : "";
+  const save = { reply: addReply, decide: addDecision }[cmd];
+  const text = save && pr && rest[0] === "--file" && rest[1] ? readFileSync(rest[1], "utf8").trim() : "";
   if (!text) {
-    console.error("Dùng: node scripts/pr-review.mjs show <số-PR> | reply <số-PR> --file <file .md>");
+    console.error("Dùng: node scripts/pr-review.mjs show <số-PR> | reply <số-PR> --file <file .md> | decide <số-PR> --file <file .md>");
     return 1;
   }
-  if (!addReply(file, pr, text)) {
-    console.error(`PR ${pr} chưa có vòng soát nào.`);
+  if (!save(file, pr, text)) {
+    console.error(cmd === "decide" ? `PR ${pr} chưa hết số vòng vá: không có gì để user chọn.` : `PR ${pr} chưa có vòng soát nào.`);
     return 1;
   }
-  console.log("Đã ghi trả lời. Chạy lại pr-merge.mjs để AI soát lại.");
+  console.log("Đã ghi. Chạy lại pr-merge.mjs để AI soát lại.");
   return 0;
 }
 

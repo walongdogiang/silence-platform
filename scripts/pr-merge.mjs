@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // Cổng merge PR cho agent: chỉ squash merge khi PR đạt chính sách trong .claude/git-policy.json (đọc từ origin/main).
 // Chạy: node scripts/pr-merge.mjs <số-PR> [--wait] [--dry-run] [--user-approved] [--session <id>]
-//   --wait           chạy nền tới cùng: AI soát PR lớn, chờ CI, chờ `main` hết đỏ, merge, rồi chờ CI của `main`.
+//   --wait           chạy nền tới cùng: AI soát (PR lớn hoặc đụng `reviewPaths`), chờ CI, chờ `main` hết đỏ, merge, rồi chờ CI của `main`.
 //                    Dừng ngay khi CI đỏ, xung đột, AI thấy lỗi nặng, cần hỏi user.
 //   --session        mã phiên đang merge; ghi vào sự kiện `merged` của sổ chung (ADR 0006) và vào việc gỡ PR được giao.
-//   --dry-run        kiểm tra (kể cả AI soát PR lớn), không merge, không chạy lại CI.
+//   --dry-run        kiểm tra (kể cả AI soát), không merge, không chạy lại CI.
 //   --user-approved  chỉ dùng khi user đã nói rõ trong chat là duyệt. Chỉ bỏ qua file rủi ro cao, và mục AI soát xếp vào "cần
 //                    user" nếu mục đó đã được in ra cho đúng commit này từ lần chạy trước. KHÔNG bỏ qua AI soát, CI xanh,
 //                    `main` đỏ, xung đột, draft, base khác main.
@@ -19,7 +19,7 @@ import { recordEvent } from "./todo-claims.mjs";
 import { taskIdIn } from "./todo-events.mjs";
 import { cleanWorktrees, describe } from "./worktree-clean.mjs";
 import { docsOnly, ghIn, mainReader, neverStarted, provesFix, settle, sleepSync, tested } from "./main-state.mjs";
-import { describeRound, gateFile, review, roundsOf, verdict } from "./pr-review.mjs";
+import { describeRound, exhausted, gateFile, openFindings, review, roundsOf, verdict } from "./pr-review.mjs";
 import { update } from "./todo-store.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -47,14 +47,15 @@ export function otherChecks(pr) {
 }
 
 /**
- * Đánh giá PR theo chính sách. Trả { blockers, needsUser, big }, đều là danh sách lời.
- * blockers: không merge được dù user duyệt (CI, xung đột…). needsUser: phải hỏi user. big: vượt ngưỡng cỡ, phải có AI soát.
+ * Đánh giá PR theo chính sách. Trả { blockers, needsUser, toReview }, đều là danh sách lời.
+ * blockers: không merge được dù user duyệt (CI, xung đột…). needsUser: phải hỏi user. toReview: vì sao phải có AI soát
+ * (vượt ngưỡng cỡ, hoặc đụng `reviewPaths`: PR nhỏ ở vùng này từng lọt vì chỉ xét cỡ).
  * `revert`: PR gỡ đúng commit đang làm hỏng `main`: không cần soát, chỉ vùng bảo mật mới phải hỏi (user chọn 2026-12-26).
  */
 export function evaluate(pr, policy, { revert = false } = {}) {
   const blockers = [];
   const needsUser = [];
-  const big = [];
+  const toReview = [];
   if (pr.state !== "OPEN") blockers.push(`PR không ở trạng thái OPEN (${pr.state})`);
   if (pr.isDraft) blockers.push("PR đang là draft");
   if (pr.baseRefName !== "main") blockers.push(`base là ${pr.baseRefName}, không phải main`);
@@ -71,14 +72,18 @@ export function evaluate(pr, policy, { revert = false } = {}) {
   const files = pr.files ?? [];
   const lines = (pr.additions ?? 0) + (pr.deletions ?? 0);
   const count = pr.changedFiles ?? files.length;
-  if (!revert && count > policy.maxFilesAutoMerge) big.push(`${count} file > ${policy.maxFilesAutoMerge}`);
-  if (!revert && lines > policy.maxLinesAutoMerge) big.push(`${lines} dòng > ${policy.maxLinesAutoMerge}`);
+  if (!revert && count > policy.maxFilesAutoMerge) toReview.push(`${count} file > ${policy.maxFilesAutoMerge}`);
+  if (!revert && lines > policy.maxLinesAutoMerge) toReview.push(`${lines} dòng > ${policy.maxLinesAutoMerge}`);
+  if (!revert) {
+    const hits = files.map((f) => f.path).filter((f) => !/\.test\.[a-z]+$/.test(f) && (policy.reviewPaths ?? []).some((p) => f.startsWith(p)));
+    if (hits.length) toReview.push(`đụng vùng nhạy cảm: ${hits[0]}${hits.length > 1 ? ` và ${hits.length - 1} file khác` : ""}`);
+  }
   const risky = revert ? (policy.securityPaths ?? policy.highRiskPaths) : policy.highRiskPaths;
   for (const f of files) {
     const hit = risky.find((p) => f.path.startsWith(p) || f.path.endsWith(`/${p}`) || f.path === p);
     if (hit) needsUser.push(`file rủi ro cao: ${f.path} (khớp ${hit})`);
   }
-  return { blockers, needsUser, big };
+  return { blockers, needsUser, toReview };
 }
 
 /** Giới hạn chờ và nhịp hỏi GitHub của --wait. */
@@ -209,18 +214,22 @@ function mainGate(pr, reader, o) {
   }
 }
 
-/** AI soát PR lớn ở commit cuối; dừng khi có lỗi nặng hoặc cần user. `seen`: commit mà user đã được xem kết quả soát. */
-async function reviewGate(pr, big, { file, num, seen, w }) {
+const STOP_PATCHING =
+  "HAI VÒNG SOÁT VẪN CÒN LỖI NẶNG: dừng vá. Tìm nguyên nhân chung, thiết kế lại (thường là bỏ bớt phần gây lỗi), rồi hỏi user. User chọn xong thì ghi: node scripts/pr-review.mjs decide <số PR> --file <file>, sửa, push, chạy lại. Mọi lỗi nặng của vòng cuối đều báo nhầm thì trả lời bằng reply, không đổi code: được soát lại một lần.";
+
+/** AI soát PR ở commit cuối; dừng khi có lỗi nặng, hết số vòng vá, hoặc cần user. `seen`: commit mà user đã được xem kết quả soát. */
+async function reviewGate(pr, reasons, { file, num, seen, w }) {
   const sha = pr.headRefOid;
+  if (exhausted(roundsOf(file, num), sha) && verdict(roundsOf(file, num), sha).state === "none") throw new Stop(2, STOP_PATCHING);
   if (verdict(roundsOf(file, num), sha).state === "none") {
-    console.log(`PR lớn (${big.join(", ")}): AI độc lập đang soát commit ${sha.slice(0, 8)}…`);
+    console.log(`PR cần soát (${reasons.join(", ")}): AI độc lập đang soát commit ${sha.slice(0, 8)}…`);
     const r = await w.review({ root, file, pr: num, sha });
     if (!r.ok) throw new Stop(1, `CHƯA MERGE ĐƯỢC: AI chưa soát được (${r.why}). Chạy lại sau.`);
   }
   const v = verdict(roundsOf(file, num), sha);
   console.log(describeRound(v.round).join("\n"));
   if (v.state === "fix") throw new Stop(3, "AI SOÁT THẤY LỖI NẶNG: kiểm từng lỗi, sửa rồi push, hoặc trả lời lỗi báo nhầm (scripts/pr-review.mjs reply), rồi chạy lại.");
-  if (v.state === "ask" && seen !== sha) throw new Stop(2, `CẦN HỎI USER trước khi merge (AI soát nêu):${list(v.items)}`);
+  if (v.state === "ask" && seen !== sha) throw new Stop(2, `CẦN HỎI USER trước khi merge (AI soát nêu):${list(v.items)}${exhausted(roundsOf(file, num), sha) ? `\n${STOP_PATCHING}` : ""}`);
 }
 
 /** Sau khi merge: chờ CI của `main` cho đúng commit này. Trả mã thoát. */
@@ -335,7 +344,9 @@ export async function run(argv, w = world()) {
     if (ev.blockers.length && !shouldWait(pr)) throw notReady(ev.blockers);
     // Cần user hay AI soát thì làm trước, không bắt chờ hết CI.
     if (ev.needsUser.length && !userApproved) throw new Stop(2, `CẦN HỎI USER trước khi merge:${list(ev.needsUser)}`);
-    if (ev.big.length) await reviewGate(pr, ev.big, o);
+    // PR từng còn lỗi nặng thì vẫn phải soát, dù đã thu nhỏ dưới ngưỡng hay rời vùng nhạy cảm.
+    if (!revert && !ev.toReview.length && openFindings(roundsOf(file, num))) ev.toReview.push("lần soát trước còn lỗi nặng");
+    if (ev.toReview.length) await reviewGate(pr, ev.toReview, o);
     pr = wait ? waitForPr(read, { stop: (p) => p.headRefOid !== head, sleep: w.sleep, now: w.now }) : read();
     if (pr.headRefOid !== head) continue; // có commit mới: xét lại từ đầu
     const { blockers } = evaluate(pr, policy, { revert });
