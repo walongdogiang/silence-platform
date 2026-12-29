@@ -188,10 +188,12 @@ jobs:
 
   # File code đã quá 2.000 dòng không được dài thêm quá 10 dòng mỗi PR (T-399, scripts/check-long-files.mjs).
   # HEAD của `pull_request` là commit merge thử: `HEAD^1` là đầu nhánh đích, nên chỉ xét đúng phần PR thêm vào.
-  # Trên `main` chỉ chạy test: job không được bị bỏ qua ở đó (main-state.mjs đợi mỗi job từng xanh một lần), và không
-  # xét độ dài để `main` không đỏ vì PR đã merge với CI cũ hơn luật.
+  # Bỏ qua khi chỉ đổi ghi chú, như mọi job code: main-state.mjs coi lượt có job ngoài `changes` chạy là đã kiểm code.
+  # Trên `main` chỉ chạy test (để job từng xanh ở đó), không xét độ dài: `main` không đỏ vì PR merge với CI cũ hơn luật.
   long-files:
     name: long-files
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4

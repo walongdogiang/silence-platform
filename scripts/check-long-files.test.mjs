@@ -10,12 +10,15 @@ import { fileURLToPath } from "node:url";
 
 const script = path.join(path.dirname(fileURLToPath(import.meta.url)), "check-long-files.mjs");
 
-test("job long-files chạy cả trên main: chỉ bước so độ dài là riêng của PR", () => {
+test("job long-files được chọn như mọi job code: chỉ bước so độ dài là riêng của PR", () => {
   const ci = readFileSync(path.join(path.dirname(script), "..", ".github", "workflows", "ci.yml"), "utf8").replaceAll("\r", "");
   const job = /^ {2}long-files:\n((?: {4}.*\n|\n)+)/m.exec(ci)?.[1] ?? "";
   assert.match(job, /check-long-files\.mjs HEAD\^1/);
-  // Job bị bỏ qua trên `main` thì main-state.mjs không bao giờ thấy nó xanh và đọc hết lượt cũ mỗi lần merge.
-  assert.doesNotMatch(job, /^ {4}if:/m);
+  // main-state.mjs coi lượt có job nào ngoài `changes` chạy là lượt đã kiểm code, nên job này chạy cho lượt chỉ có
+  // ghi chú sẽ che một commit hỏng chưa được kiểm. Bỏ qua trên mọi lượt `main` thì nó không bao giờ xanh, mỗi lần
+  // merge phải đọc hết lượt cũ. Vậy điều kiện của job đúng bằng bộ lọc `code`, không theo loại sự kiện.
+  assert.match(job, /^ {4}needs: changes$/m);
+  assert.match(job, /^ {4}if: needs\.changes\.outputs\.code == 'true'$/m);
 });
 
 /** `n` dòng khác nhau (để git nhận ra đổi tên), `tag` để thêm dòng mới không trùng dòng cũ. */

@@ -55,9 +55,10 @@ function restored(base) {
   }
   const list = fields("diff", "--numstat", "-z", "-M", "--no-ext-diff", `${target}^`, target);
   for (let i = 0; i < list.length; ) {
-    const [added, deleted, name] = list[i++].split("\t");
-    let file = name;
-    if (!name) {
+    // Chỉ hai tab đầu ngăn cột: tên file được phép có tab.
+    const [added, deleted, ...rest] = list[i++].split("\t");
+    let file = rest.join("\t");
+    if (!file) {
       file = list[i];
       i += 2;
     }
