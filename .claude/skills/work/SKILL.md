@@ -28,7 +28,8 @@ Việc: $ARGUMENTS (dạng `T-xxx` hoặc `task T-xxx`; trống → chọn việ
 1. **Nhận việc** theo `todo` (claim). Đọc file việc và đúng phần code cần thiết. Xếp mức, nói một dòng: mức và vì sao.
 2. **Rà kế hoạch** theo mức. Có AI phản biện thì tự kiểm từng lỗi, sửa kế hoạch, không rà vòng hai; điều còn mở nêu ở cổng duyệt.
 3. **Cổng duyệt** (nội dung theo `todo`: phương án, Cách giải quyết, Kế hoạch, Tiêu chí xong, `model-build` · `effort-build`), thêm:
-   - Mức kiểm. File thuộc `highRiskPaths`: kể tên. Nới quyền hay xoá dữ liệu nào: nói bằng lời thường. Lúc merge, `--user-approved` chỉ dùng cho đúng những điều đã kể ở đây.
+   - Mở đầu kế hoạch bằng khối **Khuyến nghị** (`todo/cards.md` → 6), kể cả ở plan mode: user dựa vào đó để quyết, không phải tự chấm kế hoạch.
+   - File thuộc `highRiskPaths`: kể tên. Nới quyền hay xoá dữ liệu nào: nói bằng lời thường. Lúc merge, `--user-approved` chỉ dùng cho đúng những điều đã kể ở đây.
    - Đang ở plan mode: kế hoạch trình ra (ExitPlanMode) **chính là** cổng duyệt; không hỏi thêm trong chat, không ghi file trước khi duyệt. Dòng cuối kế hoạch: "Duyệt bằng **Yes, and use auto mode**".
    - Không ở plan mode: hỏi cổng duyệt trong chat theo `todo`.
    - `model-build: opus` (việc Rủi ro mà phần khó nằm ở chính code thì nên ghi) → dòng đầu kế hoạch: "Cần Opus viết code: bấm Esc, gõ `/model opus`, rồi duyệt" (opusplan chuyển sang Sonnet ngay khi duyệt).
