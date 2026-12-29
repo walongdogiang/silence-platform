@@ -119,7 +119,7 @@ A + C gộp: mức Thường. Script lúc merge không soát (không đụng `re
 - [x] Tách nhánh chat của lần chạy trước: AI có đủ tin cũ, chat gốc vẫn dùng tiếp được; test đỏ trước, xanh sau — kiểm: `pnpm --filter @silence/studio test:e2e fork-old-chat.spec.ts` → 2/2 đạt; trước khi sửa: chat mới trong lõi chỉ có `[on]`
 - [x] Không mang tin cũ theo được thì nói rõ ngay trên ô nhập; AI treo vẫn báo lỗi như cũ — kiểm: lệnh trên và `pnpm --filter @silence/studio test:e2e core-sync.spec.ts chat-list.spec.ts` → 4 spec liên quan 18/18 đạt
 - [x] Con trỏ trong terminal: Ctrl+J đóng khung, shell không nhận phím đó; đỏ trước, xanh sau — kiểm: `pnpm --filter @silence/studio test:e2e terminal.spec.ts` → 2/2 đạt; trước khi sửa: khung không đóng
-- [x] Kiểu và test liên quan xanh — kiểm: `pnpm --filter @silence/studio exec tsc --noEmit -p .` và `pnpm --filter @silence/studio exec vitest related --run src/renderer/App.tsx src/renderer/forkSession.ts src/renderer/appMenu.ts src/renderer/i18n.ts` → tsc đạt, 621 test đạt
+- [x] Kiểu và test liên quan xanh — kiểm: `pnpm --filter @silence/studio exec tsc --noEmit -p .` và `pnpm --filter @silence/studio exec vitest related --run src/renderer/App.tsx src/renderer/forkSession.ts src/renderer/appMenu.ts src/renderer/i18n.ts` → tsc đạt, 626 test đạt
 - [x] Docs và độ dài file đạt — kiểm: `pnpm check:docs`, `pnpm check:long-files` → đạt
 - [ ] (CI) toàn bộ test Studio và e2e
 
@@ -129,12 +129,10 @@ User đã duyệt kế hoạch A + C:
 - [x] Tách B (T-384) ra PR riêng: user chọn để T-384 lại sau, việc này chỉ làm A + C · 2026-12-30
 - [x] Câu `app.forkForgot` ở bước 5: dùng đúng như đã ghi · 2026-12-30
 
-## Phát sinh
-
-- Hiếm gặp: tách nhánh một chat mà lõi không còn giữ (mất thư mục, mất file) thì PR đang gắn với chat gốc chuyển sang chat tách nhánh, vì `core.ts` → `session.create` đổi chủ PR khi mở lại không được. Đọc từ code, chưa thử; muốn sửa phải đổi lõi.
-
 ## Nhật ký
 
 ### 2026-12-30 · verify
 - Quyết định: hai bản làm độc lập từ cùng kế hoạch, một AI riêng soát ẩn danh; hành vi ngang nhau, bản này được chọn vì test canh thêm `cut`, shell và ca tách từ tin đầu tiên.
 - Phát hiện: dòng `app.forkForgot` luôn mất khi gửi tin, nên phép kiểm "không có dòng báo" phải đứng trước lúc gửi.
+- Phát hiện (AI soát PR, lỗi của kế hoạch): bảng ở bước 4 bảo mở lại chat gốc cả khi lõi không mở được nó; `core.ts` → `session.create` khi đó chuyển PR của chat gốc sang chat mới. Giờ hỏi `session.folder` trước, null thì không mở lại.
+- Phát hiện (AI soát PR, lỗi của kế hoạch): user bấm Cancel ở thẻ cấu hình repo bị coi là lỗi thường nên vẫn ra chat trống. Giờ Cancel dừng hẳn. Hai điều này thắng bảng ở bước 4.

@@ -48,6 +48,21 @@ async function chatOfAnEarlierRun(studio: Studio, whileClosed?: () => void): Pro
   return { app, win };
 }
 
+/** Keep, in main, which chats Studio asks the core to open again from now on. */
+async function watchReopens(app: ElectronApplication): Promise<() => Promise<number>> {
+  await app.evaluate(({ ipcMain }) => {
+    const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (...a: unknown[]) => unknown> })._invokeHandlers;
+    const rpc = handlers.get("silence-rpc")!;
+    const g = globalThis as unknown as { __reopens: number };
+    g.__reopens = 0;
+    handlers.set("silence-rpc", async (e, method, params) => {
+      if (method === "session.create" && (params as { reopen_session_id?: string }).reopen_session_id) g.__reopens++;
+      return rpc(e, method, params);
+    });
+  });
+  return () => app.evaluate(() => (globalThis as unknown as { __reopens: number }).__reopens);
+}
+
 async function forkAtTheEnd(win: Page): Promise<void> {
   await said(win, "Fake reply: second").hover(); // its actions show on hover
   await win.getByRole("main").getByRole("button", { name: "Fork chat" }).last().click();
@@ -63,7 +78,9 @@ test("a fork of a chat of an earlier run: its AI has the messages, and the chat 
     const run = await chatOfAnEarlierRun(studio);
     app = run.app;
     const { win } = run;
+    const reopens = await watchReopens(app);
     await forkAtTheEnd(win);
+    expect(await reopens()).toBe(1);
     // Before the next message, which takes such a line away.
     await expect(forgot(win)).toHaveCount(0);
     await expect(win.getByText(/could not go on in its session/)).toHaveCount(0);
@@ -92,8 +109,11 @@ test("a fork of a chat the core no longer has: it says the AI does not have the 
     });
     app = run.app;
     const { win } = run;
+    const reopens = await watchReopens(app);
     await forkAtTheEnd(win);
     await expect(forgot(win)).toBeVisible();
+    // Opening it would make another chat in its place, and the core would move its PRs to that one.
+    expect(await reopens()).toBe(0);
     await say(win, "on");
     await expect(forgot(win)).toHaveCount(0);
     await expect.poll(() => inCore(studio)).toEqual([["on"]]);
@@ -107,6 +127,7 @@ test("a fork of a chat the core no longer has: it says the AI does not have the 
     await expect(win.locator(".busy-veil")).toHaveCount(0);
     await expect(said(win, "Fake reply: second")).toHaveCount(0);
     await expect(forgot(win)).toHaveCount(0);
+    expect(await reopens()).toBe(0);
   } finally {
     await app?.close().catch(() => {});
     await studio.dispose();

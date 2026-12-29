@@ -4,19 +4,26 @@ import { forkSession, type ForkCore } from "./forkSession";
 const unknown = () => new Error("unknown session: parent");
 const silent = () => new Error("Claude did not answer within 30 seconds");
 const cut = { keep_user_turns: 2, text: "second" };
+const cancelText = "Cancelled: the repo config was not approved.";
+// As it comes back over IPC.
+const cancel = () => new Error(cancelText);
 
 /** A core that does all it is asked; a test says what goes wrong. */
 function core(over: Partial<ForkCore> = {}) {
   const all: ForkCore = {
     fork: async () => ({ session_id: "copy" }),
+    folder: async () => "D:/project",
     reopen: async (id) => id,
     create: async () => "blank",
     shell: async () => undefined,
     failed: () => undefined,
+    cancelText,
     ...over,
   };
   return {
+    cancelText: all.cancelText,
     fork: vi.fn(all.fork),
+    folder: vi.fn(all.folder),
     reopen: vi.fn(all.reopen),
     create: vi.fn(all.create),
     shell: vi.fn(all.shell),
@@ -37,6 +44,7 @@ describe("forkSession", () => {
     expect(await forkSession(c, "parent", cut)).toEqual({ id: "copy", lost: "too slow" });
     expect(c.fork).toHaveBeenCalledExactlyOnceWith("parent", cut);
     expect(c.shell).toHaveBeenCalledExactlyOnceWith("copy");
+    expect(c.folder).not.toHaveBeenCalled();
     expect(c.reopen).not.toHaveBeenCalled();
     expect(c.create).not.toHaveBeenCalled();
   });
@@ -50,8 +58,39 @@ describe("forkSession", () => {
   it("reopens a chat of an earlier run once, then copies it with the same cut", async () => {
     const c = core({ fork: failing(unknown()) });
     expect(await forkSession(c, "parent", cut)).toEqual({ id: "copy" });
+    expect(c.folder).toHaveBeenCalledExactlyOnceWith("parent");
     expect(c.reopen).toHaveBeenCalledExactlyOnceWith("parent");
     expect(c.fork.mock.calls).toEqual([["parent", cut], ["parent", cut]]);
+    expect(c.create).not.toHaveBeenCalled();
+    expect(c.failed).not.toHaveBeenCalled();
+  });
+
+  // A reopen would make another chat in its place, and the core would move the parent's PRs to it.
+  it("does not reopen a chat whose folder or history is gone: an empty chat, and why", async () => {
+    const c = core({ fork: failing(unknown()), folder: async () => null });
+    expect(await forkSession(c, "parent", cut)).toEqual({ id: "blank", forgot: true });
+    expect(c.reopen).not.toHaveBeenCalled();
+    expect(c.fork).toHaveBeenCalledOnce();
+    expect(c.create).toHaveBeenCalledOnce();
+    expect(c.failed).toHaveBeenCalledExactlyOnceWith(unknown().message);
+  });
+
+  it("reopens when the core cannot say whether the folder is there", async () => {
+    const c = core({ fork: failing(unknown()), folder: async () => Promise.reject(new Error("no answer")) });
+    expect(await forkSession(c, "parent", cut)).toEqual({ id: "copy" });
+    expect(c.reopen).toHaveBeenCalledOnce();
+    expect(c.create).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["the first copy", { fork: failing(cancel()) }, 1, 0],
+    ["the reopen", { fork: failing(unknown()), reopen: async () => Promise.reject(cancel()) }, 1, 1],
+    ["the copy after a reopen", { fork: failing(unknown(), cancel()) }, 2, 1],
+  ])("makes no chat when the user cancels the repo config card at %s", async (_name, over, forks, reopens) => {
+    const c = core(over);
+    await expect(forkSession(c, "parent", cut)).rejects.toThrow(cancelText);
+    expect(c.fork).toHaveBeenCalledTimes(forks);
+    expect(c.reopen).toHaveBeenCalledTimes(reopens);
     expect(c.create).not.toHaveBeenCalled();
     expect(c.failed).not.toHaveBeenCalled();
   });
