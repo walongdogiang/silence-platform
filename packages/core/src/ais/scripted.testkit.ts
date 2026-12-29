@@ -22,6 +22,8 @@ export interface Script {
   ignores?: true;
   /** Before the task: throw to fail the prompt. */
   first?: (text: string) => unknown;
+  /** The last words of the turn, in place of " done". */
+  last?: (text: string) => string | undefined;
 }
 
 const ASKS: Script = { edit: "asks", shell: "asks", fetch: "asks", docs: "asks", webTool: "yes", curl: "asks", read: "asks" };
@@ -58,7 +60,7 @@ function actAs(ai: FakeAi, script: () => Script): void {
       await run(s.read!, { kind: "read", rawInput: { path: "notes.txt" } }, () => (word = readFileSync(file("notes.txt"), "utf8").split("\n")[1]!));
       if (word) ai.say(word);
     }
-    ai.say(" done");
+    ai.say(s.last?.(text) ?? " done");
     return { stopReason: "end_turn" };
   });
 }

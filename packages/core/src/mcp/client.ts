@@ -317,10 +317,17 @@ export class McpClient {
   }
 
   private async notify(method: string, params: object, ms: number, signal?: AbortSignal): Promise<void> {
-    await this.wire?.send({ jsonrpc: "2.0", method, params }, signal ? AbortSignal.any([signal, AbortSignal.timeout(ms)]) : AbortSignal.timeout(ms)).catch((e: unknown) => {
+    // Not `AbortSignal.timeout`: inside `any` it can be collected, and then the limit never comes (Node 20, `timeouts.test.ts`).
+    const limit = new AbortController();
+    const timer = setTimeout(() => limit.abort(), ms);
+    try {
+      await this.wire?.send({ jsonrpc: "2.0", method, params }, signal ? AbortSignal.any([signal, limit.signal]) : limit.signal);
+    } catch (e) {
       if (signal?.aborted) throw new McpError("cancelled", "the call was stopped");
       throw e instanceof McpError ? e : new McpError("unreachable", "the MCP server cannot be reached");
-    });
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   private async request(method: string, params: object, ms: number, signal?: AbortSignal, masked = true): Promise<unknown> {
