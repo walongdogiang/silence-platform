@@ -165,9 +165,24 @@ Mẫu cho luật `CLAUDE.md` → **Kết thúc lượt** (vị trí, điều ki�
 
 Nguồn: skill `todo` → **Vòng đời và cổng duyệt**. Tóm tắt là phương án đã chọn; Cách giải quyết ← Thiết kế/Kế hoạch bằng lời thường (chi tiết kỹ thuật nằm trong file việc, không chép vào thẻ); Xong thì ← Tiêu chí xong. Còn phương án a/b/c thì thêm mục **Phương án** trước Cách giải quyết, khuyến nghị đứng đầu.
 
+**Khuyến nghị** luôn đứng đầu thẻ: agent hiểu việc hơn user nên phải nói user nên chọn gì, không để user tự chấm kế hoạch. User chỉ cần xét hai điều: kết quả có đúng ý không, điều tệ nhất có chấp nhận được không.
+- Chọn một: **Duyệt** / **Sửa trước đã** (nói sửa gì) / **Chưa nên làm** (nói vì sao); kèm độ chắc cao, vừa hoặc thấp. Kế hoạch còn lỗi nặng chưa xử lý thì không được ghi Duyệt.
+- **Mức kiểm:** mức nào, vì sao, đã ai rà và ra mấy lỗi. Chưa có AI riêng rà thì ghi "tự rà".
+- **Xong thì bạn thấy:** điều user thấy hoặc làm được, không phải tên hàm hay file.
+- **Điều tệ nhất:** hậu quả bằng lời thường, đã chặn bằng gì, hoàn tác được không. Nới quyền, xoá dữ liệu thì phải nói ở đây.
+- **Chưa chắc:** bắt buộc, nêu giả định chưa kiểm. Thật sự không có thì ghi đã kiểm những gì.
+- **Chỉ bạn quyết được:** câu hỏi về sản phẩm hay rủi ro, mỗi câu kèm lựa chọn agent khuyên. Không có thì bỏ dòng này. Không hỏi về code.
+
 ```
 **📝 Cổng duyệt · T-023 · Chống các chat đụng nhau (phần 2)**
 Đề xuất: hỏi trước khi một chat sửa file chat khác đang sửa dở; không chặn hẳn.
+
+**Khuyến nghị: Duyệt** · độ chắc: cao
+- **Mức kiểm:** Rủi ro, vì sửa phần phối hợp các chat. Một AI riêng đã phản biện: 3 lỗi, sửa cả 3.
+- **Xong thì bạn thấy:** thẻ hỏi có tên chat kia trước khi file bị ghi đè.
+- **Điều tệ nhất:** hỏi quá nhiều khi hai chat cùng sửa một file; tắt được trong Settings.
+- **Chưa chắc:** file sửa bằng lệnh terminal có thể không bị phát hiện.
+- **Chỉ bạn quyết được:** chat kia im bao lâu thì thôi hỏi? Khuyên: 2 giờ.
 
 **Cách giải quyết**
 - Mỗi lần sửa file, máy ghi lại chat nào sửa.

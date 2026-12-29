@@ -97,7 +97,7 @@ design → plan → ⛔ CỔNG DUYỆT → build → verify → PR → CI xanh �
 | `build` | Code theo từng bước | Tick bước, Phát sinh, Nhật ký |
 | `verify` | Chạy kiểm của từng tiêu chí, mở PR, theo CI | Tick tiêu chí kèm kết quả (trước khi mở PR) |
 
-**Cổng duyệt** là lần hỏi user duy nhất của một việc: đưa ra phương án đã chọn (hoặc a/b/c nếu còn chọn), Kế hoạch và Tiêu chí xong trong một tin. Trình bày bằng thẻ **Cổng duyệt** (`cards.md` → 6): có **Cách giải quyết** bằng lời thường và dòng model · effort cho pha code (vd `Code: Sonnet · medium`). Câu hỏi mở phải hết trước cổng. User duyệt = đồng ý cho agent, **riêng việc này**: commit trên nhánh của việc, push nhánh đó, mở PR vào `main`, sửa CI, squash merge khi CI xanh và mọi tiêu chí không phải `(user)` / `(CI)` đã tick. Duyệt chỉ bao gồm điều đã nói ở cổng: AI soát PR lớn thấy PR nới quyền hay xoá dữ liệu ngoài điều đó thì vẫn hỏi (`task-git` → Merge).
+**Cổng duyệt** là lần hỏi user duy nhất của một việc: đưa ra phương án đã chọn (hoặc a/b/c nếu còn chọn), Kế hoạch và Tiêu chí xong trong một tin. Trình bày bằng thẻ **Cổng duyệt** (`cards.md` → 6): mở đầu bằng **Khuyến nghị** (nên duyệt, sửa trước hay chưa nên làm, và vì sao), có **Cách giải quyết** bằng lời thường và dòng model · effort cho pha code (vd `Code: Sonnet · medium`). Câu hỏi mở phải hết trước cổng. User duyệt = đồng ý cho agent, **riêng việc này**: commit trên nhánh của việc, push nhánh đó, mở PR vào `main`, sửa CI, squash merge khi CI xanh và mọi tiêu chí không phải `(user)` / `(CI)` đã tick. Duyệt chỉ bao gồm điều đã nói ở cổng: AI soát PR lớn thấy PR nới quyền hay xoá dữ liệu ngoài điều đó thì vẫn hỏi (`task-git` → Merge).
 
 Sau cổng, **chỉ dừng lại hỏi** khi:
 - cần một quyết định sản phẩm mà Thiết kế chưa chốt;
