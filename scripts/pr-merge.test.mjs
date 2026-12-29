@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { allFiles, assignRevert, evaluate, isExactRevert, revertTarget, run, shouldWait, waitForPr } from "./pr-merge.mjs";
-import { addRound } from "./pr-review.mjs";
+import { addDecision, addReply, addRound } from "./pr-review.mjs";
 
 const policy = JSON.parse(readFileSync(new URL("../.claude/git-policy.json", import.meta.url), "utf8"));
 
@@ -24,7 +24,7 @@ const okPr = (over = {}) => ({
 });
 
 test("PR sạch: không chặn, không cần hỏi", () => {
-  assert.deepEqual(evaluate(okPr(), policy), { blockers: [], needsUser: [], big: [] });
+  assert.deepEqual(evaluate(okPr(), policy), { blockers: [], needsUser: [], toReview: [] });
 });
 
 test("blockers: đã merge/đóng, draft, base khác main, nguồn là main, xung đột", () => {
@@ -68,14 +68,22 @@ test("check ngoài ci-ok (docs-check): đỏ, bị huỷ, đang chạy đều ch
 
 test("ngưỡng file/dòng: đúng ngưỡng thì qua, vượt thì AI soát chứ không hỏi user", () => {
   const files = (n) => Array.from({ length: n }, (_, i) => ({ path: `apps/studio/src/f${i}.ts` }));
-  assert.equal(evaluate(okPr({ files: files(policy.maxFilesAutoMerge) }), policy).big.length, 0);
-  assert.equal(evaluate(okPr({ files: files(policy.maxFilesAutoMerge + 1) }), policy).big.length, 1);
+  assert.equal(evaluate(okPr({ files: files(policy.maxFilesAutoMerge) }), policy).toReview.length, 0);
+  assert.equal(evaluate(okPr({ files: files(policy.maxFilesAutoMerge + 1) }), policy).toReview.length, 1);
   const atLimit = okPr({ additions: policy.maxLinesAutoMerge, deletions: 0 });
-  assert.equal(evaluate(atLimit, policy).big.length, 0);
+  assert.equal(evaluate(atLimit, policy).toReview.length, 0);
   const over = okPr({ additions: policy.maxLinesAutoMerge, deletions: 1 });
-  assert.equal(evaluate(over, policy).big.length, 1);
+  assert.equal(evaluate(over, policy).toReview.length, 1);
   assert.equal(evaluate(over, policy).needsUser.length, 0);
-  assert.equal(evaluate(over, policy, { revert: true }).big.length, 0);
+  assert.equal(evaluate(over, policy, { revert: true }).toReview.length, 0);
+});
+
+test("PR nhỏ đụng vùng nhạy cảm vẫn phải soát; chỉ đổi test, PR gỡ, hoặc chính sách cũ chưa có reviewPaths thì không", () => {
+  const why = (p, pol = policy, opt) => evaluate(okPr({ files: [{ path: "docs/a.md" }, { path: p }] }), pol, opt).toReview.length;
+  for (const p of ["packages/core/src/risk/new.ts", "packages/core/src/store/redactPem.ts", "packages/core/src/sessions/manager.ts", "packages/core/src/sessions/rewindCode.ts", "packages/core/src/repoConfig/review.ts", "packages/core/src/backends/acp/index.ts", "packages/core/policy/default_policy.yaml", "native/sandbox/src/main.rs", "scripts/worktree-clean.mjs"]) assert.equal(why(p), 1, p);
+  for (const p of ["packages/core/src/risk/risk.test.ts", "packages/core/src/metrics/a.ts", "apps/studio/src/renderer/App.tsx"]) assert.equal(why(p), 0, p);
+  assert.equal(why("packages/core/src/risk/new.ts", policy, { revert: true }), 0);
+  assert.equal(why("packages/core/src/risk/new.ts", { ...policy, reviewPaths: undefined }), 0);
 });
 
 test("đường dẫn rủi ro cao phải hỏi user, kể cả khi diff nhỏ", () => {
@@ -312,6 +320,46 @@ test("lệnh: PR lớn phải qua AI soát, --user-approved không bỏ được
     const fixed = fakeWorld(file, { pr: bigPr({ headRefOid: "h2" }) });
     assert.equal((await exec(fixed.w)).code, 0);
     assert.deepEqual([fixed.calls.merged, fixed.calls.reviews], [1, 1]);
+  }));
+
+test("lệnh: hai vòng còn lỗi nặng thì dừng vá; push thêm hay --user-approved không lách được; có quyết định của user thì soát tiếp", () =>
+  withBook(async (file) => {
+    const at = (sha, review) => fakeWorld(file, { pr: codePr({ headRefOid: sha, files: [{ path: "packages/core/src/risk/a.ts" }] }), review });
+    assert.equal((await exec(at("h1", () => heavy).w)).code, 3);
+    const second = await exec(at("h2", () => heavy).w);
+    assert.equal(second.code, 2);
+    assert.match(second.text, /dừng vá/);
+    const third = at("h3");
+    assert.equal((await exec(third.w)).code, 2);
+    assert.equal((await exec(third.w, "--user-approved")).code, 2);
+    assert.deepEqual([third.calls.reviews, third.calls.merged], [0, 0]);
+    assert.equal(addDecision(file, "9", "bỏ phần đọc lệnh"), true);
+    assert.equal((await exec(third.w)).code, 0);
+    assert.deepEqual([third.calls.reviews, third.calls.merged], [1, 1]);
+  }));
+
+test("lệnh: vòng thứ hai chỉ là báo nhầm thì trả lời trên cùng commit, được soát lại một lần", () =>
+  withBook(async (file) => {
+    addRound(file, "9", { sha: "h0", by: ["claude"], note: null, needsUser: [], couldNotCheck: [], ...heavy });
+    let n = 0;
+    const { w, calls } = fakeWorld(file, { pr: bigPr(), review: () => (n++ ? {} : heavy) });
+    assert.equal((await exec(w)).code, 2);
+    addReply(file, "9", "báo nhầm vì …");
+    assert.equal((await exec(w)).code, 0);
+    assert.deepEqual([calls.reviews, calls.merged], [2, 1]);
+  }));
+
+test("lệnh: PR còn lỗi nặng rồi thu nhỏ dưới ngưỡng vẫn phải soát; vòng cuối sạch thì PR nhỏ đi thẳng", () =>
+  withBook(async (file) => {
+    assert.equal((await exec(fakeWorld(file, { pr: bigPr(), review: () => heavy }).w)).code, 3);
+    const small = fakeWorld(file, { pr: codePr({ headRefOid: "h2" }) });
+    assert.deepEqual([(await exec(small.w)).code, small.calls.reviews], [0, 1]);
+    const clean = fakeWorld(file, { pr: codePr({ headRefOid: "h3" }) });
+    assert.deepEqual([(await exec(clean.w)).code, clean.calls.reviews], [0, 0]);
+    // Hết số vòng rồi thu nhỏ: vẫn dừng.
+    for (const sha of ["a", "b"]) addRound(file, "9", { sha, by: ["claude"], note: null, needsUser: [], couldNotCheck: [], ...heavy });
+    const shrunk = fakeWorld(file, { pr: codePr({ headRefOid: "h4" }) });
+    assert.deepEqual([(await exec(shrunk.w)).code, shrunk.calls.merged], [2, 0]);
   }));
 
 test("lệnh: AI không soát được thì không merge", () =>

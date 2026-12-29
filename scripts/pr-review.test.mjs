@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { addReply, addRound, buildPrompt, combine, MAX_BLOCKING_ROUNDS, readClaude, readCodex, roundsOf, verdict } from "./pr-review.mjs";
+import { addDecision, addReply, addRound, buildPrompt, combine, exhausted, MAX_BLOCKING_ROUNDS, readClaude, readCodex, roundsOf, verdict } from "./pr-review.mjs";
 
 const bug = (over = {}) => ({ severity: "blocking", file: "a.ts", line: 1, problem: "sai", scenario: "khi", ...over });
 const answer = (over = {}) => ({ summary: "", findings: [], needsUser: [], couldNotCheck: [], ...over });
@@ -50,11 +50,30 @@ test("kết luận chỉ cho đúng commit; lỗi nhỏ không cản; lỗi nặ
   assert.equal(verdict([round("s1", { findings: [bug({ severity: "minor" })] })], "s1").state, "pass");
   assert.equal(verdict([round("s1", { findings: [bug()] })], "s1").state, "fix");
   assert.deepEqual(verdict([round("s1", { needsUser: ["x"] })], "s1").items, ["x"]);
-  const many = Array.from({ length: MAX_BLOCKING_ROUNDS + 1 }, (_, i) => round(`s${i}`, { findings: [bug()] }));
+  const many = Array.from({ length: MAX_BLOCKING_ROUNDS }, (_, i) => round(`s${i}`, { findings: [bug()] }));
   assert.equal(verdict(many, many.at(-1).sha).state, "ask");
+  assert.equal(verdict(many.slice(0, -1), many.at(-2).sha).state, "fix");
   // Commit đẩy thêm mà không có lỗi nặng (sửa CI, ghép main) không tính vào số vòng.
   const quiet = [round("a"), round("b"), round("c"), round("d", { findings: [bug()] })];
   assert.equal(verdict(quiet, "d").state, "fix");
+});
+
+test("hết số vòng vá: chặn commit mới; báo nhầm được soát lại một lần; quyết định của user đếm lại từ đầu", () => {
+  const bad = (sha, over) => round(sha, { findings: [bug()], ...over });
+  assert.equal(exhausted([], "a"), false);
+  assert.equal(exhausted([bad("a")], "b"), false);
+  assert.equal(exhausted([bad("a"), bad("b")], "c"), true);
+  // Vòng cuối sạch thì commit sau (sửa CI) vẫn được soát.
+  assert.equal(exhausted([bad("a"), bad("b"), round("c")], "d"), false);
+  assert.equal(exhausted([bad("a"), bad("b", { reply: "báo nhầm" })], "b"), false);
+  assert.equal(exhausted([bad("a"), bad("b", { reply: "đã sửa" })], "c"), true);
+  assert.equal(exhausted([bad("a"), bad("b", { reply: "báo nhầm" }), bad("b", { reply: "vẫn báo nhầm" })], "b"), true);
+  // Báo nhầm ở một commit mới sau vòng sạch: đếm đã quá 2 vẫn được soát lại một lần.
+  assert.equal(exhausted([bad("a"), bad("b", { reply: "báo nhầm" }), round("b"), bad("c", { reply: "báo nhầm" })], "c"), false);
+  const decided = [bad("a"), bad("b", { decision: "bỏ phần đọc lệnh" })];
+  assert.equal(exhausted(decided, "c"), false);
+  assert.equal(verdict([...decided, bad("c")], "c").state, "fix");
+  assert.equal(verdict([...decided, bad("c"), bad("d")], "d").state, "ask");
 });
 
 test("sổ: ghi vòng, trả lời làm vòng đó hết hiệu lực, PR cũ bị xoá", () => {
@@ -68,6 +87,11 @@ test("sổ: ghi vòng, trả lời làm vòng đó hết hiệu lực, PR cũ b�
     assert.equal(verdict(roundsOf(file, "7"), "s1").state, "fix");
     assert.equal(addReply(file, "7", "báo nhầm vì …"), true);
     assert.equal(verdict(roundsOf(file, "7"), "s1").state, "none");
+    // Chưa hết số vòng thì chưa có gì để user chọn: không ghi, để chat không tự đếm lại từ đầu.
+    assert.equal(addDecision(file, "7", "làm lại gọn hơn"), false);
+    addRound(file, "7", round("s2", { findings: [bug()] }), new Date("2026-06-01"));
+    assert.equal(addDecision(file, "7", "làm lại gọn hơn"), true);
+    assert.equal(roundsOf(file, "7")[1].decision, "làm lại gọn hơn");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -81,4 +105,5 @@ test("lời nhắc: có diff; vòng sau có lỗi nặng vòng trước và lờ
   assert.match(again, /lỗi cũ/);
   assert.match(again, /đã sửa/);
   assert.doesNotMatch(again, /"nhỏ"/);
+  assert.match(buildPrompt({ message: "m", diff: "d", earlier: { findings: [bug()], decision: "giữ giới hạn này" } }), /<user_decision>\ngiữ giới hạn này/);
 });

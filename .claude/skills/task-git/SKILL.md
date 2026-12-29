@@ -24,7 +24,7 @@ Chính sách gốc: mục **Tự chủ** trong `AGENTS.md`. Ngưỡng và đư�
 
 Việc không có `T-xxx` (user nhờ trong chat):
 - **Nhỏ** (trong ngưỡng `maxFilesAutoMerge` / `maxLinesAutoMerge`, không đụng `highRiskPaths`): câu nhờ của user = đồng ý. Xong và check xanh thì tự commit, push, PR, merge; báo bằng thẻ Báo xong.
-- **Lớn hoặc đụng `highRiskPaths`**: hỏi **một lần ở đầu** kèm phạm vi (hoặc tạo việc qua skill `todo`). PR đụng `highRiskPaths` cần user duyệt mới merge (exit 2); PR chỉ lớn thì AI soát, không hỏi.
+- **Lớn hoặc đụng `highRiskPaths`**: hỏi **một lần ở đầu** kèm phạm vi (hoặc tạo việc qua skill `todo`). PR đụng `highRiskPaths` cần user duyệt mới merge (exit 2); PR lớn hoặc đụng `reviewPaths` thì AI soát, không hỏi.
 - Lỗi trong code chính chat này vừa merge: sửa luôn như việc nhỏ. Lỗi ở chỗ khác: đề xuất thêm vào Later, không tự sửa.
 - File do chính việc kéo theo (mục lục `docs/README.md`, `docs/codemap.md`, test của file vừa sửa) thuộc phạm vi việc, không cần hỏi.
 
@@ -63,7 +63,7 @@ Ghi `docs/codemap.md` **trước commit đầu**, cùng PR với code; không đ
 
 ## Merge
 Chỉ bằng `node scripts/pr-merge.mjs <số-PR> --wait --session <id>` (`--dry-run` thay `--wait` để chỉ kiểm). Script làm lần lượt, bỏ bước không cần:
-1. **PR lớn** (vượt `maxFilesAutoMerge` / `maxLinesAutoMerge`): Claude Opus mới và Codex cùng soát commit cuối (~2 phút). Chat không tự soát thay, không tự ghi kết quả.
+1. **PR lớn** (vượt `maxFilesAutoMerge` / `maxLinesAutoMerge`) **hoặc đụng vùng nhạy cảm** (`reviewPaths`, dù nhỏ) **hoặc lần soát trước còn lỗi nặng**: Claude Opus mới và Codex cùng soát commit cuối (~2 phút). Chat không tự soát thay, không tự ghi kết quả.
 2. **CI của PR:** `ci-ok` xanh, không check nào khác đỏ hay đang chạy (vd `docs-check`), không xung đột, không draft, base `main`.
 3. **`main`** không hỏng (luật: `docs/ci.md` → **`main` đỏ**); PR chỉ có ghi chú thì bỏ qua.
 4. Squash merge, xoá nhánh remote, ghi sự kiện `merged`.
@@ -73,11 +73,12 @@ Chỉ bằng `node scripts/pr-merge.mjs <số-PR> --wait --session <id>` (`--dry
 |---|---|---|
 | 0 | Đã merge, `main` xanh | **Sau merge**, rồi `🏁`. Script in tên test chập chờn → ghi một việc `[kit]` nếu chưa có |
 | 1 | Chưa sẵn sàng | Theo lời in ra: CI đỏ, xung đột thì sửa, push, chạy nền lại; AI chưa soát được, `main` đang chờ gỡ thì chạy lại sau. Không ép |
-| 2 | Cần user | **Hỏi user**, kèm các dòng script in ra bằng lời thường |
+| 2 | Cần user | **Hỏi user**, kèm các dòng script in ra bằng lời thường. Script báo **dừng vá** → làm theo **Hết số vòng vá** dưới đây |
 | 3 | AI soát thấy lỗi nặng | Tự kiểm **từng** lỗi. Có thật → sửa, test, push. Báo nhầm → `node scripts/pr-review.mjs reply <n> --file <f>`, nói vì sao kèm dữ kiện. Rồi chạy nền lại. Lỗi nhỏ có thật thì sửa cùng lúc; không sửa thì ghi Phát sinh |
 | 4 | `main` hỏng, **chat này nhận việc gỡ** | **Gỡ PR làm hỏng main** ngay, trước việc đang làm. Dòng in ra nói PR của mình đã merge chưa |
 | 5 | Đã merge, `main` chưa xanh hoặc chưa kiểm xong | Không chạy lại `pr-merge.mjs`. Làm **Sau merge**, báo user một dòng là `main` chưa xác nhận |
 
+- **Hết số vòng vá:** hai vòng soát còn lỗi nặng thì script không soát commit mới nữa. Đừng vá tiếp: tìm nguyên nhân chung, thiết kế lại (thường là bỏ bớt phần gây lỗi), hỏi user bằng lời thường. User chọn xong → `node scripts/pr-review.mjs decide <n> --file <f>` (ghi đúng điều user chọn, không tự ghi thay), sửa, push, chạy nền lại; số vòng đếm lại từ đầu. Mọi lỗi nặng của vòng cuối đều báo nhầm → `reply`, không đổi code: được soát lại một lần.
 - `--user-approved` chỉ dùng khi user nói rõ duyệt trong chat, hoặc việc đã qua cổng duyệt của `todo` và mọi file rủi ro cao trong diff đã kể tên ở đó. Cờ này không bỏ được AI soát, CI hay `main` đỏ. Với mục AI soát xếp vào "cần user": chạy lần đầu để script in ra, rồi mới thêm cờ, và chỉ khi user đã duyệt **đúng điều đó**.
 - Script báo khác bản trên `main` → `git merge origin/main` vào nhánh, hoặc chạy lệnh từ một worktree mới tạo.
 - Xem lại kết quả soát: `node scripts/pr-review.mjs show <n>`. Không chép lỗi bảo mật chưa sửa lên GitHub: repo công khai.
