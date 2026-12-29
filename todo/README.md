@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-401
+Mã tiếp theo: T-402
 
 ## Now
 
@@ -38,6 +38,7 @@ Mã tiếp theo: T-401
 
 - T-208 `gh issue view`, `gh pr view`, `gh api` đưa chữ người lạ viết (issue, PR, bình luận) vào model mà không taint chat (tầng `logged`, tự chạy). Cần quyết định sản phẩm: taint hết thì gần như mọi chat có PR bị hỏi lại; cân nhắc chỉ taint issue/bình luận của người ngoài repo. Phát sinh T-203 · model: opus
 <!-- Không xếp thứ tự. Việc mới mặc định vào đây. Lên Next chỉ khi giải chỗ đau đã gặp khi dùng Studio trong 2 tuần gần nhất. -->
+- T-401 Hiếm gặp, mất việc đang làm: Discard thư mục riêng của một chat đúng lúc chat đó được Fork thì bản fork mất thư mục và thay đổi; xét cả xoá chat cùng lúc Fork (`tidyWorktree`). Hướng: mọi đường vào thư mục (`sessions/manager.ts::open`) và đường xoá (`holding`) đi qua một khoá chung. Đọc code thấy, chưa tái hiện. AI soát PR 656 nêu, user chọn để riêng 2026-12-29 · model: opus
 - T-399 [kit] Chặn file code đã quá 2.000 dòng dài thêm: CI báo đỏ, chức năng mới phải nằm ở file riêng; nên làm sớm, trước T-400 (user chọn 2026-12-29) · model: sonnet · [chi tiết](tasks/T-399-file-length-guard.md)
 - T-400 Tách dần `manager.ts` (5.902 dòng) rồi `App.tsx` (4.138 dòng) để các chat bớt sửa đụng nhau: mỗi PR một cụm, không đổi hành vi (user chọn 2026-12-29) · blocked-by: T-372, T-399 · model: opus · [chi tiết](tasks/T-400-split-long-files.md)
 - T-395 Nút trả lời nhanh (T-390) có lúc bị từ chối dù vẫn đúng, không gửi nhầm gì: (1) thoát 5ilence ngay khi lượt vừa xong, lúc git chưa chụp xong, nên `turn_stop` và `backfill` không mang `replies`; (2) gửi tin rất nhanh sau câu trả lời rồi về sau rewind về đó, vì `startTurn` xoá `s.offer` trước khi `closeTurn` ghi `turn_end`. Sửa ở `packages/core/src/sessions/manager.ts` (`closeTurn`). AI soát PR 639 nêu, user chọn 2026-12-28 · model: sonnet
