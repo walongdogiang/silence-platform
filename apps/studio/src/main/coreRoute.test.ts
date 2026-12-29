@@ -16,6 +16,7 @@ describe("routeRpc (T-034: core only)", () => {
       method: "session.create",
       params: { workspace: "D:/w", mode: "plan", model: "opus", permission: "auto", worktree: "on", reopen_session_id: "c1" },
     });
+    expect(routeRpc("session.create", { workspace: "D:/w", reopen_session_id: "c1", only_reopen: true }, true)).toMatchObject({ params: { reopen_session_id: "c1", only_reopen: true } });
     expect(routeRpc("session.create", { workspace: "D:/w", model: "default" }, true)).toEqual({ to: "core", method: "session.create", params: { workspace: "D:/w" } });
     // Another AI's model goes as it is, with whose it is (T-367.3).
     expect(routeRpc("session.create", { workspace: "D:/w", cli: "codex", model: "gpt-a", effort: "high" }, true)).toMatchObject({ params: { cli: "codex", model: "gpt-a", effort: "high" } });

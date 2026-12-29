@@ -202,6 +202,8 @@ export function routeRpc(method: string, params: unknown, coreOn: boolean): Rout
         ...(typeof p.resume_backend_session === "string" ? { resume_backend_session: p.resume_backend_session } : {}),
         // Reopen a chat of an earlier run: same id, its Claude session resumed (T-032.2).
         ...(typeof p.reopen_session_id === "string" ? { reopen_session_id: p.reopen_session_id } : {}),
+        // That chat or none (T-383).
+        ...(p.only_reopen === true ? { only_reopen: true } : {}),
       },
     };
   }

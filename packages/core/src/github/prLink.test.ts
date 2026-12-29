@@ -104,6 +104,20 @@ describe("PRs linked to chats (T-101)", () => {
   });
 });
 
+describe("PRs of a chat that cannot be opened again", () => {
+  it("go with a message to the chat made in its place (T-101), not with a fork, which leaves the chat in the list (T-383)", async () => {
+    const t = setup();
+    const ws = tmp("prl-gone-");
+    await t.core.prs.link("gone", { url: URL, repo: "acme/app", number: 7 });
+    const owners = async () => (await t.client.call<{ prs: PrInfo[] }>("pr.list")).prs.map((p) => p.sessions);
+    await expect(t.client.call("session.create", { workspace: ws, reopen_session_id: "gone", only_reopen: true })).rejects.toThrow(/not there any more/);
+    expect(await owners()).toEqual([["gone"]]);
+    const { session_id } = await t.client.call<{ session_id: string }>("session.create", { workspace: ws, reopen_session_id: "gone" });
+    expect(await owners()).toEqual([[session_id]]);
+    t.core.prs.stop();
+  });
+});
+
 describe("PRs attached by hand (T-194)", () => {
   it("attaches a PR of the chat folder's GitHub repo, refuses other links and stores nothing for them", async () => {
     const t = setup();
