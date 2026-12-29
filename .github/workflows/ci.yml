@@ -186,9 +186,32 @@ jobs:
       - name: Install, attack, uninstall
         run: node attack/lifecycle.mjs --exe target/release/silence-sandbox.exe --git "C:\Program Files\Git"
 
+  # File code đã quá 2.000 dòng không được dài thêm quá 10 dòng mỗi PR (T-399, scripts/check-long-files.mjs).
+  # HEAD của `pull_request` là commit merge thử: `HEAD^1` là đầu nhánh đích, nên chỉ xét đúng phần PR thêm vào.
+  # Bỏ qua khi chỉ đổi ghi chú, như mọi job code: main-state.mjs coi lượt có job ngoài `changes` chạy là đã kiểm code.
+  # Trên `main` chỉ chạy test (để job từng xanh ở đó), không xét độ dài: `main` không đỏ vì PR merge với CI cũ hơn luật.
+  long-files:
+    name: long-files
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          # Cả lịch sử: PR gỡ (`revert/<sha>`) cần đọc commit bị gỡ.
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - name: Checker tests
+        run: node --test scripts/check-long-files.test.mjs
+      - name: No long file grows
+        if: github.event_name == 'pull_request'
+        run: node scripts/check-long-files.mjs HEAD^1
+
   ci-ok:
     name: ci-ok
-    needs: [changes, studio, core-tests, studio-e2e, sandbox]
+    needs: [changes, studio, core-tests, studio-e2e, sandbox, long-files]
     if: always()
     runs-on: ubuntu-latest
     steps:

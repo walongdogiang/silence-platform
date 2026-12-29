@@ -12,6 +12,8 @@
     "studio:watch": "node scripts/studio-watch.mjs",
     "check:rules": "node scripts/check-rules.mjs",
     "check:docs": "node scripts/check-docs-meta.mjs",
+    "check:long-files": "node scripts/check-long-files.mjs",
+    "test:long-files": "node --test scripts/check-long-files.test.mjs",
     "test:todo": "node --test scripts/todo.test.mjs",
     "test:pr-merge": "node --test scripts/pr-merge.test.mjs scripts/pr-review.test.mjs scripts/main-state.test.mjs",
     "test:worktree-clean": "node --test scripts/worktree-clean.test.mjs",
