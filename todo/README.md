@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-398
+Mã tiếp theo: T-399
 
 ## Now
 
@@ -70,6 +70,7 @@ Mã tiếp theo: T-398
 - T-300 Codex không biết vì sao một lần sửa file hay chạy lệnh bị từ chối (luật deny, chặn cứng): `packages/core/src/backends/codex/index.ts` chỉ trả `decline`, Codex hiểu là user từ chối. T-274 đã gửi lý do qua `turn/steer` (`tellWhy`), nhưng chỉ cho ca file đổi trong lúc thẻ chờ; xét mở cho các ca còn lại mà không khiến Codex thử lại lệnh bị cấm. Phát sinh T-274 · model: opus
 - T-301 Kiểm agy thật khi có lại hạn mức (khoảng 2027-01-01) và sửa chỗ hỏng: trước hết là bảo mật, công cụ tìm chữ của agy có thể đọc `.env` mà không hỏi (T-356); rồi 3 ca file đổi lúc thẻ chờ, số context và nút nén phiên; gộp T-346, T-356 · model: opus · [chi tiết](tasks/T-301-agy-live-checks.md)
 - T-325 Lõi gọi `git rev-parse` lặp nhiều: khoảng 129 trong 270–320 lệnh git của `splitOnWrite.test.ts`, mỗi lần mở git mất ~0,24 giây khi máy bận. Đo trên app trước (một lượt chat thật tốn bao nhiêu lệnh, bao nhiêu giây); đáng thì mới gộp hay nhớ kết quả. Phát sinh T-273 (PR 506), user chọn 2026-12-25 · model: sonnet
+- T-398 Thẻ duyệt kế hoạch vẽ thanh tiến độ đứng yên ở 8% (`ChatPane.tsx`, `<div className="progress">`), không phải số thật: bỏ thanh, hoặc nối với tiến độ thật; chọn khi làm (phát sinh từ T-396, user chọn 2026-12-29) · model: sonnet
 
 ## Ideas
 
