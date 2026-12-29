@@ -123,29 +123,11 @@ export function field(taskMd, name) {
   return v ? v : null;
 }
 
-/** Có câu hỏi mở chưa tick trong file task. */
-export function hasOpenQuestions(taskMd) {
-  const m = taskMd.match(/##\s+Câu hỏi mở\s*\n([\s\S]*?)(\n##\s|$)/);
-  return !!m && /^\s*-\s+\[ \]/m.test(m[1]);
-}
-
 const MODELS = { opus: "Opus", sonnet: "Sonnet", haiku: "Haiku" };
 const modelName = (v) => MODELS[String(v ?? "").toLowerCase()] ?? null;
 
-/**
- * Model tối thiểu cho pha suy nghĩ (design/plan) — skill todo → "Model".
- * Field `model:` trong file task (họ model, không phiên bản) thắng; không có thì suy từ type/size:
- * mặc định Opus; Sonnet cho chore/docs, hoặc fix size S không còn câu hỏi mở. Không đọc được file → Opus.
- */
-export function suggestModel(taskMd) {
-  const set = modelName(field(taskMd, "model"));
-  if (set) return set;
-  const type = field(taskMd, "type");
-  const size = field(taskMd, "size");
-  if (type === "chore" || type === "docs") return "Sonnet";
-  if (type === "fix" && size === "S" && !hasOpenQuestions(taskMd)) return "Sonnet";
-  return "Opus";
-}
+/** Model tối thiểu cho pha suy nghĩ (design/plan) — field `model:` (họ model, không phiên bản), trống thì Opus. */
+export const suggestModel = (taskMd) => modelName(field(taskMd, "model")) ?? "Opus";
 
 /** Model tối thiểu cho một pha: build/verify dùng `model-build:` nếu có, còn lại như suggestModel. */
 export function modelFor(taskMd, phase) {
@@ -154,18 +136,16 @@ export function modelFor(taskMd, phase) {
   return suggestModel(taskMd);
 }
 
-const EFFORTS = ["low", "medium", "high", "xhigh"];
-const effortName = (v) => (EFFORTS.includes(String(v ?? "").toLowerCase()) ? String(v).toLowerCase() : null);
+const EFFORTS = { low: "low", medium: "medium", high: "high", xhigh: "high" }; // trần là high: file việc cũ còn ghi xhigh
+const effortName = (v) => EFFORTS[String(v ?? "").toLowerCase()] ?? null;
 
 /**
- * Effort tối thiểu cho một pha — skill todo → "Model và effort" (T-215). `effort-build:` (build/verify) rồi `effort:` thắng;
- * trống thì theo model của pha: Opus high, Sonnet/Haiku medium (model đã gồm luật type/size và field model).
- * xhigh/low chỉ ghi tay.
+ * Effort tối thiểu cho một pha — skill giao-viec. design/plan theo `effort:` (việc rủi ro ghi high), build/verify theo
+ * `effort-build:`; trống thì medium. Viết code không theo `effort:` vì chỉ pha kế hoạch mới cần cao hơn.
  */
 export function effortFor(taskMd, phase = "design") {
-  const build = effortName(field(taskMd, "effort-build"));
-  if (build && (phase === "build" || phase === "verify")) return build;
-  return effortName(field(taskMd, "effort")) ?? (modelFor(taskMd, phase) === "Opus" ? "high" : "medium");
+  const build = phase === "build" || phase === "verify";
+  return effortName(field(taskMd, build ? "effort-build" : "effort")) ?? "medium";
 }
 
 /** Effort tối thiểu cho pha suy nghĩ (design/plan). */
@@ -176,7 +156,7 @@ export function hintFor(taskMd, phase) {
   return `${modelFor(taskMd, phase)}/${effortFor(taskMd, phase)}`;
 }
 
-/** Chuỗi gợi ý cho cả việc: "Opus/high" hoặc "Opus/high, build Sonnet/medium". */
+/** Chuỗi gợi ý cho cả việc: "Opus/medium" hoặc "Opus/high, build Opus/medium". */
 export function modelHint(taskMd) {
   const think = hintFor(taskMd, "design");
   const build = hintFor(taskMd, "build");

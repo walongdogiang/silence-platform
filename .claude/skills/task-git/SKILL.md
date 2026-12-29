@@ -46,13 +46,28 @@ Ghi `docs/codemap.md` **trước commit đầu**, cùng PR với code; không đ
 2. Stage **từng file** (`git add <path>`); cấm `git add -A` / `git add .`.
 3. Message Conventional Commits, nhắc `T-xxx`. Trên Windows ghi message ra file rồi `git commit -F <file>`.
 
+## Commit tới merge
+
+Chat lúc này đã dài, mỗi lượt đọc lại cả chat, nên chỉ dùng **hai lượt**:
+1. **Chuẩn bị xong hết trước đã:** soát code (`giao-viec`), đóng việc trong `todo/`, codemap, check, rà `git diff --stat`; ghi message và mô tả PR ra file ngoài repo.
+2. **Lượt một**, một lệnh Bash nối bằng `&&` để hỏng bước nào dừng ở đó:
+   ```bash
+   cd "<worktree>" && git add <từng file> && git commit -F "<message>" &&
+   git push -u origin <nhánh> &&
+   gh pr create --base main --title '<tiêu đề>' --body-file "<mô tả>"
+   ```
+3. **Lượt hai**, gửi cùng lúc: bật Auto-fix (`mcp__ccd_pr__set_monitor`), và chạy nền `cd "<worktree>" && node scripts/todo-claims.mjs event pr_opened --pr <n> --session <id>; node scripts/pr-merge.mjs <n> --wait --session <id>`.
+4. Kết thúc lượt, không hỏi thăm CI. Script xong thì app gọi lại: xử lý theo mã thoát, trả việc, dọn worktree và báo xong trong một lượt.
+
+Hỏng giữa chừng → chạy tiếp từ bước hỏng, không chạy lại bước đã xong. Chi tiết từng bước ở các mục dưới.
+
 ## Push + PR
 - `git push -u origin <nhánh>`.
 - `gh pr create --base main` (mô tả qua `--body-file`): tiêu đề Conventional Commits; mô tả gồm `T-xxx`, tiêu chí đã đạt, cách đã kiểm (lệnh + kết quả), phần chưa chạy.
 - Mô tả có mục `## Why` 1–4 dòng, để phiên sau hiểu mà không cần chat gốc: nguyên nhân hoặc nhu cầu, và vì sao chọn cách này. Có phương án đã thử hay đã cân nhắc rồi bỏ thì thêm dòng `Rejected: … because …`; không có thì không ghi, không bịa cho đủ. Việc có file trong `todo/tasks/` thì chỉ tóm một dòng và ghi đường dẫn file.
-- Sau khi mở: `mcp__ccd_pr__get_status`, chưa gắn thì `bind_pr`. Không tự poll CI.
+- `set_monitor` báo chưa gắn PR → `mcp__ccd_pr__bind_pr` rồi gọi lại.
 - Ghi vào sổ chung (ADR 0006): `node scripts/todo-claims.mjs event pr_opened --pr <n> --session <id>`.
-- **Mở PR sớm trong lượt** (ngay khi commit đầu xong), rồi làm các bước còn lại (release, báo cáo, dọn) trong lúc CI chạy. **Không tự poll CI** (không `gh pr checks --watch`, không vòng chờ, không ScheduleWakeup).
+- **Không tự poll CI** (không `gh pr checks --watch`, không vòng chờ, không ScheduleWakeup).
 - **Mọi PR tự merge khi CI xanh** (user chốt 2026-12-26): mở PR xong thì chạy nền (`run_in_background`) `node scripts/pr-merge.mjs <n> --wait --session <id>`, thêm `--user-approved` chỉ khi user đã duyệt đúng các file rủi ro cao trong diff. Rồi kết thúc lượt với dòng `⏳ … PR #n tự merge khi CI xanh`; script xong thì app gọi lại chat này.
 - **Khi script xong:** xử lý theo mã thoát ở **Merge**. Auto-fix có thể gọi cùng lúc nên xem trạng thái PR trước, không để hai bản script cùng chờ một PR. App bị đóng giữa chừng thì script mất: lượt kế thấy PR còn mở mà không có script nào đang chờ thì chạy lại; PR đã merge thì xem CI của `main` cho commit đó.
 - **Luôn bật Auto-fix** ngay sau khi mở PR (user chốt 2026-12-09): `mcp__ccd_pr__set_monitor` với `auto_fix: true`, `address_comments: true` và `url` của PR; không hỏi lại. Auto-fix đánh thức agent khi CI đỏ / xung đột / review comment, không khi CI xanh, nên vẫn cần `pr-merge.mjs --wait` như trên.
