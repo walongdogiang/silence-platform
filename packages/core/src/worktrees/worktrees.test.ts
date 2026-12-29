@@ -8,7 +8,7 @@ import { memoryPair } from "../api/transport.js";
 import type { Backend, BackendHooks, StartOptions, UserMessage } from "../backends/types.js";
 import { createCoreWithSessions } from "../core.js";
 import { takeSnapshot } from "../git/snapshot.js";
-import { createWorktree, discardWorktree, isDirty, isIncluded, mergeWorktree, newFileLines, parseInclude, repoRoot, worktreeChanges, worktreeName } from "./worktrees.js";
+import { createWorktree, discardWorktree, isDirty, isIncluded, mergeWorktree, newFileLines, parseInclude, repoRoot, unmergedFiles, worktreeChanges, worktreeName } from "./worktrees.js";
 import { fakeInfo } from "../testing/fakeInfo.js";
 
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
@@ -174,6 +174,111 @@ describe("worktrees", () => {
     expect(sh(root, "status", "--porcelain")).toBe("");
   });
 
+  /** Main and the chat both changed a.txt; the chat's worktree is in the middle of taking main in. */
+  async function midMerge(name: string) {
+    const root = repo();
+    const w = await createWorktree(root, "shop", "forced", tmp("wt-base-"), name);
+    writeFileSync(path.join(w.path, "a.txt"), "chat version\n");
+    sh(w.path, "commit", "-q", "-am", "chat edit");
+    writeFileSync(path.join(root, "a.txt"), "main version\n");
+    sh(root, "commit", "-q", "-am", "main edit");
+    expect(() => execFileSync("git", ["merge", "main"], { cwd: w.path, stdio: "ignore" })).toThrow();
+    return { root, w, head: sh(root, "rev-parse", "HEAD") };
+  }
+
+  it("leaves a merge the user has under way in the main checkout alone (T-372.6)", async () => {
+    const root = repo();
+    const w = await createWorktree(root, "shop", "forced", tmp("wt-base-"), "u1");
+    writeFileSync(path.join(w.path, "new.txt"), "chat\n");
+    sh(root, "checkout", "-q", "-b", "theirs");
+    writeFileSync(path.join(root, "a.txt"), "theirs\n");
+    sh(root, "commit", "-q", "-am", "theirs");
+    sh(root, "checkout", "-q", "main");
+    writeFileSync(path.join(root, "a.txt"), "mine\n");
+    sh(root, "commit", "-q", "-am", "mine");
+    expect(() => execFileSync("git", ["merge", "theirs"], { cwd: root, stdio: "ignore" })).toThrow();
+    writeFileSync(path.join(root, "a.txt"), "half resolved by hand\n");
+    const res = await mergeWorktree(w, "x");
+    expect(res.ok).toBe(false);
+    expect(res.conflicts).toBeUndefined(); // not the chat's conflict
+    expect(res.message).toContain("git merge --abort");
+    expect(readFileSync(path.join(root, "a.txt"), "utf8")).toBe("half resolved by hand\n");
+    expect(sh(root, "rev-parse", "MERGE_HEAD")).toBe(sh(root, "rev-parse", "theirs"));
+  }, 60_000);
+
+  it("never takes in a worktree with unresolved conflicts (T-372.6)", async () => {
+    const { root, w, head } = await midMerge("u2");
+    expect(await unmergedFiles(w.path)).toEqual(["a.txt"]);
+    expect(await mergeWorktree(w, "x")).toMatchObject({ ok: false, conflicts: ["a.txt"] });
+    expect(sh(root, "rev-parse", "HEAD")).toBe(head);
+    expect(await unmergedFiles(w.path)).toEqual(["a.txt"]); // still to be resolved
+  }, 60_000);
+
+  it("stops at conflict markers that were staged or committed, unless the user says they belong there (T-372.6)", async () => {
+    const { root, w, head } = await midMerge("u3");
+    sh(w.path, "add", "a.txt");
+    expect(await mergeWorktree(w, "x")).toMatchObject({ ok: false, markers: ["a.txt"] });
+    sh(w.path, "commit", "-q", "-m", "not resolved");
+    expect(await mergeWorktree(w, "x")).toMatchObject({ ok: false, markers: ["a.txt"] });
+    expect(sh(root, "rev-parse", "HEAD")).toBe(head);
+    expect(await mergeWorktree(w, "x", undefined, { allowMarkers: ["a.txt"] })).toMatchObject({ ok: true });
+  }, 60_000);
+
+  it("does not take a heading underline for a conflict marker (T-372.6)", async () => {
+    const root = repo();
+    const w = await createWorktree(root, "shop", "forced", tmp("wt-base-"), "u4");
+    writeFileSync(path.join(w.path, "doc.md"), "Heading\n=======\n\n<<<<<<< is how a conflict starts\n");
+    expect(await mergeWorktree(w, "x")).toMatchObject({ ok: true });
+  }, 60_000);
+
+  it("refuses when git cannot take in everything the worktree has, instead of merging a part of it (T-372.6)", async () => {
+    const root = repo();
+    const w = await createWorktree(root, "shop", "forced", tmp("wt-base-"), "u6");
+    writeFileSync(path.join(w.path, "b.txt"), "committed\n");
+    sh(w.path, "add", ".");
+    sh(w.path, "commit", "-q", "-m", "b");
+    writeFileSync(path.join(w.path, "a.txt"), "not committed\n");
+    const lock = path.join(sh(w.path, "rev-parse", "--absolute-git-dir"), "index.lock");
+    writeFileSync(lock, "");
+    const head = sh(root, "rev-parse", "HEAD");
+    expect(await mergeWorktree(w, "x")).toMatchObject({ ok: false, message: expect.stringContaining("index.lock") });
+    expect(sh(root, "rev-parse", "HEAD")).toBe(head);
+  }, 60_000);
+
+  it("finds markers in files git is told not to diff, and lets in only those the user saw (T-372.6)", async () => {
+    const root = repo();
+    writeFileSync(path.join(root, ".gitattributes"), "*.lock -diff\n");
+    sh(root, "add", ".");
+    sh(root, "commit", "-q", "-m", "attributes");
+    const w = await createWorktree(root, "shop", "forced", tmp("wt-base-"), "u7");
+    const marked = "<<<<<<< HEAD\nx\n=======\ny\n>>>>>>> main\n";
+    writeFileSync(path.join(w.path, "x.lock"), marked);
+    writeFileSync(path.join(w.path, " b.txt"), marked);
+    const res = await mergeWorktree(w, "x");
+    expect(res).toMatchObject({ ok: false });
+    expect([...res.markers!].sort()).toEqual([" b.txt", "x.lock"]);
+    expect(await mergeWorktree(w, "x", undefined, { allowMarkers: ["x.lock"] })).toMatchObject({ ok: false, markers: [" b.txt"] });
+    expect(await mergeWorktree(w, "x", undefined, { allowMarkers: res.markers })).toMatchObject({ ok: true });
+  }, 60_000);
+
+  it("does not touch the main checkout once the core is quitting (T-372.6)", async () => {
+    const root = repo();
+    const w = await createWorktree(root, "shop", "forced", tmp("wt-base-"), "u8");
+    writeFileSync(path.join(w.path, "a.txt"), "chat\n");
+    const head = sh(root, "rev-parse", "HEAD");
+    expect(await mergeWorktree(w, "x", undefined, { stop: () => true })).toMatchObject({ ok: false });
+    expect(sh(root, "rev-parse", "HEAD")).toBe(head);
+  }, 60_000);
+
+  it("concludes a resolved merge, also one that leaves the branch as it was (T-372.6)", async () => {
+    const { root, w } = await midMerge("u5");
+    writeFileSync(path.join(w.path, "a.txt"), "chat version\n");
+    sh(w.path, "add", "a.txt");
+    expect(await mergeWorktree(w, "x")).toMatchObject({ ok: true });
+    expect(readFileSync(path.join(root, "a.txt"), "utf8")).toBe("chat version\n");
+    expect(() => execFileSync("git", ["rev-parse", "-q", "--verify", "MERGE_HEAD"], { cwd: w.path, stdio: "ignore" })).toThrow();
+  }, 60_000);
+
   it("discard removes the folder and the branch", async () => {
     const root = repo();
     const w = await createWorktree(root, "shop", "forced", tmp("wt-base-"), "n4");
@@ -185,7 +290,7 @@ describe("worktrees", () => {
 
 describe("parallel sessions", () => {
   /** Fake backend: a turn ends only when the test says so (`finish(i)`). */
-  function setup(maxConcurrent = 2) {
+  function setup(maxConcurrent = 2, oneShot?: () => Promise<{ text: string; model: string; usage: { inputTokens: number; outputTokens: number; usd: number } }>) {
     const started: StartOptions[] = [];
     const hooks: BackendHooks[] = [];
     const sent: Array<{ i: number; m: UserMessage }> = [];
@@ -198,7 +303,7 @@ describe("parallel sessions", () => {
         return { send: async (m) => void sent.push({ i, m }), interrupt: async () => {}, close: async () => {} };
       },
     };
-    const core = createCoreWithSessions({ host: "test", dataDir: tmp("wt-data-"), home: tmp("wt-home-"), sessions: { backends: { claude: fake }, listExternal: async () => [], snapshot: async () => null, worktreeBase: tmp("wt-base-"), maxConcurrent } });
+    const core = createCoreWithSessions({ host: "test", dataDir: tmp("wt-data-"), home: tmp("wt-home-"), sessions: { backends: { claude: fake }, listExternal: async () => [], snapshot: async () => null, worktreeBase: tmp("wt-base-"), maxConcurrent, ...(oneShot ? { oneShot } : {}) } });
     const [a, b] = memoryPair();
     core.server.attach(a);
     const client = new RpcClient(b);
@@ -270,6 +375,50 @@ describe("parallel sessions", () => {
     await expect(t.client.call("worktree.status", { session_id: f })).resolves.toMatchObject({ worktree: { path: b.worktree!.path, branch: b.worktree!.branch, base: "main", reason: "forced" }, files: [{ path: "a.txt" }] });
     await expect(t.client.call("worktree.merge", { session_id: b.session_id, title: "x" })).resolves.toMatchObject({ ok: true });
     await expect(t.client.call("worktree.status", { session_id: f })).resolves.toMatchObject({ files: [], commits: 0 });
+  }, 120_000);
+
+  it("does not merge while a chat works in the worktree, and a message sent during a merge waits for its end (T-372.6)", async () => {
+    const root = repo();
+    let written = () => {};
+    let asked = 0;
+    const t = setup(2, () => (asked++, new Promise((r) => (written = () => r({ text: "feat: x", model: "m", usage: { inputTokens: 0, outputTokens: 0, usd: 0 } })))));
+    const b = await t.client.call<Created>("session.create", { workspace: root, worktree: "on" });
+    writeFileSync(path.join(b.worktree!.path, "a.txt"), "one\nfrom chat\n");
+    const { session_id: f } = await t.client.call<{ session_id: string }>("session.fork", { session_id: b.session_id });
+    const merge = () => t.client.call("worktree.merge", { session_id: b.session_id, title: "x" });
+    // The fork works in the same folder.
+    await t.client.call("session.prompt", { session_id: f, text: "go" });
+    await expect(merge()).rejects.toThrow(/another chat is working in this worktree/);
+    t.finish(1);
+    await vi.waitFor(async () => expect(await t.client.call("session.running")).toMatchObject({ count: 0 }), { timeout: 10_000 });
+    const sent = t.sent.length;
+    const merging = merge();
+    await vi.waitFor(() => expect(asked).toBe(1), { timeout: 20_000 });
+    await expect(merge()).rejects.toThrow(/another merge/); // pressed twice
+    const said = t.client.call("session.prompt", { session_id: f, text: "more" });
+    await t.tick();
+    expect(t.sent).toHaveLength(sent);
+    written();
+    await expect(merging).resolves.toMatchObject({ ok: true });
+    await said;
+    expect(t.sent.at(-1)?.m.text).toBe("more");
+  }, 120_000);
+
+  it("status tells what is in conflict in the worktree, and who shares it when asked (T-372.6, T-198)", async () => {
+    const root = repo();
+    const t = setup();
+    const b = await t.client.call<Created>("session.create", { workspace: root, worktree: "on" });
+    writeFileSync(path.join(b.worktree!.path, "a.txt"), "chat\n");
+    sh(b.worktree!.path, "commit", "-q", "-am", "chat");
+    writeFileSync(path.join(root, "a.txt"), "main\n");
+    sh(root, "commit", "-q", "-am", "main");
+    expect(() => execFileSync("git", ["merge", "main"], { cwd: b.worktree!.path, stdio: "ignore" })).toThrow();
+    const status = (o = {}) => t.client.call<{ unmerged: string[]; shared?: string[] }>("worktree.status", { session_id: b.session_id, ...o });
+    expect(await status()).toMatchObject({ unmerged: ["a.txt"] });
+    expect(await status()).not.toHaveProperty("shared");
+    expect(await status({ shared: true })).toMatchObject({ shared: [] });
+    await t.client.call("session.fork", { session_id: b.session_id });
+    expect((await status({ shared: true })).shared).toHaveLength(1);
   }, 120_000);
 
   it("discard never deletes a worktree another chat works in (T-196)", async () => {

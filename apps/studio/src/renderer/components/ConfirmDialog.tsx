@@ -11,6 +11,8 @@ export type ConfirmRequest = {
   /** Hành động phá huỷ: nút xác nhận đỏ. Nút mặc định (focus) luôn là Huỷ. */
   danger?: boolean;
   icon?: ReactNode;
+  /** Nothing to confirm, only to be told: one button, Close. */
+  notice?: boolean;
 };
 
 /**
@@ -75,15 +77,17 @@ export function ConfirmDialog(props: ConfirmRequest & { onResult: (ok: boolean) 
         </div>
         <div className="unsaved-actions">
           <button type="button" className="btn-light" ref={cancelRef} onClick={() => onResult(false)}>
-            {t("common.cancel")}
+            {t(props.notice ? "common.close" : "common.cancel")}
           </button>
-          <button
-            type="button"
-            className={props.danger ? "btn-light danger delete-chat-confirm" : "btn-solid"}
-            onClick={() => onResult(true)}
-          >
-            {props.confirmLabel ?? "OK"}
-          </button>
+          {props.notice ? null : (
+            <button
+              type="button"
+              className={props.danger ? "btn-light danger delete-chat-confirm" : "btn-solid"}
+              onClick={() => onResult(true)}
+            >
+              {props.confirmLabel ?? "OK"}
+            </button>
+          )}
         </div>
       </div>
     </div>

@@ -5,7 +5,7 @@ import { overviewReader, SOON_MS } from "../chatOverview";
 import { LangContext } from "../i18n";
 import { namesOf, showsInApp } from "../outputs";
 import type { PrInfo, SessionOverview } from "../types";
-import { ChatOverview } from "./ChatOverview";
+import { ChatOverview, hasOverview } from "./ChatOverview";
 
 const noop = () => {};
 const PR: PrInfo = { url: "https://github.com/acme/app/pull/7", repo: "acme/app", number: 7, title: "A PR", state: "open", draft: false, conflict: false, checks: "pass", additions: 1, deletions: 2, sessions: ["s"], linked_at: 1, checked_at: 1 };
@@ -31,6 +31,9 @@ describe("ChatOverview (T-351.2)", () => {
     expect(render(o())).toBe("");
     expect(parts(render(o({ environment: env })))).toEqual(["Environment"]);
     expect(parts(render(undefined, [PR]))).toEqual(["Changes"]);
+    // A chat in its own worktree has Changes before it has a PR (T-372.6).
+    expect(hasOverview(undefined, { prs: [], worktree: {} })).toBe(true);
+    expect(hasOverview(undefined, { prs: [] })).toBe(false);
     expect(parts(render(o({ environment: env, outputs: { files: view("a.md") }, connectors: [{ name: "docs", status: "connected" }] }), [PR]))).toEqual(["Changes", "Outputs", "Environment", "Connectors"]);
   });
 

@@ -12,18 +12,18 @@ import { OverviewSection } from "./OverviewSection";
 const SHOWN = 3;
 
 /** Whether any part of `ChatOverview` has something in it. */
-export function hasOverview(overview: SessionOverview | undefined, prs: PrInfo[]): boolean {
-  return Boolean(prs.length || overview?.environment || overview?.connectors?.length || overview?.outputs?.files.length || anyBackground(overview?.background));
+export function hasOverview(overview: SessionOverview | undefined, changes: { prs: PrInfo[]; worktree?: unknown }): boolean {
+  return Boolean(changes.prs.length || changes.worktree || overview?.environment || overview?.connectors?.length || overview?.outputs?.files.length || anyBackground(overview?.background));
 }
 
 /**
- * The open chat (T-351), in the details column: what changes while it works comes first (its PRs, what runs in the
+ * The open chat (T-351), in the details column: what changes while it works comes first (its worktree and PRs, what runs in the
  * background, what the AI made), then where it works and its outside tools. A part with nothing in it is not there.
  * Give it `key={chat id}`: what was unfolded in a list belongs to one chat.
  */
 export function ChatOverview(props: { overview?: SessionOverview; changes: ChatChangesProps; onOpenOutput: (path: string) => void; onStopTask: (id: string) => Promise<boolean> }) {
   const { environment, connectors = [], outputs, background } = props.overview ?? {};
-  if (!hasOverview(props.overview, props.changes.prs)) return null;
+  if (!hasOverview(props.overview, props.changes)) return null;
   return (
     <div className="chat-overview">
       <ChatChanges {...props.changes} />
