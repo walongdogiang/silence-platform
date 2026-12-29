@@ -13,6 +13,9 @@ test("a conflict is handed to the AI, then the chat merges; how it went stays in
   const shot = (name: string) => win.screenshot({ path: info.outputPath(`${name}.png`) });
   const main = win.getByRole("main");
   const own = win.getByRole("group", { name: "Worktree changes" });
+  // CI has no git identity, and here the test, the core and the fake AI all commit.
+  git(repo, "config", "user.name", "e2e");
+  git(repo, "config", "user.email", "e2e@example.com");
   const worktree = await ownWorktree(win, repo);
   writeFileSync(path.join(worktree, "README.md"), "# from the chat\n");
   await studio.send("hello");
