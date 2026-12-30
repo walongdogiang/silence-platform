@@ -543,15 +543,11 @@ Tài khoản Windows ẩn `silence-sbx`, chương trình `silence-sandbox.exe` (
 
 Mạng: ra ngoài chỉ qua proxy ở cổng 47616; cổng trong máy dưới 49152 bị chặn (lõi 47615, dev server, database); máy khác không gọi vào được. Luật chặn chia sẻ file (445, 139) ra internet áp cho **cả máy**.
 
-**Thùng rác (T-280.15).** Windows tạo lại `$RECYCLE.BIN` của một ổ khi nó mất hay hỏng, với quyền riêng không thừa kế lệnh cấm, và cho mọi tài khoản tạo thư mục trong đó. `status` và mỗi `run` xem thùng rác của ổ hệ thống và mọi ổ đã khoá:
-
-- Bị tạo lại lúc **không có gì chạy** trong sandbox: tự khoá lại, không cần quyền quản trị (thư mục mới là của user).
-- Bị tạo lại lúc **có thứ đang chạy**: từ chối chạy tới khi `install` lại, vì AI có thể đã để lại thư mục của riêng nó. `install` lấy các thư mục đó khỏi tay `silence-sbx` rồi khoá, không xoá. Nhận ra nhờ file dấu của từng lần chạy (`%LOCALAPPDATA%\silence\sandbox\ran`), ghi các ổ đang có mặt; chạy xong thì ổ nào thùng rác vẫn khoá mới được gạch tên. Ổ đã rút ra còn tên trong dấu tới khi cắm lại, không cản các ổ khác.
-- Không khoá được vì chương trình quản trị tạo ra nó: từ chối chạy tới khi `install` lại. Thùng rác là một liên kết: từ chối tới khi user xoá liên kết đó; `install` không đụng vào, để không khoá nhầm chỗ nó trỏ tới.
+**Thùng rác (T-280.15).** Windows tạo lại `$RECYCLE.BIN` của một ổ khi nó mất hay hỏng, với quyền riêng không thừa kế lệnh cấm, và cho mọi tài khoản tạo thư mục trong đó. `status` và mỗi `run` xem thùng rác của ổ hệ thống và mọi ổ đã khoá: thiếu lệnh cấm thì từ chối chạy tới khi `install` lại. `install` khoá nó và **xoá** những gì tài khoản `silence-sbx` đã tạo ở đó; xoá sót thì báo lỗi, không cho qua. Phần riêng của user không bị đụng. Thùng rác là một liên kết: từ chối tới khi user xoá liên kết đó.
 
 **Rủi ro còn lại, đã chấp nhận:**
 
-- Thùng rác bị Windows tạo lại **giữa** một lần chạy: lần đó chạy nốt với thùng rác hở, các lần sau bị từ chối. AI không tự gây ra được khi thùng rác còn khoá.
+- Thùng rác bị Windows tạo lại **giữa** một lần chạy: lần đó chạy nốt với thùng rác hở, các lần sau bị từ chối tới khi cài lại. AI không tự gây ra được khi thùng rác còn khoá.
 - Điểm khôi phục Windows tạo **trước** khi cài giữ quyền cũ: thư mục gốc của `C:\` ở bản cũ vẫn đọc được. `status` liệt kê (`old_snapshots`).
 - `C:\ProgramData\Microsoft\Windows\WER\Temp` ghi được qua `\\localhost\C$`: dịch vụ báo lỗi của Windows đặt lại quyền thư mục này mỗi lần chạy nên lệnh cấm không giữ được. Bộ tấn công in nó riêng; chỗ thứ hai ghi được thì trượt.
 - Biết trước đường dẫn thì xem được ngày giờ và kích thước file ở chỗ đã khoá (chương trình cần quyền này để khởi động).

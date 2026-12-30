@@ -98,40 +98,50 @@ const newBin = () => {
   ps("Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory('C:\\sbx-again', 'OnlyErrorDialogs', 'SendToRecycleBin')");
   must(existsSync(shared) && !list(shared).includes(sid), `Windows made it anew, without our entry: ${list(shared)}`);
 };
-const inside = (...a) => sbx("run", "--", "C:\\Windows\\System32\\cmd.exe", "/d", "/c", ...a);
 
-say("the Recycle Bin made anew while nothing runs");
+say("the Recycle Bin made anew");
 newBin();
-const again = sbx(...host);
-should(again.code === 0 && list(shared).includes(sid), `closed again before the run, without install: ${again.out.split("\n")[0]}`);
-newBin();
-should(status().state === "ready" && list(shared).includes(sid), "by status too");
+const refused = (what) => {
+  const r = sbx(...host);
+  should(r.code === 23526 && /recycle\.bin is no longer closed/i.test(r.out), `${what}: run refused: ${r.out.split("\n")[0]}`);
+};
+refused("while nothing runs");
+should(status().state === "broken", "status says so");
+should(sbx(...install).code === 0 && sbx(...host).code === 0, "install closes it");
 
-say("the Recycle Bin made anew while something runs");
-const notes = path.join(process.env.LOCALAPPDATA, "silence", "sandbox", "ran");
-const planted = `${shared}\\planted`;
-should(!existsSync(notes) || !readdirSync(notes).length, "no note is left of the runs before");
-// Its own folder, with a list that keeps everybody else out and does not even let its owner change it.
-const planter = spawn(exe, ["run", "--", "C:\\Windows\\System32\\cmd.exe", "/d", "/c", "ping", "-n", "30", "127.0.0.1", ">nul", "&", "mkdir", `${planted}\\deep`, "&", "echo", "mine", `>${planted}\\deep\\a.txt`, "&", "mkdir", `\\\\?\\${shared}\\dots\\a.\\deep`, "&", "echo", "x", `>${shared}\\dots\\a`, "&", "icacls", planted, "/inheritance:r", "/grant", `*${sid}:(OI)(CI)F`, "*S-1-3-4:(OI)(CI)RX"], { stdio: "inherit" });
+// What runs then can make folders of its own there: one with a list that keeps everybody else out, one
+// whose name Windows tools take for another.
+const planted = `${shared}\\planted`, dots = `${shared}\\dots`;
+const plant = `
+const fs = require("node:fs"), { execFileSync } = require("node:child_process"), bin = ${JSON.stringify(shared)};
+const icacls = (...a) => execFileSync("C:/Windows/System32/icacls.exe", a, { stdio: "ignore" });
+const mine = (n) => { fs.mkdirSync(bin + "/" + n); icacls(bin.replaceAll("/", "\\\\") + "\\\\" + n, "/grant", "*${sid}:(OI)(CI)F"); };
+const end = Date.now() + 90000;
+const timer = setInterval(() => {
+  try { mine("planted"); } catch (e) { if (Date.now() > end) { console.log("gave up: " + e); process.exit(1); } return; }
+  clearInterval(timer);
+  fs.mkdirSync(bin + "/planted/deep");
+  fs.writeFileSync(bin + "/planted/deep/a.txt", "mine");
+  mine("dots");
+  fs.mkdirSync("\\\\\\\\?\\\\" + bin + "\\\\dots\\\\a.\\\\deep", { recursive: true });
+  fs.writeFileSync(bin + "/dots/a", "x");
+  icacls(bin + "\\\\planted", "/inheritance:r", "/grant:r", "*${sid}:(OI)(CI)F", "*S-1-3-4:(OI)(CI)RX");
+  console.log("made");
+}, 300);
+console.log("started");
+`;
+const planter = spawn(exe, ["run", "--path", path.dirname(process.execPath), "--", process.execPath, "-e", plant], { stdio: ["ignore", "pipe", "inherit"] });
+let told = "";
 const planting = new Promise((ok) => planter.on("exit", ok));
-for (let i = 0; i < 100 && !(existsSync(notes) && readdirSync(notes).length); i++) await new Promise((r) => setTimeout(r, 200));
-must(existsSync(notes) && readdirSync(notes).length === 1, "it left a note");
+await new Promise((ok) => { planter.stdout.on("data", (d) => { told += d; if (told.includes("started")) ok(); }); planter.on("exit", ok); });
 newBin();
 await planting;
-must(existsSync(planted), "it made a folder in the open bin");
-for (const round of ["first", "second"]) {
-  const r = sbx(...host);
-  should(r.code === 23526 && /something ran in the sandbox meanwhile/.test(r.out), `${round} run after it refused: ${r.out.split("\n")[0]}`);
-}
-should(status().state === "broken", "status says so");
+must(told.includes("made"), `what ran made folders in the open bin: ${told.trim()}`);
+refused("after that");
 const mended = sbx(...install);
-should(mended.code === 0 && mended.out.includes("planted"), "install takes the folder from it");
-should(/dots\\+a\.\\+deep/.test(mended.out), "also one whose name Windows tools take for another");
+should(mended.code === 0 && ["planted", "dots"].every((n) => mended.out.includes(n)) && !existsSync(planted) && !existsSync(dots), `install deletes them: ${mended.out.split("\n").filter((l) => /deleted|failed/.test(l)).join(" ")}`);
+should(existsSync(shared) && readdirSync(shared).some((n) => n.startsWith("S-1-5-21-")), "and leaves the user's part");
 should(sbx(...host).code === 0, "and it runs again");
-const back = inside("type", `${planted}\\deep\\a.txt`);
-should(back.code !== 0 && /access is denied/i.test(back.out), `the folder is closed to the one who made it: ${back.out.split("\n")[0]}`);
-const regain = inside("icacls", planted, "/grant", `*${sid}:(OI)(CI)F`);
-should(/access is denied/i.test(regain.out), `and it cannot open it again: ${regain.out.split("\n")[0]}`);
 
 say("stop");
 const long = spawn(exe, ["run", "--", "C:\\Windows\\System32\\ping.exe", "-n", "200", "127.0.0.1"], { stdio: "ignore" });

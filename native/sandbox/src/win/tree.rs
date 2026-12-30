@@ -14,7 +14,7 @@ use anyhow::{bail, Context, Result};
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::hash::{DefaultHasher, Hash, Hasher};
-use std::os::windows::ffi::OsStrExt;
+use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
@@ -23,12 +23,12 @@ use windows::core::PCWSTR;
 use windows::Win32::Foundation::{BOOL, HANDLE};
 use windows::Win32::Security::{
     GetKernelObjectSecurity, GetLengthSid, GetSecurityDescriptorControl, GetSecurityDescriptorDacl, GetSecurityDescriptorOwner,
-    InitializeSecurityDescriptor, SetKernelObjectSecurity, SetSecurityDescriptorControl, SetSecurityDescriptorDacl, SetSecurityDescriptorOwner, ACL, DACL_SECURITY_INFORMATION,
+    InitializeSecurityDescriptor, SetKernelObjectSecurity, SetSecurityDescriptorControl, SetSecurityDescriptorDacl, ACL, DACL_SECURITY_INFORMATION,
     OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, SECURITY_DESCRIPTOR, SECURITY_DESCRIPTOR_CONTROL, SE_DACL_AUTO_INHERITED,
     SE_DACL_AUTO_INHERIT_REQ, SE_DACL_PROTECTED,
 };
 use windows::Win32::Storage::FileSystem::{
-    CreateFileW, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
+    CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_DELETE_ON_CLOSE, FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
 };
 
 /// No reading, no writing, no running. Attributes and `SYNCHRONIZE` stay: programs ask for the
@@ -40,7 +40,7 @@ pub const NO_WRITE: u32 = 0x000D_0156;
 const OI_CI: u8 = 0x3;
 const INHERIT_ONLY: u8 = 0x8;
 const INHERITED: u8 = 0x10;
-const WRITE_OWNER: u32 = 0x0008_0000;
+const DELETE: u32 = 0x0001_0000;
 const REPARSE: u32 = 0x400;
 const DIRECTORY: u32 = 0x10;
 
@@ -177,10 +177,10 @@ fn verbatim(path: &Path) -> Vec<u16> {
 impl Object {
     /// Opens a link itself, never what it points to.
     fn open(path: &Path, change: bool) -> windows::core::Result<Self> {
-        Self::open_for(path, 0x0002_0000 | if change { 0x0004_0000 } else { 0 })
+        Self::open_as(path, 0x0002_0000 | if change { 0x0004_0000 } else { 0 }, FILE_FLAGS_AND_ATTRIBUTES(0))
     }
 
-    fn open_for(path: &Path, rights: u32) -> windows::core::Result<Self> {
+    fn open_as(path: &Path, rights: u32, more: FILE_FLAGS_AND_ATTRIBUTES) -> windows::core::Result<Self> {
         let w = verbatim(path);
         let h = unsafe {
             CreateFileW(
@@ -189,7 +189,7 @@ impl Object {
                 FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                 None,
                 OPEN_EXISTING,
-                FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
+                FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT | more,
                 HANDLE::default(),
             )?
         };
@@ -242,20 +242,6 @@ impl Object {
     }
 }
 
-impl Object {
-    fn write_owner(&self, owner: &[u8]) -> windows::core::Result<()> {
-        let mut aligned = vec![0u32; owner.len().div_ceil(4)];
-        unsafe {
-            std::ptr::copy_nonoverlapping(owner.as_ptr(), aligned.as_mut_ptr() as *mut u8, owner.len());
-            let mut sd = SECURITY_DESCRIPTOR::default();
-            let p = PSECURITY_DESCRIPTOR(&mut sd as *mut _ as *mut c_void);
-            InitializeSecurityDescriptor(p, 1)?;
-            SetSecurityDescriptorOwner(p, PSID(aligned.as_mut_ptr() as *mut c_void), false)?;
-            SetKernelObjectSecurity(self.0 .0, OWNER_SECURITY_INFORMATION, p)
-        }
-    }
-}
-
 /// An empty list lets nobody in, no list lets everybody in: spelled out so an entry can go in front.
 fn everybody() -> Vec<u8> {
     let sid = [1u8, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0]; // S-1-1-0
@@ -288,48 +274,47 @@ pub fn own(path: &Path) -> Result<()> {
     replace_protected(path, &[Entry { sid: &me, mode: Mode::Grant, mask: FULL, inherit: Inherit::Tree }])
 }
 
-/// `root` and everything below it, links not followed. By verbatim names only: a folder `a.` is not
-/// `a`, and whoever made it may count on us mixing them up. What is gone meanwhile is left out.
-fn everything(root: &Path) -> Result<Vec<PathBuf>> {
-    let (mut todo, mut all) = (vec![root.to_path_buf()], vec![]);
-    while let Some(path) = todo.pop() {
-        let name = PathBuf::from(plain(&path));
-        let list = match name.symlink_metadata() {
-            Ok(m) if m.file_attributes() & (DIRECTORY | REPARSE) == DIRECTORY => Some(std::fs::read_dir(&name)),
-            Ok(_) => None,
-            Err(e) => Some(Err(e)),
-        };
-        match list {
-            Some(Err(e)) if e.kind() == std::io::ErrorKind::NotFound => continue,
-            Some(list) => {
-                for item in list.with_context(|| format!("look into {}", path.display()))? {
-                    todo.push(path.join(item.with_context(|| format!("look into {}", path.display()))?.file_name()));
-                }
-            }
-            None => {}
-        }
-        all.push(path);
-    }
-    Ok(all)
-}
-
-/// Everything in `root` that belongs to `sid` goes to the administrators: an owner can always let
-/// itself in again. Needs the backup and restore privileges.
-pub fn take_from(root: &Path, sid: &str) -> Result<Vec<PathBuf>> {
-    let (sid, to) = (sid_bytes(sid)?, sid_bytes(super::sid::ADMINISTRATORS)?);
-    let mut taken = vec![];
-    for path in everything(root)? {
-        let what = || format!("take {} from the sandbox", path.display());
+/// Delete what is directly in `folder` and belongs to `sid`, with all it holds. An owner can always let
+/// itself in again, so a deny entry would not do. Needs the backup and restore privileges against a
+/// list that keeps everybody out. A folder that still holds something cannot be deleted, so whatever
+/// is overlooked makes this fail and is never passed over in silence.
+pub fn erase_of(folder: &Path, sid: &str) -> Result<Vec<PathBuf>> {
+    let sid = sid_bytes(sid)?;
+    let mut erased = vec![];
+    for item in std::fs::read_dir(plain(folder)).with_context(|| format!("look into {}", folder.display()))? {
+        let path = folder.join(item.with_context(|| format!("look into {}", folder.display()))?.file_name());
         let owner = match Object::open(&path, false).and_then(|o| o.read()) {
             Err(e) if gone(&e) => continue, // deleted since
-            now => now.with_context(what)?.owner,
+            now => now.with_context(|| format!("whose is {}", path.display()))?.owner,
         };
         if owner == sid {
-            Object::open_for(&path, WRITE_OWNER).and_then(|o| o.write_owner(&to)).with_context(what)?;
-            taken.push(path);
+            erase(&path).with_context(|| format!("delete {}, which the sandbox made", path.display()))?;
+            erased.push(path);
         }
     }
-    Ok(taken)
+    Ok(erased)
+}
+
+/// Links are deleted themselves, never what they point to.
+fn erase(path: &Path) -> Result<()> {
+    let name = plain(path);
+    let now = name.symlink_metadata()?;
+    if now.file_attributes() & (DIRECTORY | REPARSE) == DIRECTORY {
+        for item in std::fs::read_dir(&name)? {
+            erase(&path.join(item?.file_name()))?;
+        }
+    }
+    if now.permissions().readonly() {
+        let mut may = now.permissions();
+        #[allow(clippy::permissions_set_readonly_false)] // Windows: only takes the mark off
+        may.set_readonly(false);
+        let _ = std::fs::set_permissions(&name, may);
+    }
+    drop(Object::open_as(path, DELETE, FILE_FLAG_DELETE_ON_CLOSE)?);
+    match name.symlink_metadata() {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        _ => bail!("{} is still there", path.display()),
+    }
 }
 
 /// Every deny entry for `sid` on one object, whatever put it there.
@@ -461,7 +446,7 @@ pub fn walk(root: &Path, skip: &[PathBuf], sid: &str, work: &Work, count: &Count
                 };
                 one(&dir, true); // before looking inside: what is made there from now on inherits it
                 let mut found = vec![];
-                match std::fs::read_dir(PathBuf::from(std::ffi::OsString::from(plain(&dir)))) {
+                match std::fs::read_dir(plain(&dir)) {
                     Ok(list) => {
                         for item in list {
                             if count.stop.load(Relaxed) {
@@ -502,10 +487,11 @@ pub fn walk(root: &Path, skip: &[PathBuf], sid: &str, work: &Work, count: &Count
     Ok(report)
 }
 
-/// Long paths need the verbatim form.
-fn plain(p: &Path) -> String {
+/// Long paths need the verbatim form, and odd names (`a.`, half a surrogate pair) mean something else
+/// or nothing without it.
+fn plain(p: &Path) -> PathBuf {
     let w = verbatim(p);
-    String::from_utf16_lossy(&w[..w.len() - 1])
+    std::ffi::OsString::from_wide(&w[..w.len() - 1]).into()
 }
 
 /// Changing an access list needs no share of the data, so only a file Windows keeps for itself says this.
@@ -707,25 +693,55 @@ mod tests {
         std::fs::remove_dir(&link).unwrap();
     }
 
+    /// Names that a program sees as another one, or as none.
+    fn odd(at: &Path) -> Vec<PathBuf> {
+        let half = std::ffi::OsString::from_wide(&[0xD800]);
+        ["a.", "b ", "nul"].into_iter().map(|n| at.join(n)).chain([at.join(half)]).collect()
+    }
+
     #[test]
-    fn everything_is_found_whatever_it_is_called() {
+    fn what_an_account_made_in_a_folder_goes_whatever_it_is_called() {
         let t = tempfile::tempdir().unwrap();
-        let odd = |p: &str| PathBuf::from(format!(r"\\?\{}\{p}", t.path().display()));
-        std::fs::write(odd("a"), "a file with the name the folder seems to have").unwrap();
-        for d in [r"a.\deep", r"b.\deep", r"c \deep", r"nul\deep"] {
-            std::fs::create_dir_all(odd(d)).unwrap();
+        let (bin, away) = (t.path().join("bin"), t.path().join("away"));
+        std::fs::create_dir_all(&away).unwrap();
+        std::fs::write(away.join("kept.txt"), "x").unwrap();
+        let made = odd(&bin.join("x")).into_iter().chain(odd(&bin)).collect::<Vec<_>>();
+        for d in &made {
+            std::fs::create_dir_all(plain(&d.join("deep"))).unwrap();
+            let f = plain(&d.join("deep").join("f."));
+            std::fs::write(&f, "x").unwrap();
+            let mut p = f.metadata().unwrap().permissions();
+            p.set_readonly(true);
+            std::fs::set_permissions(&f, p).unwrap();
         }
-        let link = t.path().join("link");
-        assert!(Command::new("cmd").args(["/d", "/c", "mklink", "/J"]).arg(&link).arg(std::env::temp_dir()).output().unwrap().status.success());
-        let mut found: Vec<String> = everything(t.path()).unwrap().iter().map(|p| p.to_string_lossy()[t.path().to_string_lossy().len()..].to_string()).collect();
-        found.sort();
-        let mut want = ["", r"\a", r"\a.", r"\a.\deep", r"\b.", r"\b.\deep", r"\c ", r"\c \deep", r"\link", r"\nul", r"\nul\deep"];
-        want.sort();
-        assert_eq!(found, want);
-        std::fs::remove_dir(&link).unwrap();
-        for d in ["a.", "b.", "c ", "nul"] {
-            std::fs::remove_dir_all(odd(d)).unwrap();
+        std::fs::write(bin.join("a"), "a file with the name the folder seems to have").unwrap();
+        assert!(Command::new("cmd").args(["/d", "/c", "mklink", "/J"]).arg(bin.join("link")).arg(&away).output().unwrap().status.success());
+        // CI runs elevated: there the administrators own what the test makes.
+        let me = sid_text(&Object::open(&bin.join("a"), false).unwrap().read().unwrap().owner);
+
+        assert!(erase_of(&bin, WHO).unwrap().is_empty(), "nothing of this account");
+        assert_eq!(std::fs::read_dir(&bin).unwrap().count(), 7);
+        assert_eq!(erase_of(&bin, &me).unwrap().len(), 7);
+        assert_eq!(std::fs::read_dir(&bin).unwrap().count(), 0);
+        assert!(away.join("kept.txt").exists(), "links are not followed");
+    }
+
+    #[test]
+    fn closing_reaches_below_oddly_named_folders() {
+        let t = tempfile::tempdir().unwrap();
+        for d in odd(t.path()) {
+            std::fs::create_dir_all(plain(&d.join("deep"))).unwrap();
         }
+        assert!(close(t.path(), &[], &Counters::default()).failed.is_empty());
+        for d in odd(t.path()) {
+            assert_eq!(denied(&d.join("deep"), WHO).unwrap().len(), 1, "{}", d.display());
+            erase(&d).unwrap();
+        }
+    }
+
+    fn sid_text(sid: &[u8]) -> String {
+        let id = sid[2..8].iter().fold(0u64, |n, b| n << 8 | u64::from(*b));
+        sid[8..].chunks(4).fold(format!("S-{}-{id}", sid[0]), |s, c| format!("{s}-{}", u32::from_le_bytes(c.try_into().unwrap())))
     }
 
     #[test]

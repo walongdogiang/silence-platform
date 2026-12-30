@@ -237,17 +237,15 @@ fn close_places(st: &mut State, drives: &[Drive], say: &Progress) -> Result<()> 
 }
 
 /// A bin that Windows made anew, on a drive that is closed otherwise: `close_places` goes past it.
-/// What the sandbox user made in there while it was open is taken from it, not deleted.
+/// What the sandbox account made in there while it was open goes; the user's own part is not touched.
 fn close_bins(st: &State, say: &Progress) -> Result<()> {
-    let roots = bins::roots(st);
     // A link stays as it is: closing it would close what it points to, and nobody would open that again.
-    for bin in bins::bins(&roots).into_iter().filter(|b| bins::plain(b)) {
-        for p in tree::take_from(&bin, &st.user_sid)? {
-            say.note(format!("made by the sandbox, now closed to it: {}", p.display()));
+    for bin in bins::bins(&bins::roots(st)).into_iter().filter(|b| bins::plain(b)) {
+        for p in tree::erase_of(&bin, &st.user_sid)? {
+            say.note(format!("deleted, the sandbox had made it: {}", p.display()));
         }
         close(&Place { path: bin, entries: vec![tree::tree(tree::CLOSED)], deep: true, skip: vec![], before: String::new(), done: false }, &st.user_sid, say)?;
     }
-    bins::tidy(&roots, &st.user_sid, &bins::notes_dir());
     Ok(())
 }
 
@@ -409,7 +407,6 @@ fn uninstall(say: &Progress) -> Result<()> {
         bail!("not finished, run uninstall again: {}", wrong.join("; "));
     }
     let _ = std::fs::remove_file(state::cred_path());
-    bins::forget(&bins::notes_dir());
     std::fs::remove_file(state::state_path()).context("delete state.json")
 }
 
@@ -439,7 +436,6 @@ const TOOLS: [(&str, &str); 3] = [
 ];
 
 pub fn status() -> Result<Status> {
-    let _ = bins::settle_now(); // what it could not do is told below
     let Some(st) = State::load()? else { return Ok(Status::NotInstalled) };
     if let Some(step) = st.missing_step() {
         return Ok(Status::Incomplete { step: step.into() });
@@ -472,7 +468,7 @@ pub fn problems(st: &State) -> Vec<String> {
     // The bins are asked for on their own: of every closed drive, also one that was not there before.
     let places: Vec<Place> = st.places.iter().filter(|p| !bins::is_bin(&p.path)).cloned().collect();
     out.extend(drives::problems(&places, &drives::drives(), &drives::system_root(), &st.user_sid));
-    out.extend(bins::problems(&bins::roots(st), &st.user_sid, &bins::notes_dir()));
+    out.extend(bins::problems(&bins::roots(st), &st.user_sid));
     out
 }
 

@@ -131,7 +131,7 @@ Thay T-011 (container), gộp T-017. Nền cho T-009, T-010, T-012. ADR mới th
 - [x] T-280.11 Việc sống qua mất mạng và lúc Claude quá tải: chờ, thử lại trong cùng hội thoại, có hạn rồi tạm dừng · [chi tiết](T-280.11-outage.md)
 - [x] T-280.12 Kho gói phía proxy: không tải lại thư viện mỗi việc (mục 6; PR 540; cài thật trong sandbox 93 giây → 34 giây, đo một lần; chưa chạy trọn một việc với AI thật)
 - [x] T-280.13 Tuỳ chọn mở cùng Windows, để việc tự làm tiếp sau khi máy khởi động lại (mục 9; tách từ T-280.4; làm trong T-349)
-- [x] T-280.15 Nghiệm thu, và sandbox tự khoá lại thùng rác Windows vừa tạo mới · [chi tiết](T-280.15-acceptance.md)
+- [x] T-280.15 Nghiệm thu, và cài lại sandbox dọn thùng rác Windows vừa tạo mới · [chi tiết](T-280.15-acceptance.md)
 
 ## Tiêu chí xong
 
