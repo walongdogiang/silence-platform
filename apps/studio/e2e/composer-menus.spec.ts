@@ -164,3 +164,54 @@ test("the row under the box keeps to its line in a narrow window", async ({ stud
   const send = (await win.getByRole("button", { name: "Send", exact: true }).boundingBox())!;
   expect(send.x - plus.x).toBeGreaterThan(200);
 });
+
+test("beside the open tools the menus stay in the chat column; a message sent while a project's folder is slow to answer stays on screen", async ({ studio }, info) => {
+  const { win, app, repo } = studio;
+  await studio.send("alpha");
+  await expect(win.getByText("Fake reply: alpha", { exact: true })).toBeVisible();
+  const other = path.join(path.dirname(repo), "slow-project");
+  mkdirSync(other, { recursive: true });
+  await win.addInitScript((workspace) => {
+    const chats = JSON.parse(localStorage.getItem("silence.chat.history") ?? "[]") as Record<string, unknown>[];
+    if (chats.length !== 1) return;
+    localStorage.setItem("silence.chat.history", JSON.stringify([...chats, { ...chats[0], id: "slow", sessionId: "", title: "Slow one", workspace, updatedAt: 1000 }]));
+  }, other);
+  await win.reload();
+  await newChatButton(win).click();
+  const project = win.getByRole("button", { name: /^Project:/ });
+  await expect(project).toBeVisible({ timeout: 30_000 });
+
+  // The chat is made: what is opened now is its own.
+  await expect(win.getByRole("button", { name: /^Worktree:/ })).toBeVisible({ timeout: 30_000 });
+  await size(app, 1100, 720);
+  await win.keyboard.press("Control+J");
+  await expect(win.getByRole("region", { name: "Panel", exact: true })).toBeVisible();
+  await expect.poll(async () => (await win.locator(".chat-col").boundingBox())!.width).toBeLessThan(560);
+  const col = (await win.locator(".chat-col").boundingBox())!;
+  const triggers = win.locator('.composer-bar button[aria-haspopup="menu"]');
+  for (let i = 0; i < (await triggers.count()); i++) {
+    await triggers.nth(i).click();
+    const menu = (await win.locator(".mode-menu").first().boundingBox())!;
+    await win.screenshot({ path: info.outputPath(`narrow-${i}.png`), animations: "disabled" });
+    expect(menu.x, `menu ${i}`).toBeGreaterThanOrEqual(col.x);
+    expect(menu.x + menu.width, `menu ${i}`).toBeLessThanOrEqual(col.x + col.width);
+    await triggers.nth(i).click();
+    await expect(win.locator(".mode-menu")).toHaveCount(0);
+  }
+
+  await app.evaluate(({ ipcMain }) => {
+    const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (...a: unknown[]) => unknown> })._invokeHandlers;
+    const rpc = handlers.get("silence-rpc")!;
+    handlers.set("silence-rpc", async (e, method, params) => {
+      if (method === "fs.list" && /slow-project/.test(String((params as { workspace?: string })?.workspace))) await new Promise((r) => setTimeout(r, 3000));
+      return rpc(e, method, params);
+    });
+  });
+  await win.locator(".composer textarea").fill("bravo");
+  await project.click();
+  await win.getByRole("menuitemradio", { name: /^slow-project/ }).click();
+  await win.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(win.getByText("Fake reply: bravo", { exact: true })).toBeVisible({ timeout: 20_000 });
+  await win.waitForTimeout(3500);
+  await expect(win.getByText("Fake reply: bravo", { exact: true })).toBeVisible();
+});

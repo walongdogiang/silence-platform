@@ -1,3 +1,4 @@
+import { fitMenu } from "../fitMenu";
 import { useEffect, useRef, useState } from "react";
 import { Check, ChevronDown, Copy, GitBranch, MoreHorizontal, Trash2 } from "lucide-react";
 import { useT, type T } from "../i18n";
@@ -285,7 +286,7 @@ export function WorktreeMenu(props: { mode: WorktreeMode; onMode: (m: WorktreeMo
         <ChevronDown size={12} className={open ? "mode-chev open" : "mode-chev"} />
       </button>
       {open ? (
-        <div className="mode-menu" role="menu" aria-label={t("wt.menu")}>
+        <div ref={fitMenu} className="mode-menu" role="menu" aria-label={t("wt.menu")}>
           {MODES.map((m) => (
             <button
               key={m.id}

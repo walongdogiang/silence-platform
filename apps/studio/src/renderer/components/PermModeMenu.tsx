@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, ChevronDown, Eye, Hand, PencilLine, ShieldAlert, ShieldCheck } from "lucide-react";
+import { fitMenu } from "../fitMenu";
 import { useT } from "../i18n";
 import { PERM_MODES, permModeAvailable, type UiPermMode } from "../permissionUi";
 
@@ -75,7 +76,7 @@ export function PermModeMenu(props: {
         <ChevronDown size={12} className={open ? "mode-chev open" : "mode-chev"} />
       </button>
       {open ? (
-        <div className="mode-menu perm-menu" role="menu" aria-label={t("permmenu.label")}>
+        <div ref={fitMenu} className="mode-menu perm-menu" role="menu" aria-label={t("permmenu.label")}>
           {PERM_MODES.map((m) => {
             const ok = permModeAvailable(m.id, props.coreOn, props.bypassEnabled);
             const why = ok ? "" : m.id === "bypass" && props.coreOn ? t("permmenu.bypassOff") : t("permmenu.needsCore");

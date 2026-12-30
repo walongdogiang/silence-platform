@@ -32,6 +32,7 @@ import type { CliId, ContextUsage, ModelInfo, ReviewerPick } from "../types";
 import { ReviewersEditor } from "./ReviewersEditor";
 import { contextLevel, contextPct, contextTip, fmtTok } from "../contextUsage";
 import { ContextPanel } from "./ContextPanel";
+import { fitMenu } from "../fitMenu";
 import { mentionImage, withoutImage } from "../imageNumbers";
 import { IMAGE_TYPES, dragHasImage, imageFilesFrom, imagesFromFiles, tooMuch } from "../pastedImages";
 import { DraftImages } from "./ImageRow";
@@ -493,7 +494,7 @@ export function Composer(props: {
             <ChevronDown size={12} className={modeOpen ? "mode-chev open" : "mode-chev"} />
           </button>
           {modeOpen ? (
-            <div className="mode-menu" role="menu">
+            <div ref={fitMenu} className="mode-menu" role="menu">
               {MODES.map((m) => (
                 <button
                   key={m.id}
