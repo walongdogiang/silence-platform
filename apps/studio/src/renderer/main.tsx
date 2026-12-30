@@ -7,6 +7,7 @@ import "./styles.css";
 import "./imageRow.css";
 import "./composerMenus.css";
 import "./childAi.css";
+import "./chatOverview.css";
 
 applyAppearance(loadAppearance());
 

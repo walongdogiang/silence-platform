@@ -210,12 +210,18 @@ Nhìn danh sách chat là biết PR mà mỗi chat mở đang ở đâu, không 
 
 ## Khối của chat đang mở (T-351)
 
-Cột riêng bên phải hội thoại (T-372.1, [layout.md](layout.md) → Cột chi tiết chat). Năm mục, thứ hay đổi trước: **Changes**, **Background tasks**, **Outputs**, **Environment**, **Connectors**. Mục không có gì thì không hiện. Bấm tên mục để gập, nhớ chung cho mọi chat; khi gập vẫn ghi một thông tin ngắn (nhánh, số đang nối, số PR, số file, số lệnh đang chạy). Dài quá thì cả cột cuộn.
+Cột riêng bên phải hội thoại (T-372.1, [layout.md](layout.md) → Cột chi tiết chat). Việc đang diễn ra ở trên: **Steps**, **Changes**, **Background tasks**, **Outputs**. Thông tin nền là vài dòng mờ ở đáy, sau một vạch mảnh, không có tiêu đề: **Environment**, **Connectors**. Thứ tự cố định, mục không có gì thì không hiện, thứ đã xong mà không cần ai làm gì thì không chiếm dòng (T-388, user duyệt 2026-12-31). Bấm tên mục để gập, nhớ chung cho mọi chat (trừ Steps); khi gập vẫn ghi một thông tin ngắn (số PR, số file, số lệnh đang chạy). Dài quá thì cả cột cuộn.
+
+Không đưa vào: context (vòng cạnh ô nhập luôn hiện), cache (T-387, trên ô nhập). Khung công cụ mở thì cột nhường chỗ hẳn, không giữ dòng tóm tắt: danh sách chat vẫn có chấm và icon PR.
+
+### Steps (T-388)
+
+Bước AI đang làm, để cuộn lên đọc vẫn biết AI tới đâu. Chỉ khi lượt đang chạy và AI có gửi danh sách; lượt hết thì mất, vì thẻ trong chat giữ kết quả. Đầu mục `3/5 · 18m`, dưới là **một dòng** với dấu và giờ như thẻ (mục **Danh sách bước**); bấm đầu mục thì hiện mọi bước. Code: `components/StepsNow.tsx`, `steps.ts::stepsOfTurn`; e2e `steps.spec.ts`.
 
 ### Environment, Connectors, Outputs (T-351.2)
 
-- **Environment:** tên thư mục và nhánh của chat; nhãn **Worktree** khi chat làm ở một worktree của git, kể cả worktree user tự mở. Worktree ghi tên repo chính, vì thư mục của nó chỉ là ngày và mã; đường dẫn thật ở tooltip. Không có nhánh thì "No branch, at a1b2c3d"; ngoài git thì chỉ có thư mục.
-- **Connectors:** máy chủ công cụ ngoài (MCP) mà CLI của chat báo, mặc định gập ("2 connected"). Mở ra: mỗi cái một dòng Connected · Connecting… · Needs sign-in · Failed. Không có máy chủ riêng của lõi và cái đã tắt. Máy chủ dùng chung (Settings → Tools) ghi **Shared by 5ilence** thay cho Connected và không tính vào số đang nối: AI chỉ nối tới lõi, lõi nối máy chủ thật khi có lời gọi (T-379.5). Claude và Codex có báo (Codex: "ChatGPT apps" là máy chủ có sẵn của nó); agy không báo nên không có mục này. Chat chưa mở trong lõi (sau khi mở lại Studio, trước tin đầu) cũng không có.
+- **Environment:** một dòng `thư mục · nhánh`; nhãn **Worktree** khi chat làm ở một worktree của git, kể cả worktree user tự mở. Mục Changes đang mở và đã ghi đúng nhánh đó thì chỉ còn thư mục. Worktree ghi tên repo chính, vì thư mục của nó chỉ là ngày và mã; đường dẫn thật và nhánh ở tooltip. Không có nhánh thì "No branch, at a1b2c3d"; ngoài git thì chỉ có thư mục.
+- **Connectors:** máy chủ công cụ ngoài (MCP) mà CLI của chat báo. Cái **Needs sign-in** hay **Failed** luôn có dòng riêng, icon đỏ; còn lại một dòng "3 connectors", bấm mở ra (nhớ chung): mỗi cái một dòng Connected · Connecting…. Không có máy chủ riêng của lõi và cái đã tắt. Máy chủ dùng chung (Settings → Tools) ghi **Shared by 5ilence** thay cho Connected: AI chỉ nối tới lõi, lõi nối máy chủ thật khi có lời gọi (T-379.5). Claude và Codex có báo (Codex: "ChatGPT apps" là máy chủ có sẵn của nó); agy không báo nên không có mục này. Chat chưa mở trong lõi (sau khi mở lại Studio, trước tin đầu) cũng không có.
 - **Outputs:** file AI tạo ra trong chat và còn trên đĩa, mới nhất trước.
   - Ở trên là file để xem (tài liệu, ảnh, trang HTML, bảng, âm thanh, phim; theo đuôi file): 3 file đầu, còn lại sau **Show n more**. Mọi file mới khác nằm sau một dòng **+ 12 other files**, bấm để mở ra. Không file nào bị bỏ ra ngoài.
   - Bấm một file: chữ và mã mở trong khung xem file, ảnh mở lớn. Loại app không vẽ được (PDF, Office, HTML, phim, file nén…) và file ngoài thư mục chat: hiện trong Explorer của Windows. Không mở thẳng bằng ứng dụng mặc định, vì một cú bấm trong Studio không được làm chạy thứ AI viết. File đã xoá thì bấm vào là rời danh sách.
@@ -265,7 +271,7 @@ Mọi PR của chat, không phải rê chuột vào huy hiệu. Khi gập ghi s�
 Thứ AI khởi động rồi không chờ: dev server, bộ test dài, AI con chạy nền.
 
 - **Đang chạy:** mỗi cái một dòng: tên AI đặt (không có thì là chính lệnh; lệnh đầy đủ ở tooltip), đã chạy bao lâu, nút ■. Bấm ■ là dừng ngay, không hỏi lại: chỉ dừng đúng cái đó. Không dừng được (kể cả khi Codex từ chối mà lệnh vẫn chạy, T-366) thì dòng ghi "Could not stop" và bấm ■ lại được; lệnh tự kết thúc đúng lúc đó thì dòng biến mất như thường.
-- **Đã kết thúc:** chỉ còn số đếm: "27 finished", "4 failed" (kết thúc với lỗi), "1 stopped" (bạn hoặc AI dừng). Đếm từ lúc chat được mở trong lõi; mở lại 5ilence thì đếm lại từ đầu.
+- **Đã kết thúc:** chỉ kể số lệnh hỏng ("4 failed", icon đỏ). Xong tốt hay bị dừng thì không ghi gì (T-388); không còn gì để kể thì mất cả mục, focus đang ở trong mục thì về ô nhập (`useFocusHandOff.ts`, Steps cũng vậy). Đếm từ lúc chat được mở trong lõi; mở lại 5ilence thì đếm lại từ đầu.
 - **Lệnh AI đang chờ** kết quả thì không nằm ở đây, nó là bước của lượt.
 - **Claude, Codex** có báo. **agy không báo** lệnh nền cho app và không cho app dừng, nên chat dùng agy không có mục này, dù nó có thể đang chạy lệnh nền.
 - **Chỉ hiện cái còn biết chắc.** CLI của chat kết thúc (đóng chat, đổi AI, đổi tài khoản, CLI chết, lõi dừng) thì không còn dòng nào "đang chạy". Với Claude, đóng chat, tua lại hay đổi tài khoản không dừng lệnh nền (T-279), nên lệnh đó có thể vẫn chạy trên máy mà không hiện ở đây. Thoát 5ilence thì lệnh nền của các chat còn mở dừng theo.

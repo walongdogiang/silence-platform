@@ -20,8 +20,25 @@ const DoneIcon = () => (
   </span>
 );
 
+export type StepState = "done" | "now" | "next";
+export const stepState = (line: StepsLine, i: number): StepState => (i < line.current ? "done" : i === line.current ? "now" : "next");
+
+/** A step's state in words; `phase` null = its turn is over. */
+export function stepSaid(t: ReturnType<typeof useT>, is: StepState, phase: RunPhase | null): string {
+  if (is !== "now") return t(is === "done" ? "steps.done" : "steps.next");
+  return t(phase === "awaiting_permission" ? "run.waiting" : phase === "awaiting_answer" ? "history.waitingQuestion" : phase ? "steps.now" : "steps.unfinished");
+}
+
+export function StepIcon({ is, phase, label }: { is: StepState; phase: RunPhase | null; label: string }) {
+  return (
+    <span className="steps-icon" role="img" aria-label={label}>
+      {is === "done" ? <Check size={10} strokeWidth={3} aria-hidden="true" /> : is === "now" ? <CurrentIcon phase={phase} /> : <StepMark kind="next" />}
+    </span>
+  );
+}
+
 /** Now, each second while `on`. */
-function useNow(on: boolean): number {
+export function useNow(on: boolean): number {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     if (!on) return;
@@ -60,22 +77,18 @@ export function StepsCard({ line, phase, doing }: { line: StepsLine; phase: RunP
   // No clock runs on after the turn. A core that went away never said so, and the list is saved with the chat.
   const work = (line.work ?? []).map((w) => (w && !phase ? { ...w, since: undefined } : w));
   const now = useNow(phase === "working" && work.some((w) => w?.since !== undefined));
-  const state = (i: number) => (i < line.current ? "done" : i === line.current ? "now" : "next");
-  const said = { done: t("steps.done"), now: t(phase === "awaiting_permission" ? "run.waiting" : phase === "awaiting_answer" ? "history.waitingQuestion" : phase ? "steps.now" : "steps.unfinished"), next: t("steps.next") };
   const all = work.reduce((ms, w) => ms + workMs(w, now), 0);
   const time = all ? stepTime(all) : "";
   const below = phase === "awaiting_permission" ? t("steps.waitApproval") : phase === "awaiting_answer" ? t("history.waitingQuestion") : phase === "stopping" ? undefined : doing;
   const list = (
     <ol className="steps-list">
       {line.steps.map((step, i) => {
-        const is = state(i);
+        const is = stepState(line, i);
         const w = work[i];
         /** `more`: its arrow, before the time, so the times stay in one column. */
         const row = (more?: ReactNode) => (
           <>
-            <span className="steps-icon" role="img" aria-label={said[is]}>
-              {is === "done" ? <Check size={10} strokeWidth={3} aria-hidden="true" /> : is === "now" ? <CurrentIcon phase={phase} /> : <StepMark kind="next" />}
-            </span>
+            <StepIcon is={is} phase={phase} label={stepSaid(t, is, phase)} />
             <span className="steps-name">{step}</span>
             {more}
             {w && workMs(w, now) >= 1000 ? <span className="steps-time">{stepTime(workMs(w, now))}</span> : null}

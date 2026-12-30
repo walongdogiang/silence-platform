@@ -1,0 +1,30 @@
+/* Rows of the open chat's details (`components/ChatOverview.tsx`, T-351, T-388). Loaded after `styles.css`. */
+.overview-brief { display: inline-flex; align-items: center; gap: 6px; min-width: 0; margin-left: auto; padding-left: 8px; white-space: nowrap; font-weight: var(--font-weight-normal); font-variant-numeric: tabular-nums; }
+.overview-brief > span:not(.chat-pr-dot), .overview-name, .overview-dim { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.overview-row { display: flex; align-items: center; gap: 8px; width: 100%; min-height: var(--row-h); padding: 2px 8px; font-size: var(--font-size-base); color: var(--text-secondary); }
+.overview-row > svg, .overview-row > img { flex: none; width: 18px; height: 18px; }
+.overview-row > .chat-pr-dot { flex: none; margin: 0 6px 0 5px; }
+/* The name gives way last: a long folder is cut to nothing before it. */
+.overview-name { flex: 0 1 auto; }
+.overview-dim { flex: 0 1000 auto; margin-left: auto; font-size: var(--font-size-xs); color: var(--text-muted); }
+.overview-dim.keep { flex: none; }
+.overview-tag { flex: none; margin-left: auto; padding: 0 6px; border: 1px solid var(--border-subtle); border-radius: 9999px; font-size: var(--font-size-xs); color: var(--text-muted); }
+.overview-bad > svg, .overview-bad > .overview-dim { color: var(--error); }
+/* Where the chat works and its outside tools: a few quiet lines after the parts (T-388). */
+.overview-foot { margin-top: 12px; padding-top: 6px; border-top: 1px solid var(--border-subtle); }
+.overview-foot:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+.overview-foot .overview-row { color: var(--text-muted); }
+.overview-more { border: 0; border-radius: var(--radius-sm); background: transparent; font-family: inherit; text-align: left; cursor: pointer; }
+.overview-more:hover { background: var(--surface-hover); }
+.overview-more > svg:last-child { width: 12px; height: 12px; margin-left: auto; transition: transform 120ms ease; }
+.overview-more.open > svg:last-child { transform: rotate(90deg); }
+.overview-row.steps-row { align-items: center; }
+.overview-row.steps-row.now { color: var(--text-primary); }
+/* As wide as the icons of the other rows, so the names stand in one line. */
+.overview-row > .steps-icon { width: 18px; }
+.overview-stop { flex: none; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-muted); cursor: pointer; }
+.overview-stop:hover { background: var(--surface-hover); color: var(--text-primary); }
+.overview-stop[aria-disabled="true"] { opacity: 0.4; cursor: default; }
+.overview-file { border: 0; border-radius: var(--radius-sm); background: transparent; font-family: inherit; text-align: left; cursor: pointer; }
+.overview-file .overview-name { color: var(--text-primary); }
+.overview-file:hover { background: var(--surface-hover); }

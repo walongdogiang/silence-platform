@@ -24,6 +24,15 @@ export function putSteps(lines: ChatLine[], { steps, current, intro, work, clock
   return [...kept, line];
 }
 
+/** The list of the turn the chat is in, if its AI sent one. */
+export function stepsOfTurn(lines: ChatLine[]): StepsLine | undefined {
+  for (let i = lines.length - 1; i >= 0 && lines[i]!.kind !== "user"; i--) {
+    const l = lines[i]!;
+    if (l.kind === "steps") return l;
+  }
+  return undefined;
+}
+
 /** `40s`, `6m`, `1h 5m`: how long a step took. */
 export function stepTime(ms: number): string {
   const s = Math.max(0, Math.round(ms / 1000));

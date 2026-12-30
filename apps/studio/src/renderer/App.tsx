@@ -75,7 +75,7 @@ import { LangContext, translator, type MsgKey } from "./i18n";
 import { addSpend, EMPTY_SPEND, loadSpend, saveSpend, type SlotSpend } from "./autoConfig";
 import { imagesFromFiles, threadsForStorage } from "./pastedImages";
 import { hydrateImages, needsHydrate, pruneImages, putImages, referencedImageIds } from "./imageStore";
-import { addCost, markStopping, runWait, setRetry, startRun, type RunMeter } from "./runStatus";
+import { addCost, markStopping, runPhase, runWait, setRetry, startRun, type RunMeter } from "./runStatus";
 import { answerExpired, blockedStep, effectivePermMode, expiredPermText, withExpiredNotes, loadBypassEnabled, loadPermMode, permTarget, ruleSaveFailedText, saveBypassEnabled, savePermMode, takeLegacyAskMode, type UiPermMode } from "./permissionUi";
 import type { PermAnswer, WaitingMessage } from "./types";
 import { PermModeMenu } from "./components/PermModeMenu";
@@ -98,7 +98,7 @@ import { forkPick, needsModelList, promptPick, threadPick, usualPick, withCli, t
 import { diffFor, type ChatDiff } from "./chatDiff";
 import { RemotePopover, useRemote } from "./components/RemotePanel";
 import { isReplyOver, withoutClick } from "./replies";
-import { putSteps } from "./steps";
+import { putSteps, stepsOfTurn } from "./steps";
 import { ShowChats, WindowCorner } from "./components/WindowCorner";
 import { askText, needsUser, panelState } from "./remote";
 import { planningStep } from "./chatMeta";
@@ -3606,6 +3606,8 @@ export function App() {
   /** The pane takes the place of the details: closing it brings them back. */
   const detailsShown = hasDetails && detailsOn && !panelOpen ? fitDetails(detailsWidth, winWidth, left.chats) : 0;
   const showDetails = detailsShown > 0;
+  /** Not `busy`: while a chat is compacted or summarized no turn runs. */
+  const stepsHere = showDetails && run ? stepsOfTurn(lines) : undefined;
   /** Asked for by hand, the details may close other columns; null: not even that makes room (a page zoomed far in). */
   const detailsRoom = showDetails ? null : roomForDetails({ window: winWidth, chats: historyHidden ? 0 : chatsWidth, details: detailsWidth });
   const canToggleDetails = hasDetails && (showDetails || detailsRoom !== null);
@@ -3877,6 +3879,7 @@ export function App() {
             onResize={(w) => setDetailsWidth(clampColumn(w, DETAILS))}
             onReset={() => setDetailsWidth(DETAILS.start)}
             overview={overview.overview}
+            steps={stepsHere && { line: stepsHere, phase: runPhase(run, runWait(permHere, question)) }}
             changes={{
               worktree: wtBlock,
               prs: prsById[activeThreadId] ?? [],
@@ -3891,6 +3894,7 @@ export function App() {
             }}
             onOpenOutput={(path) => void openOutput(path)}
             onStopTask={stopTask}
+            onFocusLost={focusComposer}
           />
         ) : null}
         <SidePanel

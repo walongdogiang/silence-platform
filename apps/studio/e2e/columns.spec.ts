@@ -21,7 +21,7 @@ test("chats left, details right once the chat has a message; the pane takes the 
 
   await studio.send("hello columns");
   await expect(win.getByText("Fake reply: hello columns", { exact: true })).toBeVisible();
-  await expect(details(win)).toContainText("Environment");
+  await expect(details(win)).toContainText("main");
   const main = win.getByRole("main");
   const inner = await win.evaluate(() => innerWidth);
   expect(await width(main)).toBeGreaterThanOrEqual(inner - 502);
@@ -68,7 +68,7 @@ test("the smallest window: nothing sticks out, and the pane gives way to the det
   await expect(files(win)).toHaveCount(0);
 
   // One column takes another's place with the focus in it: the focus is not lost either.
-  await details(win).getByRole("button", { name: "Environment" }).focus();
+  await details(win).getByRole("separator").focus();
   await win.keyboard.press("Control+Shift+F");
   await expect(details(win)).toHaveCount(0);
   await expect(win.locator(".composer textarea")).toBeFocused();

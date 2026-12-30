@@ -30,6 +30,8 @@ test("the list of steps follows the turn", async ({ studio }, info) => {
     }
   };
   const card = win.locator(".steps-card").last();
+  /** The step the AI is on, on top of the details column (T-388). */
+  const now = win.locator(".chat-details").getByRole("region", { name: "Steps", exact: true });
   const state = (i: number) => card.locator(".steps-row").nth(i).getByRole("img");
 
   await studio.send("slow");
@@ -47,6 +49,17 @@ test("the list of steps follows the turn", async ({ studio }, info) => {
   await expect(card).toBeInViewport({ ratio: 1 });
   await picture("working", card);
   await picture("working-window", win.locator("body"));
+  await expect(now.getByRole("listitem")).toHaveCount(1);
+  await expect(now).toContainText("3/5 · 4m");
+  await expect(now.getByRole("listitem")).toContainText(STEPS[2]!);
+  await now.getByRole("button", { name: /^Steps/ }).click();
+  await expect(now.getByRole("listitem")).toHaveCount(5);
+  expect(await win.locator(".chat-overview").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+  // Its rows stand in line with those of the other parts.
+  const left = (sel: string) => win.locator(sel).first().evaluate((el) => Math.round(el.getBoundingClientRect().left));
+  expect(await left(".chat-overview .steps-row")).toBe(await left(".overview-foot .overview-row"));
+  await picture("column-open", win.locator(".chat-details"));
+  await now.getByRole("button", { name: /^Steps/ }).click();
 
   // What was done in a step.
   await card.locator(".steps-more > summary").click();
@@ -58,9 +71,21 @@ test("the list of steps follows the turn", async ({ studio }, info) => {
   // Stopped half way: nothing more is ticked.
   await win.getByRole("button", { name: "Stop" }).click();
   await expect(card).toContainText("Last update: step 3 of 5");
+  await expect(now).toHaveCount(0);
   await expect(state(2)).toHaveAccessibleName("Not reported as done");
   await expect(card.locator(".steps-doing")).toHaveCount(0);
   await picture("unfinished", card);
+
+  // The chat is busy, but no turn runs: nothing is called in progress.
+  await win.getByRole("button", { name: "Show context usage" }).click();
+  const panel = win.locator(".ctx-report");
+  await panel.getByRole("button", { name: "Compact", exact: true }).click();
+  await expect(panel.getByRole("button", { name: "Compacting…" })).toBeDisabled();
+  await expect(now).toHaveCount(0);
+  await win.getByRole("button", { name: "Stop" }).click();
+  await expect(win.getByRole("button", { name: "Stop" })).toHaveCount(0);
+  if (await panel.isVisible()) await win.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
 
   // Something still runs without the AI: the card says what.
   const background = async (running: object[]) => {
@@ -85,6 +110,7 @@ test("the list of steps follows the turn", async ({ studio }, info) => {
   await expect(win.locator(".steps-card")).toHaveCount(2);
   await expect(state(3)).toHaveAccessibleName("Waiting for approval");
   await expect(card.locator("li.now .steps-doing")).toHaveText("Waiting for your approval");
+  await expect(now.getByRole("img")).toHaveAccessibleName("Waiting for approval");
   await picture("waiting", card);
 
   // All done: open while the turn runs, one line after it.
