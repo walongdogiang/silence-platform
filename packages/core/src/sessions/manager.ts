@@ -21,10 +21,12 @@ import { backfill } from "./backfill.js";
 import { StopTimes } from "../host/stopTimes.js";
 import { numberImages, parseImages, PHONE_MAX_IMAGES, promptText, saidIn } from "./images.js";
 import { type HeldWhy, REQUEST_ID, type ShownWaiting, Waiting, WAITING_MAX, type WaitingMessage } from "./waiting.js";
-import { CLOSE_MS, obj, str, whyFailed, within } from "./common.js";
+import { CLOSE_MS, obj, STOPPED_REASON, str, whyFailed, within } from "./common.js";
 import { checkImage, clisOf, cutInCli, cutPoint, keepOf, lastSession, sessionStart, startsAlike, turnAfter, wasCompacted } from "./rewind.js";
 import { ChatRewind, type LiveOrClosed } from "./rewindChat.js";
 import type { RewindPreview } from "./rewindCode.js";
+import type { ChildEvent } from "./childLog.js";
+import { CHILD_MAX_TURNS, notReadyText, quotaEvent, SIDE_QUOTA, SIDE_TIMEOUT, SideFailure, SideRuns, type ChildAi, type ChildEnd, type SideRun, type Unready } from "./sideRuns.js";
 import { realExistingPrefix } from "../fs/workspaceFs.js";
 import { canSplitAt, createWorktree, dirtyFiles, discardWorktree, findWorktree, restoreWorktree, isDirty, isInside, mergeWorktree, removeIfDone, repoPrefix, repoRoot, unmergedFiles, worktreeBase, worktreeChanges, type KeepReason, type WorktreeInfo, type WorktreeReason } from "../worktrees/worktrees.js";
 import { COMMIT_TIMEOUT_MS } from "../worktrees/commitMessage.js";
@@ -62,7 +64,7 @@ import { CONTINUE_TAG, splitContinueText, splitTrigger } from "./split.js";
 import { assistantText, oneCall, type OneCall } from "./oneCall.js";
 import { linkPersonalToCli, loadPersonal, personalText, projectName, silenceHome, type Personal } from "./personal.js";
 import { type RepoApprovals, type RepoFiles, type RepoReview, scanForUnknown, scanRepoConfig } from "../repoConfig/review.js";
-import { CHAT_SYSTEM, CHILD_SYSTEM, childPrompt, delegateTool, DIFF_MAX_CHARS, MAX_DELEGATES_PER_TURN, parseDelegateArgs, SUMMARY_MAX_CHARS, SUMMARY_SYSTEM, summaryPrompt, workspaceDiff, wrapResult, type DelegateArgs } from "../delegate/delegate.js";
+import { CHAT_SYSTEM, delegateTool, DIFF_MAX_CHARS, SUMMARY_MAX_CHARS, SUMMARY_SYSTEM, summaryPrompt } from "../delegate/delegate.js";
 import { catalog, type CatalogModel } from "../models/catalog.js";
 import { BrowserService, type BrowserFrameEvent } from "../browser/tools.js";
 import { playwrightEngine } from "../browser/playwright.js";
@@ -110,7 +112,7 @@ export type ClientEvent =
   | { type: "tool_start"; call_id: string; name: string; input: unknown }
   | { type: "tool_end"; call_id: string; name: string; ok: boolean; output: string }
   /** `edit_path`: the file of a write/edit card, with or without a preview (T-276, see `packages/protocol`). `phone`: what the phone shows of it and may do (T-327.4). */
-  | { type: "permission"; request_id: string; name: string; input: unknown; reason: string; risk?: ReturnType<Verdict["toRisk"]>; preview?: FilePreview; edit_path?: string; phone?: PhoneApproval }
+  | { type: "permission"; request_id: string; name: string; input: unknown; reason: string; risk?: ReturnType<Verdict["toRisk"]>; preview?: FilePreview; edit_path?: string; phone?: PhoneApproval; /** The child of `delegate` that asks (T-372.7). */ child?: string }
   | { type: "plan"; markdown: string }
   /** The steps the AI works through (T-348), always the whole list; `current` = index of the one it is on, `steps.length` = all done. `clock`: only its times are new; it may come in the middle of a word (T-396). */
   | ({ type: "steps"; clock?: true } & StepsView)
@@ -126,6 +128,10 @@ export type ClientEvent =
   | { type: "user_prompt"; text: string; images?: number; image_from?: number; request?: string }
   /** The images of the message Studio just sent got other numbers than it showed (T-372.16); `text`: with them. */
   | { type: "images_numbered"; text: string; image_from: number }
+  /** The children of `delegate` that run in this chat (T-372.7), always all of them; `ended`: the one that just went. Studio only. */
+  | { type: "children"; children: ChildAi[]; ended?: ChildEnd }
+  /** What one of them does. */
+  | { type: "child_event"; id: string; event: ChildEvent }
   /** The phone's messages of this chat that wait (T-327.6): all of them, whenever one comes, goes or is held. */
   | { type: "waiting"; messages: ShownWaiting[] }
   /** What a turn sent from the phone would run on changed (`session.turn_defaults`, T-191). */
@@ -483,8 +489,8 @@ export interface Session {
   ownOff?: true;
   /** `delegate` calls in this user turn (ADR 0007: at most MAX_DELEGATES_PER_TURN). */
   delegates: number;
-  /** Child sessions running for this chat's `delegate` calls (stopped with the chat's turn). */
-  children: Set<SessionHandle>;
+  /** AIs that run beside this chat (`delegate`, reviews, a summary), stopped with its turn. */
+  children: Set<SideRun>;
   /** Set on the view of a child session: its dispatch id (permission cards show the source). */
   delegateOf?: string;
   /** A plan was handed in (`submit_plan`) this turn. */
@@ -597,61 +603,19 @@ const closedHandle: SessionHandle = {
 };
 
 /** A backend's quota report as the client event: which AI, and when it resets (T-103.7). */
-function quotaEvent(cli: string, ev: Extract<BackendEvent, { type: "quota" }>): ClientEvent {
-  return {
-    type: "quota",
-    cli,
-    status: ev.status,
-    ...(typeof ev.resetsAt === "number" ? { resets_at: ev.resetsAt } : {}),
-    ...(typeof ev.utilization === "number" ? { utilization: ev.utilization } : {}),
-    ...(typeof ev.window === "string" ? { window: ev.window } : {}),
-  };
-}
-
-/** `runSide` failures the automatic review tells apart (T-103.8). */
-const SIDE_TIMEOUT = "the other AI took too long";
 /** A lesson proposal rewrites whole files, so it may take a while; the user sees it work and can close the box. */
 const LESSON_TIMEOUT_MS = 120_000;
-const SIDE_QUOTA = "the other AI is out of quota";
-/** Why a CLI cannot run a side task (T-173): remembered for UNREADY_HOLD_MS so the next one is skipped. */
-type Unready = "not_installed" | "login";
-const UNREADY_HOLD_MS = 5 * 60_000;
 /** Quitting (T-335): how long the end snapshot of a turn that just ended may still take, and the whole `shutdown`. Studio cuts the core off after 3 s (`CORE_STOP_MS`). */
 export const QUIT_GIT_MS = 1_500;
 export const QUIT_MS = 2_500;
-/** What the delegating AI, or the user (`forUser`), reads when an AI cannot take the task now (T-173). */
-function notReadyText(name: string, why: Unready | "quota", quotaUntil?: number, forUser = false): string {
-  const what =
-    why === "quota"
-      ? `${name} is out of quota${quotaUntil ? ` until ${new Date(quotaUntil).toISOString()}` : ""}`
-      : why === "login"
-        ? `${name} is not logged in${forUser ? "" : " (the user must log in to it)"}`
-        : `${name} is not installed${forUser ? "" : " (the user must install it)"}`;
-  if (forUser) return `${what}. Pick another AI.`;
-  return `${what}; it was not started. Use another AI or do the task yourself, and tell the user.`;
-}
-/** A `runSide` failure whose cause is known (T-173); `message` is the CLI's own hint (install / log in). */
-class SideFailure extends Error {
-  constructor(
-    readonly reason: Unready,
-    message: string,
-  ) {
-    super(message);
-  }
-}
-/** Why a tool call after Stop is refused (the agent reads it, T-110). */
 const MCP_NOT_HERE = "5ilence's shared MCP servers cannot be used here. Do not retry it.";
 /** To tell an open AI which shared MCP servers there are now. */
 const MCP_SYNC_MS = 5_000;
-const STOPPED_REASON = "the user stopped the turn. Do not continue.";
 /** The soft stop that also interrupts the CLI (T-228): room for a few parallel edits first. */
 const SPLIT_INTERRUPT_AT = 6;
 
 /** A card that expired unanswered (T-107): the turn ended first, so the call is denied. */
 const EXPIRED_REASON = "the turn ended before the user answered. Do not retry it.";
-
-/** Turns a child session may take (it answers once; this only stops a runaway). */
-const CHILD_MAX_TURNS = 40;
 
 const DIFF_MAX_BYTES = 512 * 1024;
 
@@ -711,8 +675,6 @@ export class SessionManager {
   private quotaUntil = new Map<string, number>();
   /** Account epoch per CLI (T-227): bumped by `closeCli`. */
   private readonly cliEpochs = new Map<string, number>();
-  /** Side runs (review, delegate) running now, per CLI (T-227: an account switch waits for none). */
-  private readonly sideRuns = new Map<string, number>();
   /** Questions to an AI outside a chat (`askOnce`) whose process is not gone yet. */
   private readonly oneCalls = new Set<OneCall>();
   /** Merges under way, by main checkout: the worktree each takes in, and when it is over (T-372.6). */
@@ -734,13 +696,12 @@ export class SessionManager {
   onTurnEnd?: (cli: string) => void;
   /** Chats cut off when 5ilence went away (T-359). */
   private readonly cuts: CutOffs;
-  /** CLIs found not installed / not logged in by a side run → why and until when (T-173). */
-  private unready = new Map<string, { reason: Unready; until: number }>();
-
   /** What each AI is called and can do. */
   private readonly ais: AiList;
   /** The rewind methods of chats (`rewindChat.ts`). */
   private readonly rewinds: ChatRewind;
+  /** AIs that run beside a chat: `delegate`, reviews, summaries (`sideRuns.ts`). */
+  private readonly side: SideRuns;
 
   constructor(private readonly o: SessionManagerOptions) {
     this.ais = new AiList(o.backends, o.added);
@@ -769,6 +730,29 @@ export class SessionManager {
       denyPending: (s) => this.denyPending(s),
       chatNow: (s, body) => this.chatNow(s, body),
       track: (p) => this.track(p),
+    });
+    this.side = new SideRuns({
+      ais: this.ais,
+      audit: o.audit,
+      open: (id) => this.sessions.get(id),
+      quitting: () => this.quitting,
+      seq: () => this.eventSeq,
+      emit: (s, ev) => this.emit(s, ev),
+      chatNow: (s, body) => this.chatNow(s, body),
+      track: (p) => this.track(p),
+      decide: (s, call, cli) => this.decide(s, call, cli),
+      denyChild: (s, child) => this.announceClosed(s, this.cancelPending(s, child)),
+      unasked: (s, calls, cli, how, off) => this.unasked(s, calls, cli, how, off),
+      outOfQuota: (cli) => this.outOfQuota(cli),
+      quotaUntil: (cli) => this.quotaUntil.get(cli),
+      noteQuota: (cli, ev) => this.noteQuota(cli, ev),
+      spent: (s, cli, e) => this.spent(s, cli, e),
+      startError: (s, cli, e) => this.startError(s, cli, e),
+      repoFiles: (cli) => this.repoFiles(cli),
+      loadsConfig: (s, cli) => this.loadsConfig(s, cli),
+      configApproved: (s, cli) => this.configApproved(s, cli),
+      watchedOnly: (s, cli) => this.watchedOnly(s, cli),
+      notAllowedHere: (cli, s) => this.notAllowedHere(cli, s),
     });
   }
 
@@ -896,7 +880,7 @@ export class SessionManager {
       newFiles: new Set<string>(),
       verifyFiles: [],
       delegates: 0,
-      children: new Set<SessionHandle>(),
+      children: new Set<SideRun>(),
       mcps: new Set<ChatMcp>(),
       planSubmitted: false,
       lastAnswer: "",
@@ -1117,7 +1101,7 @@ export class SessionManager {
         ...(s.effort ? { effort: s.effort } : {}),
         ...(resume ? { resume } : {}),
         ...(this.loadsConfig(s) ? { repoConfigOk: () => this.configApproved(s, s.backend) } : { projectConfig: false }),
-        coreTools: [delegateTool((args) => this.runDelegate(s, args, cli), this.ais, cli), stepsTool((args) => this.updateSteps(s, args)), repliesTool((args) => this.suggestReplies(s, args)), ...(this.ais.can(cli, "browserTools") ? this.browserTools(s) : [])].map((t) => this.tainting(s, t)),
+        coreTools: [delegateTool((args) => this.side.delegate(s, args, cli), this.ais, cli), stepsTool((args) => this.updateSteps(s, args)), repliesTool((args) => this.suggestReplies(s, args)), ...(this.ais.can(cli, "browserTools") ? this.browserTools(s) : [])].map((t) => this.tainting(s, t)),
         systemAppend: CHAT_SYSTEM,
         ...(personal ? { personal } : {}),
         // The chat's own mode: the user may change it while the CLI starts. Nobody is there to see a search of an unattended chat.
@@ -1506,7 +1490,7 @@ export class SessionManager {
     let summary: string;
     try {
       summary = (
-        await this.runSide(s, {
+        await this.side.runSide(s, {
           cli: s.backend,
           id: `sum-${randomUUID().slice(0, 8)}`,
           prompt: summaryPrompt(input, instructions),
@@ -1799,6 +1783,14 @@ export class SessionManager {
     return { path: folder && file ? path.resolve(folder, file.path) : null };
   }
 
+  /** `session.child`, `session.stop_child` (T-372.7). */
+  child(params: unknown): ReturnType<SideRuns["read"]> {
+    return this.side.read(params);
+  }
+  stopChild(params: unknown): { ok: boolean } {
+    return this.side.stopOne(params);
+  }
+
   private noteBackground(s: Session, ev: Extract<BackendEvent, { type: "background" }>): void {
     const b = s.background ?? { running: [], finished: 0, failed: 0, stopped: 0 };
     s.background = { ...b, running: ev.running, ...(ev.ended ? { [ev.ended]: b[ev.ended] + 1 } : {}) };
@@ -2069,9 +2061,11 @@ export class SessionManager {
     opened: Array<{ session_id: string } & OpenedChat>;
     waiting: Array<{ session_id: string; messages: ShownWaiting[] }>;
     background: Array<{ session_id: string; background: ChatBackground }>;
+    children: Array<{ session_id: string; children: ChildAi[] }>;
   } {
     const now = Date.now();
     const background: Array<{ session_id: string; background: ChatBackground }> = [];
+    const children: Array<{ session_id: string; children: ChildAi[] }> = [];
     const running: Array<{ session_id: string; started_at: number }> = [];
     const plans: Array<{ session_id: string; markdown: string }> = [];
     const cards: Array<{ at: number; session_id: string; event: ClientEvent }> = [];
@@ -2081,6 +2075,8 @@ export class SessionManager {
       if (!s.clients.has(ctx)) continue;
       if (s.opened) opened.push({ session_id: s.id, ...s.opened });
       if (s.background) background.push({ session_id: s.id, background: s.background });
+      const kids = this.side.running(s.id);
+      if (kids.length) children.push({ session_id: s.id, children: kids });
       modes.push({ session_id: s.id, mode: s.mode });
       if (s.running && s.turnAt !== undefined) running.push({ session_id: s.id, started_at: s.turnAt });
       if (s.plan !== undefined) plans.push({ session_id: s.id, markdown: s.plan });
@@ -2089,7 +2085,7 @@ export class SessionManager {
     cards.sort((a, b) => a.at - b.at);
     // Also of chats that are not open: the core was started again, and they did not go out.
     const waiting = this.waiting.ids().map((id) => ({ session_id: id, messages: this.waiting.shown(id) }));
-    return { seq: this.eventSeq, running, cards: cards.map(({ session_id, event }) => ({ session_id, event })), plans, modes, opened, waiting, background };
+    return { seq: this.eventSeq, running, cards: cards.map(({ session_id, event }) => ({ session_id, event })), plans, modes, opened, waiting, background, children };
   }
 
   /** The cards of a chat that wait for the user; a countdown card has the seconds it has left. */
@@ -2603,7 +2599,7 @@ export class SessionManager {
 
   /** Chats whose turn is being prepared or running with `cli`, plus side runs on it. */
   cliBusy(cli: string): number {
-    let n = this.sideRuns.get(cli) ?? 0;
+    let n = this.side.busyWith(cli);
     for (const s of this.sessions.values()) {
       if ((s.starting || (s.running && !s.queued)) && (s.turnCli ?? s.backend) === cli) n++;
       else if (s.rewinding && s.backend === cli) n++;
@@ -2636,7 +2632,7 @@ export class SessionManager {
   /** After an account switch: the new account has its own quota and login state. */
   accountSwitched(cli: string): void {
     this.quotaUntil.delete(cli);
-    this.unready.delete(cli);
+    this.side.ready(cli);
     this.cliModels.delete(cli);
   }
 
@@ -2659,7 +2655,7 @@ export class SessionManager {
       return { ok: true };
     }
     s.snapRelease?.();
-    for (const c of s.children) void c.interrupt().catch(() => {});
+    this.side.abort(s);
     // Before the message is sent there is nothing to stop: `startTurn` sees `aborted` and does not send it.
     // Interrupting an idle CLI would only leave its "interrupted" flag on for the next turn (T-110).
     if (s.running && s.sent) await s.handle.interrupt();
@@ -2852,7 +2848,7 @@ export class SessionManager {
     if (this.quitting) throw new Error("Studio is quitting");
     const backend = this.known(cli);
     // A merge goes on without it. Who asks by hand may just have signed in, so that is tried.
-    const why = s && this.notReady(cli);
+    const why = s && this.side.notReady(cli);
     if (why) throw new RpcFailure(ErrorCodes.InvalidRequest, notReadyText(this.ais.name(cli), why, this.quotaUntil.get(cli), true));
     let noted = false;
     const note = (ev: Extract<BackendEvent, { type: "quota" }>) => {
@@ -2864,15 +2860,15 @@ export class SessionManager {
       unasked: (cwd, calls, how, off) => this.unaskedAt({ id: s?.id ?? "", cwd, rules: { rules: [], errors: [] }, mode: "manual" }, calls, cli, how, off),
       quota: note,
     });
-    this.sideRuns.set(cli, (this.sideRuns.get(cli) ?? 0) + 1);
+    const release = this.side.hold(cli);
     this.oneCalls.add(call);
     void call.ended.then(() => {
       this.oneCalls.delete(call);
-      this.sideRuns.set(cli, Math.max(0, (this.sideRuns.get(cli) ?? 1) - 1));
+      release();
     });
     try {
       const res = await call.answer;
-      this.unready.delete(cli);
+      this.side.ready(cli);
       return res;
     } catch (e) {
       if (e instanceof OutOfQuota) {
@@ -2880,7 +2876,7 @@ export class SessionManager {
         throw new RpcFailure(ErrorCodes.InvalidRequest, notReadyText(this.ais.name(cli), "quota", this.quotaUntil.get(cli), true));
       }
       const reason: Unready | undefined = e instanceof LoginNeeded ? "login" : (e as { code?: unknown }).code === "backend_not_found" ? "not_installed" : undefined;
-      if (reason) this.unready.set(cli, { reason, until: Date.now() + UNREADY_HOLD_MS });
+      if (reason) this.side.notNow(cli, reason);
       throw new RpcFailure(ErrorCodes.Internal, e instanceof LoginNeeded ? e.hint : e instanceof Error ? e.message : String(e));
     }
   }
@@ -3689,8 +3685,9 @@ export class SessionManager {
       // Stopped by the user, and its CLI has not said so yet: that turn was not cut off (T-359).
       if (s.aborted && s.openTurn !== undefined) this.chat(s, { type: "turn_stop", turn: s.openTurn, stop: "interrupted" });
       // A chat still being created has no handle yet.
-      const handles: Array<SessionHandle | undefined> = [s.handle, ...s.children];
-      for (const h of handles) if (h) closing.push(times.watch(h === s.handle ? `${s.backend} chat` : "side AI", h.close({ quit: true })));
+      const handle: SessionHandle | undefined = s.handle;
+      if (handle) closing.push(times.watch(`${s.backend} chat`, handle.close({ quit: true })));
+      for (const r of s.children) closing.push(times.watch("side AI", r.close({ quit: true })));
     }
     for (const call of this.oneCalls) {
       call.quit();
@@ -4035,7 +4032,7 @@ export class SessionManager {
           }
         }, countdownSec * 1000);
       }
-      const event = { type: "permission" as const, request_id: requestId, name: call.mcp && call.name.startsWith("mcp__") ? call.name : call.raw.tool, input: withTarget(call.name, call.args, s.backend, call.raw.input), reason: v.title(), risk, ...(preview ? { preview } : {}), ...(editPath ? { edit_path: editPath } : {}), phone: phoneApproval(call, { cwd: s.cwd, level, countdown: !!countdownSec, bypass: s.permMode === "bypass", secret: v.secretArgs.length > 0, change: forPhone }) };
+      const event = { type: "permission" as const, request_id: requestId, name: call.mcp && call.name.startsWith("mcp__") ? call.name : call.raw.tool, input: withTarget(call.name, call.args, s.backend, call.raw.input), reason: v.title(), risk, ...(preview ? { preview } : {}), ...(editPath ? { edit_path: editPath } : {}), ...(s.delegateOf ? { child: s.delegateOf } : {}), phone: phoneApproval(call, { cwd: s.cwd, level, countdown: !!countdownSec, bypass: s.permMode === "bypass", secret: v.secretArgs.length > 0, change: forPhone }) };
       s.pending.set(requestId, { resolve: done, callId: call.callId, event, at: ++this.cardOrder, ...(countdownSec ? { expiresAt: Date.now() + countdownSec * 1000 } : {}) });
       this.emit(s, event);
       this.o.onWaiting?.(() => s.pending.has(requestId));
@@ -4159,202 +4156,6 @@ export class SessionManager {
     };
   }
 
-  /**
-   * How a side AI (delegate child, reviewer) of chat `s` is decided: as `s` in Ask mode, one level only.
-   * What the user can change while it runs is read live from `s`, since a copy taken when the side AI
-   * started would keep the old value: Stop and the turn's card generation (T-205), the permission mode,
-   * a remote turn, the rules, and the chat's taint (T-209). A rule saved from the side AI's card goes to `s`,
-   * so the chat uses it at once; the side AI's own taint stays its own (it never taints `s` through here).
-   */
-  private sideView(s: Session, id: string): Session {
-    const view: Session = { ...s, mode: "ask", delegateOf: id, toolNames: new Map(), delegates: MAX_DELEGATES_PER_TURN, children: new Set() };
-    let tainted = s.tainted; // the parent never goes back to untainted while a side AI runs; kept latched anyway
-    return Object.defineProperties(view, {
-      aborted: { get: () => s.aborted, enumerable: true },
-      cardGen: { get: () => s.cardGen, enumerable: true },
-      permMode: { get: () => s.permMode, enumerable: true },
-      remoteTurn: { get: () => s.remoteTurn, enumerable: true },
-      rules: { get: () => s.rules, set: (r: RuleSet) => void (s.rules = r), enumerable: true },
-      tainted: { get: () => tainted || s.tainted, set: (v: boolean) => void (tainted = v), enumerable: true },
-    });
-  }
-
-  /** `delegate` tool of chat `s`: check, log, run a fresh read-only child, return its answer as data. */
-  /** `own`: the AI that calls. */
-  private async runDelegate(s: Session, raw: Record<string, unknown>, own: string): Promise<{ text: string; isError?: boolean }> {
-    const a = parseDelegateArgs(raw, this.ais.ids(), own);
-    if ("error" in a) return { text: a.error, isError: true };
-    // An AI known not to run now is refused at once, with why (T-173); it does not use up a delegation.
-    const why = this.ais.get(a.cli) ? this.notReady(a.cli) : undefined;
-    if (why) return { text: notReadyText(this.ais.name(a.cli), why, this.quotaUntil.get(a.cli)), isError: true };
-    if (s.delegates >= MAX_DELEGATES_PER_TURN) {
-      return {
-        text: `already ${MAX_DELEGATES_PER_TURN} delegated tasks for this user message (at most ${MAX_DELEGATES_PER_TURN} review rounds). Do not call delegate again; finish with what you have and tell the user.`,
-        isError: true,
-      };
-    }
-    s.delegates += 1;
-    const id = randomUUID().slice(0, 8);
-    const started = Date.now();
-    await this.chatNow(s, { type: "dispatch", id, cli: a.cli, permission: a.permission, goal: a.goal.slice(0, 500) });
-    this.track(this.o.audit.append({ session: s.id, kind: "dispatch", detail: { id, cli: a.cli, permission: a.permission, scope: a.scope } }));
-    let answer: string;
-    let ok = false;
-    try {
-      answer = await this.runChild(s, a, id);
-      ok = true;
-    } catch (e) {
-      answer = e instanceof Error ? e.message : String(e);
-    }
-    const ms = Date.now() - started;
-    await this.chatNow(s, { type: "dispatch_end", id, ok, ms, summary: answer.slice(0, 300) });
-    this.track(this.o.audit.append({ session: s.id, kind: "dispatch_end", detail: { id, ok, ms } }));
-    return ok ? { text: wrapResult(a.cli, id, answer) } : { text: `delegate ${id} failed: ${answer}`, isError: true };
-  }
-
-  /**
-   * Start a new backend session for one dispatch (Ask mode, no core tools, no questions to the user)
-   * and resolve with its last answer. Its tool calls go through `decide` as the parent chat (same id,
-   * permission mode, rules and clients), so its permission cards appear in the parent's chat.
-   */
-  private async runChild(s: Session, a: DelegateArgs, id: string): Promise<string> {
-    const prompt = childPrompt(a, await workspaceDiff(s.cwd, a.scope));
-    const view = this.sideView(s, id);
-    return this.runSide(s, {
-      cli: a.cli,
-      id,
-      prompt,
-      systemAppend: CHILD_SYSTEM,
-      maxTurns: CHILD_MAX_TURNS,
-      abortable: true, // Stop while the child CLI is still starting ends it too (T-205)
-      decide: (call) =>
-        call.kind === "question"
-          ? Promise.resolve<Decision>({ action: "deny", reason: "you cannot ask the user; write the question and your assumption in your answer." })
-          : call.kind === "agent" && call.name === "delegate"
-            ? Promise.resolve<Decision>({ action: "deny", reason: "delegated work cannot delegate again (one level only)." })
-            : this.decide(view, call, a.cli),
-      taint: () => void (view.tainted = true),
-    });
-  }
-
-  /**
-   * One-off session of `o.cli` beside chat `s` (Ask mode, no core tools): send `o.prompt`, resolve with
-   * its last answer when the turn completes. Used by `delegate` and by `session.summarize`.
-   */
-  private runSide(s: Session, o: { cli: string; id: string; prompt: string; systemAppend: string; maxTurns: number; decide: (call: ToolCall) => Promise<Decision>; taint: () => void; timeoutMs?: number; abortable?: boolean; model?: string; effort?: Effort }): Promise<string> {
-    const backend = this.ais.get(o.cli);
-    if (!backend) return Promise.reject(new Error(`backend ${o.cli} is not available`));
-    const { prompt, id } = o;
-    return new Promise<string>((resolve, reject) => {
-      this.sideRuns.set(o.cli, (this.sideRuns.get(o.cli) ?? 0) + 1);
-      let last = "";
-      let failure = "";
-      let quota = false;
-      let login = false;
-      let handle: SessionHandle | undefined;
-      let settled = false;
-      const timer = o.timeoutMs ? setTimeout(() => end(new Error(SIDE_TIMEOUT)), o.timeoutMs) : undefined;
-      const end = (err?: Error) => {
-        if (settled || this.quitting) return; // quitting: the hand-off stays open, `backfill` closes it as lost
-        settled = true;
-        this.sideRuns.set(o.cli, Math.max(0, (this.sideRuns.get(o.cli) ?? 1) - 1));
-        if (timer) clearTimeout(timer);
-        // Not installed / not logged in: the next side task skips this CLI for a while (T-173).
-        if (err instanceof SideFailure) this.unready.set(o.cli, { reason: err.reason, until: Date.now() + UNREADY_HOLD_MS });
-        else if (!err) this.unready.delete(o.cli);
-        if (handle) {
-          s.children.delete(handle);
-          void handle.close().catch(() => {});
-        }
-        if (err) reject(err);
-        else resolve(last);
-      };
-      // Nobody was asked about the files of this AI yet when it is not the chat's own: without an approval it runs without them.
-      const approved = this.loadsConfig(s, o.cli) ? this.configApproved(s, o.cli) : Promise.resolve(false);
-      const mayRun = (ok: boolean): Backend => {
-        this.watchedOnly(s, o.cli);
-        if (!ok && !this.repoFiles(o.cli)) throw this.notAllowedHere(o.cli, s);
-        return backend;
-      };
-      approved
-        .then((ok) => mayRun(ok).start(
-          {
-            sessionId: `${s.id}~${id}`,
-            cwd: s.cwd,
-            mode: "ask",
-            // A reviewer runs the model it was picked with (T-133). Otherwise the chat's model names a
-            // model of its own backend; another CLI uses its own default.
-            ...(o.model ? { model: o.model, ...(o.effort ? { effort: o.effort } : {}) } : s.model && o.cli === s.backend ? { model: s.model } : {}),
-            systemAppend: o.systemAppend,
-            limits: { maxTurns: o.maxTurns },
-            ...(ok ? { repoConfigOk: () => this.configApproved(s, o.cli) } : { projectConfig: false }),
-          },
-          {
-            decide: o.decide,
-            unasked: (calls, how, off) => this.unasked(s, calls, o.cli, how, off),
-            emit: (ev) => {
-              if (this.quitting) return;
-              if (ev.type === "message" && ev.role === "assistant") {
-                const t = assistantText(ev.content);
-                if (t) last = t;
-              } else if (ev.type === "error") {
-                failure = ev.message;
-                if (ev.code === "auth_required") login = true;
-              }
-              // Outside content read by the side AI tightens its own later shell calls (T-162).
-              else if (ev.type === "tool.end" && ev.untrusted) o.taint();
-              else if (ev.type === "quota") {
-                // The Studio keeps which AI is out of quota for the whole app (T-103.7), side runs included.
-                this.emit(s, quotaEvent(o.cli, ev));
-                this.noteQuota(o.cli, ev);
-                if (ev.status === "exhausted") quota = true;
-              }
-              // Out of quota fails even when the CLI ends the turn as completed (its text is the quota notice).
-              else if (ev.type === "turn.end")
-                end(
-                  quota
-                    ? new Error(SIDE_QUOTA)
-                    : login && ev.stop !== "completed"
-                      ? new SideFailure("login", failure)
-                      : ev.stop === "completed"
-                        ? undefined
-                        : new Error(failure || `the other AI stopped (${ev.stop})`),
-                );
-            },
-          },
-        ))
-        .then(async (h) => {
-          handle = h;
-          if (settled || this.quitting) return void h.close().catch(() => {});
-          // Stop pressed while this CLI was starting: it was not in s.children to be interrupted.
-          if (o.abortable && s.aborted) return end(new Error("the other AI was stopped"));
-          s.children.add(h);
-          await h.send({ text: prompt });
-        })
-        .catch((e) => {
-          const err = e instanceof Error ? e : new Error(String(e));
-          // A CLI that is not installed throws `CliNotFoundError` from `start` (T-173); agy signed out refuses to
-          // open a session (T-270).
-          if (err instanceof OutOfQuota) {
-            this.spent(s, o.cli, err);
-            return end(new Error(SIDE_QUOTA));
-          }
-          const known = this.startError(s, o.cli, err);
-          end(known?.code === "auth_required" ? new SideFailure("login", known.detail) : (err as { code?: unknown }).code === "backend_not_found" ? new SideFailure("not_installed", err.message) : err);
-        });
-    });
-  }
-
-  /** Why `cli` cannot take a side task now (T-173): out of quota, or recently not installed / not logged in. */
-  private notReady(cli: string): Unready | "quota" | undefined {
-    if (this.outOfQuota(cli)) return "quota";
-    const u = this.unready.get(cli);
-    if (!u) return undefined;
-    if (u.until > Date.now()) return u.reason;
-    this.unready.delete(cli);
-    return undefined;
-  }
-
   // ---- verification (roadmap 1.8) -----------------------------------------------------------
 
   /** A finished `gh pr create` that printed a PR URL links that PR to the chat (T-101). */
@@ -4374,6 +4175,7 @@ export class SessionManager {
    */
   private finishTurn(s: Session, stop: string): void {
     if (this.quitting) return;
+    this.side.turnEnded(s, stop);
     void this.o.prs?.turnEnded(s.id).catch(() => undefined);
     let offer: Offer | undefined;
     if (s.openTurn !== undefined) {
@@ -4544,7 +4346,7 @@ export class SessionManager {
     for (const r of s.reviewers) {
       const base = { cli: r.cli, model: r.model };
       let st: ReviewerState;
-      const why = this.ais.get(r.cli) ? this.notReady(r.cli) : "unavailable";
+      const why = this.ais.get(r.cli) ? this.side.notReady(r.cli) : "unavailable";
       if (why) st = { ...base, phase: "skipped", reason: why };
       else if (!(await this.takeDailyReview())) st = { ...base, phase: "skipped", reason: "daily_limit" };
       else {
@@ -4556,14 +4358,14 @@ export class SessionManager {
     if (!runs.length) return skip(states[0]!.reason!, states);
     const snapshot = () => states.map((x) => ({ ...x }));
     const prompt = reviewPrompt(s.userText, { diff: turn!.diff, untracked: [], cut: turn!.cut });
-    const view = this.sideView(s, id);
+    const view = this.side.sideView(s, id);
     this.emit(s, { type: "review", id, phase: "running", reviewers: snapshot() });
     const parts = await Promise.all(
       runs.map(async ({ r, st }, i) => {
         const started = Date.now();
         let result: { ok: boolean; findings: Finding[]; reason?: string; raw?: string };
         try {
-          const answer = await this.runSide(s, {
+          const answer = await this.side.runSide(s, {
             cli: r.cli,
             model: r.model,
             ...(r.effort ? { effort: r.effort } : {}),
@@ -4812,8 +4614,16 @@ export class SessionManager {
     this.announceClosed(s, this.cancelPending(s));
   }
 
-  /** The cancelling half of `denyPending`: every waiting card is denied; returns the ids to announce. */
-  private cancelPending(s: Session): { perms: string[]; questions: string[] } {
+  /** The cancelling half of `denyPending`: every waiting card is denied, or those of one child AI; returns the ids to announce. */
+  private cancelPending(s: Session, child?: string): { perms: string[]; questions: string[] } {
+    if (child) {
+      const own = [...s.pending].filter(([, p]) => p.event.child === child);
+      for (const [id, p] of own) {
+        s.pending.delete(id);
+        p.resolve("expired");
+      }
+      return { perms: own.map(([id]) => id), questions: [] };
+    }
     s.cardGen++;
     const perms = [...s.pending.keys()];
     const questions = [...s.questions.keys()];
@@ -5056,7 +4866,7 @@ export class SessionManager {
         // stays completed even if a report hit 100% meanwhile: it did its work.
         const stop = s.quotaOut && ev.stop === "error" ? "quota" : ev.stop;
         // This CLI just ran a turn: installed and logged in after all (T-173).
-        if (stop === "completed") this.unready.delete(s.backend);
+        if (stop === "completed") this.side.ready(s.backend);
         // And it has quota again, unless it said otherwise during the turn: agy never reports that it is back (T-347).
         if (stop === "completed" && !s.quotaOut) this.quotaUntil.delete(s.backend);
         if (stop === "quota" && !s.turnError) {
@@ -5141,6 +4951,7 @@ export class SessionManager {
 
   /** The clock of the step it is on stands still while a card waits for the user; the clients run their own from what they were told last. */
   private noteWait(s: Session): void {
+    this.side.noteCards(s);
     const steps = s.steps?.waiting(s.pending.size > 0 || s.questions.size > 0 || s.plan !== undefined);
     if (steps && s.running && !s.aborted) this.emit(s, { type: "steps", ...steps, clock: true });
   }
@@ -5549,8 +5360,7 @@ export class SessionManager {
     this.sessions.delete(s.id);
     if (this.waiting.hold(s.id, "closed")) this.tellWaiting(s.id);
     s.compacting?.end(new Error("the chat was closed"));
-    for (const c of s.children) void c.close().catch(() => {});
-    s.children.clear();
+    this.side.closed(s);
     void this.browser.close(s.id).catch(() => undefined);
     try {
       await s.handle?.close();

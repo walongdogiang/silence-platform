@@ -14,6 +14,9 @@ export async function within<T>(p: Promise<T>, ms: number): Promise<T | undefine
   }
 }
 
+/** Why a tool call after Stop is refused (the agent reads it, T-110). */
+export const STOPPED_REASON = "the user stopped the turn. Do not continue.";
+
 /** For a CLI that is to end. */
 export const CLOSE_MS = 5_000;
 

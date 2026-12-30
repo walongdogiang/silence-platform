@@ -100,7 +100,7 @@ export type ChatBody =
   | { type: "compact"; turn: number; cli: string }
   /** `delegate` handed work to a new session of another AI (ADR 0007 Decision 5); `dispatch_end` closes it. */
   | { type: "dispatch"; id: string; cli: string; permission: string; goal: string }
-  | { type: "dispatch_end"; id: string; ok: boolean; ms: number; summary?: string; backfilled?: boolean }
+  | { type: "dispatch_end"; id: string; ok: boolean; ms: number; summary?: string; backfilled?: boolean; /** By the user, it alone or with its chat (T-372.7). */ stopped?: true }
   /**
    * Automatic review of turn `turn` (T-103.8, T-133): `writer` = the chat's CLI, `reviewers` = each AI +
    * model that was asked, and how it went (`ok: false` with `reason`: unavailable, quota, daily_limit,

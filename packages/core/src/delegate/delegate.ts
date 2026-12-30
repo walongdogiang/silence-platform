@@ -135,6 +135,10 @@ export function childPrompt(a: DelegateArgs, d: { diff: string; untracked: strin
   return parts.join("\n\n");
 }
 
+/** Tool error for the parent when the user stopped the child (T-372.7). */
+export const STOPPED_BY_USER =
+  "The user stopped this AI before it answered. Do not delegate this task again unless the user asks for it. Go on with what you have, and tell the user that this answer is missing.";
+
 /** Tool result for the parent: the child's answer, labelled as data from another AI. */
 export function wrapResult(cli: string, dispatchId: string, answer: string): string {
   return [
