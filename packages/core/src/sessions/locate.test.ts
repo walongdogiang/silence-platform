@@ -24,6 +24,15 @@ it("random chats of few different messages: never another place than the one mea
   const rnd = (n: number) => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) >> 8) % n;
   const said = { right: 0, refused: 0 };
   for (const flags of [false, true]) {
+    for (let q = 0; q < 10_000; q++) {
+      // The first ones summed up, by a number that may be too high.
+      const texts = Array.from({ length: 2 + rnd(7) }, () => ({ text: `m${rnd(5)}`, unsent: rnd(4) === 0 }));
+      const summed = rnd(4);
+      const own = [...Array.from({ length: summed }, () => "s"), ...texts.filter((x) => !x.unsent).map((x) => x.text)];
+      const pick = rnd(texts.length);
+      const at = locate({ shown: [{ turns: summed + rnd(3) }, ...texts.map((x) => ({ ...x, unsent: flags && x.unsent }))], pick: pick + 1 }, own.length, (x, j) => own[j] === x.text, (x) => Boolean(x.unsent));
+      if (at !== null) expect(at).toBe(summed + texts.slice(0, pick).filter((x) => !x.unsent).length);
+    }
     for (let q = 0; q < 30_000; q++) {
       const words = 1 + rnd(4);
       const all = Array.from({ length: 1 + rnd(8) }, () => ({ t: `m${rnd(words)}`, real: rnd(4) > 0 }));
@@ -70,7 +79,13 @@ describe("askedCut", () => {
 
   it("a summary stands for its messages, or for fewer when turn numbers skip", () => {
     expect(keep(records("a", "b", "c", "d"), screen({ turns: 2 }, "c", "d"), 2)).toBe(3);
-    expect(keep(records("a", "c", "d"), screen({ turns: 2 }, "c", "d"), 2)).toBe(2);
+    // Turn 1 was cut before: the summary of turns 1 and 2 stands for one message.
+    const skipped = (...texts: string[]) => [...texts.flatMap((t, i) => [user(t, i + 2), end(i + 2)]), { type: "summary", from_turn: 1, to_turn: 2, text: "S" } as unknown as ChatRecord];
+    expect([1, 2].map((pick) => keep(skipped("a", "c", "d"), screen({ turns: 2 }, "c", "d"), pick))).toEqual([1, 2]);
+    expect(keep(skipped("a", "c"), screen({ turns: 2 }, "c"), 1)).toBe(1);
+    // Without that record it cannot be told.
+    expect(keep(records("a", "c", "d"), screen({ turns: 2 }, "c", "d"), 1)).toBe(REFUSED);
+    expect(keep(records("a", "go", "go", "x"), screen({ turns: 1 }, "go", "go", "x"), 2)).toBe(2);
   });
 
   it("masked, with images, with the phone's note of old; one that only begins alike is another", () => {
@@ -120,6 +135,11 @@ describe("transcriptCut", () => {
       // Not to be found: the core cannot tell Claude of the ones that stay.
       expect(before(["x", "y"], records("c"), shown, 2)).toBe("message not found in the chat");
     }
+  });
+
+  it("a lost message no one marked stands above the first one Claude has: that one is its first, so it starts anew", () => {
+    expect(before(["one", "two"], records("one", "two"), screen("lost", "one", "two"), 1)).toBe("anew");
+    expect(before(["one", "two"], records("one", "two"), screen("lost", "one", "two"), 2)).toBe("0-a");
   });
 
   it("one of ours that no AI got does not hide that Claude loses an older one", () => {

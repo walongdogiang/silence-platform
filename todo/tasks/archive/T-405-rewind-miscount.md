@@ -88,7 +88,7 @@ Một AI riêng rà bản đầu 2026-12-31: 3 nặng, 7 vừa, 3 nhỏ. Đã đ
 
 ## Tiêu chí xong
 
-- [x] Rewind, Restore code, preview, Fork cắt đúng tin user chọn hoặc từ chối mà không đổi gì; đỏ trước, xanh sau — kiểm: `pnpm --filter @silence/core exec vitest run src/sessions/miscount.test.ts src/sessions/locate.test.ts` → 43 pass (6 ca đầu đỏ trên `main`)
+- [x] Rewind, Restore code, preview, Fork cắt đúng tin user chọn hoặc từ chối mà không đổi gì; đỏ trước, xanh sau — kiểm: `pnpm --filter @silence/core exec vitest run src/sessions/miscount.test.ts src/sessions/locate.test.ts` → 44 pass (6 ca đầu đỏ trên `main`)
 - [x] Fork chat Codex / agy (từ giữa và cả chat) có phiên riêng, AI nhận các lượt đã giữ — kiểm: cùng `miscount.test.ts` → đạt với AI giả; chưa chạy Codex, agy thật
 - [x] Các đường cắt cũ không đổi — kiểm: `pnpm --filter @silence/core exec vitest run src/sessions/rewind.test.ts src/sessions/undelivered.test.ts src/sessions/imageNumbers.test.ts src/sessions/coreSync.test.ts src/sessions/compact.test.ts src/ais/added.test.ts` và `pnpm --filter @silence/core typecheck` → đạt, thêm `backfill`, `replies`, `splitGroundwork`, `overview`, `reopen`, `changes`, `jsonrpc`
 - [x] Studio gửi đúng danh sách và dấu — kiểm: `pnpm --filter @silence/studio exec vitest related --run src/renderer/messageMenu.ts` và tsc Studio → 662 pass
@@ -118,3 +118,7 @@ Một AI riêng rà bản đầu 2026-12-31: 3 nặng, 7 vừa, 3 nhỏ. Đã đ
 - Còn 2 lỗi nặng thật, đều ở chat Claude bắt đầu ngoài 5ilence. Nguyên nhân chung: chỗ cắt tính ở hai nơi (`cutInCli` theo bản ghi của lõi, `known` có cả tin cũ).
 - 👤 **Chọn:** tính ở một nơi; vẫn Rewind được về tin từ bên ngoài.
 - Quyết định: `askedCut` trả luôn `cli` (phần AI phải bỏ); có `shown` thì không gọi `cutInCli`. Test ngẫu nhiên với đủ loại tin tìm ra thêm một ca: tin bị Stop rồi gửi lại đúng chữ đó, ngay sau một lần Rewind; nay chỉ cắt trong phiên cũ khi hai khả năng ra cùng một chỗ.
+
+### 2026-12-31 · soát vòng 3 · Opus
+- 1 lỗi nặng thật: dòng tóm tắt đếm theo số lượt, có thể cao hơn số tin thật khi số lượt nhảy cóc. Nay lõi lấy số tin từ bản ghi `summary` của nó; không có bản ghi mà ra nhiều chỗ thì từ chối.
+- 1 lỗi nhỏ thật: tin đầu tiên của Claude mà phía trên có tin lạc thì bị từ chối thừa. Nay mở phiên mới.

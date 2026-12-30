@@ -5,6 +5,7 @@ import { ErrorCodes, RpcFailure } from "../api/jsonrpc.js";
 import { typedPrompt, type TranscriptMessage } from "../metrics/metrics.js";
 import type { ChatRecord } from "../store/chatLog.js";
 import { OWN } from "./backfill.js";
+import { activeSummaries } from "./delta.js";
 import { saidIn } from "./images.js";
 import { type CliCut, type CutPoint, keepOf, startsAlike, turnAfter } from "./rewind.js";
 
@@ -65,17 +66,15 @@ function screenOf(p: Record<string, unknown>): Screen | undefined {
 }
 
 /**
- * How many of `own` messages stand before place `pick`, for each way to find all of them in `shown`, in order. `loose`: a summary may
- * stand for fewer messages than it says (turn numbers can skip).
+ * How many of `own` messages stand before place `pick`, for each way to find all of them in `shown`, in order. A summary may stand for
+ * fewer messages than it says: it counts turn numbers, which can skip.
  */
-function places(shown: Shown[], pick: number, own: number, same: (x: ShownMessage, j: number) => boolean, loose: boolean): number[] {
+function places(shown: Shown[], pick: number, own: number, same: (x: ShownMessage, j: number) => boolean): number[] {
   /** From `j` messages used up before `shown[i]`: how many can be after it. */
   const after = (i: number, j: number): number[] => {
     const x = shown[i]!;
     if (!("turns" in x)) return j < own && same(x, j) ? [j, j + 1] : [j];
-    const most = Math.min(x.turns, own - j);
-    if (loose) return Array.from({ length: most + 1 }, (_, n) => j + n);
-    return most === x.turns ? [j + most] : [];
+    return Array.from({ length: Math.min(x.turns, own - j) + 1 }, (_, n) => j + n);
   };
   /** Messages the lines from `i` on can take at most: a way that leaves more behind is none. */
   const room = new Array<number>(shown.length + 1).fill(0);
@@ -97,13 +96,12 @@ function places(shown: Shown[], pick: number, own: number, same: (x: ShownMessag
 export function locate({ shown, pick }: Screen, own: number, same: (x: ShownMessage, j: number) => boolean, skip: (x: ShownMessage) => boolean): number | null {
   const stays = (x: Shown) => "turns" in x || !skip(x);
   const known = shown.filter(stays);
-  const tries: Array<[Shown[], number, boolean]> = [
-    [known, shown.slice(0, pick).filter(stays).length, false],
-    [shown, pick, false],
-    [shown, pick, true],
+  const tries: Array<[Shown[], number]> = [
+    [known, shown.slice(0, pick).filter(stays).length],
+    [shown, pick],
   ];
-  for (const [list, at, loose] of tries) {
-    const found = places(list, at, own, same, loose);
+  for (const [list, at] of tries) {
+    const found = places(list, at, own, same);
     if (found.length) return found.length === 1 ? found[0]! : null;
   }
   return null;
@@ -126,9 +124,17 @@ function sameRecord(r: Extract<ChatRecord, { type: "user" }>, shown: string): bo
 export function askedCut(records: ChatRecord[], p: Record<string, unknown>): AskedCut {
   const screen = screenOf(p);
   if (!screen) return { keep: keepOf(p), ...(typeof p.text === "string" && p.text ? { text: p.text } : {}) };
-  const { shown, pick } = screen;
+  const { pick } = screen;
   const users = records.flatMap((r) => (r.type === "user" ? [r] : []));
-  const keep = locate(screen, users.length, (x, j) => sameRecord(users[j]!, x.text), (x) => Boolean(x.unsent || x.outside));
+  // A client counts the turn numbers a summary took; the core knows how many messages those are.
+  const summaries = activeSummaries(records);
+  const shown = screen.shown.map((x) => {
+    const at = "turns" in x ? summaries.findIndex((r) => r.to_turn - r.from_turn + 1 === x.turns) : -1;
+    if (at < 0) return x;
+    const r = summaries.splice(0, at + 1).at(-1)!;
+    return { turns: users.filter((u) => u.turn >= r.from_turn && u.turn <= r.to_turn).length };
+  });
+  const keep = locate({ shown, pick }, users.length, (x, j) => sameRecord(users[j]!, x.text), (x) => Boolean(x.unsent || x.outside));
   if (keep === null) throw notFound();
   // What stands above the first message of the core for certain: its AI may know it (a chat from outside, or from before `chat.jsonl`).
   const first = shown.findIndex((x) => "turns" in x || (!x.outside && !x.unsent && users[0] && sameRecord(users[0], x.text)));
@@ -207,6 +213,7 @@ export function transcriptCut(messages: TranscriptMessage[], known: Known): CutP
   const entry = place === null ? undefined : prompts[place];
   const before = entry?.uuid ? messages.slice(0, entry.i).filter((m) => m.uuid).at(-1)?.uuid : undefined;
   if (entry?.uuid && before) return { userUuid: entry.uuid, beforeUuid: before };
-  if (known.older) throw notFound();
+  // Found as its very first one: nothing of it stays.
+  if (known.older && !entry?.uuid) throw notFound();
   return anew;
 }
