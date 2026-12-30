@@ -53,7 +53,7 @@ Mức **Thường**: không đổi quyền hay luật chặn; `delegate/` và `m
 - **Lưu ở lõi**, `<coreDataDir>/roles.json`, không phải `team.yaml`: lượt từ điện thoại cũng cần, và thư mục này AI không ghi được. Đọc một lần lúc khởi động, giữ trong bộ nhớ để tra đồng bộ; ghi file tạm rồi đổi tên. File hỏng → coi như chưa đặt vai nào (không gửi gì sang hãng khác), trang Settings nói rõ và đặt lại được.
 - **RPC** `role.list {}`, `role.set { role, pick | null }`, chỉ client cục bộ; ghi audit. `cli` phải có trong danh sách AI; `model` với AI không cho chọn model thì bỏ.
 - **`delegate` thêm `role`** (`review` mặc định, `research`). Ai nhận việc, theo thứ tự: `cli` AI chính ghi (chỉ khi user gọi tên AI) → AI của vai → AI của chat. `cli` trùng AI của vai thì dùng model của vai. Mô tả công cụ không ghi tên AI của vai: mô tả cố định từ lúc mở phiên, còn bảng đổi được giữa chừng.
-- **Một hàm chọn duy nhất** (`resolveTarget`) dùng cho cả thẻ xin phép, bước trong chat và lúc chạy, để thẻ không ghi một AI mà chạy AI khác. Cả `withTarget` cũng gọi hàm này.
+- **Chọn AI một lần** khi lời gọi tới cổng quyền (`Targets`), thẻ, bước và lúc chạy dùng chung kết quả đó (đổi 2026-12-31, user chọn; bản đầu tra lại lúc chạy). Lời gọi không khớp lời đã duyệt thì từ chối.
 - **`runSide`** nhận `effort` không kèm `model`, và phân biệt "model mặc định của AI" với "model của chat" (vai đặt đúng AI của chat mà để model Default thì không lấy model của chat).
 - **AI con `research`** có lời dặn riêng (`RESEARCH_SYSTEM`): tìm hiểu, trả lời kèm file:dòng; diff hiện tại không gửi kèm trừ khi có `scope`. `DELEGATE_HINT` giữ luật "chỉ khi user nhờ", thêm vai tìm hiểu.
 - **Hiện cho user:** bước ghi "Requesting review" hoặc "Asking for research" · "Codex · gpt-5.5 (new session) · mục tiêu". Bản ghi `dispatch` thêm `role?`, `model?`; log cũ đọc như trước.
@@ -73,8 +73,6 @@ Dưới hàng 3 và 4 có một câu: chọn AI của hãng khác là cho gửi 
 - Gộp vai `review` với AI review tự động: tự động tắt khi danh sách trống, còn nhờ tay thì luôn phải có AI nhận.
 
 **Ràng buộc:** `manager.ts` và `i18n.ts` quá 2.000 dòng, mỗi file chỉ thêm tối đa 10 dòng → chuyển cụm chữ về review và AI của chat mới ra file riêng.
-
-**Rủi ro còn lại:** user đổi bảng đúng lúc một thẻ xin phép `delegate` đang chờ thì việc chạy theo bảng mới. Chỉ user đổi được bảng; chấp nhận.
 
 ## Kế hoạch
 
@@ -110,3 +108,4 @@ Dưới hàng 3 và 4 có một câu: chọn AI của hãng khác là cho gửi 
 - Quyết định: AI giả "Demo AI" nay khai `listModels`; trước đó không chọn được model của nó trong Settings.
 - Chưa kiểm: AI thật có tự bỏ trống `cli` để theo bảng, và có dùng đúng vai `research` không; mới chạy với AI giả.
 - Hai AI soát PR 681, vòng 1: 3 lỗi, đúng cả 3, đã sửa kèm test. Mã model Claude của ô chọn (`claude-opus@cli`) khác mã CLI nhận (`opus`); hai lần chọn liền nhau có thể lưu ngược thứ tự; AI của vai hết hạn mức thì lời báo lại xui AI chính chọn AI khác.
+- Vòng 2–3: còn một lỗi nặng, đổi bảng lúc thẻ Manual đang chờ thì code sang AI khác AI trên thẻ. Kế hoạch từng ghi là rủi ro chấp nhận nhưng không nói ở cổng duyệt. 👤 **Chọn:** chốt AI ngay lúc hiện thẻ · 2026-12-31.

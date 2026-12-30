@@ -110,7 +110,7 @@ export interface Target extends RolePick {
 
 /**
  * The AI that gets a `delegate` call: the one it names, else the one of its role, else the one that asks (`own`). One that is named and is also
- * the one of the role runs as the user set it. The card, the step and the run all ask here, so none of them names another AI than the one that runs.
+ * the one of the role runs as the user set it. Asked once for each call (`Targets`).
  */
 export function resolveTarget(args: Record<string, unknown>, own: string, roles: Pick<Roles, "get">): Target {
   const role = isRole(args.role) ? args.role : "review";
@@ -122,11 +122,72 @@ export function resolveTarget(args: Record<string, unknown>, own: string, roles:
 
 /**
  * `shown` (what the user sees of a call) with the AI and model a `delegate` goes to, which only the core knows. `args` = the neutral ones: `shown`
- * may be the CLI's own envelope around them (Codex), where the names are not at the top.
+ * may be the CLI's own envelope around them (Codex: `arguments`), where the names are not at the top. A model the AI made up is left out: `delegate` takes none.
  */
-export function withTarget(name: string, args: Record<string, unknown>, own: string, roles: Pick<Roles, "get">, shown = args): Record<string, unknown> {
-  if (name !== "delegate") return shown;
-  const to = resolveTarget(args, own, roles);
-  const { model: _asked, ...rest } = shown; // `delegate` takes no model: one the AI made up is not the one that runs
+export function withTarget(args: Record<string, unknown>, to: Target, shown = args): Record<string, unknown> {
+  const { model: _asked, ...rest } = shown;
+  const inner = rest.arguments;
+  if (inner && typeof inner === "object" && "model" in inner) {
+    const { model: _inner, ...others } = inner as Record<string, unknown>;
+    rest.arguments = others;
+  }
   return { ...rest, ...(args.cli == null ? { cli: to.cli } : {}), ...(to.model ? { model: to.model } : {}) };
+}
+
+/** One `delegate` call on its way from the gate to its run. `key`: its arguments, the only thing the run knows of the call. */
+interface Call {
+  callId: string;
+  key: string;
+  to: Target;
+  allowed?: true;
+  taken?: true;
+}
+
+/** Only what `delegate` takes: a CLI may drop the rest on the way (Claude's does). */
+const keyOf = ({ goal, scope, done, permission, role, cli }: Record<string, unknown>) => JSON.stringify([goal, scope, done, permission, role, cli].map((v) => v ?? null));
+
+/**
+ * Who gets each `delegate` call of a turn, found out once, when the call comes to the gate: the user may change the table while the card waits, and
+ * the AI that was allowed is the one that gets the code. By chat id.
+ */
+export class Targets {
+  private readonly calls = new Map<string, Call[]>();
+
+  constructor(private readonly roles: Pick<Roles, "get">) {}
+
+  private find(chat: string, callId: string, key: string): Call | undefined {
+    return this.calls.get(chat)?.find((c) => c.callId === callId && c.key === key);
+  }
+
+  /** The call is at the gate. */
+  settle(chat: string, callId: string, args: Record<string, unknown>, own: string): void {
+    const key = keyOf(args);
+    if (!this.find(chat, callId, key)) this.calls.set(chat, [...(this.calls.get(chat) ?? []), { callId, key, to: resolveTarget(args, own, this.roles) }]);
+  }
+
+  allow(chat: string, callId: string, args: Record<string, unknown>): void {
+    const call = this.find(chat, callId, keyOf(args));
+    if (call) call.allowed = true;
+  }
+
+  /** For the card and the step. An ACP agent names the step otherwise than the call at the gate: then the last call with these arguments. */
+  shown(chat: string, callId: string, args: Record<string, unknown>, own: string): Target {
+    const key = keyOf(args);
+    return (this.find(chat, callId, key) ?? (this.calls.get(chat) ?? []).filter((c) => c.key === key).at(-1))?.to ?? resolveTarget(args, own, this.roles);
+  }
+
+  /** For the run, once for each call. null: what was allowed and has not run yet is something else, so nobody allowed this. */
+  take(chat: string, args: Record<string, unknown>, own: string): Target | null {
+    const key = keyOf(args);
+    const open = (this.calls.get(chat) ?? []).filter((c) => c.allowed && !c.taken);
+    const call = open.find((c) => c.key === key);
+    if (!call) return open.length ? null : resolveTarget(args, own, this.roles);
+    call.taken = true;
+    return call.to;
+  }
+
+  /** A new turn, or the chat is closed: calls that never ran are over. */
+  forget(chat: string): void {
+    this.calls.delete(chat);
+  }
 }

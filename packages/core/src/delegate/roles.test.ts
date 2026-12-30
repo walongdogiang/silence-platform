@@ -8,7 +8,7 @@ import { memoryPair } from "../api/transport.js";
 import type { Backend } from "../backends/types.js";
 import { createCoreWithSessions } from "../core.js";
 import { fakeInfo } from "../testing/fakeInfo.js";
-import { parsePick, resolveTarget, Roles, withTarget } from "./roles.js";
+import { parsePick, resolveTarget, Roles, Targets, withTarget } from "./roles.js";
 
 const tmp = () => mkdtempSync(path.join(os.tmpdir(), "roles-"));
 const CODEX = { cli: "codex", model: "gpt-x", effort: "high" } as const;
@@ -61,13 +61,43 @@ describe("resolveTarget", () => {
     expect(resolveTarget({ cli: "codex" }, "claude", roles)).toEqual({ role: "review", ...CODEX, picked: true });
   });
 
-  it("what the user sees names the AI and model that will run, also inside the envelope of a CLI", () => {
-    expect(withTarget("delegate", { goal: "g" }, "claude", roles)).toEqual({ goal: "g", cli: "codex", model: "gpt-x" });
-    expect(withTarget("delegate", { goal: "g", cli: "agy" }, "claude", roles)).toEqual({ goal: "g", cli: "agy" });
-    expect(withTarget("delegate", { goal: "g" }, "claude", roles, { arguments: { goal: "g" } })).toEqual({ arguments: { goal: "g" }, cli: "codex", model: "gpt-x" });
-    // A model the AI made up is not used, so it is not shown.
-    expect(withTarget("delegate", { goal: "g", cli: "agy", model: "made-up" }, "claude", roles)).toEqual({ goal: "g", cli: "agy" });
-    expect(withTarget("shell", { command: "ls" }, "claude", roles)).toEqual({ command: "ls" });
+  it("what the user sees names the AI and model that will run, also inside the envelope of a CLI, and no model the AI made up", () => {
+    const see = (args: Record<string, unknown>, shown?: Record<string, unknown>) => withTarget(args, resolveTarget(args, "claude", roles), shown);
+    expect(see({ goal: "g" })).toEqual({ goal: "g", cli: "codex", model: "gpt-x" });
+    expect(see({ goal: "g", cli: "agy" })).toEqual({ goal: "g", cli: "agy" });
+    expect(see({ goal: "g" }, { arguments: { goal: "g" } })).toEqual({ arguments: { goal: "g" }, cli: "codex", model: "gpt-x" });
+    expect(see({ goal: "g", cli: "agy", model: "made-up" })).toEqual({ goal: "g", cli: "agy" });
+    expect(see({ goal: "g", cli: "agy", model: "made-up" }, { arguments: { goal: "g", cli: "agy", model: "made-up" } })).toEqual({ arguments: { goal: "g", cli: "agy" } });
+  });
+});
+
+describe("Targets", () => {
+  it("a call goes to the AI it had at the gate, whatever the table says by then; the next one follows the table", () => {
+    let cli = "codex";
+    const t = new Targets({ get: () => ({ cli }) });
+    t.settle("c", "1", { goal: "g" }, "claude");
+    cli = "agy";
+    t.settle("c", "1", { goal: "g" }, "claude"); // asked about twice: still the same call
+    expect(t.shown("c", "1", { goal: "g" }, "claude").cli).toBe("codex");
+    expect(t.shown("c", "other-id", { goal: "g" }, "claude").cli).toBe("codex");
+    t.allow("c", "1", { goal: "g" });
+    // Claude's CLI drops what the tool does not take.
+    expect(t.take("c", { goal: "g", scope: undefined }, "claude")!.cli).toBe("codex");
+    t.settle("c", "2", { goal: "g" }, "claude");
+    t.allow("c", "2", { goal: "g" });
+    expect(t.take("c", { goal: "g" }, "claude")!.cli).toBe("agy");
+  });
+
+  it("a run that is not the one that was allowed is refused; refused and old calls count for nothing", () => {
+    const t = new Targets({ get: () => undefined });
+    t.settle("c", "1", { goal: "a" }, "claude"); // the user said no
+    t.settle("c", "2", { goal: "b" }, "claude");
+    t.allow("c", "2", { goal: "b" });
+    expect(t.take("c", { goal: "a" }, "claude")).toBeNull();
+    expect(t.take("c", { goal: "b", cli: "codex" }, "claude")).toBeNull();
+    expect(t.take("other", { goal: "a" }, "claude")).toEqual({ role: "review", cli: "claude" });
+    t.forget("c");
+    expect(t.take("c", { goal: "a" }, "claude")).toEqual({ role: "review", cli: "claude" });
   });
 });
 

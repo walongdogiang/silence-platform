@@ -13,7 +13,7 @@ import type { ClientEvent } from "../sessions/manager.js";
 import { ChatLog } from "../store/chatLog.js";
 import { EventLog } from "../store/eventLog.js";
 import { CHAT_SYSTEM, CHILD_SYSTEM, childPrompt, delegateTool, MAX_DELEGATES_PER_TURN, parseDelegateArgs, RESEARCH_SYSTEM, workspaceDiff, wrapResult } from "./delegate.js";
-import { Roles } from "./roles.js";
+import { resolveTarget, Roles } from "./roles.js";
 import { AiList } from "../ais/list.js";
 import { coreToolCall } from "../backends/codex/toolMap.js";
 import { fakeInfo } from "../testing/fakeInfo.js";
@@ -372,6 +372,23 @@ describe("delegate in a chat", () => {
     expect(log[1]).not.toHaveProperty("model");
   });
 
+  it("the AI on the card is the one that runs, also when the user picks another for the role while the card waits (T-413)", async () => {
+    const codex = fakeBackend(async (hooks) => answer(hooks, "codex says fine"));
+    const t = await setup("manual", async (hooks) => answer(hooks, "claude says fine"), { codex: { ...codex.backend, info: fakeInfo("codex") } });
+    await t.client.call("role.set", { role: "review", pick: { cli: "codex", model: "gpt-x" } });
+    const said = t.parent.hooks.decide(delegateCall("p1", { goal: "Review" }));
+    const card = (await t.waitFor((e) => e.type === "permission")) as Extract<ClientEvent, { type: "permission" }>;
+    expect(card.input).toMatchObject({ cli: "codex", model: "gpt-x" });
+    await t.client.call("role.set", { role: "review", pick: { cli: "claude" } });
+    await t.client.call("session.permission", { session_id: t.sid, request_id: card.request_id, allow: true });
+    expect((await said).action).toBe("allow");
+    t.parent.hooks.emit({ type: "tool.start", callId: "p1", name: "delegate", args: { goal: "Review" } });
+    expect(await t.waitFor((e) => e.type === "tool_start")).toMatchObject({ input: { cli: "codex", model: "gpt-x" } });
+    expect((await t.tool.run({ goal: "Review" })).text).toContain("codex says fine");
+    expect(codex.started[0]!.opts.model).toBe("gpt-x");
+    expect(t.started).toHaveLength(1);
+  });
+
   it("the AI of the chat, set for a role without a model, runs its own default and not the chat's model (T-413)", async () => {
     const t = await setup("auto", async (hooks) => answer(hooks, "ok"), {}, { model: "opus" });
     await t.client.call("role.set", { role: "review", pick: { cli: "claude", effort: "low" } });
@@ -403,7 +420,7 @@ describe("delegate in a chat", () => {
   it("the AI of a role that is gone is an error for the user to solve; no other AI gets the code (T-413)", async () => {
     const t = await setup("auto", async (hooks) => answer(hooks, "claude"));
     writeFileSync(path.join(t.dataDir, "roles.json"), JSON.stringify({ review: { cli: "gone" } }));
-    const again = parseDelegateArgs({ goal: "r" }, CLIS, "claude", new Roles(t.dataDir));
+    const again = parseDelegateArgs({ goal: "r" }, CLIS, "claude", resolveTarget({ goal: "r" }, "claude", new Roles(t.dataDir)));
     expect(again).toMatchObject({ error: expect.stringContaining("Settings → AI roles") });
     expect(await t.tool.run({ goal: "r", role: "boss" })).toMatchObject({ isError: true, text: expect.stringContaining("review, research") });
     expect(t.started).toHaveLength(1);

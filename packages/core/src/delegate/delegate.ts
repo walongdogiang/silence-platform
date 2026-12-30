@@ -9,7 +9,7 @@ import type { CoreTool } from "../backends/types.js";
 import { REPLIES_HINT } from "../replies/replies.js";
 import { COMMANDS_HINT } from "../terminal/runs.js";
 import { STEPS_HINT } from "../steps/steps.js";
-import { isRole, resolveTarget, ROLES, type Roles, type Target } from "./roles.js";
+import { isRole, resolveTarget, ROLES, type Target } from "./roles.js";
 
 const run = promisify(execFile);
 
@@ -27,14 +27,13 @@ export interface DelegateArgs extends Target {
   permission: "read";
 }
 
-/** Valid arguments, or the reason they are not (sent back to the model as a tool error). `clis`: the AIs there are; `own`: the one that asks, taken when neither the call nor the role names one. */
-export function parseDelegateArgs(raw: Record<string, unknown>, clis: readonly string[], own: string, roles: Pick<Roles, "get"> = { get: () => undefined }): DelegateArgs | { error: string } {
+/** Valid arguments, or the reason they are not (sent back to the model as a tool error). `clis`: the AIs there are; `own`: the one that asks, taken when neither the call nor the role names one; `to`: who gets it, when that is settled. */
+export function parseDelegateArgs(raw: Record<string, unknown>, clis: readonly string[], own: string, to: Target = resolveTarget(raw, own, { get: () => undefined })): DelegateArgs | { error: string } {
   const goal = typeof raw.goal === "string" ? raw.goal.trim() : "";
   if (!goal) return { error: "goal is required: what the other AI should do, in one or two sentences." };
   const permission = raw.permission ?? "read";
   if (!DELEGATE_PERMISSIONS.includes(permission as "read")) return { error: `permission "${String(permission)}" is not available yet; only "read" (review, research) can be delegated.` };
   if (raw.role != null && !isRole(raw.role)) return { error: `role "${String(raw.role)}" does not exist; use one of: ${ROLES.join(", ")}.` };
-  const to = resolveTarget(raw, own, roles);
   if (!clis.includes(to.cli)) {
     return {
       error:

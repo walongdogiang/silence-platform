@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import type { AiList } from "../ais/list.js";
 import { OutOfQuota, type Backend, type BackendEvent, type Decision, type Effort, type SessionHandle, type ToolCall } from "../backends/types.js";
 import { CHILD_SYSTEM, childPrompt, MAX_DELEGATES_PER_TURN, parseDelegateArgs, RESEARCH_SYSTEM, seesDiff, STOPPED_BY_USER, workspaceDiff, wrapResult } from "../delegate/delegate.js";
-import type { Roles } from "../delegate/roles.js";
+import { type Roles, Targets, withTarget } from "../delegate/roles.js";
 import type { Unasked, UnaskedHow } from "../permissions/unasked.js";
 import type { RuleSet } from "../permissions/rules.js";
 import type { RepoFiles } from "../repoConfig/review.js";
@@ -161,7 +161,17 @@ export class SideRuns {
   /** Per chat, the children told to wait for the user. */
   private readonly toldWaiting = new Map<string, string>();
 
-  constructor(private readonly m: SideHost) {}
+  /** Who gets each `delegate` call, from the gate to the run (T-413). */
+  readonly targets: Targets;
+
+  constructor(private readonly m: SideHost) {
+    this.targets = new Targets(m.roles);
+  }
+
+  /** `shown`, what the user sees of a call: for `delegate` with the AI that gets it. */
+  withTarget(s: Session, callId: string, name: string, args: Record<string, unknown>, shown = args): Record<string, unknown> {
+    return name === "delegate" ? withTarget(args, this.targets.shown(s.id, callId, args, s.backend), shown) : shown;
+  }
 
   // ---- what an AI can take now -----------------------------------------------------------------
 
@@ -223,7 +233,9 @@ export class SideRuns {
   /** `delegate` tool of chat `s`: check, log, run a fresh read-only child, return its answer as data. `own`: the AI that calls. */
   async delegate(s: Session, raw: Record<string, unknown>, own: string): Promise<{ text: string; isError?: boolean }> {
     const { ais } = this.m;
-    const a = parseDelegateArgs(raw, ais.ids(), own, this.m.roles);
+    const to = this.targets.take(s.id, raw, own);
+    if (!to) return { text: "this is not the call that was allowed, so nothing was started. Call delegate again.", isError: true };
+    const a = parseDelegateArgs(raw, ais.ids(), own, to);
     if ("error" in a) return { text: a.error, isError: true };
     // An AI known not to run now is refused at once, with why (T-173); it does not use up a delegation.
     const why = ais.get(a.cli) ? this.notReady(a.cli) : undefined;
@@ -367,6 +379,7 @@ export class SideRuns {
 
   /** The chat is closed. Nothing is written about its children: its log may be deleted next. */
   closed(s: Session): void {
+    this.targets.forget(s.id);
     const had = this.children.get(s.id);
     for (const c of had ?? []) c.stopped ??= "turn";
     this.children.delete(s.id);
