@@ -1,8 +1,9 @@
 // T-351.5: archiving a chat by hand while something runs in it asks first, and really stops it in the core.
-import { readdirSync, readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type { Page } from "@playwright/test";
-import { expect, listArchived, startAgain, test } from "./fixtures";
+import { expect, listArchived, ownWorktree, startAgain, test } from "./fixtures";
 
 const history = (win: Page) => win.locator("aside.history-panel");
 const row = (win: Page) => history(win).locator(".history-item");
@@ -148,4 +149,34 @@ test("archived while a chat is being opened to be summed up: it is not summed up
   // Out of the archive again: as it was.
   await expect(win.getByRole("alertdialog")).toHaveCount(0);
   expect(await win.evaluate(() => JSON.stringify({ ...localStorage }))).not.toContain("Summarizing the conversation");
+});
+
+test("archived while a chat whose folder is gone is being opened to be summed up: no empty chat stays behind (T-387)", async ({ studio }) => {
+  const { win, repo } = studio;
+  const copy = await ownWorktree(win, repo);
+  await studio.send("hello");
+  await expect(win.getByText("Fake reply: hello", { exact: true })).toBeVisible();
+  await studio.send("start-lags");
+  await expect(win.getByText("Fake reply: start-lags", { exact: true })).toBeVisible();
+  await expect(win.getByText(/^Worked for/)).toHaveCount(2);
+  const rpc = (m: string, p: unknown) => win.evaluate(([m, p]) => (window as unknown as { silence: { rpc(m: string, p: unknown): Promise<unknown> } }).silence.rpc(m, p), [m, p] as [string, unknown]);
+  const ids = async () => ((await rpc("session.list", { external: false })) as { sessions: { session_id: string }[] }).sessions.map((s) => s.session_id);
+  const [id] = await ids();
+  expect(await ids()).toEqual([id]);
+  // As after a restart, with the chat's own copy removed: the core cannot open it again and makes a new one.
+  await rpc("session.close", { session_id: id });
+  await expect(async () => {
+    if (existsSync(copy)) execFileSync("git", ["worktree", "remove", "--force", copy], { cwd: repo });
+  }).toPass({ timeout: 20_000 });
+  await win.getByRole("main").getByText("start-lags", { exact: true }).click({ button: "right" });
+  await win.getByRole("menuitem", { name: /^Summarize up to here/ }).click();
+  await win.getByRole("dialog").getByRole("button", { name: "Summarize", exact: true }).click();
+  await choose(win, /^Archive/);
+  await win.getByRole("button", { name: "Stop and archive" }).click();
+  await expect(archived(win)).toBeVisible();
+  await win.waitForTimeout(5000);
+  // The new chat now on the screen is there too: what counts is that Studio knows every one.
+  const known = await win.evaluate(() => localStorage.getItem("silence.chat.history") ?? "");
+  expect(known).toContain(id);
+  expect((await ids()).filter((x) => !known.includes(x))).toEqual([]);
 });

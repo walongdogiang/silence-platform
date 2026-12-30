@@ -1992,9 +1992,8 @@ export function App() {
       const opening = createLiveSession(workspace, { reopen_session_id: sessionId }, pick);
       if (sending) sending.over = opening.then(() => undefined, () => undefined);
       const opened = await opening;
-      if (sending?.stopped) throw e;
-      if (opened === sessionId) return run();
-      void window.silence.rpc("session.delete", { session_ids: [opened] }).catch(() => undefined);
+      if (opened === sessionId && !sending?.stopped) return run();
+      if (opened !== sessionId) void window.silence.rpc("session.delete", { session_ids: [opened] }).catch(() => undefined);
       throw e;
     });
   }

@@ -45,8 +45,9 @@ function setup(o: { dataDir?: string; root?: string } = {}) {
   writeFileSync(path.join(main, "settings.json"), '{"cleanupPeriodDays":365}');
   const env = { SILENCE_CLAUDE_ACCOUNTS: root, CLAUDE_CONFIG_DIR: main };
   let who = "b";
+  let terminal = "a";
   const homes = new ClaudeHomes(dataDir, env);
-  const slot = new ClaudeSlot(dataDir, homes, env, async (e) => ({ loggedIn: true, authMethod: "claude.ai", orgId: "o", email: `${e.CLAUDE_CONFIG_DIR === main ? "a" : who}@x.invalid` }));
+  const slot = new ClaudeSlot(dataDir, homes, env, async (e) => ({ loggedIn: true, authMethod: "claude.ai", orgId: "o", email: `${e.CLAUDE_CONFIG_DIR === main ? terminal : who}@x.invalid` }));
   const vault = new Vault();
   vault.setKey(randomBytes(32));
   let exit = 0;
@@ -91,7 +92,7 @@ function setup(o: { dataDir?: string; root?: string } = {}) {
   const list = async () => (await client.call<{ clis: Array<{ accounts: Array<{ id: string; email?: string; active: boolean }>; shared?: { active: boolean; email?: string } }> }>("accounts.list")).clis[0]!;
   const folders = () => readdirSync(root);
   const history = () => readFileSync(path.join(main, "projects", "p", "chat.jsonl"), "utf8");
-  return { store: new AccountStore(dataDir, vault), core, client, dataDir, root, main, homes, slot, events, add, list, folders, history };
+  return { store: new AccountStore(dataDir, vault), core, client, dataDir, root, main, homes, slot, events, add, list, folders, history, terminalIs: (name: string) => void (terminal = name) };
 }
 
 describe.skipIf(process.platform !== "win32")("Claude accounts (T-227.3)", () => {
@@ -128,6 +129,11 @@ describe.skipIf(process.platform !== "win32")("Claude accounts (T-227.3)", () =>
     expect(seen()).toHaveProperty("lost", "account");
     await t.client.call("accounts.switch", { cli: "claude", id: "shared" });
     expect(seen()).not.toHaveProperty("lost");
+    // Someone else signed in in the terminal while the added account was in use.
+    await t.client.call("accounts.switch", { cli: "claude", id: account!.id });
+    t.terminalIs("c");
+    await t.client.call("accounts.switch", { cli: "claude", id: "shared" });
+    expect(seen()).toHaveProperty("lost", "account");
   });
 
   it("never copies the login: not in the core's data, not in an event", async () => {
