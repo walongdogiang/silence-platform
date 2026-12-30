@@ -98,8 +98,6 @@ Dưới hàng 3 và 4 có một câu: chọn AI của hãng khác là cho gửi 
 
 - Settings: bấm một kết quả tìm kiếm xong thì phím Esc không đóng hộp (nút vừa bấm biến mất nên con trỏ rơi ra ngoài). Có sẵn từ trước, thấy khi viết `ai-roles.spec.ts`.
 
-- Nhãn của bước giao việc có thể ghi AI cũ (việc vẫn chạy đúng AI): AI thêm qua ACP gọi `delegate` hai lần y hệt trong một lượt, và user đổi vai ở giữa. Bước tới trước khi lời gọi qua cổng quyền nên `Targets.shown` lấy lời gọi trước. AI soát nêu ở PR 681, chưa tái hiện.
-
 ## Nhật ký
 
 ### 2026-12-31 · plan · Opus

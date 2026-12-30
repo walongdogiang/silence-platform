@@ -1,6 +1,6 @@
 // T-413: Settings → AI roles. The AI and model picked for "Reviews when you ask" get the review; the step in the chat names them; the
 // choice is still there after the page and the core start again.
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { expect, killStudio, launchStudio, startAgain, test } from "./fixtures";
 import type { Locator, Page } from "@playwright/test";
@@ -29,7 +29,8 @@ test("a review goes to the AI and model of its role, and the choice stays", asyn
     const LOOKUP = "Looks things up when you ask";
     await box(win, LOOKUP, "AI").selectOption({ label: "Claude" });
     await box(win, LOOKUP, "Model").selectOption({ label: "Claude Opus" });
-    const kept = () => (JSON.parse(readFileSync(path.join(studio.dataDir, "roles.json"), "utf8")) as { research?: unknown }).research;
+    const file = path.join(studio.dataDir, "roles.json");
+    const kept = () => (existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as { research?: unknown }).research : undefined);
     await expect.poll(kept).toEqual({ cli: "claude", model: "opus" });
     await expect(box(win, LOOKUP, "Model").locator("option:checked")).toHaveText("Claude Opus");
     for (const theme of ["dark", "light"]) {

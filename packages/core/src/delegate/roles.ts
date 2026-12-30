@@ -170,10 +170,13 @@ export class Targets {
     if (call) call.allowed = true;
   }
 
-  /** For the card and the step. An ACP agent names the step otherwise than the call at the gate: then the last call with these arguments. */
+  /**
+   * For the card and the step. An ACP agent may name the step otherwise than the call at the gate: then the last call with these arguments that has
+   * not run. A step can also come before its call is at the gate: one that ran already is another call, and the table says who gets this one.
+   */
   shown(chat: string, callId: string, args: Record<string, unknown>, own: string): Target {
     const key = keyOf(args);
-    return (this.find(chat, callId, key) ?? (this.calls.get(chat) ?? []).filter((c) => c.key === key).at(-1))?.to ?? resolveTarget(args, own, this.roles);
+    return (this.find(chat, callId, key) ?? (this.calls.get(chat) ?? []).filter((c) => c.key === key && !c.taken).at(-1))?.to ?? resolveTarget(args, own, this.roles);
   }
 
   /** For the run, once for each call. null: what was allowed and has not run yet is something else, so nobody allowed this. */

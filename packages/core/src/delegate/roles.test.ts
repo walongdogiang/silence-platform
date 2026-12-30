@@ -83,6 +83,8 @@ describe("Targets", () => {
     t.allow("c", "1", { goal: "g" });
     // Claude's CLI drops what the tool does not take.
     expect(t.take("c", { goal: "g", scope: undefined }, "claude")!.cli).toBe("codex");
+    // The step of the same call made again may come before that is at the gate: not the AI of the one that ran.
+    expect(t.shown("c", "2", { goal: "g" }, "claude").cli).toBe("agy");
     t.settle("c", "2", { goal: "g" }, "claude");
     t.allow("c", "2", { goal: "g" });
     expect(t.take("c", { goal: "g" }, "claude")!.cli).toBe("agy");
