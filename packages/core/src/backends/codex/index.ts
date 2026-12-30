@@ -627,6 +627,7 @@ class CodexSession implements SessionHandle {
         // `last` = the last model call, so what the thread holds; `total` counts the history again on every call.
         const { last, modelContextWindow: window } = usage ?? {};
         void this.findBackground();
+        if (last?.inputTokens) this.emit({ type: "cache", read: last.cachedInputTokens ?? 0, total: last.inputTokens });
         if (last?.totalTokens && window) this.emit({ type: "context", used: last.totalTokens, window, ...(last.inputTokens ? { input: last.inputTokens } : {}), model: this.model });
         return;
       }

@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = "0.1.70";
+export const PROTOCOL_VERSION = "0.1.71";
 
 /** Schema version of one line in a session `events.jsonl`. */
 export const EVENT_LOG_VERSION = 1;
@@ -232,6 +232,13 @@ export type ContextRow = {
   /** What the row is made of (Claude's memory files, MCP tools, agents), largest first. */
   items?: Array<{ name: string; tokens: number }>;
 };
+/**
+ * What an AI's provider still had of the chat at its last model call (0.1.70, T-387), so the next message need not send it at full
+ * price. `at`: ms since epoch; `ttl_ms`: how long it lives after that, when the AI says so (Claude). `read` of the `total` tokens
+ * sent came from the cache. `model`: as picked for that turn ("" = the default one); `ran`: the model that answered.
+ * `lost`: gone whatever the time, as the account changed since.
+ */
+export type CacheState = { at: number; ttl_ms?: number; read: number; total: number; model: string; ran?: string; lost?: "account" };
 /** How full the session of one AI in the chat is, as that AI reported it. */
 export type ContextUsage = {
   cli: string;
@@ -249,6 +256,7 @@ export type ContextUsage = {
   rows: ContextRow[];
   /** This AI cannot compact the session (0.1.43, T-344); only known for a chat that is open in the core. */
   can_compact?: false;
+  cache?: CacheState;
 };
 /**
  * Params of `session.compact` (0.1.43, T-344; local clients only): the chat's AI `cli` compacts its own session, like its
@@ -1099,7 +1107,7 @@ export type RemoteSetParams = { enabled?: boolean; pairing?: boolean; unpair?: t
 export type RemoteAnswerParams = { id: string; allow: boolean };
 export type RemoteAnswerResult = RemoteStatusResult & { answered: boolean };
 
-// ---- Who does handed-over work (0.1.70, T-413): `role.list`, `role.set`, local clients only ----
+// ---- Who does handed-over work (0.1.71, T-413): `role.list`, `role.set`, local clients only ----
 
 /** `review`: looks at a change when the user asks; `research`: finds something out. */
 export type RoleId = "review" | "research";

@@ -23,7 +23,7 @@ import { claudeEnv, SUBSCRIPTION_KEY_SOURCE } from "./env.js";
 import { BackgroundTasks } from "../shared/background.js";
 import { InputQueue } from "./inputQueue.js";
 import { DISALLOWED, disallowedReason, isUntrustedOutput, reservedNameReason, toToolCall } from "./toolMap.js";
-import { toContextSnapshot } from "./context.js";
+import { cacheOf, toContextSnapshot } from "./context.js";
 import { claudeCatalog, FALLBACK_MODELS } from "./models.js";
 import { claudeOneShot, type OneShotQueryFn } from "./oneShot.js";
 import { findTranscript, repairTranscript } from "./repair.js";
@@ -364,6 +364,8 @@ class ClaudeSession implements SessionHandle {
           if (err && !OWN_ERROR.has(err)) this.held = said;
           else this.emit(said);
           this.lastError = err;
+          const cache = cacheOf(any.message);
+          if (cache) this.emit(cache);
         }
         if (err === "rate_limit" || err === "authentication_failed") this.apiError = true;
         if (err === "rate_limit") this.emit({ type: "error", code: "rate_limited", message: "rate limited", retryable: true });

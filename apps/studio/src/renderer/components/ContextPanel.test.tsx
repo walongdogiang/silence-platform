@@ -31,6 +31,13 @@ describe("ContextPanel", () => {
     expect(out).not.toContain("70%");
   });
 
+  it("says how long the cache still lives, or what was read from it when the AI does not say (T-387)", () => {
+    const cache = { at: Date.now(), ttl_ms: 3_600_000, read: 75, total: 100, model: "opus" };
+    expect(text([{ ...claude, cache }])).toContain("Cache: about 60 min left.");
+    expect(text([{ ...claude, cache: { ...cache, at: 0, total: 208_000 } }])).toContain("Cache: gone. The next message reads this chat again (208K tokens).");
+    expect(text([{ ...codex, cache: { ...cache, ttl_ms: undefined } }], "codex")).toContain("Cache: 75% of what the last call sent was read from it.");
+  });
+
   it("offers Compact only for the AI that holds the chat, and says why it cannot be used now (T-344)", () => {
     const show = (ais: ContextUsage[], cli: CliId, more: object = {}) => renderToStaticMarkup(<ContextPanel ais={ais} cli={cli} onCompact={async () => undefined} {...more} />);
     expect(show([claude, codex], "claude")).toMatch(/<button type="button" class="btn-light">Compact</);

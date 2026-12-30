@@ -108,3 +108,10 @@ describe("phoneFailure", () => {
     expect([e.code, e.message, e.data]).toEqual([ErrorCodes.InvalidRequest, "[REDACTED]", { code: "chats_off" }]);
   });
 });
+
+it("the phone's history says what is cached of the chat (T-387)", () => {
+  const cache = { at: 1, ttl_ms: 5, read: 1, total: 2, model: "opus" };
+  const h = { records: [], running: false, questions: [], permissions: [], next: { cli: "claude" }, waiting: [] };
+  expect(phoneHistory({ ...h, cache }).cache).toEqual(cache);
+  expect(phoneHistory(h)).not.toHaveProperty("cache");
+});

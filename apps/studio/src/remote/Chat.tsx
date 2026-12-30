@@ -2,6 +2,8 @@
 import { ArrowUp, ChevronRight, Square } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { aiCan, aiName, useAis, whyNotSend } from "../renderer/ais";
+import { cacheNotice, useCacheNow } from "../renderer/cacheNotice";
+import { fmtTok } from "../renderer/contextUsage";
 import { Add, Thumbs } from "./Add";
 import { applyEvent, blocks, type ChatItem, type ChatView, EMPTY_VIEW, fromHistory, type History, type Line, modeName, nextLabel, runLine, toolNow } from "./chatState";
 import { TurnEdits } from "./Changes";
@@ -69,6 +71,7 @@ export function Chat({ client, conn, chat, unsent, mayWrite, mayApprove }: { cli
   const ai = view.next?.cli;
   const why = ai === undefined ? null : whyNotSend(ai, images.length);
   const gone = why === "gone";
+  const reread = cacheNotice(view.cache, view.next?.model, useCacheNow(view.cache));
   const noImages = ai !== undefined && !gone && !aiCan(ai, "images") ? t("img.noAi", { ai: aiName(ai) }) : undefined;
   // Such a chat is not open on the computer, so nobody tells this page when it goes on there with another AI: ask.
   const [asks, setAsks] = useState(0);
@@ -273,6 +276,7 @@ export function Chat({ client, conn, chat, unsent, mayWrite, mayApprove }: { cli
         {view.opensAs && !gone && mayWrite && !shut && <p className="next-turn">{t("chat.opensAs", { mode: modeName(view.opensAs) })}</p>}
         {gone && mayWrite && !shut && <p className="next-turn">{t("chat.aiGone", { ai: aiName(ai) })}</p>}
         {why === "images" && mayWrite && !shut && <p className="err">{noImages}</p>}
+        {reread && view.next && !gone && !view.running && mayWrite && !shut && <p className="next-turn">{t(`cache.${reread.why}`, { ai: aiName(view.next.cli), n: fmtTok(reread.tokens) })}</p>}
         {view.next && !gone && !view.running && mayWrite && !shut && <p className="next-turn">{t("chat.next", { what: nextLabel(view.next) })}</p>}
         {!shut && mayWrite && <Thumbs images={images} onRemove={reading ? undefined : (at) => setImages(images.filter((_, i) => i !== at))} />}
         {!shut && (mayWrite || view.running) && (

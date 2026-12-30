@@ -253,7 +253,7 @@ export function phoneRecord(r: ChatRecord): Record<string, unknown> | null {
 }
 
 /** `session.history` for the phone. */
-export function phoneHistory({ records, running, questions, permissions, next, opens_as, waiting, steps, cut }: Awaited<ReturnType<SessionManager["history"]>>) {
+export function phoneHistory({ records, running, questions, permissions, next, cache, opens_as, waiting, steps, cut }: Awaited<ReturnType<SessionManager["history"]>>) {
   return {
     records: records.map(phoneRecord).filter((r) => r !== null),
     running,
@@ -261,6 +261,7 @@ export function phoneHistory({ records, running, questions, permissions, next, o
     permissions: permissions.map(phoneCard),
     next,
     waiting: waiting.map((m) => ({ ...m, text: phoneText(m.text) })),
+    ...(cache ? { cache } : {}),
     ...(opens_as ? { opens_as } : {}),
     ...(cut ? { cut } : {}),
     ...(steps ? { steps: phoneSteps(steps) } : {}),

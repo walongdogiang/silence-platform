@@ -220,7 +220,10 @@ export type ContextUsage = {
   measured: boolean;
   rows: ContextRow[];
   can_compact?: false;
+  cache?: CacheState;
 };
+/** Copy of `CacheState` in packages/protocol (0.1.70, T-387), which says what each field means. */
+export type CacheState = { at: number; ttl_ms?: number; read: number; total: number; model: string; ran?: string; lost?: "account" };
 
 /** The AI that takes a turn (`session.prompt` `cli`, T-103.5; copy of `@silence/protocol` `CliId`): one of `ai.list`, or one that is gone. */
 export type CliId = string;
