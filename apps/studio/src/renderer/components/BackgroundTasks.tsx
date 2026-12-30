@@ -1,20 +1,15 @@
-import { Bot, Check, CircleSlash, Square, SquareTerminal, X } from "lucide-react";
+import { Bot, Square, SquareTerminal, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useT } from "../i18n";
 import { formatDuration } from "../runStatus";
 import type { BackgroundTask, ChatBackground } from "../types";
 import { OverviewSection } from "./OverviewSection";
 
-const ENDED = [
-  ["finished", "background.finished", Check],
-  ["failed", "background.failed", X],
-  ["stopped", "background.stopped", CircleSlash],
-] as const;
+/** What ended well, or was stopped by hand, is not worth a line (T-388). */
+export const anyBackground = (b: ChatBackground | undefined): b is ChatBackground => !!b && b.running.length + b.failed > 0;
 
-export const anyBackground = (b: ChatBackground | undefined): b is ChatBackground => !!b && b.running.length + b.finished + b.failed + b.stopped > 0;
-
-/** What the open chat's AI runs in the background (T-351.3): each with its time and Stop, then how many ended and how. */
-export function BackgroundTasks({ background, onStop }: { background: ChatBackground; /** False: it could not be stopped. */ onStop: (id: string) => Promise<boolean> }) {
+/** What the open chat's AI runs in the background (T-351.3): each with its time and Stop, then how many failed. */
+export function BackgroundTasks({ background, onStop, onFocusLost }: { background: ChatBackground; /** False: it could not be stopped. */ onStop: (id: string) => Promise<boolean>; onFocusLost?: () => void }) {
   const tr = useT();
   const { running } = background;
   const head = useRef<HTMLButtonElement>(null);
@@ -37,6 +32,15 @@ export function BackgroundTasks({ background, onStop }: { background: ChatBackgr
     pressed.current = "";
     if (!document.activeElement || document.activeElement === document.body) head.current?.focus();
   }, [running]);
+  // The last one was stopped: the whole part goes, its head too.
+  const lost = useRef(onFocusLost);
+  lost.current = onFocusLost;
+  useEffect(
+    () => () => {
+      if (pressed.current && (!document.activeElement || document.activeElement === document.body)) lost.current?.();
+    },
+    [],
+  );
 
   async function stop(id: string) {
     if (asked[id] === "stopping") return;
@@ -61,18 +65,18 @@ export function BackgroundTasks({ background, onStop }: { background: ChatBackgr
     );
   }
 
-  const ended = ENDED.filter(([k]) => background[k] > 0);
-  const brief = some ? tr("background.running", { count: running.length }) : tr(ended[0]![1], { count: background[ended[0]![0]] });
+  const failed = tr("background.failed", { count: background.failed });
+  const brief = some ? tr("background.running", { count: running.length }) : failed;
   return (
     <OverviewSection storageKey="silence.shell.backgroundOpen" title={tr("background.title")} headRef={head} brief={<span>{brief}</span>}>
       <ul>
         {running.map(row)}
-        {ended.map(([k, label, Icon]) => (
-          <li key={k} className="overview-row overview-ended">
-            <Icon size={18} aria-hidden="true" />
-            <span className="overview-name">{tr(label, { count: background[k] })}</span>
+        {background.failed ? (
+          <li className="overview-row overview-bad">
+            <X size={18} aria-hidden="true" />
+            <span className="overview-name">{failed}</span>
           </li>
-        ))}
+        ) : null}
       </ul>
     </OverviewSection>
   );

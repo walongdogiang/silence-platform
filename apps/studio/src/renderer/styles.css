@@ -2451,24 +2451,7 @@ button.quota-ring:hover, button.quota-ring[aria-expanded="true"] { background: v
 .chat-overview::-webkit-scrollbar { width: 8px; }
 .chat-overview::-webkit-scrollbar-thumb { border: 2px solid transparent; border-radius: 9999px; background: var(--scroll-thumb-idle); background-clip: padding-box; }
 .chat-overview > :first-child > .history-group { padding-top: 2px; }
-.chat-overview ul { margin: 0; padding: 0; list-style: none; }
-.overview-brief { display: inline-flex; align-items: center; gap: 6px; min-width: 0; margin-left: auto; padding-left: 8px; white-space: nowrap; font-weight: var(--font-weight-normal); font-variant-numeric: tabular-nums; }
-.overview-brief > span:not(.chat-pr-dot), .overview-name, .overview-dim { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.overview-row { display: flex; align-items: center; gap: 8px; width: 100%; min-height: var(--row-h); padding: 2px 8px; font-size: var(--font-size-base); color: var(--text-secondary); }
-.overview-row > svg, .overview-row > img { flex: none; width: 18px; height: 18px; }
-.overview-row > .chat-pr-dot { flex: none; margin: 0 6px 0 5px; }
-/* The name gives way last: a long folder is cut to nothing before it. */
-.overview-name { flex: 0 1 auto; }
-.overview-dim { flex: 0 1000 auto; margin-left: auto; font-size: var(--font-size-xs); color: var(--text-muted); }
-.overview-dim.keep { flex: none; }
-.overview-tag { flex: none; margin-left: auto; padding: 0 6px; border: 1px solid var(--border-subtle); border-radius: 9999px; font-size: var(--font-size-xs); color: var(--text-muted); }
-.overview-ended { color: var(--text-muted); }
-.overview-stop { flex: none; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-muted); cursor: pointer; }
-.overview-stop:hover { background: var(--surface-hover); color: var(--text-primary); }
-.overview-stop[aria-disabled="true"] { opacity: 0.4; cursor: default; }
-.overview-file { border: 0; border-radius: var(--radius-sm); background: transparent; font-family: inherit; text-align: left; cursor: pointer; }
-.overview-file .overview-name { color: var(--text-primary); }
-.overview-file:hover { background: var(--surface-hover); }
+.chat-overview ul, .chat-overview ol { margin: 0; padding: 0; list-style: none; }
 .chat-pr { display: grid; grid-template-columns: 18px minmax(0, 1fr) 26px; column-gap: 8px; align-items: center; padding: 4px 4px 6px 8px; border-radius: var(--radius-md); }
 .chat-pr:hover, .chat-pr.menu-open { background: var(--surface-active); }
 .chat-pr button { border: 0; background: transparent; padding: 0; font: inherit; text-align: left; cursor: pointer; }

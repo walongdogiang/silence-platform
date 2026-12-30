@@ -6,6 +6,7 @@ import path from "node:path";
 import { expect, newChatButton, test } from "./fixtures";
 
 const part = (win: Page, name: string) => win.getByRole("region", { name, exact: true });
+const firstSession = async (win: Page) => ((await win.evaluate(() => window.silence.rpc("session.list", { external: false }))) as { sessions: { session_id: string }[] }).sessions[0]!.session_id;
 const pr = (number: number, session: string, over = {}) => ({
   url: `https://github.com/acme/app/pull/${number}`,
   repo: "acme/app",
@@ -31,9 +32,9 @@ test("Background tasks: what runs, Stop, and nothing left of them once the core 
   const tasks = part(win, "Background tasks");
   await studio.send("dev-server");
   await expect(win.getByText("Fake reply: three commands started.", { exact: true })).toBeVisible({ timeout: 60_000 });
-  // Two of them end after the turn: told without anything being asked.
-  await expect(tasks).toContainText("1 finished");
+  // Two of them end after the turn: only the one that failed is told (T-388).
   await expect(tasks).toContainText("1 failed");
+  await expect(tasks).not.toContainText("finished");
   const stop = tasks.getByRole("button", { name: /^Stop / });
   await expect(stop).toHaveCount(1);
   await expect(tasks).toContainText(/[1-9]\d*s/);
@@ -68,10 +69,24 @@ test("Background tasks: what runs, Stop, and nothing left of them once the core 
   await expect(tasks).not.toContainText("Stopping…");
   await expect(stop).toHaveAttribute("aria-disabled", "false");
   await win.keyboard.press("Enter");
-  await expect(tasks).toContainText("1 stopped");
   await expect(stop).toHaveCount(0);
+  await expect(tasks).not.toContainText("stopped");
   await expect(tasks.getByRole("button", { name: /^Background tasks/ })).toBeFocused();
   await win.screenshot({ path: info.outputPath("ended-dark.png") });
+
+  // Stopped with nothing else to tell: the part goes, and the focus is in the box, not on nothing.
+  await app.evaluate(({ BrowserWindow }, session_id) => {
+    const win = BrowserWindow.getAllWindows()[0]!;
+    win.webContents.send("silence-event", { session_id, event: { type: "background", background: { running: [{ id: "x", kind: "command", title: "Watch", since: Date.now() }], finished: 1, failed: 0, stopped: 0 } } });
+  }, await firstSession(win));
+  await expect(tasks).not.toContainText("failed");
+  await stop.focus();
+  await win.keyboard.press("Enter");
+  await app.evaluate(({ BrowserWindow }, session_id) => {
+    BrowserWindow.getAllWindows()[0]!.webContents.send("silence-event", { session_id, event: { type: "background", background: { running: [], finished: 1, failed: 0, stopped: 1 } } });
+  }, await firstSession(win));
+  await expect(tasks).toHaveCount(0);
+  await expect(win.locator(".composer textarea")).toBeFocused();
 
   // The core dies while one runs.
   await studio.send("dev-server");
@@ -83,7 +98,7 @@ test("Background tasks: what runs, Stop, and nothing left of them once the core 
   await expect(tasks).toHaveCount(0);
 });
 
-test("Environment, Connectors, Changes and Outputs of the open chat", async ({ studio }, info) => {
+test("Changes and Outputs of the open chat, then where it works and its connectors", async ({ studio }, info) => {
   test.setTimeout(240_000);
   const { win, app } = studio;
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1366, 728));
@@ -113,13 +128,15 @@ test("Environment, Connectors, Changes and Outputs of the open chat", async ({ s
   // The chat moves to its own worktree with its first file: the block follows it.
   await studio.send("make-files");
   await expect(win.getByText("Fake reply: files made.", { exact: true })).toBeVisible({ timeout: 60_000 });
-  await expect(part(win, "Environment")).toContainText(/repo\s*silence\/.*Worktree/);
+  await expect(part(win, "Environment")).toContainText(/^repo\s*Worktree$/);
+  await expect(part(win, "Changes")).toContainText("silence/");
   const outputs = part(win, "Outputs");
   await expect(outputs.getByRole("button", { name: /release plan/ })).toBeVisible();
   await expect(outputs.getByRole("button", { name: "Show 1 more" })).toBeVisible();
   await expect(outputs.getByRole("button", { name: "+ 12 other files" })).toBeVisible();
   await expect(outputs).not.toContainText("part1.ts");
-  await expect(part(win, "Connectors")).toContainText("2 connected");
+  // Those that do not work are in sight, the others behind one line.
+  for (const s of ["Needs sign-in", "Failed", "2 more connectors"]) await expect(part(win, "Connectors")).toContainText(s);
   await both("files");
 
   // Every part at once, and everything unfolded: nothing sticks out of the column.
@@ -127,8 +144,8 @@ test("Environment, Connectors, Changes and Outputs of the open chat", async ({ s
   await app.evaluate(({ BrowserWindow }, prs) => BrowserWindow.getAllWindows()[0]!.webContents.send("silence-event", { pr_changed: { prs } }), [1, 2, 3, 4].map((n) => pr(n, sessions[0]!.session_id)));
   await expect(part(win, "Changes")).toContainText("Merge conflicts");
   await both("all-parts");
-  await part(win, "Connectors").getByRole("button", { name: /^Connectors/ }).click();
-  for (const s of ["Needs sign-in", "Failed"]) await expect(part(win, "Connectors")).toContainText(s);
+  await part(win, "Connectors").getByRole("button", { name: /connectors/ }).click();
+  await expect(part(win, "Connectors")).toContainText("Connected");
   await outputs.getByRole("button", { name: "Show 1 more" }).click();
   await outputs.getByRole("button", { name: "+ 12 other files" }).click();
   await expect(outputs.getByRole("button", { name: /part12\.ts/ })).toHaveCount(1);
@@ -136,6 +153,10 @@ test("Environment, Connectors, Changes and Outputs of the open chat", async ({ s
   await both("unfolded");
   await win.locator(".chat-overview").evaluate((el) => (el.scrollTop = el.scrollHeight));
   await both("unfolded-end");
+  // As narrow as the column gets.
+  await win.getByRole("separator", { name: "Resize chat details" }).focus();
+  for (let i = 0; i < 12; i++) await win.keyboard.press("ArrowRight");
+  await both("narrow");
   const room = await win.evaluate(() => {
     const el = (s: string) => document.querySelector<HTMLElement>(s)!;
     const [b, panel] = [el(".chat-overview"), el(".chat-details")];
@@ -166,9 +187,9 @@ test("Environment, Connectors, Changes and Outputs of the open chat", async ({ s
   expect(await shown()).toHaveLength(1);
 
   // Folded parts say the least, and stay folded for the next chat.
-  for (const p of ["Environment", "Connectors", "Changes", "Outputs"]) await part(win, p).getByRole("button", { name: new RegExp(`^${p}`) }).click();
+  await part(win, "Connectors").getByRole("button", { name: /connectors/ }).click();
+  for (const p of ["Changes", "Outputs"]) await part(win, p).getByRole("button", { name: new RegExp(`^${p}`) }).click();
   await expect(outputs).toContainText("15 files");
-  await expect(part(win, "Environment")).toContainText("silence/");
   await both("folded");
   await part(win, "Outputs").getByRole("button", { name: /^Outputs/ }).click();
   await outputs.getByRole("button", { name: /release plan/ }).click();
@@ -182,5 +203,5 @@ test("Environment, Connectors, Changes and Outputs of the open chat", async ({ s
     await studio.send("next");
     await expect(win.getByRole("main").getByText("next", { exact: true })).toBeVisible({ timeout: 2_000 });
   }).toPass({ timeout: 20_000 });
-  await expect(part(win, "Environment").getByRole("button")).toHaveAttribute("aria-expanded", "false");
+  await expect(part(win, "Environment")).toContainText("repo");
 });

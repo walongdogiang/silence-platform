@@ -1,12 +1,20 @@
 import { ChevronRight } from "lucide-react";
 import { useState, type ReactNode, type Ref } from "react";
 
-function savedOpen(key: string, byDefault: boolean): boolean {
+export function savedOpen(key: string, byDefault: boolean): boolean {
   try {
     const v = localStorage.getItem(key);
     return v === null ? byDefault : v !== "0";
   } catch {
     return byDefault;
+  }
+}
+
+export function saveOpen(key: string, open: boolean): void {
+  try {
+    localStorage.setItem(key, open ? "1" : "0");
+  } catch {
+    /* private mode: only this window remembers */
   }
 }
 
@@ -16,11 +24,7 @@ export function OverviewSection(props: { storageKey: string; title: string; brie
   function toggle() {
     props.onToggle?.();
     setOpen(!open);
-    try {
-      localStorage.setItem(props.storageKey, open ? "0" : "1");
-    } catch {
-      /* private mode: only this window remembers */
-    }
+    saveOpen(props.storageKey, !open);
   }
   return (
     <section className={props.className} aria-label={props.title}>
