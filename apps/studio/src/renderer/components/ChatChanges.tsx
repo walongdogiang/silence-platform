@@ -14,11 +14,15 @@ const sum = (files: WorktreeFile[], what: "added" | "removed") => files.reduce((
 /** PRs shown before "Show n more". */
 const SHOWN = 3;
 
+export const CHANGES_OPEN = "silence.shell.changesOpen";
+
 export interface ChatChangesProps {
   /** The chat's own worktree (T-372.6); missing = it works in the opened folder. */
   worktree?: WorktreeChangesProps;
   /** Most important first (`prsByThread`). */
   prs: PrInfo[];
+  /** The part was folded or unfolded. */
+  onToggle?: (open: boolean) => void;
   /** "2m" for a time. */
   ago: (ts: number) => string;
   onOpen: (url: string) => void;
@@ -175,10 +179,13 @@ export function ChatChanges(props: ChatChangesProps) {
   return (
     <OverviewSection
       className="chat-changes"
-      storageKey="silence.shell.changesOpen"
+      storageKey={CHANGES_OPEN}
       title={tr("changes.title")}
       headRef={head}
-      onToggle={() => setMenu(null)}
+      onToggle={(open) => {
+        setMenu(null);
+        props.onToggle?.(open);
+      }}
       brief={
         <>
           {props.prs.length > 1 ? tr("pr.many", { count: props.prs.length }) : props.prs.length ? `#${props.prs[0]!.number}` : worktree?.files?.length ? <DiffStat added={sum(worktree.files, "added")} removed={sum(worktree.files, "removed")} /> : null}

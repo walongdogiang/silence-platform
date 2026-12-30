@@ -19,10 +19,10 @@ export function saveOpen(key: string, open: boolean): void {
 }
 
 /** One part of the open chat's block (`ChatOverview`). Folded or not is kept for all chats; folded, `brief` says the least there is to know. */
-export function OverviewSection(props: { storageKey: string; title: string; brief: ReactNode; className?: string; folded?: boolean; headRef?: Ref<HTMLButtonElement>; onToggle?: () => void; children: ReactNode }) {
+export function OverviewSection(props: { storageKey: string; title: string; brief: ReactNode; className?: string; folded?: boolean; headRef?: Ref<HTMLButtonElement>; onToggle?: (open: boolean) => void; children: ReactNode }) {
   const [open, setOpen] = useState(() => savedOpen(props.storageKey, !props.folded));
   function toggle() {
-    props.onToggle?.();
+    props.onToggle?.(!open);
     setOpen(!open);
     saveOpen(props.storageKey, !open);
   }

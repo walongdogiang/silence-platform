@@ -66,6 +66,9 @@ describe("ChatOverview (T-351.2)", () => {
     // Changes names the branch already; another one than its own is still told.
     expect(at({ branch: "silence/x", worktree: true }, "silence/x")).toMatch(/>shop<.*>Worktree</);
     expect(at({ branch: "other", worktree: true }, "silence/x")).toMatch(/>shop · other</);
+    // Folded, Changes does not name it.
+    vi.stubGlobal("localStorage", { getItem: () => "0", setItem: noop });
+    expect(at({ branch: "silence/x", worktree: true }, "silence/x")).toMatch(/>shop · silence\/x</);
   });
 
   it("Connectors: one line for those that work, one each for those that do not", () => {

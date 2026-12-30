@@ -7,7 +7,7 @@ import type { RunPhase } from "../runStatus";
 import type { StepsLine } from "../steps";
 import type { ChatConnector, ChatEnvironment, ChatOutput, PrInfo, SessionOverview } from "../types";
 import { anyBackground, BackgroundTasks } from "./BackgroundTasks";
-import { ChatChanges, type ChatChangesProps } from "./ChatChanges";
+import { ChatChanges, CHANGES_OPEN, type ChatChangesProps } from "./ChatChanges";
 import { OverviewSection, savedOpen, saveOpen } from "./OverviewSection";
 import { StepsNow } from "./StepsNow";
 
@@ -31,17 +31,19 @@ export function hasOverview(overview: SessionOverview | undefined, changes: { pr
  * Give it `key={chat id}`: what was unfolded in a list belongs to one chat.
  */
 export function ChatOverview(props: { overview?: SessionOverview; /** Only while a turn runs. */ steps?: ChatSteps; changes: ChatChangesProps; onOpenOutput: (path: string) => void; onStopTask: (id: string) => Promise<boolean>; onFocusLost?: () => void }) {
+  /** Unfolded, Changes names the branch of the chat's worktree; folded, nobody else would. */
+  const [changesOpen, setChangesOpen] = useState(() => savedOpen(CHANGES_OPEN, true));
   const { environment, connectors = [], outputs, background } = props.overview ?? {};
   if (!props.steps && !hasOverview(props.overview, props.changes)) return null;
   return (
     <div className="chat-overview">
-      {props.steps ? <StepsNow {...props.steps} /> : null}
-      <ChatChanges {...props.changes} />
+      {props.steps ? <StepsNow {...props.steps} onFocusLost={props.onFocusLost} /> : null}
+      <ChatChanges {...props.changes} onToggle={setChangesOpen} />
       {anyBackground(background) ? <BackgroundTasks background={background} onStop={props.onStopTask} onFocusLost={props.onFocusLost} /> : null}
       {outputs?.files.length ? <Outputs files={outputs.files} cut={outputs.cut === true} onOpen={props.onOpenOutput} /> : null}
       {environment || connectors.length ? (
         <div className="overview-foot">
-          {environment ? <Environment env={environment} branchAbove={props.changes.worktree?.w.branch} /> : null}
+          {environment ? <Environment env={environment} branchAbove={changesOpen ? props.changes.worktree?.w.branch : undefined} /> : null}
           {connectors.length ? <Connectors list={connectors} /> : null}
         </div>
       ) : null}

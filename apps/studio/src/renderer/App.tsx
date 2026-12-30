@@ -3606,7 +3606,8 @@ export function App() {
   /** The pane takes the place of the details: closing it brings them back. */
   const detailsShown = hasDetails && detailsOn && !panelOpen ? fitDetails(detailsWidth, winWidth, left.chats) : 0;
   const showDetails = detailsShown > 0;
-  const stepsHere = showDetails && busyHere ? stepsOfTurn(lines) : undefined;
+  /** Not `busy`: while a chat is compacted or summarized no turn runs. */
+  const stepsHere = showDetails && run ? stepsOfTurn(lines) : undefined;
   /** Asked for by hand, the details may close other columns; null: not even that makes room (a page zoomed far in). */
   const detailsRoom = showDetails ? null : roomForDetails({ window: winWidth, chats: historyHidden ? 0 : chatsWidth, details: detailsWidth });
   const canToggleDetails = hasDetails && (showDetails || detailsRoom !== null);

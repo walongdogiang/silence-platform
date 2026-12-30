@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useT } from "../i18n";
 import { formatDuration } from "../runStatus";
 import type { BackgroundTask, ChatBackground } from "../types";
+import { useFocusHandOff } from "../useFocusHandOff";
 import { OverviewSection } from "./OverviewSection";
 
 /** What ended well, or was stopped by hand, is not worth a line (T-388). */
@@ -32,15 +33,8 @@ export function BackgroundTasks({ background, onStop, onFocusLost }: { backgroun
     pressed.current = "";
     if (!document.activeElement || document.activeElement === document.body) head.current?.focus();
   }, [running]);
-  // The last one was stopped: the whole part goes, its head too.
-  const lost = useRef(onFocusLost);
-  lost.current = onFocusLost;
-  useEffect(
-    () => () => {
-      if (pressed.current && (!document.activeElement || document.activeElement === document.body)) lost.current?.();
-    },
-    [],
-  );
+  // The last one ended: the whole part goes, its head too.
+  useFocusHandOff(head, onFocusLost);
 
   async function stop(id: string) {
     if (asked[id] === "stopping") return;

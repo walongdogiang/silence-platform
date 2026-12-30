@@ -88,6 +88,17 @@ test("Background tasks: what runs, Stop, and nothing left of them once the core 
   await expect(tasks).toHaveCount(0);
   await expect(win.locator(".composer textarea")).toBeFocused();
 
+  // One that ends by itself while the head has the focus: the same.
+  const background = async (running: object[]) => {
+    const session_id = await firstSession(win);
+    await app.evaluate(({ BrowserWindow }, p) => BrowserWindow.getAllWindows()[0]!.webContents.send("silence-event", p), { session_id, event: { type: "background", background: { running, finished: 1, failed: 0, stopped: 1 } } });
+  };
+  await background([{ id: "y", kind: "command", title: "Build", since: Date.now() }]);
+  await tasks.getByRole("button", { name: /^Background tasks/ }).focus();
+  await background([]);
+  await expect(tasks).toHaveCount(0);
+  await expect(win.locator(".composer textarea")).toBeFocused();
+
   // The core dies while one runs.
   await studio.send("dev-server");
   await expect(stop).not.toHaveCount(0);

@@ -1,17 +1,20 @@
 import { ChevronRight } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useT } from "../i18n";
 import type { RunPhase } from "../runStatus";
 import { stepTime, workMs, type StepsLine } from "../steps";
+import { useFocusHandOff } from "../useFocusHandOff";
 import { StepIcon, stepSaid, stepState, useNow } from "./StepsCard";
 
 /**
  * The step the AI of the open chat is on, on top of the details column (T-388), so that it is in sight while the conversation is
  * scrolled up. One line only, as the turn's own card (`StepsCard`) says the rest; its head unfolds the others. Only while a turn runs.
  */
-export function StepsNow({ line, phase }: { line: StepsLine; phase: RunPhase }) {
+export function StepsNow({ line, phase, onFocusLost }: { line: StepsLine; phase: RunPhase; onFocusLost?: () => void }) {
   const t = useT();
   const [all, setAll] = useState(false);
+  const head = useRef<HTMLButtonElement>(null);
+  useFocusHandOff(head, onFocusLost);
   const work = line.work ?? [];
   const now = useNow(phase === "working" && work.some((w) => w?.since !== undefined));
   const total = line.steps.length;
@@ -22,7 +25,7 @@ export function StepsNow({ line, phase }: { line: StepsLine; phase: RunPhase }) 
   if (!total) return null;
   return (
     <section aria-label={t("steps.label")}>
-      <button type="button" className={`history-group history-group-toggle${all ? " open" : ""}`} aria-expanded={all} onClick={() => setAll(!all)}>
+      <button ref={head} type="button" className={`history-group history-group-toggle${all ? " open" : ""}`} aria-expanded={all} onClick={() => setAll(!all)}>
         <ChevronRight size={12} />
         {t("steps.label")}
         <span className="overview-brief">

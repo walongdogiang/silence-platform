@@ -76,6 +76,17 @@ test("the list of steps follows the turn", async ({ studio }, info) => {
   await expect(card.locator(".steps-doing")).toHaveCount(0);
   await picture("unfinished", card);
 
+  // The chat is busy, but no turn runs: nothing is called in progress.
+  await win.getByRole("button", { name: "Show context usage" }).click();
+  const panel = win.locator(".ctx-report");
+  await panel.getByRole("button", { name: "Compact", exact: true }).click();
+  await expect(panel.getByRole("button", { name: "Compacting…" })).toBeDisabled();
+  await expect(now).toHaveCount(0);
+  await win.getByRole("button", { name: "Stop" }).click();
+  await expect(win.getByRole("button", { name: "Stop" })).toHaveCount(0);
+  if (await panel.isVisible()) await win.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
+
   // Something still runs without the AI: the card says what.
   const background = async (running: object[]) => {
     const session_id = await win.evaluate(() => (window as unknown as { sid?: string }).sid);
