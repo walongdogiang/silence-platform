@@ -1,6 +1,6 @@
 // The reviewers of a chat (T-133): stored list cleaned, add / change / remove rows.
 import { describe, expect, it } from "vitest";
-import { addReviewer, isStaleModel, MAX_REVIEWERS, normalizeReviewers, removeReviewer, setReviewer, threadReviewers } from "./reviewers";
+import { addReviewer, isStaleModel, markPartial, MAX_REVIEWERS, normalizeReviewers, removeReviewer, setReviewer, threadReviewers } from "./reviewers";
 
 describe("isStaleModel (T-187)", () => {
   it("flags a saved model the loaded list no longer has; says nothing while loading or empty", () => {
@@ -9,6 +9,7 @@ describe("isStaleModel (T-187)", () => {
     expect(isStaleModel(offered, "gpt-6.1")).toBe(false);
     expect(isStaleModel(undefined, "gpt-5.5")).toBe(false);
     expect(isStaleModel([], "gpt-5.5")).toBe(false);
+    expect(isStaleModel(markPartial([{ id: "claude-opus@cli" }]), "sonnet[1m]")).toBe(false);
   });
 });
 

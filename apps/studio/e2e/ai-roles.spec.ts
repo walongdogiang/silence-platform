@@ -50,7 +50,8 @@ test("a review goes to the AI and model of its role, and the choice stays", asyn
     await studio.send("hand-over ends");
     await expect(win.getByText(/^Fake reply: \d answers, 0 stopped\.$/)).toBeVisible({ timeout: 30_000 });
     const step = win.getByText(/Demo AI · demo-1 \(new session\)/);
-    if (!(await step.first().isVisible())) await win.getByRole("main").getByRole("button", { name: /Worked|Explored|step/i }).first().click();
+    await win.getByText(/^Worked for/).click(); // a turn that is over is folded, and so are its steps
+    await win.getByText("1 step", { exact: true }).click();
     await expect(step.first()).toBeVisible();
     await win.screenshot({ path: info.outputPath("step.png") });
 
