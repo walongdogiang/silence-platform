@@ -47,8 +47,9 @@ export const cacheRecord = (m: CacheMeasure) => ({ type: "cache" as const, ...m 
 export class AccountTimes {
   private readonly changes = new Map<string, Array<{ at: number; from?: string; to?: string }>>();
 
-  changed(cli: string, from?: string, to?: string): void {
-    this.changes.set(cli, [...(this.changes.get(cli) ?? []), { at: Date.now(), ...(from ? { from } : {}), ...(to ? { to } : {}) }]);
+  /** `at`: when it was still `from` for sure, if the change is only noticed now. */
+  changed(cli: string, from?: string, to?: string, at = Date.now()): void {
+    this.changes.set(cli, [...(this.changes.get(cli) ?? []), { at, ...(from ? { from } : {}), ...(to ? { to } : {}) }]);
   }
 
   /** Is `cli` on another account now than it was at `at`? */

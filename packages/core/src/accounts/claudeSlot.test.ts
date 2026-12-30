@@ -136,6 +136,40 @@ describe.skipIf(process.platform !== "win32")("Claude accounts (T-227.3)", () =>
     expect(seen()).toHaveProperty("lost", "account");
   });
 
+  it("notices that someone else signed in in the terminal while its login is the one in use (T-387)", async () => {
+    const t = setup();
+    const { account } = await t.add("b");
+    const made = (at: number) => ({ type: "cache", turn: 1, cli: "claude", at, read: 1, total: 2, model: "" });
+    const seen = (r: object) => (t.core.sessions as unknown as { cacheOf(r: unknown[], cli: string): { cache: object } }).cacheOf([r], "claude").cache;
+    const old = made(Date.now());
+    const wait = () => new Promise((r) => setTimeout(r, 20));
+    // What a client asks when the chat is opened, when a turn ended, and when the user comes back to the window.
+    const look = () => t.client.call("session.context", { session_id: "none" }).catch(() => undefined);
+    t.core.sessions.onTurnEnd!("claude");
+    await wait();
+    await look();
+    expect(seen(old)).not.toHaveProperty("lost");
+
+    t.terminalIs("c");
+    await look();
+    expect(seen(old)).toHaveProperty("lost", "account");
+    // The next answer comes from the new one: its cache is there.
+    await wait();
+    const next = made(Date.now());
+    t.core.sessions.onTurnEnd!("claude");
+    await wait();
+    expect(seen(next)).not.toHaveProperty("lost");
+
+    // Changed again, and only the switches notice: away and back is not the one that made it.
+    t.terminalIs("d");
+    await t.client.call("accounts.switch", { cli: "claude", id: account!.id });
+    await t.client.call("accounts.switch", { cli: "claude", id: "shared" });
+    expect(seen(next)).toHaveProperty("lost", "account");
+    t.terminalIs("c");
+    await look();
+    expect(seen(next)).not.toHaveProperty("lost");
+  });
+
   it("never copies the login: not in the core's data, not in an event", async () => {
     const t = setup();
     await t.client.call("accounts.switch", { cli: "claude", id: (await t.add("b")).account!.id });

@@ -494,7 +494,10 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     const q = params(p);
     return prs.detach(text(q.session_id, "session_id"), text(q.url, "url"));
   });
-  server.register("session.context", (p) => sessions.whenSettled(p, () => sessions.context(p)));
+  server.register("session.context", async (p) => {
+    if (askWho) await accounts.lookAtTerminals();
+    return sessions.whenSettled(p, () => sessions.context(p));
+  });
   server.register("models.list", (p) => sessions.models(p));
   server.register("session.rewind", (p) => sessions.whenSettled(p, () => sessions.rewind(p)));
   server.register("session.rewind_preview", (p) => sessions.rewindPreview(p));
@@ -883,7 +886,12 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     // `codex login` runs under `cmd.exe` on Windows: stopping it means the whole tree.
     killTree: opts.accounts?.killTree ?? killTree,
   });
-  sessions.onTurnEnd = (cli) => void accounts.saveBack(cli);
+  // Fake AIs (tests) with the user's real slots: nothing asks the real Claude who is signed in.
+  const askWho = Boolean(opts.accounts?.slots) || !opts.sessions?.backends;
+  sessions.onTurnEnd = (cli) => {
+    void accounts.saveBack(cli);
+    if (askWho) void accounts.lookAtTerminal(cli).catch(() => undefined);
+  };
   void accounts.sweep().catch(() => undefined);
   const accountCall = async <T>(ctx: { origin?: string }, fn: () => Promise<T> | T): Promise<T> => {
     if (ctx.origin === "remote") throw new RpcFailure(ErrorCodes.NotAllowedRemotely, "local clients only");

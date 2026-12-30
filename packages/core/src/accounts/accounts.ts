@@ -15,7 +15,7 @@ export interface AccountHost {
   closeCli(cli: string): Promise<void>;
   accountSwitched(cli: string): void;
   /** Which account (`Identity.key`) was in use and which is now, when known (T-387). */
-  accountTimes: { changed(cli: string, from?: string, to?: string): void };
+  accountTimes: { changed(cli: string, from?: string, to?: string, at?: number): void };
 }
 
 export interface AccountView {
@@ -44,6 +44,8 @@ export interface CliAccounts {
 export const SHARED = "shared";
 /** The longest a switch waits to hear who the terminal is signed in as. */
 const SHARED_KEY_MS = 5_000;
+/** The longest a client waits for that before it hears what is cached. */
+const LOOK_MS = 1_500;
 
 export class AccountError extends Error {
   constructor(
@@ -117,6 +119,42 @@ export class Accounts {
         if (n.startsWith(`${base}.`) && n.endsWith(".tmp")) await removeTemp(path.join(dir, n)).catch(() => undefined);
       }
     }
+  }
+
+  /** Who the terminal was last seen signed in as, and when that was asked: what an AI kept until then is that account's (T-387). */
+  private readonly terminal = new Map<string, { key: string; at: number }>();
+  private readonly looking = new Map<string, Promise<void>>();
+
+  /** Who the terminal is signed in as now; no answer in time = undefined. */
+  private askTerminal(slot: CredentialSlot): Promise<string | undefined> {
+    return Promise.race([slot.sharedKey!().catch(() => undefined), new Promise<undefined>((r) => setTimeout(r, SHARED_KEY_MS, undefined).unref())]);
+  }
+
+  /** The terminal is `key`, asked at `at`. In use = the CLI runs on that login: someone else than before means another account since then. */
+  private sawTerminal(cli: string, key: string | undefined, at: number, inUse: boolean): void {
+    const last = this.terminal.get(cli);
+    if (!key || (last && at < last.at)) return;
+    this.terminal.set(cli, { key, at });
+    if (inUse && last && last.key !== key) this.o.host.accountTimes.changed(cli, last.key, key, last.at);
+  }
+
+  /** The user may sign in to another account in the terminal while its login is the one in use: no switch tells. Asked after each turn. */
+  async lookAtTerminal(cli: string): Promise<void> {
+    const slot = this.o.slots[cli];
+    if (!slot?.sharedKey || slot.unsupported || this.switching.has(cli)) return;
+    const at = Date.now();
+    if (!(await slot.usesShared?.())) return;
+    this.sawTerminal(cli, await this.askTerminal(slot), at, true);
+  }
+
+  /** The same for every CLI, before a client is told what is still cached: one question at a time, and no long wait for it. */
+  async lookAtTerminals(): Promise<void> {
+    const all = Object.keys(this.o.slots).map((cli) => {
+      const on = this.looking.get(cli) ?? this.lookAtTerminal(cli).catch(() => undefined).finally(() => this.looking.delete(cli));
+      this.looking.set(cli, on);
+      return on;
+    });
+    await Promise.race([Promise.all(all), new Promise((r) => setTimeout(r, LOOK_MS).unref())]);
   }
 
   private locked<T>(cli: string, fn: () => Promise<T>): Promise<T> {
@@ -248,9 +286,8 @@ export class Accounts {
     let is: string | undefined;
     try {
       // Who the terminal is signed in as: that may have changed since the last switch. A slow answer is none, the switch does not wait for it.
-      const terminal = slot.sharedKey
-        ? Promise.race([slot.sharedKey().catch(() => undefined), new Promise<undefined>((r) => setTimeout(r, SHARED_KEY_MS, undefined).unref())])
-        : slot.useShared && SHARED;
+      const asked = Date.now();
+      const terminal = slot.sharedKey ? this.askTerminal(slot) : slot.useShared && SHARED;
       // No login of its own in the slot: the one shared with the terminal.
       const keyOf = async (d: Buffer | null) => (d ? this.who(slot, d)?.key : terminal);
       const closed = this.o.host.closeCli(cli);
@@ -262,11 +299,13 @@ export class Accounts {
       await this.saveCurrent(cli, slot, true);
       const now = await slot.read();
       was = await keyOf(now);
+      if (!now && slot.sharedKey) this.sawTerminal(cli, was, asked, true);
       const left = now ? this.who(slot, now)?.folder : undefined;
       if (id === SHARED) await slot.useShared!();
       // Read again: when the login in use is the target itself, it was just saved fresher than before.
       else await slot.write((await this.o.store.get(cli, id)).secret);
       is = await slot.read().then(keyOf, () => undefined);
+      if (id === SHARED && now && slot.sharedKey) this.sawTerminal(cli, is, asked, false);
       // Another account too: the newer login is in the store, and `saveBack` must not undo what the user chose.
       this.fresh.delete(cli);
       // The folder just left may be the one from before a new sign-in: no account names it, and it still holds a login.
