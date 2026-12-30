@@ -16,17 +16,24 @@ type Job = { id: string; state: string; step: string; result?: { finished: boole
 const codex = process.env.SILENCE_LIVE_CLI === "codex";
 
 let studio: Studio | undefined;
+/** The jobs this test started: the clean-up touches no other. */
+const started: string[] = [];
 test.afterEach(async () => {
-  // Also after a failure: nothing of a test stays in the user's sandbox.
-  if (studio) {
-    const { win } = studio;
-    const jobs = async () => (await rpc<{ jobs: Job[] }>(win, "job.list")).jobs;
-    for (const j of (await jobs()).filter((x) => x.state === "running")) await rpc(win, "job.stop", { id: j.id });
-    await expect.poll(async () => (await jobs()).some((j) => j.state === "running"), { timeout: 60_000 }).toBe(false);
-    for (const j of await jobs()) await rpc(win, "job.discard", { id: j.id });
+  // Also after a failure: nothing of a test stays in the user's sandbox, and its Studio ends.
+  try {
+    if (studio && started.length) {
+      const { win } = studio;
+      const ours = async () => (await rpc<{ jobs: Job[] }>(win, "job.list")).jobs.filter((j) => started.includes(j.id));
+      for (const j of (await ours()).filter((x) => x.state === "running")) await rpc(win, "job.stop", { id: j.id });
+      await expect.poll(async () => (await ours()).some((j) => j.state === "running"), { timeout: 60_000 }).toBe(false);
+      for (const j of await ours()) await rpc(win, "job.discard", { id: j.id });
+    }
+  } finally {
+    const s = studio;
+    studio = undefined;
+    started.length = 0;
+    await s?.dispose();
   }
-  await studio?.dispose();
-  studio = undefined;
 });
 
 test("a real job from the phone, and the project stays as it was", async ({}, info) => {
@@ -48,6 +55,7 @@ test("a real job from the phone, and the project stays as it was", async ({}, in
 
   // The phone takes the model of the last job with this AI in the project: a cheap one, stopped at once.
   const first = await rpc<{ id: string }>(win, "job.start", { workspace: repo, ...(codex ? { cli: "codex", effort: "low" } : { cli: "claude", model: "haiku" }), goal: "Do nothing.", criteria: ["nothing"] });
+  started.push(first.id);
   await rpc(win, "job.stop", { id: first.id });
   await expect.poll(async () => (await jobs())[0]?.state, { timeout: 120_000 }).toBe("stopped");
   await rpc(win, "phone.set", { allow: repo });
@@ -63,15 +71,20 @@ test("a real job from the phone, and the project stays as it was", async ({}, in
   await expect(go).toBeEnabled({ timeout: 60_000 });
   await shot("form");
   await go.click();
+  // Its id at once, before anything here can fail: the job is listed before the page has its answer.
+  const phones = async () => (await jobs()).find((j) => j.id !== first.id)?.id;
+  await expect.poll(phones, { timeout: 120_000 }).toBeTruthy();
+  const id = (await phones())!;
+  started.push(id);
   await expect(page.getByRole("button", { name: "Stop…" })).toBeVisible({ timeout: 120_000 });
   expect(calls.filter((c) => c.method === "job.start")).toHaveLength(1);
   await shot("running");
 
-  const mine = async () => (await jobs()).find((j) => j.id !== first.id)!;
+  const mine = async () => (await jobs()).find((j) => j.id === id)!;
   // Out of quota, it would wait for hours: end here and say so.
   const where = async () => { const j = await mine(); return j.step === "waiting" ? "waiting" : j.state; };
   await expect.poll(where, { timeout: 480_000 }).not.toBe("running");
-  const { events } = await rpc<{ events: Array<{ kind: string; text: string }> }>(win, "job.get", { id: (await mine()).id });
+  const { events } = await rpc<{ events: Array<{ kind: string; text: string }> }>(win, "job.get", { id });
   expect(await where(), events.map((e) => `${e.kind}: ${e.text}`).join("\n")).toBe("done");
   await expect(page.getByText("Done. The checks passed.")).toBeVisible({ timeout: 30_000 });
   await page.getByText(/^Edited 2 files/).click();
@@ -79,10 +92,9 @@ test("a real job from the phone, and the project stays as it was", async ({}, in
   await expect(page.locator("main")).toContainText("export const sum = (a, b) => a + b;");
   await shot("changes");
   expect(now(), "nothing of the project changed").toEqual(before);
-  const job = await mine();
-  expect(git("show", `refs/silence/jobs/${job.id}:sum.mjs`)).toContain("a + b");
+  expect(git("show", `refs/silence/jobs/${id}:sum.mjs`)).toContain("a + b");
 
-  for (const id of [job.id, first.id]) await rpc(win, "job.discard", { id });
+  for (const j of [id, first.id]) await rpc(win, "job.discard", { id: j });
   expect(await jobs()).toEqual([]);
   expect(git("for-each-ref", "refs/silence/jobs")).toBe("");
   expect(now()).toEqual(before);
