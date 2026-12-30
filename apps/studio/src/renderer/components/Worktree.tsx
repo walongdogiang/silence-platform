@@ -292,15 +292,17 @@ export function WorktreeMenu(props: { mode: WorktreeMode; onMode: (m: WorktreeMo
               type="button"
               role="menuitemradio"
               aria-checked={props.mode === m.id}
-              className={`mode-item${props.mode === m.id ? " active" : ""}`}
-              title={t(m.desc)}
+              className={`mode-item noted${props.mode === m.id ? " active" : ""}`}
               onClick={() => {
                 setOpen(false);
                 if (m.id !== props.mode) props.onMode(m.id);
               }}
             >
               <GitBranch size={14} />
-              <span>{t(m.label)}</span>
+              <span>
+                {t(m.label)}
+                <small>{t(m.desc)}</small>
+              </span>
               {props.mode === m.id ? <Check size={13} className="mode-check" /> : <span />}
             </button>
           ))}

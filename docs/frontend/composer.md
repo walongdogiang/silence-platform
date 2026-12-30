@@ -1,5 +1,5 @@
 ---
-description: Spec ô nhập chat — context usage, ảnh dán, textarea, hàng cài đặt dưới ô (mode, quyền, worktree, AI · model · effort, vòng context), kẹp giấy và nút gửi.
+description: Spec ô nhập chat — context usage, ảnh dán, textarea, hàng cài đặt dưới ô (dự án, mode, quyền, worktree, AI · model · effort, vòng context), nút + và nút gửi.
 type: spec
 code:
   - apps/studio/src/renderer/components/Composer.tsx
@@ -10,6 +10,7 @@ code:
   - apps/studio/src/renderer/components/ContextPanel.tsx
   - apps/studio/src/renderer/pastedImages.ts
   - apps/studio/src/renderer/imageNumbers.ts
+  - apps/studio/src/renderer/components/ProjectMenu.tsx
   - apps/studio/src/renderer/components/ImageRow.tsx
   - apps/studio/src/renderer/imageStore.ts
   - apps/studio/src/renderer/components/ImageLightbox.tsx
@@ -23,8 +24,15 @@ Bám Cursor chat input. File: `components/Composer.tsx`.
 1. **Context Usage panel** — chỉ khi bấm vòng gauge. Đóng như menu (T-220): Esc, bấm ra ngoài bảng và ngoài vòng gauge, đổi chat (prop `chatId`), nút − ở đầu bảng, hoặc bấm lại vòng gauge. Đầu bảng chỉ có tiêu đề và nút −.
 2. **Ảnh dán** — chỉ khi có ảnh (xem "Paste an image").
 3. **Textarea** — placeholder `Describe a task, / for skills, @ for context` (`composer.placeholder`; không dùng "Ask…" vì trùng tên mode Ask, T-222). Không còn chip "N Files" (cây workspace) trên ô (T-222): cây file xem ở Explorer.
-4. **Hàng trong ô:** kẹp giấy + nút gửi/Dừng, sát phải.
-5. **Hàng cài đặt dưới ô** (`.composer-bar`, ngoài khung ô, T-139): mode · quyền · worktree (trái) · AI · model · effort và vòng context (phải). Menu mở lên trên, đè lên ô; menu model neo mép phải.
+4. **Hàng trong ô:** nút **+** (thêm ảnh) sát trái, nút gửi/Dừng sát phải (T-372.16).
+5. **Hàng cài đặt dưới ô** (`.composer-bar`, ngoài khung ô, T-139): dự án (chỉ chat mới) · mode · quyền · worktree (trái) · AI · model · effort và vòng context (phải). Menu mở lên trên, đè lên ô; menu model neo mép phải.
+
+## Mỗi lựa chọn tự giải thích (T-372.16)
+
+- Menu mode, quyền, worktree: dưới tên mỗi mục có **một câu** nói mục đó làm gì (`mode.*Note`, `perm.mode.*Note`, `wt.mode.*Desc`); tooltip giữ câu đầy đủ. Mục quyền không chọn được thì câu đó nói vì sao (Bypass: "Turn it on in Settings → Permissions").
+- AI trong menu model xếp thành dòng, bên phải là phần đã dùng của hạn mức ("62% used · resets …", "Limit reached"), cùng nguồn với vòng hạn mức ở chân danh sách chat (`quotaUse.ts::ringOf`, `QuotaRing.tsx::limitText`). **Chưa biết thì để trống**, không ghi 0%.
+- **Dự án** (`components/ProjectMenu.tsx`): đầu hàng, chỉ khi chat chưa có tin. Danh sách: dự án đang mở, rồi các dự án của chat chưa lưu trữ, dùng gần nhất trước (`projects.ts::projectsOf`), cuối là **Open another folder…**. Chọn xong là chat mới ở dự án đó (2 lần bấm); chữ, ảnh đang soạn, AI · model · effort và người review đã chọn đi theo, kể cả ảnh còn đang đọc (`App.tsx::pickProject`, `draftNo`). Worktree về mặc định. Thư mục không còn trên máy → báo, chat và bản nháp ở nguyên chỗ cũ. Nhiều dự án thì danh sách cuộn, dòng cuối luôn thấy.
+- Màn chat mới: menu mở xuống dưới, danh sách AI và model tự co để cả menu nằm trong cửa sổ cao 728px. CSS: `composerMenus.css`.
 
 ## Mode
 
@@ -58,7 +66,7 @@ Gợi ý đổi sang Agent ở Ask do renderer tự hiện (`looksLikeEditReques
 - **Một nguồn** (T-367.3): `renderer/ais.ts` giữ danh sách và tên cho cả Studio lẫn điện thoại (`aiName`, `aiCan`, `isGone`, `useAis`); không chỗ nào khác hỏi tên AI (`aiNames.test.ts`). Lõi chưa trả lời thì dùng ba AI có sẵn, và không AI nào bị coi là đã bỏ.
 - **AI phải kiểm lại** (T-367.8: vừa lên phiên bản, bị tắt, hay chưa kiểm): cùng dải `GoneAiBar`, nhưng ghi lý do của lõi và có nút **Open in Settings** tới trang của AI đó, rồi mới tới **Switch to …**. Dải tự mất khi AI dùng được; đang giữ focus thì focus về ô nhập.
 - **AI đã bỏ** (T-367.3): chat vẫn đọc được, còn tên cũ. Dải `GoneAiBar` trên ô nhập: **Demo AI is no longer in 5ilence. Pick another AI to go on with this chat.**, nút **Switch to …** cho từng AI. Không gửi được bằng đường nào (`whyNotSend` xét trước khi cắt lịch sử hay xoá ô nhập): nút gửi mờ, không có Retry, Continue, Compact. Reviewer đã bỏ vẫn còn dòng, kèm ghi chú. Mặc định chat mới có AI đã bỏ thì dùng AI lõi đưa ra (`usualPick`), lựa chọn đã lưu giữ nguyên.
-- **AI không nhận ảnh** (`features.images` thiếu): kẹp giấy mờ, dán hay kéo ảnh thì báo **… takes no pictures.**; ảnh có sẵn trong ô thì chặn gửi.
+- **AI không nhận ảnh** (`features.images` thiếu): nút + mờ, dán hay kéo ảnh thì báo **… takes no pictures.**; ảnh có sẵn trong ô thì chặn gửi.
 - Tên AI dưới câu trả lời (T-124): chỉ khi chat đã dùng hơn một AI, một dòng chữ nhỏ muted ngay dưới câu trả lời (`msg-ai-by`, `aiLabel.ts`). AI của lượt lấy từ tin user (`ChatLine.user.cli`, Studio ghi lúc gửi). Lượt cũ chưa ghi AI tính là Claude khi xét "chat có nhiều AI" nhưng không hiện tên (lịch sử T-103.5 có thể lẫn lượt Codex không ghi).
 
 ### Hết quota (T-103.7)
@@ -106,12 +114,12 @@ Menu model là của **AI đang chọn trong chat** (T-132), mỗi AI danh sách
 - Mỗi `session.prompt` gửi `cli`, `model` (`""` = mặc định), `effort` của chat; main đổi id Claude (`toCoreModel`), id Codex/agy đi nguyên; lõi chỉ báo CLI khi khác lượt trước. Trước lượt: `session.set_mode` (cũng là chỗ phát hiện phiên lõi đã mất để mở lại).
 - **Chi phí phiên này** trong panel Context Usage: cộng từ event `cost`, lưu theo thread (`localStorage` `silence.auto.spend.v1`, `autoConfig.ts`), còn sau reload.
 
-## Kẹp giấy, nút gửi, vòng context
+## Nút +, nút gửi, vòng context
 
 | Trạng thái | Icon |
 | --- | --- |
-| Ô trống | kẹp giấy · **mũi tên gửi** mờ (disabled) |
-| Có chữ (`prompt.trim()`) hoặc có ảnh dán | kẹp giấy · **mũi tên gửi** |
+| Ô trống | + · **mũi tên gửi** mờ (disabled) |
+| Có chữ (`prompt.trim()`) hoặc có ảnh dán | + · **mũi tên gửi** |
 
 Không có mic / waveform tới khi làm giọng nói (T-139). Vòng gauge context nằm cuối phải hàng cài đặt dưới ô.
 
@@ -134,7 +142,7 @@ Không có mic / waveform tới khi làm giọng nói (T-139). Vòng gauge conte
 - Ba cách thêm, cùng đi qua `addFiles` → `imagesFromFiles` (`pastedImages.ts`):
   - **Ctrl+V** vào textarea. Chữ dán vẫn như cũ; clipboard có ảnh thì không dán chữ kèm.
   - **Kéo-thả** ảnh vào khung composer (viền `--accent` khi đang kéo).
-  - Bấm kẹp giấy (tooltip **Add images**) → hộp thoại chọn file, nhiều ảnh. Kẹp giấy không còn menu (T-222).
+  - Bấm **+** (tooltip **Add images**) → hộp thoại chọn file, nhiều ảnh; không có menu (T-222).
 - **Tự thu nhỏ:** cạnh dài > 2048px hoặc file > 5 MB → vẽ lại bằng canvas ở 2048px, ra PNG; vẫn > 5 MB → WebP 0.85. GIF giữ nguyên (animation) nên GIF > 5 MB vẫn bị từ chối; GIF cạnh > 2048px thành ảnh tĩnh, vì Claude siết cạnh ảnh khi một yêu cầu có hơn 20 ảnh, tính cả ảnh của tin cũ (T-372.16).
 - Thumbnail 56px phía trên textarea (`components/ImageRow.tsx::DraftImages`): bấm để **phóng to** (lightbox), nút × ở góc để bỏ; nhiều ảnh thì xuống hàng, quá hai hàng thì hàng ảnh cuộn riêng.
 - **Số của ảnh (T-372.16):** rê chuột hoặc focus vào hàng ảnh (ô nhập hoặc tin đã gửi) thì mọi ảnh trong hàng hiện số ở góc. Bấm số → chèn `[Image #n]` tại con trỏ của ô nhập. Số **nối tiếp cả chat**: tin 1 có 3 ảnh thì ảnh đầu của tin 2 là #4; ảnh từ điện thoại cũng tính.

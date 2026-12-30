@@ -9,11 +9,11 @@ import type { PermAnswer, PermissionRisk, PermissionRule, RiskLevel } from "./ty
  */
 export type UiPermMode = "auto" | "manual" | "accept_edits" | "bypass";
 
-export const PERM_MODES: { id: UiPermMode; label: MsgKey; desc: MsgKey }[] = [
-  { id: "auto", label: "perm.mode.auto", desc: "perm.mode.autoDesc" },
-  { id: "manual", label: "perm.mode.manual", desc: "perm.mode.manualDesc" },
-  { id: "accept_edits", label: "perm.mode.acceptEdits", desc: "perm.mode.acceptEditsDesc" },
-  { id: "bypass", label: "perm.mode.bypass", desc: "perm.mode.bypassDesc" },
+export const PERM_MODES: { id: UiPermMode; label: MsgKey; desc: MsgKey; note: MsgKey }[] = [
+  { id: "auto", label: "perm.mode.auto", desc: "perm.mode.autoDesc", note: "perm.mode.autoNote" },
+  { id: "manual", label: "perm.mode.manual", desc: "perm.mode.manualDesc", note: "perm.mode.manualNote" },
+  { id: "accept_edits", label: "perm.mode.acceptEdits", desc: "perm.mode.acceptEditsDesc", note: "perm.mode.acceptEditsNote" },
+  { id: "bypass", label: "perm.mode.bypass", desc: "perm.mode.bypassDesc", note: "perm.mode.bypassNote" },
 ];
 
 /**

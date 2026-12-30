@@ -55,8 +55,8 @@ test("a new chat lists what waits, failed or is done, and nothing else; a click 
   }
   // Its menus have room below.
   const triggers = win.locator('.composer-stack button[aria-haspopup="menu"]');
-  expect(await triggers.count()).toBe(4);
-  for (let i = 0; i < 4; i++) {
+  expect(await triggers.count()).toBe(5);
+  for (let i = 0; i < 5; i++) {
     await triggers.nth(i).click();
     const menu = win.locator(".mode-menu").first();
     await expect(menu).toBeVisible();

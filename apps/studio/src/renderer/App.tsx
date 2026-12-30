@@ -39,7 +39,7 @@ import type { QuestionReq } from "./components/QuestionCard";
 import { ChatHeader } from "./components/ChatHeader";
 import type { ChatDoes, MenuItem } from "./components/chatMenu";
 import { ConfirmDialog, type ConfirmRequest } from "./components/ConfirmDialog";
-import { QuotaRing } from "./components/QuotaRing";
+import { limitText, QuotaRing } from "./components/QuotaRing";
 import { SinceLast } from "./components/SinceLast";
 import { QuickOpen, type QuickLast } from "./components/QuickOpen";
 import { RewindDialog, type RewindChoice, type RewindDialogProps } from "./components/RewindDialog";
@@ -59,7 +59,11 @@ import { CoreBanner, type CoreDown } from "./components/CoreBanner";
 import { CutOffBar } from "./components/CutOffBar";
 import { withMissing } from "./cutOff";
 import { applyQuota, clearCli, clearOnTurn, loadQuota, nextReset, outNow, saveQuota, type QuotaMap } from "./quotaState";
-import { applyUse, loadUse, nextExpiry, saveUse, usedOnTurn, type UseMap } from "./quotaUse";
+import { folderGone } from "./folderGone";
+import { terminalTheme } from "./terminalTheme";
+import { ProjectMenu } from "./components/ProjectMenu";
+import { projectsOf } from "./projects";
+import { applyUse, loadUse, nextExpiry, ringOf, saveUse, usedOnTurn, type UseMap } from "./quotaUse";
 import { ImageLightbox, type LightboxState } from "./components/ImageLightbox";
 import { TooltipLayer } from "./components/TooltipLayer";
 import { UndoToast } from "./components/UndoToast";
@@ -143,18 +147,6 @@ function flushHistory(pending: { current: ChatThread[] | null }, synced: { curre
   }
 }
 
-/** xterm colours from the theme tokens, so the light theme gets a light terminal. */
-function terminalTheme() {
-  const css = getComputedStyle(document.documentElement);
-  const v = (name: string, fallback: string) => css.getPropertyValue(name).trim() || fallback;
-  return {
-    background: v("--workspace", "#191919"),
-    foreground: v("--text-primary", "#efefef"),
-    cursor: v("--accent", "#e5a05b"),
-    selectionBackground: v("--surface-active", "#333333"),
-  };
-}
-
 const MORE_ICON: Partial<Record<MenuCmd, LucideIcon>> = { openFolder: FolderOpen, phone: Smartphone, toggleMetrics: BarChart3, shortcuts: Keyboard, logs: FileText, dataFolder: Database, quit: LogOut };
 
 const OPEN_CHAT_KEY = "silence.shell.openChat";
@@ -184,16 +176,6 @@ const samePath = (a: string, b: string) => folderKey(a) === folderKey(b);
 
 /** An archived chat and what Undo gives back besides the chat. */
 type PutAway = { id: string; title: string; pinned: boolean; wasActive: boolean };
-
-/** Whether the folder is not there. Any other failure (the core is down) says nothing about it. */
-async function folderGone(dir: string): Promise<boolean> {
-  try {
-    await window.silence.rpc("fs.list", { workspace: dir, path: "" });
-    return false;
-  } catch (e) {
-    return /ENOENT/.test(e instanceof Error ? e.message : String(e));
-  }
-}
 
 export function App() {
   const [appearance, setAppearance] = useState<Appearance>(() => loadAppearance());
@@ -310,6 +292,9 @@ export function App() {
   const [lines, setLines] = useState<ChatLine[]>([]);
   const imageNext = useMemo(() => nextImage(lines), [lines]);
   const draftFrom = useDraftNumbers(imageNext, images.length, setPrompt);
+  /** Another one with each new draft: images still being read belong to the one they were added to, whatever chat it goes to. */
+  const [draftNo, setDraftNo] = useState(0);
+  const dropDraft = () => (setPrompt(""), setImages([]), setDraftNo((n) => n + 1));
   /** Setter gốc — handler sự kiện Engine che `setLines` bằng bản định tuyến theo session. */
   const setLinesState = setLines;
   /** Last file diff and the chat it belongs to: another chat (e.g. after deleting this one) never shows it (T-142). */
@@ -1871,8 +1856,7 @@ export function App() {
     setLines(initial);
     setChatDiff(null);
     if (!opts?.keepDraft) {
-      setPrompt("");
-      setImages([]);
+      dropDraft();
     }
     // Tools opened while the core made the session are this chat's.
     if (opts?.keepDraft) setPaneChats((m) => setPaneFor(setPaneFor(m, id, paneFor(m, "")), "", PANE_DEFAULT_STATE));
@@ -2356,13 +2340,31 @@ export function App() {
     focusComposer();
   }
 
-  async function openWorkspace() {
+  /** A new chat was begun in another project (T-372.16): what is typed and chosen for it goes along. */
+  async function pickProject(dir: string) {
+    if (activeStarted) return newChatRef.current(dir); // opened while the folder dialog was
+    if (dir === workspaceRef.current && !noChat) return focusComposer();
+    const seq = openSeqRef.current;
+    // Said here, where the draft still is: a new chat there would have no box.
+    if (await folderGone(dir)) return window.alert(t("folder.gone", { path: dir }));
+    if (seq !== openSeqRef.current) return;
+    draftRef.current = { pick, reviewers };
+    setDraftPick(pick);
+    setDraftReviewers(reviewers);
+    void newChatRef.current(dir, { again: true });
+  }
+  const pickProjectRef = useRef(pickProject);
+  pickProjectRef.current = pickProject;
+
+  /** `take`: opens it, else as a new chat without what is typed. */
+  async function openWorkspace(take?: (dir: string) => void) {
     const picked = await window.silence.pickFolder(workspace || undefined);
     if (!picked) return;
     const dir = sameSpelling(picked, [workspaceRef.current, ...threadsRef.current.map((x) => x.workspace)]);
     setTopProject(dir);
     // The dialog can stay open for long: what the chat got meanwhile, or that another one is open, counts.
-    await newChatRef.current(dir);
+    if (take) take(dir);
+    else await newChatRef.current(dir);
   }
 
   async function requestTitle(threadId: string, liveSessionId: string, userText: string, replyText: string) {
@@ -2562,8 +2564,7 @@ export function App() {
     goTo(dir);
     showNoChat();
     if (!again) {
-      setPrompt("");
-      setImages([]);
+      dropDraft();
       setDraftPick(null);
       setDraftReviewers(null);
       setPaneChats((m) => setPaneFor(m, "", PANE_DEFAULT_STATE));
@@ -2649,8 +2650,7 @@ export function App() {
     setLines(t.lines);
     setChatDiff(null);
     if (!keepDraft) {
-      setPrompt("");
-      setImages([]);
+      dropDraft();
     }
     // Chosen for a new chat that did not come.
     setDraftPick(null);
@@ -3396,6 +3396,12 @@ export function App() {
 
   const composerEl = (
     <Composer
+      projectMenu={
+        workspace && !activeStarted && !busyHere ? (
+          <ProjectMenu projects={projectsOf(threads, workspace)} open={workspace} onPick={(dir) => void pickProject(dir)} onOther={() => void openWorkspace((dir) => void pickProjectRef.current(dir))} />
+        ) : null
+      }
+      aiLimit={(cli) => limitText(ringOf(quotaUse, cli, outNow(quota, cli, quotaNow), quotaNow), quotaNow, t)}
       permMenu={
         <>
           <PermModeMenu
@@ -3446,6 +3452,7 @@ export function App() {
       onContextOpen={() => setContextTick((n) => n + 1)}
       {...(coreOn && !goneAi ? { onCompact: compactChat, compacting: compacting.includes(sessionId) } : {})}
       chatId={activeThreadId}
+      draftNo={draftNo}
       spend={spend}
     />
   );
