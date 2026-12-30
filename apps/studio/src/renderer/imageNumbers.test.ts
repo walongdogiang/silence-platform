@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { againOf, backInBox, NO_DRAFT, NO_NUMBERS, nextImage, numbered, renumber, unnumbered, withImage, withoutImage } from "./imageNumbers";
+import { againOf, backInBox, namesOwn, NO_DRAFT, NO_NUMBERS, nextImage, numbered, renumber, unnumbered, withImage, withoutImage } from "./imageNumbers";
 import { cutParams, summarizeLines } from "./messageMenu";
 import type { ChatLine } from "./models";
 import { linesOfRecords } from "./openedChat";
@@ -46,7 +46,11 @@ describe("the text follows", () => {
 
   it("another first number; numbers that are not its own stay", () => {
     expect(renumber("[Image #1] [Image #4] [Image #5]", 4, 2, 5)).toBe("[Image #1] [Image #5] [Image #6]");
-    expect(againOf({ prompt: "a [Image #4]", images: ["x", "y"], imageFrom: 4 })).toEqual({ text: "a [Image #6]", from: 6 });
+    expect(againOf({ prompt: "a [Image #4]", images: ["x", "y"], imageFrom: 4 })).toEqual({ text: "a [Image #6]", images: ["x", "y"], from: 6 });
+    // Images added while its turn ran stand after its own, or the text would name one of them.
+    expect(againOf({ prompt: "fix [Image #1]", images: ["x"], imageFrom: 1 }, ["new"])).toEqual({ text: "fix [Image #2]", images: ["x", "new"], from: 2 });
+    expect(againOf({ prompt: "fix [Image #4]", images: ["x"], imageFrom: 4 }, [], true)).toEqual({ text: "fix [Image #4]", images: ["x"], from: 4 });
+    expect([namesOwn("a [Image #4]", 4, 1), namesOwn("a [Image #3]", 4, 1), namesOwn("a", 1, 1)]).toEqual([true, false, false]);
     expect(againOf({ prompt: "a [Image #4]" }).text).toBe("a [Image #4]");
     expect(numbered([user("a", 1, 1), user("b", 1, 1), { kind: "token", text: "" }], "b", 2)[1]).toMatchObject({ text: "b", imageFrom: 2 });
   });

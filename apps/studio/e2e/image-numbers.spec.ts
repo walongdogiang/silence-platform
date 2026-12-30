@@ -142,3 +142,28 @@ test("a message that failed keeps its numbers; its images come back with the nex
   await expect(box).toHaveValue("bad-request [Image #2]", { timeout: 20_000 });
   await expect(win.locator(".composer-images .img-num")).toHaveText(["1", "2"]);
 });
+
+test("images added while a turn ran stand after those of its message, when it fails; a note on a card takes the image it names", async ({ studio }) => {
+  const { win } = studio;
+  const box = win.locator(".composer textarea");
+  const file = win.locator('.composer input[type="file"]');
+  const nums = win.locator(".composer-images .img-num");
+  await file.setInputFiles(pictures(1, 1));
+  await box.fill("cli-crash [Image #1]");
+  await win.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(win.locator(".composer-images")).toHaveCount(0);
+  await file.setInputFiles(pictures(2, 1));
+  await expect(box).toHaveValue("cli-crash [Image #2]", { timeout: 30_000 });
+  await expect(nums).toHaveText(["2", "3"]);
+
+  for (const n of [3, 2]) await win.getByRole("button", { name: `Remove image ${n}` }).click();
+  await box.fill("ask");
+  await win.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(win.getByRole("button", { name: "Deny", exact: true })).toBeVisible({ timeout: 20_000 });
+  await file.setInputFiles(pictures(3, 1));
+  await nums.first().click();
+  await win.keyboard.type("like this");
+  await win.keyboard.press("Enter");
+  await expect(win.getByRole("main").getByText("Attached to this message, in this order: [Image #2]")).toBeVisible({ timeout: 30_000 });
+  await expect(win.locator(".composer-images")).toHaveCount(0);
+});

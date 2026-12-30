@@ -97,7 +97,7 @@ import { askText, needsUser, panelState } from "./remote";
 import { isPlanningVerb, narrateFromLine, narrateToPast, narrateToolLive, parseNarrateLegacy, planningStep } from "./chatMeta";
 import { attachToPrompt, cutParams, summarizedCount, summarizeLines } from "./messageMenu";
 import { appendThinkingText, appendTurnMeta, sealThoughtMs, upsertThinkingNarrate } from "./turnMeta";
-import { againOf, backInBox, mentionImage, nextImage, NO_DRAFT, numbered, unnumbered, useDraftNumbers } from "./imageNumbers";
+import { againOf, backInBox, mentionImage, namesOwn, nextImage, renumber, NO_DRAFT, numbered, unnumbered, useDraftNumbers } from "./imageNumbers";
 import { isLocalUrl } from "./procs";
 import { applyBrowser, type BrowserView } from "./browserView";
 import type { ChatLine, ChatThread, CheckpointFile, Diff, Perm } from "./models";
@@ -453,7 +453,7 @@ export function App() {
   /** Session whose permission card the composer is answering with a note ("Deny with a note"). */
   const [noteFor, setNoteFor] = useState<string | null>(null);
   /** Note to send as the next message once the denied turn has stopped. */
-  const pendingNoteRef = useRef<{ sid: string; text: string } | null>(null);
+  const pendingNoteRef = useRef<{ sid: string; text: string; images?: string[]; from?: number } | null>(null);
 
   const termRef = useRef<HTMLDivElement | null>(null);
   const term = useRef<Terminal | null>(null);
@@ -1378,15 +1378,10 @@ export function App() {
         setOutputLog((xs) => [...xs.slice(-199), logLine]);
         endRunFor(sid);
         if (here) {
-          const { text: last, from } = againOf(tr);
-          givenBackRef.current = { sid, text: last, images: lastImages };
+          givenBackRef.current = { sid, text: againOf(tr).text, images: lastImages };
           // Giữ prompt: trả lại câu vừa gửi nếu composer đang trống. Không auto-retry.
-          setPrompt((p) => (p.trim() ? p : last));
           // Ảnh đi cùng câu của nó: đang có bản nháp khác thì không gắn ảnh cũ vào.
-          if (!promptRef.current.trim() && !imagesRef.current.length) {
-            setImages(lastImages);
-            draftFrom.current = from;
-          }
+          giveBack(tr);
         }
         flagBg();
       } else if (ev.type === "verify") {
@@ -2157,6 +2152,15 @@ export function App() {
     focusComposer();
   }
 
+  /** What was sent goes back to the box, unless something else is written there by now. */
+  function giveBack(t: Pick<TurnTrack, "prompt" | "images" | "imageFrom">, kept = false) {
+    if (promptRef.current.trim()) return;
+    const box = againOf(t, imagesRef.current, kept);
+    setPrompt(box.text);
+    setImages(box.images);
+    draftFrom.current = box.from;
+  }
+
   /** A message goes back to the box, above the draft; `left`: the lines that stay. */
   function toBox(target: Extract<ChatLine, { kind: "user" }>, left: ChatLine[]) {
     const box = backInBox(target, { text: promptRef.current, images: imagesRef.current, from: draftFrom.current }, nextImage(left));
@@ -2846,7 +2850,7 @@ export function App() {
     if (!sessionId || (!text && turnImages.length === 0) || busy || wtChanging) return;
     if (folderIsGone || whyNotSend(activeCli, turnImages.length)) {
       // The box or the bar above it says why. What was written elsewhere (the note on a card) must not be lost.
-      setPrompt((p) => (p.trim() ? p : text));
+      if (retryText !== undefined) giveBack({ prompt: text, images: turnImages, imageFrom }, true);
       return;
     }
     // `mode` là state nên không kịp cập nhật khi vừa setMode: dùng giá trị ghi đè cho lượt này.
@@ -2941,17 +2945,12 @@ export function App() {
       }
       // A message of the phone was a moment earlier: its turn runs, and its `done` ends the run. The core has no record of this one.
       const busyThere = /already running/i.test(message);
-      const again = busyThere ? { text, from: imageFrom } : againOf(track);
       linesFor(sid, (xs) => [...(busyThere && turnImages.length ? unnumbered(xs, said) : xs), { kind: "error", message }]);
       setOutputLog((xs) => [...xs.slice(-199), `[error] ${message}`]);
       if (!busyThere) endRunFor(sid);
       // Chỉ trả prompt/ảnh về composer khi user còn ở thread đã gửi (không đổ sang chat khác).
       if (stillHere) {
-        setPrompt((p) => (p.trim() ? p : again.text));
-        if (turnImages.length && !imagesRef.current.length) {
-          setImages(turnImages);
-          draftFrom.current = again.from;
-        }
+        giveBack(busyThere ? { prompt: text, images: turnImages, imageFrom } : track, busyThere);
       }
     } finally {
       doneSending(sending);
@@ -3160,7 +3159,10 @@ export function App() {
     if (!(await answerCorePerm("deny", { note: true }))) return;
     setNoteFor(null);
     setPrompt("");
-    pendingNoteRef.current = { sid: p.session_id, text: note };
+    // A note that names an image of the box takes them along; else they wait there for the next message.
+    const along = namesOwn(note, draftFrom.current, images.length);
+    if (along) setImages([]);
+    pendingNoteRef.current = { sid: p.session_id, text: note, ...(along ? { images, from: draftFrom.current } : {}) };
     updateRunFor(p.session_id, (m) => (m ? markStopping(m) : m));
     await window.silence.rpc("session.abort", { session_id: p.session_id }).catch(() => undefined);
   }
@@ -3312,7 +3314,7 @@ export function App() {
     const n = pendingNoteRef.current;
     if (!n || n.sid !== sessionId || busy) return;
     pendingNoteRef.current = null;
-    void send(n.text);
+    void send(renumber(n.text, n.from ?? 1, n.images?.length ?? 0, imageNext), undefined, n.images);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [busy, sessionId]);
   /** Titlebar chip + history dots: which chats wait for the user, run, or finished unseen (T-177). */
@@ -3541,7 +3543,7 @@ export function App() {
             // Câu đã sửa thì là bản nháp mới: giữ nguyên cả chữ lẫn ảnh.
             if (prompt.trim() === again.trim()) {
               setPrompt("");
-              setImages((xs) => (xs.length === resend.length && xs.every((x, i) => x === resend[i]) ? [] : xs));
+              setImages((xs) => xs.filter((x) => !resend.includes(x)));
             }
             void send(again, undefined, resend);
           }}

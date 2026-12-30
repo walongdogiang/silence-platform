@@ -34,6 +34,9 @@ export function nextImage(lines: readonly ChatLine[]): number {
 /** `text` with the numbers of its own `count` images, from `from` on, moved to begin at `to`. */
 export const renumber = (text: string, from: number, count: number, to: number): string => (from === to ? text : mapNumbers(text, (n) => (n >= from && n < from + count ? n - from + to : n)));
 
+/** `text` names one of its own `count` images, which begin at `from`. */
+export const namesOwn = (text: string, from: number, count: number): boolean => [...text.matchAll(/\[Image #(\d+)\]/g)].some((m) => Number(m[1]) >= from && Number(m[1]) < from + count);
+
 /** `text` once image `n` of the draft is taken out; `last` = the draft's last number. */
 export const withoutImage = (text: string, n: number, last: number): string => mapNumbers(text, (x) => (x === n ? null : x > n && x <= last ? x - 1 : x));
 
@@ -104,8 +107,11 @@ export function useDraftNumbers(next: number, count: number, setText: (fn: (text
   return from;
 }
 
-/** The message of a turn that failed, for the box: it stays in the chat with its numbers, so its images get the next ones. */
-export function againOf(t: { prompt: string; images?: string[]; imageFrom?: number }): { text: string; from: number } {
-  const [n, from] = [t.images?.length ?? 0, t.imageFrom ?? 1];
-  return { text: renumber(t.prompt, from, n, from + n), from: from + n };
+/**
+ * The message of a turn that failed, for a box without a text; `had`: the images added there meanwhile, which stand after its own. It
+ * stays in the chat with its numbers, so its images get the next ones; `kept`: the core has no record of it, and they are free.
+ */
+export function againOf(t: { prompt: string; images?: string[]; imageFrom?: number }, had: string[] = [], kept = false): Draft {
+  const from = t.imageFrom ?? 1;
+  return backInBox({ text: t.prompt, images: t.images, imageFrom: from }, { text: "", images: had, from }, kept ? from : from + (t.images?.length ?? 0));
 }
