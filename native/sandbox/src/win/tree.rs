@@ -277,35 +277,84 @@ pub fn own(path: &Path) -> Result<()> {
 /// Delete what is directly in `folder` and belongs to `sid`, with all it holds. An owner can always let
 /// itself in again, so a deny entry would not do. Needs the backup and restore privileges against a
 /// list that keeps everybody out. A folder that still holds something cannot be deleted, so whatever
-/// is overlooked makes this fail and is never passed over in silence.
+/// is overlooked makes this fail and is never passed over in silence. With something of anybody else
+/// in it nothing is deleted: that may be the user's.
 pub fn erase_of(folder: &Path, sid: &str) -> Result<Vec<PathBuf>> {
     let sid = sid_bytes(sid)?;
-    let mut erased = vec![];
+    let mut made = vec![];
     for item in std::fs::read_dir(plain(folder)).with_context(|| format!("look into {}", folder.display()))? {
         let path = folder.join(item.with_context(|| format!("look into {}", folder.display()))?.file_name());
-        let owner = match Object::open(&path, false).and_then(|o| o.read()) {
-            Err(e) if gone(&e) => continue, // deleted since
-            now => now.with_context(|| format!("whose is {}", path.display()))?.owner,
-        };
-        if owner == sid {
-            erase(&path).with_context(|| format!("delete {}, which the sandbox made", path.display()))?;
-            erased.push(path);
+        if owner(&path)?.is_some_and(|o| o == sid) {
+            all_of(&path, &sid)?;
+            made.push(path);
         }
     }
-    Ok(erased)
+    for path in &made {
+        erase(path).with_context(|| format!("delete {}, which the sandbox made", path.display()))?;
+    }
+    Ok(made)
 }
 
-/// Links are deleted themselves, never what they point to.
-fn erase(path: &Path) -> Result<()> {
-    let name = plain(path);
-    let now = name.symlink_metadata()?;
-    if now.file_attributes() & (DIRECTORY | REPARSE) == DIRECTORY {
-        for item in std::fs::read_dir(&name)? {
-            erase(&path.join(item?.file_name()))?;
+/// `None`: deleted since.
+fn owner(path: &Path) -> Result<Option<Vec<u8>>> {
+    match Object::open(path, false).and_then(|o| o.read()) {
+        Err(e) if gone(&e) => Ok(None),
+        now => Ok(Some(now.with_context(|| format!("whose is {}", path.display()))?.owner)),
+    }
+}
+
+/// A folder, not a link to one.
+fn real_folder(name: &Path) -> std::io::Result<bool> {
+    Ok(name.symlink_metadata()?.file_attributes() & (DIRECTORY | REPARSE) == DIRECTORY)
+}
+
+fn all_of(path: &Path, sid: &[u8]) -> Result<()> {
+    let mut todo = vec![path.to_path_buf()];
+    while let Some(path) = todo.pop() {
+        if owner(&path)?.is_some_and(|o| o != sid) {
+            bail!("{} is in a folder that the sandbox made, but is not the sandbox's: move it away, then install again", path.display());
+        }
+        if real_folder(&plain(&path)).with_context(|| format!("look at {}", path.display()))? {
+            for item in std::fs::read_dir(plain(&path)).with_context(|| format!("look into {}", path.display()))? {
+                todo.push(path.join(item?.file_name()));
+            }
         }
     }
-    if now.permissions().readonly() {
-        let mut may = now.permissions();
+    Ok(())
+}
+
+/// Links are deleted themselves, never what they point to. Down and up again with one path and no
+/// recursion: whoever made the tree chose how deep it is.
+fn erase(path: &Path) -> Result<()> {
+    let mut at = path.to_path_buf();
+    loop {
+        let mut below = None;
+        if real_folder(&plain(&at))? {
+            for item in std::fs::read_dir(plain(&at))? {
+                let child = at.join(item?.file_name());
+                if real_folder(&plain(&child))? {
+                    below = Some(child);
+                    break;
+                }
+                erase_one(&child)?;
+            }
+        }
+        if let Some(child) = below {
+            at = child;
+            continue;
+        }
+        erase_one(&at)?;
+        if at == path {
+            return Ok(());
+        }
+        at.pop();
+    }
+}
+
+fn erase_one(path: &Path) -> Result<()> {
+    let name = plain(path);
+    let mut may = name.symlink_metadata()?.permissions();
+    if may.readonly() {
         #[allow(clippy::permissions_set_readonly_false)] // Windows: only takes the mark off
         may.set_readonly(false);
         let _ = std::fs::set_permissions(&name, may);
@@ -717,13 +766,37 @@ mod tests {
         std::fs::write(bin.join("a"), "a file with the name the folder seems to have").unwrap();
         assert!(Command::new("cmd").args(["/d", "/c", "mklink", "/J"]).arg(bin.join("link")).arg(&away).output().unwrap().status.success());
         // CI runs elevated: there the administrators own what the test makes.
-        let me = sid_text(&Object::open(&bin.join("a"), false).unwrap().read().unwrap().owner);
+        let me = sid_text(&owner(&bin.join("a")).unwrap().unwrap());
 
         assert!(erase_of(&bin, WHO).unwrap().is_empty(), "nothing of this account");
         assert_eq!(std::fs::read_dir(&bin).unwrap().count(), 7);
         assert_eq!(erase_of(&bin, &me).unwrap().len(), 7);
         assert_eq!(std::fs::read_dir(&bin).unwrap().count(), 0);
         assert!(away.join("kept.txt").exists(), "links are not followed");
+    }
+
+    #[test]
+    fn a_very_deep_tree_goes_too() {
+        let t = tempfile::tempdir().unwrap();
+        let mut at = t.path().join("p");
+        std::fs::create_dir(&at).unwrap();
+        for _ in 0..1500 {
+            at.push("a");
+            std::fs::create_dir(plain(&at)).unwrap();
+        }
+        let me = sid_text(&owner(&at).unwrap().unwrap());
+        assert_eq!(erase_of(t.path(), &me).unwrap(), [t.path().join("p")]);
+        assert_eq!(std::fs::read_dir(t.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn with_something_of_another_account_in_it_nothing_goes() {
+        let t = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(t.path().join("p").join("deep")).unwrap();
+        // Everything here has one owner, so ask as if the folder were WHO's.
+        let e = all_of(&t.path().join("p"), &sid_bytes(WHO).unwrap()).unwrap_err().to_string();
+        assert!(e.contains("is not the sandbox's: move it away"), "{e}");
+        assert!(t.path().join("p").join("deep").exists());
     }
 
     #[test]

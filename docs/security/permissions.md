@@ -543,7 +543,7 @@ Tài khoản Windows ẩn `silence-sbx`, chương trình `silence-sandbox.exe` (
 
 Mạng: ra ngoài chỉ qua proxy ở cổng 47616; cổng trong máy dưới 49152 bị chặn (lõi 47615, dev server, database); máy khác không gọi vào được. Luật chặn chia sẻ file (445, 139) ra internet áp cho **cả máy**.
 
-**Thùng rác (T-280.15).** Windows tạo lại `$RECYCLE.BIN` của một ổ khi nó mất hay hỏng, với quyền riêng không thừa kế lệnh cấm, và cho mọi tài khoản tạo thư mục trong đó. `status` và mỗi `run` xem thùng rác của ổ hệ thống và mọi ổ đã khoá: thiếu lệnh cấm thì từ chối chạy tới khi `install` lại. `install` khoá nó và **xoá** những gì tài khoản `silence-sbx` đã tạo ở đó; xoá sót thì báo lỗi, không cho qua. Phần riêng của user không bị đụng. Thùng rác là một liên kết: từ chối tới khi user xoá liên kết đó.
+**Thùng rác (T-280.15).** Windows tạo lại `$RECYCLE.BIN` của một ổ khi nó mất hay hỏng, với quyền riêng không thừa kế lệnh cấm, và cho mọi tài khoản tạo thư mục trong đó. `status` và mỗi `run` xem thùng rác của ổ hệ thống và mọi ổ đã khoá: thiếu lệnh cấm thì từ chối chạy tới khi `install` lại. `install` khoá nó và **xoá** những gì tài khoản `silence-sbx` đã tạo ở đó; xoá sót thì báo lỗi, không cho qua. Trong đó có thứ của tài khoản khác thì không xoá gì, báo user dời nó đi. Phần riêng của user không bị đụng. Thùng rác là một liên kết: từ chối tới khi user xoá liên kết đó.
 
 **Rủi ro còn lại, đã chấp nhận:**
 
