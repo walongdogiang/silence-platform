@@ -5,8 +5,6 @@ import {
   cutParams,
   firstUserFrom,
   quoteBlock,
-  rewindImages,
-  rewindPrompt,
   stripMarkdown,
   summarizedCount,
   summarizeLines,
@@ -101,19 +99,6 @@ describe("history cuts", () => {
     expect(cutParams(lines, 4)).toEqual({ keep_user_turns: 2, text: "third" });
     // Nothing after: whole history.
     expect(cutParams(lines, 5)).toEqual({});
-  });
-});
-
-describe("rewindPrompt", () => {
-  it("puts the message images first and keeps the draft's", () => {
-    expect(rewindImages(["a", "b"], ["c", "a"])).toEqual(["a", "b", "c"]);
-    expect(rewindImages(undefined, ["c"])).toEqual(["c"]);
-  });
-
-  it("puts the message back and keeps an unsent draft", () => {
-    expect(rewindPrompt("msg", "")).toBe("msg");
-    expect(rewindPrompt("msg", "msg")).toBe("msg");
-    expect(rewindPrompt("msg", "draft")).toBe("msg\n\ndraft");
   });
 });
 

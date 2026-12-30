@@ -12,7 +12,7 @@ import { ChatLog, type ChatRecord } from "../store/chatLog.js";
 import { messagesOf } from "../store/chatSearch.js";
 import { planBackfill } from "./backfill.js";
 import { buildDelta } from "./delta.js";
-import { promptText } from "./promptText.js";
+import { promptText } from "./images.js";
 import { cutPoint } from "./rewind.js";
 import { fakeInfo } from "../testing/fakeInfo.js";
 
@@ -77,7 +77,7 @@ describe("a message of images only (T-342)", () => {
     await t.client.call("session.prompt", { session_id, text: "", cli: "claude", images: [PNG] });
     await t.end("claude");
     await t.client.call("session.prompt", { session_id, text: "go on", cli: "codex" });
-    expect(t.sent[1]!.text).toMatch(/\[turn 1 · user\].*with 1 image that you were not sent[\s\S]*go on$/);
+    expect(t.sent[1]!.text).toMatch(/\[turn 1 · user\].*with 1 image \[Image #1\] that you were not sent[\s\S]*go on$/);
   });
 });
 

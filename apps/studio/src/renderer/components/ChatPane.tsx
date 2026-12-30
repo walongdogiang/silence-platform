@@ -78,7 +78,8 @@ import { ErrorCard } from "./ErrorCard";
 import { MarkdownMessage } from "./MarkdownMessage";
 import { ImageLightbox, type LightboxState } from "./ImageLightbox";
 import { ImageEditor } from "./ImageEditor";
-import { ImageFrame } from "./ImageFrame";
+import { imageCountOf } from "../imageNumbers";
+import { SentImages } from "./ImageRow";
 import { UserMessage } from "./UserMessage";
 import { MessageTime } from "./MessageTime";
 import { replyAiNames } from "../aiLabel";
@@ -99,6 +100,8 @@ type Turn = {
   /** Ảnh dán kèm (data URL, chỉ trong phiên) hoặc số ảnh khi mở lại từ lịch sử. */
   userImages?: string[];
   userImageCount?: number;
+  /** Number of the first one in the chat (T-372.16). */
+  userImageFrom?: number;
   /** Lúc gửi tin user (ms); tin cũ không có. */
   userAt?: number;
   /** Tên chương nếu lượt này được ghim (lưu trên dòng user). */
@@ -157,7 +160,8 @@ function groupTurns(lines: ChatLine[], busy: boolean): Turn[] {
       cur = {
         user: l.text,
         userImages: l.images ?? [],
-        userImageCount: l.imageCount ?? 0,
+        userImageCount: imageCountOf(l),
+        userImageFrom: l.imageFrom,
         userAt: l.at,
         chapter: l.chapter,
         cli: l.cli,
@@ -735,6 +739,8 @@ export function ChatPane(props: {
   onRetry?: (text?: string, images?: string[]) => void;
   /** Menu chuột phải → Attach message as context: chèn trích dẫn vào composer. */
   onAttachMessage?: (text: string) => void;
+  /** A click on the number of a sent image (T-372.16). */
+  onMentionImage?: (n: number) => void;
   /** Menu chuột phải → Rewind to here: cắt từ dòng user `userLine` (App hỏi xác nhận, có thể trả code). */
   onRewind?: (userLine: number) => void;
   /** Menu → Restore code to here (T-103.14): files back to before user line `userLine`, conversation kept. */
@@ -1075,22 +1081,14 @@ export function ChatPane(props: {
                   live={turn.live}
                   busy={props.busy}
                   images={
-                    turn.userImages?.length ? (
-                      <div className="msg-images">
-                        {turn.userImages.map((src, j) => (
-                          <ImageFrame
-                            key={j}
-                            src={src}
-                            alt={t("img.alt", { n: j + 1 })}
-                            title={t("img.zoom")}
-                            onOpen={() => setLightbox({ images: turn.userImages ?? [], index: j })}
-                            onEdit={props.onAttachEdited ? () => setEditor({ src }) : undefined}
-                          />
-                        ))}
-                      </div>
-                    ) : turn.userImageCount ? (
-                      <span className="msg-images-note">{t("chat.imagesNotSaved", { n: turn.userImageCount })}</span>
-                    ) : null
+                    <SentImages
+                      images={turn.userImages ?? []}
+                      count={Math.max(turn.userImageCount ?? 0, turn.userImages?.length ?? 0)}
+                      from={turn.userImageFrom}
+                      onOpen={(index) => setLightbox({ images: turn.userImages ?? [], index })}
+                      onEdit={props.onAttachEdited ? (src) => setEditor({ src }) : undefined}
+                      onMention={props.onMentionImage}
+                    />
                   }
                   onCopy={copyText}
                   onMenu={(e) => openMenu(e, i, "user")}

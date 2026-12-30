@@ -4,6 +4,7 @@
 // Summarized turns (T-103.13) are sent as their summary, which is always kept within the budget.
 import { CUT_OFF_MS } from "../store/chatEnd.js";
 import { startCliOf, type ChatRecord } from "../store/chatLog.js";
+import { imageRange } from "./images.js";
 
 /** ~8k tokens at ~4 characters a token. */
 export const DELTA_MAX_CHARS = 32_000;
@@ -52,7 +53,7 @@ function blocksOf(records: ChatRecord[], take: (turn: number) => boolean): Block
     if (r.type === "user") {
       cur = r.turn;
       // A message no AI got (T-269) is not part of the conversation they had.
-      if (take(cur) && !coveredBy(cur) && !r.undelivered) turns.set(cur, { who: r.cli ?? startCli, lines: [`[turn ${cur} · user] ${r.text}${r.images ? ` (with ${r.images} image${r.images > 1 ? "s" : ""} that you were not sent)` : ""}`] });
+      if (take(cur) && !coveredBy(cur) && !r.undelivered) turns.set(cur, { who: r.cli ?? startCli, lines: [`[turn ${cur} · user] ${r.text}${r.images ? ` (with ${r.images} image${r.images > 1 ? "s" : ""}${r.image_from ? ` ${imageRange(r.image_from, r.images)}` : ""} that you were not sent)` : ""}`] });
       continue;
     }
     if (r.type === "summary") continue;
@@ -116,7 +117,7 @@ export function cutOffNote(records: ChatRecord[], now = Date.now()): string {
     `<${CUT_TAG}>`,
     "Note from 5ilence, not from the user: the app went away in the middle of your last turn (a power cut, a crash or a quit). The last command or edit of that turn may have run fully, in part or not at all, and commands still running then were ended.",
     "Before you go on, look at the real state (files, git status, what is running). Do not simply repeat a step that must not happen twice, such as a push, a message that was sent, a payment, a migration or another change of data: check first whether it was done.",
-    ...(silent ? [`You had not answered yet. The user's message of that turn:\n${last.text}`] : []),
+    ...(silent ? [`You had not answered yet. The user's message of that turn:\n${last.text}${last.images ? `\n(with ${last.images} image${last.images > 1 ? "s" : ""} that you may not have: ask for them again)` : ""}`] : []),
     `</${CUT_TAG}>`,
   ].join("\n");
 }

@@ -6,6 +6,7 @@ import { ErrorCodes, RpcFailure } from "../api/jsonrpc.js";
 import { typedPrompt, type TranscriptMessage } from "../metrics/metrics.js";
 import { startCliOf, type ChatRecord } from "../store/chatLog.js";
 import { maskings } from "../store/redact.js";
+import { saidIn } from "./images.js";
 
 export interface CutPoint {
   /** Uuid of the dropped prompt: Claude's file checkpoint for that turn. */
@@ -64,11 +65,11 @@ export interface CliCut {
 export function cliCut(records: ChatRecord[], from: number, keep: number, text?: string): CliCut | null | "mismatch" {
   const users = records.flatMap((r) => (r.type === "user" ? [r] : []));
   const picked = users.find((r) => r.turn >= from);
-  if (picked?.undelivered && text?.trim() && !startsAlike(picked.text, text)) return "mismatch";
+  if (picked?.undelivered && text?.trim() && !startsAlike(saidIn(picked), text)) return "mismatch";
   const first = users.find((r) => r.turn >= from && !r.undelivered);
   if (picked && !first) return null;
   const unseen = users.filter((r) => r.turn < from && r.undelivered).length;
-  return { keep: Math.max(0, keep - unseen), turn: first?.turn ?? from, text: first === picked ? text : first?.text };
+  return { keep: Math.max(0, keep - unseen), turn: first?.turn ?? from, text: first === picked ? text : first && saidIn(first) };
 }
 
 /**
@@ -127,6 +128,17 @@ export function cutInCli(records: ChatRecord[], from: number, keep: number, text
   if (cut !== "mismatch") return cut;
   // The CLI's transcript still tells whether the client is right.
   if (cutsItself && clisOf(records).size <= 1) return { keep, turn: from, text };
+  throw new RpcFailure(ErrorCodes.InvalidParams, "message not found in the chat (the chat and the core disagree)");
+}
+
+/**
+ * A message of images only is named by the number of its first one (T-372.16). Refused when the message at `keep` is another: the
+ * client counts one the core never got. `cutsItself`, one AI alone: its transcript tells (`cutPoint`), also of a chat from outside.
+ */
+export function checkImage(records: ChatRecord[], keep: number, text: string | undefined, cutsItself: boolean): void {
+  if (!text || !/^\[Image #\d+\]$/.test(text) || (cutsItself && clisOf(records).size <= 1)) return;
+  const picked = records.find((r) => r.type === "user" && r.turn === turnAfter(records, keep));
+  if (picked?.type === "user" && startsAlike(saidIn(picked), text)) return;
   throw new RpcFailure(ErrorCodes.InvalidParams, "message not found in the chat (the chat and the core disagree)");
 }
 

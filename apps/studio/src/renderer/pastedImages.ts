@@ -1,8 +1,10 @@
 import type { T } from "./i18n";
 import type { ChatThread } from "./models";
 
-/** Giới hạn giữ từ Engine Rust cũ (đã xoá ở T-035). */
-export const MAX_IMAGES = 4;
+/** Of one message, as in the core (`sessions/images.ts`), which refuses more. The phone has its own (`remote/images.ts`). */
+export const MAX_IMAGES = 20;
+/** Of all data URLs of one message: 15 MB of images. */
+export const MAX_IMAGES_CHARS = 20 * 1024 * 1024;
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 export const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 /** Cạnh dài tối đa trước khi gửi: lớn hơn thì thu nhỏ (model cũng tự thu, chỉ tốn token). */
@@ -38,10 +40,11 @@ async function encode(bitmap: ImageBitmap, w: number, h: number, type: string, q
 
 /**
  * Thu nhỏ ảnh quá cạnh `MAX_IMAGE_SIDE` hoặc quá `MAX_IMAGE_BYTES`: ra PNG, vẫn quá nặng thì
- * WebP 0.85. GIF giữ nguyên (giữ animation). Không có canvas (test/Node) → trả file gốc.
+ * WebP 0.85. GIF giữ nguyên (giữ animation), trừ khi quá cạnh: thành ảnh tĩnh, vì Claude từ chối ảnh
+ * quá lớn khi một yêu cầu có hơn 20 ảnh, tính cả ảnh của tin cũ (T-372.16). Không có canvas (test/Node) → trả file gốc.
  */
 export async function prepareImage(file: File): Promise<Blob> {
-  if (file.type === "image/gif" || typeof createImageBitmap !== "function" || typeof OffscreenCanvas !== "function") {
+  if (typeof createImageBitmap !== "function" || typeof OffscreenCanvas !== "function") {
     return file;
   }
   let bitmap: ImageBitmap;
@@ -52,7 +55,7 @@ export async function prepareImage(file: File): Promise<Blob> {
   }
   try {
     const { w, h } = fitSize(bitmap.width, bitmap.height);
-    if (w === bitmap.width && file.size <= MAX_IMAGE_BYTES) return file;
+    if (w === bitmap.width && (file.size <= MAX_IMAGE_BYTES || file.type === "image/gif")) return file;
     const png = await encode(bitmap, w, h, "image/png");
     if (png.size <= MAX_IMAGE_BYTES) return png;
     return await encode(bitmap, w, h, "image/webp", 0.85);
@@ -63,30 +66,51 @@ export async function prepareImage(file: File): Promise<Blob> {
   }
 }
 
+const weight = (images: readonly string[]) => images.reduce((n, x) => n + x.length, 0);
+
+/** Why `images` cannot go out in one message. More can come together in the box: a rewind puts a message above the draft. */
+export function tooMuch(images: readonly string[], t: T): string | null {
+  if (images.length > MAX_IMAGES) return t("img.removeSome", { n: MAX_IMAGES, over: images.length - MAX_IMAGES });
+  return weight(images) > MAX_IMAGES_CHARS ? t("img.removeHeavy", { mb: (MAX_IMAGES_CHARS * 3) / 4 / 1024 / 1024 }) : null;
+}
+
+/** "a.png, b.png, c.png and 4 more". */
+const named = (files: readonly File[], t: T): string => {
+  const names = files.slice(0, 3).map((f) => f.name || t("img.noName")).join(", ");
+  return files.length > 3 ? t("img.andMore", { names, n: files.length - 3 }) : names;
+};
+
 /**
- * Ảnh (dán / kéo-thả / chọn file) → data URL: thu nhỏ ảnh lớn, bỏ ảnh sai loại / vẫn quá lớn /
- * vượt số lượng. `have` = số ảnh đang đính kèm. Trả `error` (ngôn ngữ UI, qua `t`) nếu có ảnh bị bỏ.
+ * Ảnh (dán / kéo-thả / chọn file) → data URL: thu nhỏ ảnh lớn, bỏ ảnh sai loại / vẫn quá lớn. Vượt số lượng hay tổng dung lượng thì
+ * giữ các ảnh đầu còn vừa cạnh `have` (ảnh đang đính kèm). `error` (ngôn ngữ UI, qua `t`) nêu tên từng ảnh không thêm được.
  */
-export async function imagesFromFiles(files: File[], have: number, t: T): Promise<PasteResult> {
+export async function imagesFromFiles(files: File[], have: readonly string[], t: T): Promise<PasteResult> {
   const images: string[] = [];
-  let error: string | undefined;
-  for (const f of files) {
+  const errors: string[] = [];
+  let chars = weight(have);
+  for (const [i, f] of files.entries()) {
     if (!IMAGE_TYPES.includes(f.type)) {
-      error = f.type ? t("img.badType", { type: f.type }) : t("img.badTypeUnknown");
+      errors.push(f.type ? t("img.badType", { type: f.type }) : t("img.badTypeUnknown"));
       continue;
     }
-    if (have + images.length >= MAX_IMAGES) {
-      error = t("img.tooMany", { n: MAX_IMAGES });
+    if (have.length + images.length >= MAX_IMAGES) {
+      errors.push(t("img.tooMany", { n: MAX_IMAGES, names: named(files.slice(i), t) }));
       break;
     }
     const blob = await prepareImage(f);
     if (blob.size > MAX_IMAGE_BYTES) {
-      error = t(f.type === "image/gif" ? "img.tooBigGif" : "img.tooBig", { mb: MAX_IMAGE_BYTES / 1024 / 1024 });
+      errors.push(t(f.type === "image/gif" ? "img.tooBigGif" : "img.tooBig", { mb: MAX_IMAGE_BYTES / 1024 / 1024, names: named([f], t) }));
       continue;
     }
-    images.push(await readAsDataUrl(blob.type ? blob : new Blob([blob], { type: f.type })));
+    const url = await readAsDataUrl(blob.type ? blob : new Blob([blob], { type: f.type }));
+    chars += url.length;
+    if (chars > MAX_IMAGES_CHARS) {
+      errors.push(t("img.tooHeavy", { mb: (MAX_IMAGES_CHARS * 3) / 4 / 1024 / 1024, names: named(files.slice(i), t) }));
+      break;
+    }
+    images.push(url);
   }
-  return { images, error };
+  return { images, ...(errors.length ? { error: [...new Set(errors)].join(" ") } : {}) };
 }
 
 /** File ảnh trong clipboard hoặc kéo-thả (bỏ qua chữ). */

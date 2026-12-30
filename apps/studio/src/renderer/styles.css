@@ -752,8 +752,6 @@ body.soft-scroll-dragging {
   -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 56px), transparent);
   mask-image: linear-gradient(to bottom, #000 calc(100% - 56px), transparent);
 }
-.msg-user .msg-images { justify-content: flex-end; max-width: min(85%, 720px); margin-bottom: 0; }
-.msg-user .msg-images-note { margin: 0; }
 .msg-user-more {
   padding: 2px 6px; border: 0; border-radius: var(--radius-sm); background: none;
   color: var(--text-secondary); font-size: var(--font-size-xs); cursor: pointer;
@@ -1662,50 +1660,6 @@ pre { white-space: pre-wrap; margin: 0; font: var(--font-size-base)/var(--line-h
   background: var(--surface-2);
   overflow: visible;
 }
-/* Ảnh dán vào composer: thumbnail 56px, nút × ở góc. */
-.composer-images,
-.msg-images { display: flex; flex-wrap: wrap; gap: 6px; }
-.composer-image { position: relative; width: 56px; height: 56px; }
-.composer-image img,
-.msg-images img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-ui);
-}
-.composer-image-remove {
-  position: absolute;
-  top: -8px;
-  right: -8px;
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: 1px solid var(--border-ui);
-  border-radius: 999px;
-  background: var(--surface-2);
-  color: var(--text-secondary);
-  cursor: pointer;
-}
-.composer-image-remove:hover { color: var(--text-primary); background: var(--surface-hover); }
-.msg-images { margin-bottom: 6px; }
-.msg-images img { width: auto; height: auto; max-width: 220px; max-height: 160px; }
-/* Ảnh bấm được để phóng to (thumbnail composer + bong bóng user). */
-.img-zoom {
-  display: block;
-  width: 100%;
-  height: 100%;
-  padding: 0;
-  border: 0;
-  background: none;
-  border-radius: var(--radius-sm);
-  cursor: zoom-in;
-}
-.msg-images .img-zoom { width: auto; height: auto; }
-.img-zoom:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .composer.dragging { border-color: var(--accent); }
 
 /* Lightbox xem ảnh phóng to. */

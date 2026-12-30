@@ -32,7 +32,9 @@ import type { CliId, ContextUsage, ModelInfo, ReviewerPick } from "../types";
 import { ReviewersEditor } from "./ReviewersEditor";
 import { contextLevel, contextPct, contextTip, fmtTok } from "../contextUsage";
 import { ContextPanel } from "./ContextPanel";
-import { IMAGE_TYPES, dragHasImage, imageFilesFrom, imagesFromFiles } from "../pastedImages";
+import { mentionImage, withoutImage } from "../imageNumbers";
+import { IMAGE_TYPES, dragHasImage, imageFilesFrom, imagesFromFiles, tooMuch } from "../pastedImages";
+import { DraftImages } from "./ImageRow";
 import { ImageLightbox, type LightboxState } from "./ImageLightbox";
 import { AUTO_SLOTS, fmtUsd, type SlotSpend } from "../autoConfig";
 import { aiCan, aiName, useAis, whyNotSend } from "../ais";
@@ -77,6 +79,8 @@ export function Composer(props: {
   /** Ảnh dán (data URL). Không truyền `onImages` thì không nhận dán ảnh. */
   images?: string[];
   onImages?: (next: string[]) => void;
+  /** Number of the first of them in the chat (T-372.16). */
+  imageFrom?: number;
   onSend: () => void;
   /** Answering a permission card with a note: warning border, chip and Cancel; Enter denies and sends. */
   note?: { onCancel: () => void };
@@ -171,6 +175,11 @@ export function Composer(props: {
   // Ảnh mới nhất: các lần thêm ảnh bất đồng bộ chồng nhau vẫn cộng dồn đúng.
   const imagesRef = useRef<string[]>(props.images ?? []);
   imagesRef.current = props.images ?? [];
+  const chatRef = useRef(props.chatId);
+  chatRef.current = props.chatId;
+  /** Files being read, one batch after the other: each counts what the one before added. */
+  const adding = useRef(Promise.resolve());
+  const [reading, setReading] = useState(0);
   const modeRef = useRef<HTMLDivElement>(null);
   const modelRef = useRef<HTMLDivElement>(null);
   const modelSearchRef = useRef<HTMLInputElement>(null);
@@ -248,6 +257,8 @@ export function Composer(props: {
   }
 
   const images = props.images ?? [];
+  const imageFrom = props.imageFrom ?? 1;
+  const over = tooMuch(images, t);
   const hasText = Boolean(props.prompt.trim());
   const hasInput = hasText || images.length > 0;
   // Model mặc định nằm trong danh sách của AI (T-332); AI không nói (Claude) thì coi như đọc được ảnh.
@@ -256,17 +267,24 @@ export function Composer(props: {
   const noVision = blind?.vision === false;
   const takesImages = aiCan(cli, "images");
   // A note answers a card and always goes out; what stops a message is said here, or by the bar above for an AI that is gone.
-  const blocked = noVision || (!props.note && whyNotSend(cli, images.length) !== null);
+  const blocked = noVision || reading > 0 || over !== null || (!props.note && whyNotSend(cli, images.length) !== null);
   const canSend = !props.busy && !props.disabled && hasInput && !blocked;
 
   /** Thêm ảnh từ dán / kéo-thả / chọn file: thu nhỏ, kiểm giới hạn, cộng vào danh sách. */
   function addFiles(files: File[]) {
     if (!props.onImages || files.length === 0) return;
     if (!takesImages) return setPasteError(t("composer.noImages", { ai: aiName(cli) }));
-    void imagesFromFiles(files, imagesRef.current.length, t).then((r) => {
-      setPasteError(r.error ?? null);
-      if (r.images.length) props.onImages?.([...imagesRef.current, ...r.images]);
-    });
+    const chat = props.chatId;
+    setReading((n) => n + 1);
+    adding.current = adding.current
+      .then(async () => {
+        const r = await imagesFromFiles(files, imagesRef.current, t);
+        if (chat && chatRef.current !== chat) return; // another chat was opened meanwhile
+        setPasteError(r.error ?? null);
+        if (r.images.length) props.onImages?.((imagesRef.current = [...imagesRef.current, ...r.images]));
+      })
+      .catch(() => setPasteError(t("app.attachFailed")))
+      .finally(() => setReading((n) => n - 1));
   }
 
   function onPaste(e: ClipboardEvent<HTMLTextAreaElement>) {
@@ -356,35 +374,23 @@ export function Composer(props: {
       {props.onSendAs && props.mode === "ask" && !props.busy && !props.disabled && looksLikeEditRequest(props.prompt) ? (
         <div className="composer-hint" role="status">
           <span>{t("composer.readOnlyHint", { mode: MODE_LABEL[props.mode] })}</span>
-          <button type="button" onClick={() => props.onSendAs?.("agent")}>
+          <button type="button" disabled={blocked} onClick={() => props.onSendAs?.("agent")}>
             {t("composer.sendAsAgent")}
           </button>
         </div>
       ) : null}
       {images.length > 0 ? (
-        <div className="composer-images">
-          {images.map((src, i) => (
-            <div key={`${i}-${src.length}`} className="composer-image">
-              <button
-                type="button"
-                className="img-zoom"
-                title={t("img.zoom")}
-                onClick={() => setLightbox({ images, index: i })}
-              >
-                <img src={src} alt={t("composer.pastedAlt", { n: i + 1 })} />
-              </button>
-              <button
-                type="button"
-                className="composer-image-remove"
-                title={t("composer.removeImage")}
-                aria-label={t("composer.removeImageN", { n: i + 1 })}
-                onClick={() => props.onImages?.(images.filter((_, j) => j !== i))}
-              >
-                <X size={11} />
-              </button>
-            </div>
-          ))}
-        </div>
+        <DraftImages
+          images={images}
+          from={imageFrom}
+          onOpen={(index) => setLightbox({ images, index })}
+          onRemove={(i) => {
+            const text = withoutImage(props.prompt, imageFrom + i, imageFrom + images.length - 1);
+            if (text !== props.prompt) props.onPrompt(text); // else it would count as typing, which answers a waiting card
+            props.onImages?.(images.filter((_, j) => j !== i));
+          }}
+          onMention={(n) => mentionImage(n, props.prompt, props.onPrompt)}
+        />
       ) : null}
       {noVision ? (
         <div className="composer-hint" role="status">
@@ -398,6 +404,10 @@ export function Composer(props: {
       ) : images.length > 0 && !takesImages ? (
         <div className="composer-hint" role="status">
           <span>{t("composer.noImagesHave", { ai: aiName(cli) })}</span>
+        </div>
+      ) : over || reading > 0 ? (
+        <div className="composer-hint" role="status">
+          <span>{over ?? t("img.adding")}</span>
         </div>
       ) : pasteError ? (
         <div className="composer-hint" role="status">

@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = "0.1.66";
+export const PROTOCOL_VERSION = "0.1.67";
 
 /** Schema version of one line in a session `events.jsonl`. */
 export const EVENT_LOG_VERSION = 1;
@@ -40,7 +40,10 @@ export type SessionMode = "agent" | "plan" | "ask" | "debug" | "review" | "multi
 
 /**
  * Params of `session.prompt`. `context`: extra text the UI attaches (e.g. Output tail in Debug).
- * `images`: pasted images as `data:image/<png|jpeg|gif|webp>;base64,...` URLs (max 4, 5 MB each); `text` may be "" then.
+ * `images`: pasted images as `data:image/<png|jpeg|gif|webp>;base64,...` URLs (5 MB each, at most 20 and 20 MB
+ * of base64 together since 0.1.67, from the phone 4; more is refused); `text` may be "" then. `image_from` (0.1.67, T-372.16): the number of the
+ * first one as the client shows it. Numbers run on through the chat; when the core has given it away meanwhile, it takes the next one and
+ * says so with `images_numbered`, before anything of the turn.
  */
 /** `ui_lang` (0.1.19): optional reply-language hint. Studio no longer sends it since its UI became English only (T-117). */
 /**
@@ -118,7 +121,7 @@ export type AiErrorCode = "invalid" | "name_taken" | "package_tool" | "shell" | 
 export type AutoReviewSetting = "off" | "large" | "every";
 /** One reviewer of a chat (T-133): an AI and one of its models (never "" / "auto"), effort optional. */
 export type ReviewerPick = { cli: CliId; model: string; effort?: Effort };
-export type PromptParams = { session_id: string; text: string; context?: string; images?: string[]; ui_lang?: "vi" | "en"; cli?: CliId; model?: string; effort?: Effort; auto_review?: AutoReviewSetting; reviewers?: ReviewerPick[] };
+export type PromptParams = { session_id: string; text: string; context?: string; images?: string[]; image_from?: number; ui_lang?: "vi" | "en"; cli?: CliId; model?: string; effort?: Effort; auto_review?: AutoReviewSetting; reviewers?: ReviewerPick[] };
 /**
  * One reviewer's part of a review (T-133). `phase`: running → done, or skipped (quota, daily_limit,
  * unavailable, not_installed, login) / failed (timeout, quota, not_installed, login, stopped, or the CLI's
@@ -433,8 +436,10 @@ export type SessionEvent =
    * Not sent for Stop, Ask/Plan, an expired card or an unattended chat.
    */
   | { type: "file_blocked"; path: string; reason: string; by: FileBlockedBy }
-  /** A remote client (the phone) sent this turn's message: other clients show it (T-015); `images` = count; `request` (0.1.45) = its `request_id`. */
-  | { type: "user_prompt"; text: string; images?: number; request?: string }
+  /** A remote client (the phone) sent this turn's message: other clients show it (T-015); `images` = count, `image_from` (0.1.67) = number of the first; `request` (0.1.45) = its `request_id`. */
+  | { type: "user_prompt"; text: string; images?: number; image_from?: number; request?: string }
+  /** 0.1.67: the images of the message this client just sent got these numbers, not the ones it showed; `text`: the message with them. */
+  | { type: "images_numbered"; text: string; image_from: number }
   /** 0.1.45 (T-327.6): the phone's messages of this chat that did not go out yet, all of them, whenever one comes, goes or is held. */
   | { type: "waiting"; messages: WaitingMessage[] }
   /** What a turn sent from the phone would run on changed (T-191); no `model` = the CLI's default. Studio ignores it. */
@@ -545,7 +550,7 @@ export type CutOffResult = { chats: Array<{ session_id: string; at: string; cli:
  */
 export type SessionSyncParams = { since?: number; known?: string[]; session_id?: string };
 export type SessionSyncResult = {
-  chats: Array<{ session_id: string; records: Array<{ type: string; ts: string; text?: string; images?: number; stop?: string }>; running: boolean; opened?: OpenedChat & { archived: boolean } }>;
+  chats: Array<{ session_id: string; records: Array<{ type: string; ts: string; text?: string; images?: number; image_from?: number; stop?: string }>; running: boolean; opened?: OpenedChat & { archived: boolean } }>;
 };
 
 /** One line of `sessions/<session_id>/events.jsonl` (append-only, written by the core). */

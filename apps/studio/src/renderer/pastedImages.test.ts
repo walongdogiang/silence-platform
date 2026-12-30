@@ -8,6 +8,8 @@ import {
   dataUrlToBlob,
   fitSize,
   imagesFromFiles,
+  MAX_IMAGES_CHARS,
+  tooMuch,
   threadsForStorage,
   writePngToClipboard,
 } from "./pastedImages";
@@ -19,7 +21,7 @@ const png = (bytes = 8) => new File([new Uint8Array(bytes)], "a.png", { type: "i
 
 describe("imagesFromFiles", () => {
   it("đọc ảnh hợp lệ thành data URL", async () => {
-    const r = await imagesFromFiles([png()], 0, tVi);
+    const r = await imagesFromFiles([png()], [], tVi);
     expect(r.error).toBeUndefined();
     expect(r.images).toHaveLength(1);
     expect(r.images[0]).toMatch(/^data:image\/png;base64,/);
@@ -27,11 +29,25 @@ describe("imagesFromFiles", () => {
 
   it("bỏ ảnh sai loại, quá lớn, vượt số lượng", async () => {
     const svg = new File(["<svg/>"], "a.svg", { type: "image/svg+xml" });
-    expect((await imagesFromFiles([svg], 0, tVi)).images).toHaveLength(0);
-    expect((await imagesFromFiles([png(MAX_IMAGE_BYTES + 1)], 0, tVi)).error).toMatch(/MB/);
-    const r = await imagesFromFiles([png(), png()], MAX_IMAGES - 1, tVi);
+    expect((await imagesFromFiles([svg], [], tVi)).images).toHaveLength(0);
+    expect((await imagesFromFiles([png(MAX_IMAGE_BYTES + 1)], [], tVi)).error).toMatch(/MB/);
+    const r = await imagesFromFiles([png(), png()], Array.from({ length: MAX_IMAGES - 1 }, () => "x"), tVi);
     expect(r.images).toHaveLength(1);
-    expect(r.error).toMatch(/At most/);
+    expect(r.error).toBe("At most 20 images per message. Not added: a.png.");
+  });
+
+  it("over the total size: the first that fit stay, the others are named", async () => {
+    const files = ["a", "b", "c", "d", "e", "f", "g"].map((n) => new File([new Uint8Array(4 * 1024 * 1024)], `${n}.png`, { type: "image/png" }));
+    const r = await imagesFromFiles(files, [], tVi);
+    expect(r.images).toHaveLength(3);
+    expect(r.error).toBe("The images of one message may take up to 15 MB together. Not added: d.png, e.png, f.png and 1 more.");
+    expect((await imagesFromFiles(files.slice(0, 1), r.images, tVi)).images).toHaveLength(0);
+  });
+
+  it("a box that holds too much says how many to remove", () => {
+    expect(tooMuch(Array.from({ length: 22 }, () => "x"), tVi)).toContain("Remove 2 to send");
+    expect(tooMuch(["x".repeat(MAX_IMAGES_CHARS + 1)], tVi)).toContain("15 MB");
+    expect(tooMuch(["x"], tVi)).toBeNull();
   });
 });
 

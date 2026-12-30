@@ -9,6 +9,8 @@ code:
   - apps/studio/src/renderer/contextUsage.ts
   - apps/studio/src/renderer/components/ContextPanel.tsx
   - apps/studio/src/renderer/pastedImages.ts
+  - apps/studio/src/renderer/imageNumbers.ts
+  - apps/studio/src/renderer/components/ImageRow.tsx
   - apps/studio/src/renderer/imageStore.ts
   - apps/studio/src/renderer/components/ImageLightbox.tsx
 ---
@@ -133,13 +135,21 @@ Không có mic / waveform tới khi làm giọng nói (T-139). Vòng gauge conte
   - **Ctrl+V** vào textarea. Chữ dán vẫn như cũ; clipboard có ảnh thì không dán chữ kèm.
   - **Kéo-thả** ảnh vào khung composer (viền `--accent` khi đang kéo).
   - Bấm kẹp giấy (tooltip **Add images**) → hộp thoại chọn file, nhiều ảnh. Kẹp giấy không còn menu (T-222).
-- **Tự thu nhỏ:** cạnh dài > 2048px hoặc file > 5 MB → vẽ lại bằng canvas ở 2048px, ra PNG; vẫn > 5 MB → WebP 0.85. GIF giữ nguyên (animation) nên GIF > 5 MB vẫn bị từ chối.
-- Thumbnail 56px phía trên textarea: bấm để **phóng to** (lightbox), nút × ở góc để bỏ. Tối đa **4 ảnh × 5 MB** sau khi thu nhỏ, PNG/JPEG/GIF/WebP; vượt giới hạn → dòng `composer-hint` báo lý do. Giới hạn khai ở `renderer/pastedImages.ts` (`MAX_IMAGES`, `MAX_IMAGE_BYTES`); lõi kiểm lại ≤ 5 MB ở `sessions/manager.ts`.
+- **Tự thu nhỏ:** cạnh dài > 2048px hoặc file > 5 MB → vẽ lại bằng canvas ở 2048px, ra PNG; vẫn > 5 MB → WebP 0.85. GIF giữ nguyên (animation) nên GIF > 5 MB vẫn bị từ chối; GIF cạnh > 2048px thành ảnh tĩnh, vì Claude siết cạnh ảnh khi một yêu cầu có hơn 20 ảnh, tính cả ảnh của tin cũ (T-372.16).
+- Thumbnail 56px phía trên textarea (`components/ImageRow.tsx::DraftImages`): bấm để **phóng to** (lightbox), nút × ở góc để bỏ; nhiều ảnh thì xuống hàng, quá hai hàng thì hàng ảnh cuộn riêng.
+- **Số của ảnh (T-372.16):** rê chuột hoặc focus vào hàng ảnh (ô nhập hoặc tin đã gửi) thì mọi ảnh trong hàng hiện số ở góc. Bấm số → chèn `[Image #n]` tại con trỏ của ô nhập. Số **nối tiếp cả chat**: tin 1 có 3 ảnh thì ảnh đầu của tin 2 là #4; ảnh từ điện thoại cũng tính.
+  - Xoá ảnh chưa gửi: `[Image #n]` của nó biến mất, số sau nó lùi một, cả ở hàng ảnh lẫn trong chữ. Số của ảnh đã gửi trong chữ không đổi.
+  - Tin điện thoại đi ra trong lúc đang soạn → số của bản nháp nhảy theo (`imageNumbers.ts::useDraftNumbers`).
+  - Tin lỗi ở lại chat với số của nó; chữ và ảnh trả về ô nhận số kế tiếp. Ảnh user thêm trong lúc lượt chạy đứng sau ảnh của tin; ô đã có chữ khác thì không trả gì. Ghi chú ở thẻ duyệt nhắc ảnh nào trong ô thì ảnh trong ô đi cùng ghi chú. Tin bị từ chối vì chat đang bận thì không giữ số nào.
+  - Rewind, Fork, Retry, Summarize from: ảnh của tin về ô với số tính lại từ chỗ cắt, nháp cũ xếp sau và đổi số theo (`backInBox`). Ảnh không còn giữ được thì `[Image #n]` của nó bị gỡ khỏi chữ, để ảnh thêm sau không bị hiểu nhầm.
+  - Ảnh gửi trước T-372.16 không hiện số (AI chưa từng được báo số) nhưng vẫn được đếm.
+- **Giới hạn:** 20 ảnh mỗi tin, 5 MB mỗi ảnh sau khi thu nhỏ, tổng 15 MB, PNG/JPEG/GIF/WebP. Vượt thì giữ các ảnh đầu còn vừa, dòng `composer-hint` nêu lý do và tên ảnh không thêm được. Rewind ghép ảnh của tin với nháp mà quá giới hạn → giữ hết, khoá nút gửi và nói phải bỏ mấy ảnh. Đang đọc ảnh → "Adding images…", khoá nút gửi. Khai ở `renderer/pastedImages.ts`, lõi kiểm lại và **từ chối** kèm lý do, không cắt bớt (`packages/core/src/sessions/images.ts`). Điện thoại: 4 ảnh (`remote/images.ts`).
 - Không kiểm phiên bản protocol trước khi gửi ảnh: lõi luôn nhận `images`.
 - Gửi: `session.prompt` thêm `images: string[]` (`data:image/...;base64,...`). Chỉ có ảnh, không chữ vẫn gửi được (T-342): AI nhận chữ thay thế `[Image #1]`, `[Image #2]`… như khi dán ảnh ở CLI gốc (`promptText`, `sessions/promptText.ts`), vì API từ chối khối chữ rỗng; `chat.jsonl` và khung chat giữ chữ rỗng. Chat mở đầu bằng tin chỉ có ảnh thì lấy tên tạm từ tin có chữ đầu tiên. Xoá ảnh cùng lúc với xoá ô; RPC lỗi thì trả lại cả chữ lẫn ảnh. Retry chỉ gửi lại chữ.
 - Model không đọc được ảnh (`vision: false` trong `models.list`), của AI nào cũng vậy (T-332) → hint "`<model>` cannot read images. Remove them or pick another model.", Enter/nút gửi bị chặn. Có nút **Use the default model** khi đang chọn một model và model mặc định đọc được ảnh. Chưa chọn model thì xét model mặc định của AI đó (`is_default`). Danh sách chưa tải xong thì gửi được, lõi hỏi lại CLI (`refusesImages`) và từ chối tin kèm lý do.
-- Lõi chuyển ảnh thành khối `image` base64 gửi CLI cùng tin (`session.prompt` → `parseImages` ≤ 4 ảnh png/jpeg/gif/webp, `startTurn`; mỗi CLI một dạng: `backends/<cli>/index.ts`). AI mới vào chat chỉ được báo là lượt cũ có mấy ảnh, không nhận lại ảnh; nhật ký chỉ ghi số ảnh. Gauge lấy số của Claude nên không tự tính ảnh.
-- Bong bóng tin user hiện ảnh (tối đa 220×160), bấm để phóng to.
+- Lõi chuyển ảnh thành khối `image` base64 gửi CLI cùng tin (`session.prompt` → `parseImages`, `startTurn`; mỗi CLI một dạng: `backends/<cli>/index.ts`). AI mới vào chat chỉ được báo là lượt cũ có ảnh số mấy, không nhận lại ảnh; nhật ký chỉ ghi số lượng và số đầu. Gauge lấy số của Claude nên không tự tính ảnh.
+- **AI biết số:** Studio gửi `image_from`; sau chữ của user, lõi thêm `Attached to this message, in this order: [Image #4], [Image #5]` (không hiện trong khung chat). Lõi giữ số trong bản ghi `user` (`image_from`). Số Studio gửi đã bị tin khác lấy → lõi cấp số kế tiếp, sửa chữ, và báo `images_numbered` để dòng trên màn hình khớp.
+- Bong bóng tin user hiện ảnh (tối đa 220×160; từ 4 ảnh trở lên thì ô vuông 96px), bấm để phóng to (`ImageRow.tsx::SentImages`).
 - **Lịch sử:** `silence.chat.history` (localStorage) không lưu base64, chỉ `imageIds` + `imageCount`. Ảnh nằm trong IndexedDB `silence-images` (`imageStore.ts`, key = SHA-256 của data URL). Mở lại thread → điền ảnh từ IndexedDB; không còn → "N ảnh (không lưu trong lịch sử)". Mở app → xoá ảnh không thread nào trỏ tới. Lịch sử ghi trễ (~800 ms sau lần đổi cuối, `flushHistory` trong `App.tsx`) vì `threads` đổi theo từng token khi stream; ẩn hoặc đóng cửa sổ thì ghi ngay.
 
 ## Lightbox (`ImageLightbox.tsx`)
