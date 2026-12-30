@@ -102,7 +102,7 @@ import { putSteps, stepsOfTurn } from "./steps";
 import { ShowChats, WindowCorner } from "./components/WindowCorner";
 import { askText, needsUser, panelState } from "./remote";
 import { planningStep } from "./chatMeta";
-import { attachToPrompt, cutParams, summarizedCount, summarizeLines } from "./messageMenu";
+import { attachToPrompt, cutParams, markUnsent, summarizedCount, summarizeLines, whyNotCut } from "./messageMenu";
 import { appendTurnMeta, sealThoughtMs, upsertThinkingNarrate } from "./turnMeta";
 import { againOf, backInBox, mentionImage, namesOwn, nextImage, renumber, NO_DRAFT, numbered, unnumbered, useDraftNumbers } from "./imageNumbers";
 import { isLocalUrl } from "./procs";
@@ -1878,7 +1878,7 @@ export function App() {
       cut,
     );
     if (live.hung !== undefined) {
-      const line = t("app.forkFailed", { message: live.hung });
+      const line = t("app.forkFailed", { message: whyNotCut(live.hung, t) });
       setOutputLog((xs) => [...xs.slice(-199), `[error] ${line}`]);
       window.alert(line);
     }
@@ -2011,7 +2011,7 @@ export function App() {
       if (/unknown session/i.test(message)) return {};
       // Whatever went wrong, the core knows whether the chat is cut.
       void syncWithCore(sessionId).catch(() => undefined);
-      const line = /unknown method/i.test(message) ? t("app.rewindOldEngine") : t("app.rewindFailed", { message });
+      const line = /unknown method/i.test(message) ? t("app.rewindOldEngine") : t("app.rewindFailed", { message: whyNotCut(e, t) });
       setOutputLog((xs) => [...xs.slice(-199), `[error] ${line}`]);
       window.alert(line);
       return null;
@@ -2024,10 +2024,10 @@ export function App() {
     const cut = cutParams(lines, userLine);
     if (!sessionId || cut.keep_user_turns === undefined) return { ...none, unavailable: t("rewind.noSession") };
     try {
-      const p = (await window.silence.rpc("session.rewind_preview", { session_id: sessionId, keep_user_turns: cut.keep_user_turns })) as Partial<RewindPreview>;
+      const p = (await window.silence.rpc("session.rewind_preview", { session_id: sessionId, ...cut })) as Partial<RewindPreview>;
       return { restore: p.restore ?? [], remove: p.remove ?? [], conflict: p.conflict ?? [], other: p.other ?? [], ...(p.unavailable ? { unavailable: p.unavailable } : {}) };
     } catch (e) {
-      return { ...none, unavailable: e instanceof Error ? e.message : String(e) };
+      return { ...none, unavailable: whyNotCut(e, t) };
     }
   }
 
@@ -2135,7 +2135,7 @@ export function App() {
       })) as RewindResult;
       codeRewound(r);
     } catch (e) {
-      const line = t("app.rewindFailed", { message: e instanceof Error ? e.message : String(e) });
+      const line = t("app.rewindFailed", { message: whyNotCut(e, t) });
       setOutputLog((xs) => [...xs.slice(-199), `[error] ${line}`]);
       window.alert(line);
     }
@@ -2224,7 +2224,7 @@ export function App() {
       }
     } catch (e) {
       setLines(before);
-      const line = t("summarize.failed", { message: e instanceof Error ? e.message : String(e) });
+      const line = t("summarize.failed", { message: whyNotCut(e, t) });
       setOutputLog((xs) => [...xs.slice(-199), `[error] ${line}`]);
       window.alert(line);
     } finally {
@@ -2857,6 +2857,7 @@ export function App() {
     let over = () => {};
     const sending = { stopped: false, over: new Promise<void>((r) => (over = r)), sid: asked };
     sendingRef.current.set(asked, sending);
+    let handed = false;
     if (turnImages.length) {
       // Lưu ảnh vào IndexedDB để mở lại thread vẫn thấy; dòng user được nhận ra qua mảng ảnh.
       void putImages(turnImages).then((ids) => {
@@ -2888,12 +2889,13 @@ export function App() {
       if (sending.stopped) {
         // Archived or deleted before it went out.
         const note: ChatLine = { kind: "error", message: t("app.notSent") };
-        linesFor(sid, (xs) => [...xs, note]);
-        setUndoDel((u) => (u?.thread.sessionId === sid ? { ...u, thread: { ...u.thread, lines: [...u.thread.lines, note] } } : u));
+        linesFor(sid, (xs) => [...markUnsent(xs, said), note]);
+        setUndoDel((u) => (u?.thread.sessionId === sid ? { ...u, thread: { ...u.thread, lines: [...markUnsent(u.thread.lines, said), note] } } : u));
         endRunFor(sid);
         return;
       }
       // From here the core knows of it, and can stop it.
+      handed = true;
       doneSending(sending);
       over();
       await window.silence.rpc("session.prompt", {
@@ -2919,7 +2921,8 @@ export function App() {
       }
       // A message of the phone was a moment earlier: its turn runs, and its `done` ends the run. The core has no record of this one.
       const busyThere = /already running/i.test(message);
-      linesFor(sid, (xs) => [...(busyThere && turnImages.length ? unnumbered(xs, said) : xs), { kind: "error", message }]);
+      const never = busyThere || !handed;
+      linesFor(sid, (xs) => [...(never ? markUnsent(busyThere && turnImages.length ? unnumbered(xs, said) : xs, said) : xs), { kind: "error", message }]);
       setOutputLog((xs) => [...xs.slice(-199), `[error] ${message}`]);
       if (!busyThere) endRunFor(sid);
       // Chỉ trả prompt/ảnh về composer khi user còn ở thread đã gửi (không đổ sang chat khác).

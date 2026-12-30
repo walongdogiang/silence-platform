@@ -121,12 +121,31 @@ export function firstUserFrom(lines: ChatLine[], idx: number): Extract<ChatLine,
   return undefined;
 }
 
+type UserLine = Extract<ChatLine, { kind: "user" }>;
+/** A message as the core is told of it; images only: named by the first one. */
+const textOf = (l: UserLine) => l.text || (l.imageFrom ? `[Image #${l.imageFrom}]` : "");
+
+export type CutParams = { keep_user_turns?: number; text?: string; shown?: Array<{ text: string; unsent?: true; outside?: true } | { turns: number }>; pick?: number };
+
 /**
  * Params for `session.rewind` / `session.fork` when the history is cut before line `idx`.
- * `undefined` keep = nothing is dropped (whole history).
+ * `undefined` keep = nothing is dropped (whole history). `shown`: every message here, `pick` = the one meant: some of them the
+ * core may not have, so it finds the place itself (T-405). Those of a session from outside 5ilence have no time.
  */
-export function cutParams(lines: ChatLine[], idx: number): { keep_user_turns?: number; text?: string } {
+export function cutParams(lines: ChatLine[], idx: number): CutParams {
   const next = firstUserFrom(lines, idx);
   if (!next) return {};
-  return { keep_user_turns: userTurnsBefore(lines, idx), text: next.text || (next.imageFrom ? `[Image #${next.imageFrom}]` : "") }; // images only: named by the first one
+  const said = lines.filter((l) => l.kind === "user" || l.kind === "summary");
+  const shown = said.map((l) => (l.kind === "summary" ? { turns: l.turns } : { text: textOf(l), ...(l.unsent ? { unsent: true as const } : {}), ...(l.at ? {} : { outside: true as const }) }));
+  return { keep_user_turns: userTurnsBefore(lines, idx), text: textOf(next), shown, pick: said.indexOf(next) };
 }
+
+/** `lines` with `said` marked as one the core never took. Its line may have been written anew since (the stored images). */
+export const markUnsent = (lines: ChatLine[], said: ChatLine): ChatLine[] =>
+  lines.map((l) => (l === said || (l.kind === "user" && said.kind === "user" && l.at === said.at && l.text === said.text) ? ({ ...l, unsent: true } as ChatLine) : l));
+
+/** Why the core did not cut, in words for the user. */
+export const whyNotCut = (e: unknown, t: (key: "app.whichMessage") => string): string => {
+  const message = e instanceof Error ? e.message : String(e);
+  return /message not found in/i.test(message) ? t("app.whichMessage") : message;
+};

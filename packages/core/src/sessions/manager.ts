@@ -22,7 +22,8 @@ import { StopTimes } from "../host/stopTimes.js";
 import { numberImages, parseImages, PHONE_MAX_IMAGES, promptText, saidIn } from "./images.js";
 import { type HeldWhy, REQUEST_ID, type ShownWaiting, Waiting, WAITING_MAX, type WaitingMessage } from "./waiting.js";
 import { CLOSE_MS, obj, STOPPED_REASON, str, whyFailed, within } from "./common.js";
-import { checkImage, clisOf, cutInCli, cutPoint, keepOf, lastSession, sessionStart, startsAlike, turnAfter, wasCompacted } from "./rewind.js";
+import { askedCut, type AskedCut, transcriptCut } from "./locate.js";
+import { checkImage, clisOf, cutInCli, type CutPoint, cutPoint, lastSession, sessionStart, startsAlike, turnAfter, wasCompacted } from "./rewind.js";
 import { ChatRewind, type LiveOrClosed } from "./rewindChat.js";
 import type { RewindPreview } from "./rewindCode.js";
 import type { ChildEvent } from "./childLog.js";
@@ -1215,10 +1216,10 @@ export class SessionManager {
    * Cut point in the chat's Claude transcript: `cut`, else as the client counts (`asked`: a chat continued from a
    * session made outside has older messages the core has no record of); throws when it cannot be found.
    */
-  private async cutFor(s: Session, bid: string, cut: { keep: number; text?: string }, asked: { keep: number; text?: string }) {
+  private async cutFor(s: Session, bid: string, cut: { keep: number; text?: string }, asked: AskedCut): Promise<CutPoint> {
     if (!this.o.externalMessages) throw new RpcFailure(ErrorCodes.InvalidRequest, "this backend cannot read its transcript");
-    const messages = await this.o.externalMessages(bid, s.cwd);
-    const point = cutPoint(messages, cut.keep, cut.text) ?? (cut.keep === asked.keep ? null : cutPoint(messages, asked.keep, asked.text));
+    const messages = asked.known?.at === 0 ? [] : await this.o.externalMessages(bid, s.cwd);
+    const point = asked.known ? transcriptCut(messages, asked.known) : cutPoint(messages, cut.keep, cut.text) ?? (cut.keep === asked.keep ? null : cutPoint(messages, asked.keep, asked.text));
     if (!point) throw new RpcFailure(ErrorCodes.InvalidParams, "message not found in the Claude session (the chat and Claude disagree)");
     return point;
   }
@@ -1449,17 +1450,16 @@ export class SessionManager {
     const p = obj(params);
     const s = this.get(p.session_id);
     if (s.running || s.starting || s.queued) throw new RpcFailure(ErrorCodes.InvalidRequest, "a turn is running");
-    const keep = keepOf(p);
     const range = p.range;
     if (range !== "from" && range !== "upto") throw new RpcFailure(ErrorCodes.InvalidParams, 'range must be "from" or "upto"');
-    const text = str(p.text);
     const instructions = str(p.instructions)?.slice(0, 2000);
     const records = await this.chatRecords(s);
     if (!records.some((r) => r.type === "chat.start")) throw new RpcFailure(ErrorCodes.InvalidRequest, "this chat has no conversation record to summarize");
     const turns = records.flatMap((r) => (r.type === "user" ? [r.turn] : []));
+    const { keep, text, end } = askedCut(records, p);
     const at = turnAfter(records, keep);
     const picked = records.find((r) => r.type === "user" && r.turn === at);
-    if (text && (picked?.type !== "user" || !startsAlike(saidIn(picked), text))) {
+    if (text && !end && (picked?.type !== "user" || !startsAlike(saidIn(picked), text))) {
       throw new RpcFailure(ErrorCodes.InvalidParams, "message not found in the chat (the chat and the core disagree)");
     }
     let from = range === "from" ? at : 1;
@@ -1661,20 +1661,21 @@ export class SessionManager {
   }
 
   private async forkInner(s: Session, p: Record<string, unknown>, ctx?: CallContext): Promise<{ session_id: string; ai_lost?: string }> {
-    const keep = p.keep_user_turns;
-    if (keep !== undefined && (typeof keep !== "number" || !Number.isInteger(keep) || keep < 0)) throw new RpcFailure(ErrorCodes.InvalidParams, "keep_user_turns must be a whole number");
     // A chat several CLIs answered (T-103.5): the copy starts a new session and gets the copied turns as context.
     const records = await this.inTime(s, this.chatRecords(s));
-    // So does one of an AI that opens no old session, or is gone (T-367.6).
-    const multi = clisOf(records).size > 1 || sessionStart(records, s.backend) > 0 || (keep !== undefined && wasCompacted(records, s.backend)) || !this.ais.can(s.backend, "resume");
+    const found = p.keep_user_turns === undefined && p.shown === undefined ? undefined : askedCut(records, p);
+    const asked = found?.end ? undefined : found; // none of its messages is left out: all of it
+    const keep = asked?.keep;
+    // So does one of an AI that cannot copy its session (it would go on in the one of this chat, T-405), or is gone (T-367.6).
+    const multi = clisOf(records).size > 1 || sessionStart(records, s.backend) > 0 || (keep !== undefined && wasCompacted(records, s.backend)) || !this.ais.can(s.backend, "fork");
     const bid = multi ? undefined : (s.backendSessionId ?? lastSession(records, s.backend) ?? (await this.inTime(s, this.backendIdOf(s))));
-    if (typeof keep === "number") checkImage(records, keep, str(p.text), this.cutsItself(s));
+    if (asked && !asked.known) checkImage(records, asked.keep, asked.text, this.cutsItself(s));
     let at: string | undefined;
     let copy = Boolean(bid) && !letGo(records, s.backend);
     // No cut in the CLI's history when only messages it never got are left out (T-269): the whole of it is copied.
-    const cut = bid && typeof keep === "number" ? cutInCli(records, turnAfter(records, keep), keep, str(p.text), this.cutsItself(s)) : null;
-    if (bid && cut) {
-      const point = await this.inTime(s, this.cutFor(s, bid, cut, { keep: keep as number, text: str(p.text) }));
+    const cut = !bid || !asked ? null : asked.cli !== undefined ? asked.cli : cutInCli(records, turnAfter(records, asked.keep), asked.keep, asked.text, this.cutsItself(s));
+    if (bid && cut && asked) {
+      const point = await this.inTime(s, this.cutFor(s, bid, cut, asked));
       at = point.beforeUuid;
       copy = Boolean(at); // cut before the first message: an empty chat
     }

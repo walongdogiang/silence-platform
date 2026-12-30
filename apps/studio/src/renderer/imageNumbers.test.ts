@@ -86,7 +86,7 @@ describe("a message back in the box", () => {
   });
 
   it("the core is told which message of images only is meant", () => {
-    expect(cutParams([user("a"), user("", 2, 3)], 1)).toEqual({ keep_user_turns: 1, text: "[Image #3]" });
-    expect(cutParams([user("", 2)], 0)).toEqual({ keep_user_turns: 0, text: "" });
+    expect(cutParams([user("a"), user("", 2, 3)], 1)).toMatchObject({ keep_user_turns: 1, text: "[Image #3]", pick: 1 });
+    expect(cutParams([user("", 2)], 0)).toMatchObject({ keep_user_turns: 0, text: "", pick: 0 });
   });
 });

@@ -2,7 +2,9 @@
 // A chat of an earlier run is open in the core only after its first message, so it is reopened before it is copied. When the
 // history cannot be carried over, the fork is an empty chat and `forgot` says so.
 
-export type ForkCut = { keep_user_turns?: number; text?: string };
+import type { CutParams } from "./messageMenu";
+
+export type ForkCut = CutParams;
 
 export type ForkCore = {
   /** `session.fork`. */
@@ -29,7 +31,7 @@ export type ForkResult = {
   lost?: string;
   /** The new chat's AI has nothing of the parent's history. */
   forgot?: boolean;
-  /** The AI did not answer in time (T-381): an empty chat in place of the copy would only hang as well. */
+  /** The AI did not answer in time (T-381), or the message is not known: an empty chat in place of the copy would only hang as well. */
   hung?: string;
 };
 
@@ -48,7 +50,8 @@ export async function forkSession(core: ForkCore, parentSid: string, cut: ForkCu
   /** The copy failed: null = an empty chat takes its place. */
   const dropped = (e: unknown): ForkResult | null => {
     const message = failure(e);
-    if (/did not answer within/i.test(message)) return { id: "", hung: message };
+    // Nor when the core cannot tell which message is meant (T-405): the user picks another one.
+    if (/did not answer within|message not found in/i.test(message)) return { id: "", hung: message };
     core.failed(message);
     return null;
   };

@@ -1,4 +1,4 @@
-import { writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { expect, newChatButton, test } from "./fixtures";
 
@@ -35,4 +35,58 @@ test("Undo rewind is fully visible and works after rewinding the whole chat", as
 
   await undo.click();
   await expect(win.getByText(/^Rewind undone/)).toBeInViewport({ ratio: 1, timeout: 20_000 });
+});
+
+// T-405: a message that never reached the core stays on the screen, and is not counted for one the core has.
+test("a rewind past a message that was never sent goes to the message picked, on the screen and in the core", async ({ studio }) => {
+  const { win, app, dataDir } = studio;
+  const alerts: string[] = [];
+  win.on("dialog", (d) => {
+    alerts.push(d.message());
+    void d.accept();
+  });
+  const main = win.getByRole("main");
+  const bubble = (text: string) => win.locator(".msg-user").getByText(text, { exact: true });
+  const inCore = () =>
+    readdirSync(path.join(dataDir, "chats")).flatMap((id) =>
+      readFileSync(path.join(dataDir, "chats", id, "chat.jsonl"), "utf8")
+        .trim()
+        .split("\n")
+        .map((l) => JSON.parse(l) as { type: string; text: string })
+        .flatMap((r) => (r.type === "user" ? [r.text] : [])),
+    );
+  const say = async (text: string) => {
+    await studio.send(text);
+    await expect(win.getByText(new RegExp(`^Fake reply: [^]*${text}$`)).last()).toBeVisible({ timeout: 30_000 });
+    await expect(win.getByRole("button", { name: "Send", exact: true })).toBeVisible();
+  };
+  await say("alpha");
+  await app.evaluate(({ ipcMain }) => {
+    const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (...a: unknown[]) => unknown> })._invokeHandlers;
+    const rpc = handlers.get("silence-rpc")!;
+    let failed = false;
+    handlers.set("silence-rpc", async (e, method, params) => {
+      if (method === "session.set_mode" && !failed) {
+        failed = true;
+        throw new Error("the core is away");
+      }
+      return rpc(e, method, params);
+    });
+  });
+  await studio.send("go on");
+  await expect(main.getByText(/the core is away/).first()).toBeVisible();
+  // The same words again: only the mark on the first one tells them apart.
+  await say("go on");
+  await say("delta");
+  expect(inCore()).toEqual(["alpha", "go on", "delta"]);
+
+  await bubble("go on").nth(1).click({ button: "right" });
+  await win.getByRole("menuitem", { name: /^Rewind to here/ }).click();
+  await win.getByRole("button", { name: "Rewind", exact: true }).click();
+  await expect(bubble("delta")).toHaveCount(0, { timeout: 20_000 });
+  await expect(bubble("go on")).toHaveCount(1);
+  await expect.poll(inCore).toEqual(["alpha"]);
+  await say("echo");
+  expect(inCore()).toEqual(["alpha", "echo"]);
+  expect(alerts).toEqual([]);
 });

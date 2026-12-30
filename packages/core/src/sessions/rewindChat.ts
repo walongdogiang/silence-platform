@@ -6,7 +6,8 @@ import type { AuditLog } from "../store/audit.js";
 import type { ChatBody, ChatLog, ChatRecord } from "../store/chatLog.js";
 import { CLOSE_MS, obj, str, whyFailed, within } from "./common.js";
 import type { Session } from "./manager.js";
-import { checkImage, clisOf, cutInCli, keepOf, lastSession, sessionStart, turnAfter, wasCompacted, type CutPoint } from "./rewind.js";
+import { askedCut, type AskedCut } from "./locate.js";
+import { checkImage, clisOf, cutInCli, lastSession, sessionStart, turnAfter, wasCompacted, type CutPoint } from "./rewind.js";
 import { applyRewind, lastUndoable, previewRewind, undoRewind, type RewindApplied, type RewindPreview } from "./rewindCode.js";
 
 /** A chat that is open (`s`), or one of an earlier run (`SessionManager.liveOrClosed`). */
@@ -34,7 +35,7 @@ export interface RewindHost {
   stale(s: Session): boolean;
   reopenStale(s: Session, ms?: number): Promise<void>;
   backendIdOf(s: Session): Promise<string | undefined>;
-  cutFor(s: Session, bid: string, cut: { keep: number; text?: string }, asked: { keep: number; text?: string }): Promise<CutPoint>;
+  cutFor(s: Session, bid: string, cut: { keep: number; text?: string }, asked: AskedCut): Promise<CutPoint>;
   startHandle(s: Session, resume?: { backendSessionId: string; fork: boolean; atMessageId?: string }, ms?: number): Promise<SessionHandle>;
   dropAi(s: Session): Promise<void>;
   denyPending(s: Session): void;
@@ -62,8 +63,8 @@ export class ChatRewind {
   async preview(params: unknown): Promise<RewindPreview> {
     const p = obj(params);
     const s = this.m.get(p.session_id);
-    const keep = keepOf(p);
     const records = await this.m.chatRecords(s);
+    const { keep } = askedCut(records, p);
     return previewRewind(s.cwd, s.id, this.codeFrom(s, turnAfter(records, keep), records), records);
   }
 
@@ -95,17 +96,24 @@ export class ChatRewind {
   private async rewindInner(s: Session, params: unknown): Promise<{ ok: true; restored?: number; removed?: number; skipped?: string[]; ai_lost?: string }> {
     const p = obj(params);
     if (s.running || s.starting || s.queued) throw new RpcFailure(ErrorCodes.InvalidRequest, "a turn is running");
-    const keep = keepOf(p);
     const code = p.code === true;
     const conversation = p.conversation !== false;
     if (!code && !conversation) throw new RpcFailure(ErrorCodes.InvalidParams, "nothing to rewind: code and conversation are both off");
     const files = Array.isArray(p.files) ? p.files.filter((f): f is string => typeof f === "string") : undefined;
     const records = await this.m.inTime(s, this.m.chatRecords(s));
-    if (conversation) checkImage(records, keep, str(p.text), this.m.cutsItself(s));
+    // Before anything is touched: refused when it cannot be told which message is meant (T-405).
+    const asked = askedCut(records, p);
+    const { keep, known, text, cli } = asked;
+    if (conversation && !known) checkImage(records, keep, text, this.m.cutsItself(s));
+    // Only messages that the core never got go, and no AI has them: the screen alone drops them.
+    if (asked.end && !code) return { ok: true };
     const from = turnAfter(records, keep);
     // What the CLI's own history loses; `null` = nothing (only messages it never got are dropped, T-269), so it is
     // not touched and need not be able to start.
-    const cut = conversation ? cutInCli(records, from, keep, str(p.text), this.m.cutsItself(s)) : null;
+    const cut = !conversation ? null : cli !== undefined ? cli : cutInCli(records, from, keep, text, this.m.cutsItself(s));
+    // Turns taken by more than one CLI (T-103.5): Claude's transcript has only its own turns (and their
+    // context), so it cannot be cut by turn count; its new session gets the kept turns from `chat.jsonl`.
+    const multi = clisOf(records).size > 1 || wasCompacted(records, s.backend) || sessionStart(records, s.backend) > 0;
     let lost: string | undefined;
     // A handle closed by an account switch is reopened first: the cut below must not reach a closed one (T-227).
     if (cut && this.m.stale(s)) {
@@ -115,12 +123,9 @@ export class ChatRewind {
     }
     // As the links say it, not the event log, which also has a session whose turns were all cut.
     const bid = s.backendSessionId ?? lastSession(records, s.backend) ?? (await this.m.inTime(s, this.m.backendIdOf(s)));
-    // Turns taken by more than one CLI (T-103.5): Claude's transcript has only its own turns (and their
-    // context), so it cannot be cut by turn count; its new session gets the kept turns from `chat.jsonl`.
-    const multi = clisOf(records).size > 1 || wasCompacted(records, s.backend) || sessionStart(records, s.backend) > 0;
 
     // Claude: find the cut in its transcript before touching anything (throws when the chat and Claude disagree).
-    const point = cut && bid && this.m.cutsItself(s) && keep > 0 && !multi ? await this.m.inTime(s, this.m.cutFor(s, bid, cut, { keep, text: str(p.text) })) : null;
+    const point = cut && bid && this.m.cutsItself(s) && (known ? known.at : keep) > 0 && !multi ? await this.m.inTime(s, this.m.cutFor(s, bid, cut, asked)) : null;
     // Code next: a refusal leaves the conversation as it was.
     let applied: RewindApplied | null = null;
     let preview: RewindPreview | null = null;

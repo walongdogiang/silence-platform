@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = "0.1.68";
+export const PROTOCOL_VERSION = "0.1.69";
 
 /** Schema version of one line in a session `events.jsonl`. */
 export const EVENT_LOG_VERSION = 1;
@@ -592,6 +592,15 @@ export type SessionSummary = {
 export type SessionResumeParams = { session_id: string };
 
 /**
+ * Which message `session.rewind`, `rewind_preview`, `fork` and `summarize` mean (0.1.69, T-405). `shown`: every message of the user
+ * on the client's screen, a summary as the number of messages it stands for; `pick`: place in it of the message meant.
+ * `unsent`: the client knows the core never took it; `outside`: from a session made outside 5ilence. The core finds its own
+ * messages among them; when more than one place fits, or none, the call fails ("message not found …") and nothing is changed.
+ * Goes before `keep_user_turns` and `text`, which are all an older client sends.
+ */
+export type ShownMessages = { shown?: Array<{ text: string; unsent?: true; outside?: true } | { turns: number }>; pick?: number };
+
+/**
  * `session.rewind` (0.1.16, T-103.11): go back to before a user message. `keep_user_turns` = user
  * messages kept before it; `text` = that message, to find it in Claude's session if counts drifted.
  * `conversation` (default true): cut the chat's history (the core's `chat.jsonl` and the CLI's own).
@@ -606,7 +615,7 @@ export type SessionRewindParams = {
   conversation?: boolean;
   code?: boolean;
   files?: string[];
-};
+} & ShownMessages;
 /**
  * `ok`; with `code`: files `restored` / `removed`, and `skipped` = preview paths left as they are. `ai_lost` (0.1.61, T-381): the
  * chat is cut, but its AI failed or did not answer in time (the reason): the next message starts a new session of it, with the
@@ -615,7 +624,7 @@ export type SessionRewindParams = {
 export type SessionRewindResult = { ok?: boolean; restored?: number; removed?: number; skipped?: string[]; ai_lost?: string };
 
 /** `session.rewind_preview` (T-103.11): what a code rewind to before user message `keep_user_turns` would do. */
-export type SessionRewindPreviewParams = { session_id: string; keep_user_turns: number };
+export type SessionRewindPreviewParams = { session_id: string; keep_user_turns: number } & ShownMessages;
 /**
  * `restore`: changed by the AI's write/edit tools, put back. `remove`: made by the AI since then, deleted.
  * `conflict`: changed again after the AI (by hand, another chat): left alone unless picked.
@@ -666,7 +675,7 @@ export type SessionSearchResult = { hits: SessionSearchHit[]; truncated: boolean
  * summary in their place. Files are not touched. `instructions` = what the summary should focus on.
  * Fails (nothing changed) when a turn is running, the range is empty, or the summarizer fails.
  */
-export type SessionSummarizeParams = { session_id: string; keep_user_turns: number; text?: string; range: "from" | "upto"; instructions?: string };
+export type SessionSummarizeParams = { session_id: string; keep_user_turns: number; text?: string; range: "from" | "upto"; instructions?: string } & ShownMessages;
 /** `from_turn`…`to_turn` = turns the summary replaces (widened to cover older summaries it overlaps). */
 export type SessionSummarizeResult = { ok: true; summary: string; from_turn: number; to_turn: number };
 
@@ -862,7 +871,7 @@ export type ChildAiEvent = Extract<SessionEvent, { type: "token" | "thinking" | 
 export type ChildAiResult = { child: ChildAi | null; events: ChildAiEvent[]; cut?: true; seq: number };
 
 /** `session.fork` (0.1.16): new live session with the source's history cut like rewind; `chat.jsonl` is copied up to the cut (T-103.11). Result `{ session_id, ai_lost? }`; `ai_lost` (0.1.61): as for `session.rewind`. */
-export type SessionForkParams = { session_id: string; keep_user_turns?: number; text?: string };
+export type SessionForkParams = { session_id: string; keep_user_turns?: number; text?: string } & ShownMessages;
 
 /** `records` omit `messages_replaced`. Pending permissions and staged diffs are not restored. */
 export type SessionResumeResult = {

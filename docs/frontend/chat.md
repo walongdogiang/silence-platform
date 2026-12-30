@@ -96,7 +96,12 @@ Nhãn trong file này ghi bản tiếng Anh; UI hiện theo ngôn ngữ đã ch�
 
 ## Màn hình và lõi luôn cùng số tin (T-381)
 
-Rewind, Fork, Summarize chỉ chỗ bằng số tin user, nên Studio và `chat.jsonl` của lõi phải có cùng các tin.
+Studio và `chat.jsonl` của lõi nên có cùng các tin, nhưng màn hình có thể giữ tin mà lõi không có: bị từ chối vì chat đang bận, lỗi trước khi tới lõi, bấm Stop lúc còn xếp hàng, tin của phiên ngoài. Vì vậy Rewind, Restore code, Fork, Summarize gửi **mọi tin đang hiện** và vị trí tin được chọn (`messageMenu.ts` → `cutParams`: `shown`, `pick`), lõi tự tìm tin đó trong chat của nó (T-405, `packages/core/src/sessions/locate.ts`):
+
+- Mọi cách ghép ra cùng một chỗ → cắt đúng tin đó. Không ghép được, hoặc nhiều tin giống hệt nhau nên không chắc → **từ chối, không đổi gì**, hộp báo `app.whichMessage`.
+- Tin Studio biết chắc chưa tới lõi mang dấu `unsent` (`markUnsent` trong `send`), nên gửi lại đúng chữ đó vẫn phân biệt được. Tin không có giờ gửi (`at`) là của phiên ngoài (`outside`).
+- Claude: lõi tìm tin đó trong transcript của Claude, bỏ qua các dòng không phải tin trong chat (ghi chú khi bấm Stop, tin gõ ở terminal). Không chắc chỗ thì chat vẫn cắt đúng và Claude mở phiên mới, được kể lại các tin đã giữ; riêng chat có tin cũ mà lõi không có thì từ chối.
+- Chọn một tin chưa từng gửi được, sau nó lõi không có tin nào → chỉ màn hình bỏ tin; AI không bị đụng tới.
 
 - **AI treo hoặc không khởi động được khi Rewind / Fork:** lõi chờ mỗi việc của AI tối đa 30 giây, rồi màn khoá (`BusyVeil`) mở. Chat **vẫn được cắt / chép** như user muốn; phiên của AI đó bị bỏ, và dòng ngay trên ô soạn tin (chỗ của **Undo rewind**, mất khi gửi tin kế; cũng ghi Output) nói `app.aiLost`: "Claude could not go on in its session: …. Your next message starts a new one, with the messages above." Lõi không đọc được chat đúng hạn → không cắt gì, hộp báo lỗi.
 - **Không có việc cắt đến muộn:** `chat.jsonl` hoặc đã cắt, hoặc chưa; bản ghi `rewind` ghi cùng một lần với việc cắt. AI trả lời sau hạn thì bị đóng và không ghi gì vào chat.
@@ -142,12 +147,12 @@ Chuột phải vào bubble user hoặc câu trả lời AI → `MessageMenu` (c�
 
 Lõi trả code từ bản chụp git theo lượt, mọi CLI (T-103.11). Bản chụp đầu lượt chạy cùng lúc với việc gửi tin, lệnh đầu tiên của AI chờ nó xong (T-163). Chụp hỏng trong repo git → dòng hệ thống `snapshot.failed` ("Could not save an undo point for this turn…", sự kiện `trace` `snapshot_failed`; không hiện lại khi mở lại chat). Lõi sửa lịch sử Claude bị API từ chối trước khi nối tiếp phiên (T-172) → dòng hệ thống `history.repaired` ("Repaired Claude's chat history…", sự kiện `trace` `history_repaired` `{ empty_text, images }`; chi tiết `docs/adapters/claude-sdk.md` → Lịch sử hỏng). "Luôn cho phép / Luôn từ chối" không lưu được luật vì `.claude/settings.local.json` hỏng hoặc không ghi được (T-206) → dòng hệ thống `rule.saveFailed.allow` / `rule.saveFailed.deny` ("Could not save \"Always allow\": … This step ran once…", sự kiện `trace` `rule_save_failed`; `permissionUi.ts::ruleSaveFailedText`; không hiện lại khi mở lại chat). UI:
 
-1. Trước khi mở hộp, `session.rewind_preview { session_id, keep_user_turns }` → `{ restore, remove, conflict, other, unavailable? }`. Gọi lỗi → coi như `unavailable` với câu lỗi.
+1. Trước khi mở hộp, `session.rewind_preview { session_id, keep_user_turns, shown, pick }` → `{ restore, remove, conflict, other, unavailable? }`. Gọi lỗi → coi như `unavailable` với câu lỗi.
 2. `RewindDialog` (cùng khung, Esc / bấm nền = Cancel, focus sẵn ở Cancel, Tab vòng trong hộp):
    - **Rewind to here:** nêu số tin bị bỏ; ô **Also restore code (n files)** tick sẵn khi có file để trả. Bỏ tick = chỉ cắt hội thoại. `unavailable` → không có ô, thêm dòng "The code can't be restored: <lý do>", vẫn cắt hội thoại được.
    - **Restore code to here:** không có file → hộp thông báo ("No file has changed since this message" hoặc lý do `unavailable`) chỉ có nút Close.
    - Mọi file do AI sửa / tạo (`restore`, `remove`) → dòng tóm tắt "n put back, m deleted". Có `other` (đổi qua lệnh shell) hoặc `conflict` (sửa lại sau AI: tay, chat khác) → danh sách có ô tick, nhóm theo loại; `restore`, `remove`, `other` tick sẵn, `conflict` **không** tick (nhãn cảnh báo). Không tick file nào → nút Restore code khoá; ở Rewind thì chỉ cắt hội thoại.
-3. Gọi `session.rewind { session_id, keep_user_turns, text, code: true, files }` (Rewind) hoặc thêm `conversation: false` (Restore code). `files` = các ô đang tick, luôn gửi rõ. UI không tự ghi file; xong thì đọc lại file đang mở.
+3. Gọi `session.rewind { session_id, keep_user_turns, text, shown, pick, code: true, files }` (Rewind) hoặc thêm `conversation: false` (Restore code). `files` = các ô đang tick, luôn gửi rõ. UI không tự ghi file; xong thì đọc lại file đang mở.
 4. **Undo rewind:** sau khi trả code, ngay trên ô soạn tin (ngoài vùng cuộn, nên không bị cuộn mất kể cả khi chat đã tua hết và hiện lại màn chào, T-148) hiện dòng mờ "Code restored: n put back, m deleted · **Undo rewind**". Bấm → `session.rewind_undo`; xong thì dòng thành "Rewind undone: …", hết nút. Gửi tin mới thì dòng biến mất (lõi cũng không cho hoàn tác sau một lượt mới). Mở lại chat (đổi tab, tắt mở lại app) thì Studio hỏi lõi `session.rewind_state` (lõi đọc bản ghi `rewind` cuối trong `chat.jsonl`, T-121): còn hoàn tác được thì dòng và nút hiện lại; `session.rewind_undo` chạy được cả với chat chưa mở lại ở lõi. Fork không mang dòng này. Hội thoại đã cắt thì không hoàn tác.
 5. Checkpoint dưới câu trả lời AI chỉ còn là thông tin ("Checkpoint · n files"); đường Restore cũ đã bỏ (cờ `restore_files` của `session.rewind` bỏ ở lõi, T-120).
 ### Tóm tắt từ đây / tới đây (T-103.13)
