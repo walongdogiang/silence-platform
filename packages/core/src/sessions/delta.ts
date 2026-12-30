@@ -65,7 +65,7 @@ function blocksOf(records: ChatRecord[], take: (turn: number) => boolean): Block
     else if (r.type === "tool") t.lines.push(`[turn ${n} · ${r.cli} · tool] ${r.summary} (${r.ok ? "ok" : "failed"})`);
     else if (r.type === "dispatch") t.lines.push(`[turn ${n} · ${t.who}] delegated to ${r.cli} (${r.permission}): ${r.goal}`);
     else if (r.type === "dispatch_end" && isLost(r) && dispatches.has(r.id)) t.lines.push(`[turn ${n} · ${t.who}] lost when 5ilence restarted, no result will come: ${workLine(dispatches.get(r.id)!)}`);
-    else if (r.type === "dispatch_end") t.lines.push(`[turn ${n} · ${t.who}] delegate ${r.ok ? "finished" : "failed"}${r.summary ? `: ${r.summary}` : ""}`);
+    else if (r.type === "dispatch_end") t.lines.push(`[turn ${n} · ${t.who}] delegate ${r.ok ? "finished" : r.stopped ? "stopped by the user" : "failed"}${r.summary && !r.stopped ? `: ${r.summary}` : ""}`);
     else if (r.type === "turn_end" && r.stop !== "completed") t.stop = r.stop;
     else if (r.type === "turn_files" && r.files.length) t.files = r.files.map((f) => `${f.path} (${f.by}${f.change === "modified" ? "" : `, ${f.change}`})`).join(", ");
   }

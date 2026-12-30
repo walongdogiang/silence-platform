@@ -2,7 +2,7 @@
 id: T-372
 title: Bố cục Studio lấy chat làm chính
 type: feature
-status: todo
+status: in-progress
 area: [studio, core]
 size: L
 model: opus
@@ -11,7 +11,7 @@ model-build: opus
 effort-build: medium
 depends: []
 created: 2026-12-27
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
 ## Ý bạn

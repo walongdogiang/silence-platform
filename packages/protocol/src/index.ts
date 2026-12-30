@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = "0.1.67";
+export const PROTOCOL_VERSION = "0.1.68";
 
 /** Schema version of one line in a session `events.jsonl`. */
 export const EVENT_LOG_VERSION = 1;
@@ -416,7 +416,7 @@ export type SessionEvent =
    * notebook, a big file). Relative to the chat's folder; absolute only when `preview.path` is. Absent on
    * other cards, and for a file outside the chat's folder that has no preview.
    */
-  | { type: "permission"; request_id: string; name: string; input: unknown; reason: string; risk?: PermissionRisk; preview?: FilePreview; edit_path?: string }
+  | { type: "permission"; request_id: string; name: string; input: unknown; reason: string; risk?: PermissionRisk; preview?: FilePreview; edit_path?: string; /** 0.1.68: the child AI that asks (`ChildAi.id`), or a reviewer. */ child?: string }
   | { type: "plan"; markdown: string }
   /**
    * 0.1.46 (T-348): the steps the AI says it works through in this turn, always the whole list; each one replaces the last.
@@ -455,6 +455,10 @@ export type SessionEvent =
   | { type: "retrying"; retry: { why: "network" | "overloaded"; attempt: number } | null }
   /** 0.1.51 (T-351.3): what the AI runs in the background changed, during a turn or between turns; always all of it. Not logged; local clients only. */
   | { type: "background"; background: ChatBackground }
+  /** 0.1.68 (T-372.7): the AIs that work for the chat's AI (`delegate`) changed; always all of them. `ended`: the one that just went. Not logged; local clients only. */
+  | { type: "children"; children: ChildAi[]; ended?: ChildAiEnd }
+  /** 0.1.68: what one of them does. */
+  | { type: "child_event"; id: string; event: ChildAiEvent }
   /** The core writes the edit before it sends this, so `applied` is always true (T-034). */
   | { type: "diff"; path: string; before: string; after: string; applied?: boolean }
   | { type: "trace"; event: string; detail: unknown }
@@ -532,6 +536,8 @@ export type SessionPendingResult = {
   modes: Array<{ session_id: string; mode: SessionMode }>;
   opened: Array<{ session_id: string } & OpenedChat>;
   background: Array<{ session_id: string; background: ChatBackground }>;
+  /** 0.1.68: child AIs that run, of each chat that has some. */
+  children: Array<{ session_id: string; children: ChildAi[] }>;
 };
 
 /**
@@ -840,6 +846,20 @@ export type ChatConnector = {
 export type ChatBackground = { running: BackgroundTask[]; finished: number; failed: number; stopped: number };
 /** `title`: the AI's own words for it, else the command. `command`: the command line. `since`: when it started, ms. */
 export type BackgroundTask = { id: string; kind: "command" | "agent" | "other"; title: string; command?: string; since: number };
+
+/**
+ * An AI the chat's AI gave a task with `delegate` (0.1.68, T-372.7), from the call to its answer; read only. `goal`: at most 500
+ * characters. `since` in ms. `waiting`: a permission card of it waits. Local clients only:
+ * `session.child { session_id, id }` → `ChildAiResult`; `session.stop_child { session_id, id }` → `{ ok }`: ends it alone, the chat's AI
+ * is told and goes on; `false` when it was over already.
+ */
+export type ChildAi = { id: string; cli: string; goal: string; since: number; waiting?: true };
+/** `stopped`: by the user, it alone or with its chat. `why`: of one that failed. */
+export type ChildAiEnd = { id: string; how: "finished" | "stopped" | "failed"; why?: string };
+/** Texts and tool outputs are cut at 4000 characters. */
+export type ChildAiEvent = Extract<SessionEvent, { type: "token" | "thinking" | "tool_start" | "tool_end" }>;
+/** `events`: what it did so far (`cut`: the oldest are gone); a `child_event` with a `seq` after this one is newer. `child: null`: it is over. */
+export type ChildAiResult = { child: ChildAi | null; events: ChildAiEvent[]; cut?: true; seq: number };
 
 /** `session.fork` (0.1.16): new live session with the source's history cut like rewind; `chat.jsonl` is copied up to the cut (T-103.11). Result `{ session_id, ai_lost? }`; `ai_lost` (0.1.61): as for `session.rewind`. */
 export type SessionForkParams = { session_id: string; keep_user_turns?: number; text?: string };

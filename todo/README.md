@@ -22,11 +22,12 @@ Mã tiếp theo: T-407
 
 <!-- Mỗi việc đang làm do đúng một chat giữ (scripts/todo-claims.mjs). -->
 
+- T-372 Bố cục Studio lấy chat làm chính: chat bên trái gom theo dự án, chi tiết chat bên phải, khung công cụ mở khi cần, bỏ hàng tab và 5 menu; gộp T-179, T-198, T-369, T-370 và phần số dòng đã đổi của T-089. User duyệt bản mẫu 2026-12-27 · model: opus · [chi tiết](tasks/T-372-chat-first-layout/README.md)
+
 ## Next
 
 <!-- Có thứ tự, 3–7 việc. Việc tiếp theo = việc đầu tiên không bị blocked-by. -->
 
-- T-372 Bố cục Studio lấy chat làm chính: chat bên trái gom theo dự án, chi tiết chat bên phải, khung công cụ mở khi cần, bỏ hàng tab và 5 menu; gộp T-179, T-198, T-369, T-370 và phần số dòng đã đổi của T-089. User duyệt bản mẫu 2026-12-27 · model: opus · [chi tiết](tasks/T-372-chat-first-layout/README.md)
 
 
 
