@@ -58,6 +58,8 @@ export interface CredentialSlot {
   /** Who that shared login is; `signedOut` when there is none, nothing known → `{}`. */
   sharedWho?(): Promise<{ email?: string; signedOut?: boolean }>;
   useShared?(): Promise<void>;
+  /** The identity key of that shared login, asked now; undefined when nobody can say. */
+  sharedKey?(): Promise<string | undefined>;
 }
 
 /** Payload of a JWT, without checking its signature (only labels are read from it). */
@@ -398,6 +400,11 @@ export class ClaudeSlot implements CredentialSlot {
     if (!this.shared || Date.now() - this.shared.at > SHARED_WHO_MS)
       this.shared = { at: Date.now(), who: this.status(claudeEnv(this.env)).then((s) => (s.loggedIn && str(s.email) ? { email: s.email! } : s.loggedIn === false ? { signedOut: true } : {}), () => ({})) };
     return this.shared.who;
+  }
+
+  async sharedKey(): Promise<string | undefined> {
+    const s = await this.status(claudeEnv(this.env)).catch((): ClaudeStatus => ({}));
+    return s.loggedIn && str(s.email) ? claudeKey(s) : undefined;
   }
 
   async useShared(): Promise<void> {

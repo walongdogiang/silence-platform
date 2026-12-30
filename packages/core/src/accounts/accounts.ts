@@ -42,6 +42,8 @@ export interface CliAccounts {
 
 /** Id `switch` takes for the login the CLI shares with the terminal (only where `CliAccounts.shared` is given). */
 export const SHARED = "shared";
+/** The longest a switch waits to hear who the terminal is signed in as. */
+const SHARED_KEY_MS = 5_000;
 
 export class AccountError extends Error {
   constructor(
@@ -244,9 +246,13 @@ export class Accounts {
     gate.close();
     let was: string | undefined;
     let is: string | undefined;
-    // No login of its own in the slot: the one shared with the terminal.
-    const keyOf = (d: Buffer | null) => (d ? this.who(slot, d)?.key : slot.useShared ? SHARED : undefined);
     try {
+      // Who the terminal is signed in as: that may have changed since the last switch. A slow answer is none, the switch does not wait for it.
+      const terminal = slot.sharedKey
+        ? Promise.race([slot.sharedKey().catch(() => undefined), new Promise<undefined>((r) => setTimeout(r, SHARED_KEY_MS, undefined).unref())])
+        : slot.useShared && SHARED;
+      // No login of its own in the slot: the one shared with the terminal.
+      const keyOf = async (d: Buffer | null) => (d ? this.who(slot, d)?.key : terminal);
       const closed = this.o.host.closeCli(cli);
       await closed;
       // A handle whose start was already under way when the gate closed: close it too once it is open.
@@ -255,7 +261,7 @@ export class Accounts {
       await gate.drain();
       await this.saveCurrent(cli, slot, true);
       const now = await slot.read();
-      was = keyOf(now);
+      was = await keyOf(now);
       const left = now ? this.who(slot, now)?.folder : undefined;
       if (id === SHARED) await slot.useShared!();
       // Read again: when the login in use is the target itself, it was just saved fresher than before.
