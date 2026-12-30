@@ -65,6 +65,8 @@ describe("resolveTarget", () => {
     expect(withTarget("delegate", { goal: "g" }, "claude", roles)).toEqual({ goal: "g", cli: "codex", model: "gpt-x" });
     expect(withTarget("delegate", { goal: "g", cli: "agy" }, "claude", roles)).toEqual({ goal: "g", cli: "agy" });
     expect(withTarget("delegate", { goal: "g" }, "claude", roles, { arguments: { goal: "g" } })).toEqual({ arguments: { goal: "g" }, cli: "codex", model: "gpt-x" });
+    // A model the AI made up is not used, so it is not shown.
+    expect(withTarget("delegate", { goal: "g", cli: "agy", model: "made-up" }, "claude", roles)).toEqual({ goal: "g", cli: "agy" });
     expect(withTarget("shell", { command: "ls" }, "claude", roles)).toEqual({ command: "ls" });
   });
 });

@@ -127,5 +127,6 @@ export function resolveTarget(args: Record<string, unknown>, own: string, roles:
 export function withTarget(name: string, args: Record<string, unknown>, own: string, roles: Pick<Roles, "get">, shown = args): Record<string, unknown> {
   if (name !== "delegate") return shown;
   const to = resolveTarget(args, own, roles);
-  return { ...shown, ...(args.cli == null ? { cli: to.cli } : {}), ...(to.model ? { model: to.model } : {}) };
+  const { model: _asked, ...rest } = shown; // `delegate` takes no model: one the AI made up is not the one that runs
+  return { ...rest, ...(args.cli == null ? { cli: to.cli } : {}), ...(to.model ? { model: to.model } : {}) };
 }
