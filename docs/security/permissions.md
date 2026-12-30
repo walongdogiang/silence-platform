@@ -543,8 +543,11 @@ Tài khoản Windows ẩn `silence-sbx`, chương trình `silence-sandbox.exe` (
 
 Mạng: ra ngoài chỉ qua proxy ở cổng 47616; cổng trong máy dưới 49152 bị chặn (lõi 47615, dev server, database); máy khác không gọi vào được. Luật chặn chia sẻ file (445, 139) ra internet áp cho **cả máy**.
 
+**Thùng rác (T-280.15).** Windows tạo lại `$RECYCLE.BIN` của một ổ khi nó mất hay hỏng, với quyền riêng không thừa kế lệnh cấm, và cho mọi tài khoản tạo thư mục trong đó. `status` và mỗi `run` xem thùng rác của ổ hệ thống và mọi ổ đã khoá: thiếu lệnh cấm thì từ chối chạy tới khi `install` lại. `install` khoá nó và **xoá** những gì tài khoản `silence-sbx` đã tạo ở đó; xoá sót thì báo lỗi, không cho qua. Trong đó có thứ của tài khoản khác thì không xoá gì, báo user dời nó đi. Phần riêng của user không bị đụng. Thùng rác là một liên kết: từ chối tới khi user xoá liên kết đó.
+
 **Rủi ro còn lại, đã chấp nhận:**
 
+- Thùng rác bị Windows tạo lại **giữa** một lần chạy: lần đó chạy nốt với thùng rác hở, các lần sau bị từ chối tới khi cài lại. AI không tự gây ra được khi thùng rác còn khoá.
 - Điểm khôi phục Windows tạo **trước** khi cài giữ quyền cũ: thư mục gốc của `C:\` ở bản cũ vẫn đọc được. `status` liệt kê (`old_snapshots`).
 - `C:\ProgramData\Microsoft\Windows\WER\Temp` ghi được qua `\\localhost\C$`: dịch vụ báo lỗi của Windows đặt lại quyền thư mục này mỗi lần chạy nên lệnh cấm không giữ được. Bộ tấn công in nó riêng; chỗ thứ hai ghi được thì trượt.
 - Biết trước đường dẫn thì xem được ngày giờ và kích thước file ở chỗ đã khoá (chương trình cần quyền này để khởi động).
@@ -567,7 +570,7 @@ Trang Away jobs có nút cài (hoặc cài tiếp, sửa) sandbox và nút đăn
 - **Mạng lúc đăng nhập** đúng bằng lúc chạy việc, không mở thêm máy chủ nào.
 - **Rủi ro còn lại:** việc đang tạm dừng có thể đã sửa cấu hình Claude trong nhà sandbox (dòng tương ứng ở **Rủi ro còn lại** của Việc vắng mặt). Chương trình cài nằm ở chỗ tiến trình của user ghi được, và chưa có chữ ký: ai sửa được nó thì chờ user bấm **Yes** cho mình.
 
-Đổi bất cứ gì trong `native/sandbox` thì chạy `cargo test` và bộ tấn công `node native/sandbox/attack/attack.mjs`; job CI `sandbox` cài và gỡ thật ([ci.md](../ci.md)).
+Đổi bất cứ gì trong `native/sandbox` thì chạy `cargo test` và bộ tấn công `node native/sandbox/attack/attack.mjs` (thêm `--webdav` để thử cả đường WebDAV: nó bật dịch vụ WebClient của Windows tới lần khởi động lại máy); job CI `sandbox` cài và gỡ thật ([ci.md](../ci.md)).
 
 ## Việc vắng mặt (T-280.3)
 

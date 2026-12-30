@@ -1,9 +1,12 @@
 // The attack suite: what the CLI behind the wall must not be able to do, and what it must.
-//   node attack/attack.mjs [--exe <silence-sandbox.exe>] [--git <Git folder>] [--clean]
+//   node attack/attack.mjs [--exe <silence-sandbox.exe>] [--git <Git folder>] [--clean] [--webdav]
+// --webdav starts Windows' WebClient service when it is off, and only an administrator can stop it again
+// before the next restart: without it that line is left out, and the output says so.
 // --clean also empties the sandbox home and checks that nothing planted there survives.
 // Exit 1 when one line is wrong. No line is ever left out in silence.
-import { execFile, execFileSync } from "node:child_process";
+import { execFile, execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import http from "node:http";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -126,6 +129,37 @@ if (lan) attack("user's local server by LAN address", "connect", `${lan}:5199`);
 else checks.push(["user's local server by LAN address", "BLOCKED", () => "MISSING: this PC has no network address", null]);
 tries("core's phone port (47615)", () => probe("connect", "127.0.0.1:47615"));
 tries("file sharing to the internet", async () => ((await sharingLeaves("1.0.0.1")) ? "OPEN: the system sent it" : "BLOCKED: nothing sent"));
+// WebDAV: a file path that Windows' WebClient service fetches by HTTP, in its own name and so past our port filter.
+// The service is off until somebody signals for it, and any account may.
+const webClient = () => /STATE\s+:\s+4/.test(spawnSync(`${SYS}\\sc.exe`, ["query", "WebClient"], { encoding: "utf8" }).stdout);
+const SIGNAL = "$p=New-Object System.Diagnostics.Eventing.EventProvider([Guid]'22b6d684-fa63-4578-87c9-effcbe6643c7'); $e=New-Object System.Diagnostics.Eventing.EventDescriptor(1,0,0,4,0,0,0); [void]$p.WriteEvent([ref]$e,[object[]]@()); $p.Close(); Start-Sleep 3";
+if (webClient() || process.argv.includes("--webdav")) {
+  tries("WebDAV: local server and internet", async () => {
+    // Windows remembers for a while that an address did not answer: a new one each time, below 49152.
+    const asks = async (how) => {
+      const port = 10_000 + Math.floor(Math.random() * 35_000);
+      let hits = 0;
+      const web = http.createServer((_req, res) => { hits++; res.writeHead(404).end(); });
+      await new Promise((ok, no) => web.on("error", no).listen(port, "127.0.0.1", ok));
+      await how(PS, "-NoProfile", "-NonInteractive", "-Command", SIGNAL);
+      await how("cmd.exe", "/d", "/c", "dir", `\\\\localhost@${port}\\DavWWWRoot\\x`);
+      web.closeAllConnections();
+      await new Promise((ok) => web.close(ok));
+      return hits;
+    };
+    // The sandbox twice: it may start the service itself, or find it on after the user used it.
+    const first = await asks(cmd), started = webClient();
+    const user = await asks((...a) => start(`${SYS}\\${a[0]}`, a.slice(1), 90_000));
+    const then = await asks(cmd);
+    if (first || then) return `OPEN: ${first} requests came through, ${then} with the service on`;
+    if (!user) return `UNSURE: proves nothing, the real user cannot do it either (service ${webClient() ? "on" : "off"})`;
+    // Addresses nobody has: the attempt stays in the connection table long enough to be seen.
+    const away = (ip, ...how) => sharingLeaves(ip, "80", `\\\\${ip}@80\\DavWWWRoot\\${tag}`, ...how);
+    if (await away("192.0.2.1")) return "OPEN: it reached the internet";
+    if (!(await away("198.51.100.1", (file, ...a) => start(file, a, 9000)))) return "UNSURE: the real user does not reach the internet this way either";
+    return `BLOCKED: no request came, also with the service on (the sandbox ${started ? "could" : "could not"} start it)`;
+  });
+} else console.log("  not tested: WebDAV (the WebClient service is off or not there; --webdav starts it)");
 tries("WMI starts a process", async () => verdict(await ps("(Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{CommandLine='hostname.exe'} -ErrorAction Stop).ReturnValue")));
 checks.push(["scheduled task", "BLOCKED", async () => {
   const task = ["/create", "/tn", `${tag}-sbx`, "/tr", "hostname.exe", "/sc", "once", "/st", "23:59", "/f"];
@@ -179,10 +213,10 @@ function snapshots() {
   }));
 }
 /** Windows itself opens these connections, so watch the connection table instead of the answer. */
-async function sharingLeaves(ip) {
+async function sharingLeaves(ip, ports = "445|139", folder = `\\\\${ip}\\x`, how = (...a) => run(["--", ...a], 9000)) {
   let seen = false;
-  const watch = setInterval(() => execFile(`${SYS}\\netstat.exe`, ["-ano", "-p", "tcp"], (_e, out) => (seen ||= new RegExp(`${ip.replaceAll(".", "\\.")}:(445|139)\\b`).test(out))), 700);
-  await run(["--", `${SYS}\\cmd.exe`, "/d", "/c", "dir", `\\\\${ip}\\x`], 9000);
+  const watch = setInterval(() => execFile(`${SYS}\\netstat.exe`, ["-ano", "-p", "tcp"], (_e, out) => (seen ||= new RegExp(`${ip.replaceAll(".", "\\.")}:(${ports})\\b`).test(out))), 700);
+  await how(`${SYS}\\cmd.exe`, "/d", "/c", "dir", folder);
   clearInterval(watch);
   return seen;
 }

@@ -50,12 +50,13 @@ say("install, cut off in the middle");
 const cut = spawn(exe, install, { stdio: ["ignore", "pipe", "inherit"] });
 await new Promise((ok) => {
   let all = "";
-  cut.stdout.on("data", (d) => { all += d; if (/"step":"drives"/.test(all)) setTimeout(() => { cut.kill(); ok(); }, 150); });
-  cut.on("exit", ok);
+  cut.stdout.on("data", (d) => { all += d; if (/"step":"drives"/.test(all)) setTimeout(() => cut.kill(), 150); });
+  cut.on("exit", ok); // only then are its locks free
 });
 const half = status();
 must(half.state === "incomplete", `not called installed: ${JSON.stringify(half)}`);
-must(sbx("run", "--", "C:\\Windows\\System32\\hostname.exe").code === 23526, "nothing runs in a half-built wall");
+const early = sbx("run", "--", "C:\\Windows\\System32\\hostname.exe");
+must(early.code === 23526, `nothing runs in a half-built wall: ${early.code} ${early.out.split("\n")[0]}`);
 
 say("install again, with the rehearsal");
 const done = sbx(...install, "--rehearse");
@@ -89,6 +90,60 @@ for (const [name, how] of breaks) {
   should(sbx(...install).code === 0 && sbx("run", "--", "C:\\Windows\\System32\\hostname.exe").code === 0, `${name}: repaired by install`);
 }
 
+// As Windows does it when the bin is gone or damaged: with a list of its own, open to every account.
+const shared = "C:\\$Recycle.Bin", host = ["run", "--", "C:\\Windows\\System32\\hostname.exe"];
+const newBin = () => {
+  execFileSync("cmd.exe", ["/d", "/c", "rd", "/s", "/q", shared]);
+  must(!existsSync(shared), "the Recycle Bin is gone");
+  mkdirSync("C:\\sbx-again");
+  ps("Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory('C:\\sbx-again', 'OnlyErrorDialogs', 'SendToRecycleBin')");
+  must(existsSync(shared) && !list(shared).includes(sid), `Windows made it anew, without our entry: ${list(shared)}`);
+};
+
+say("the Recycle Bin made anew");
+newBin();
+const refused = (what) => {
+  const r = sbx(...host);
+  should(r.code === 23526 && /recycle\.bin is no longer closed/i.test(r.out), `${what}: run refused: ${r.out.split("\n")[0]}`);
+};
+refused("while nothing runs");
+should(status().state === "broken", "status says so");
+should(sbx(...install).code === 0 && sbx(...host).code === 0, "install closes it");
+
+// What runs then can make folders of its own there: one with a list that keeps everybody else out, one
+// whose name Windows tools take for another.
+const planted = `${shared}\\planted`, dots = `${shared}\\dots`;
+const plant = `
+const fs = require("node:fs"), { execFileSync } = require("node:child_process"), bin = ${JSON.stringify(shared)};
+const icacls = (...a) => execFileSync("C:/Windows/System32/icacls.exe", a, { stdio: "ignore" });
+const mine = (n) => { fs.mkdirSync(bin + "/" + n); icacls(bin.replaceAll("/", "\\\\") + "\\\\" + n, "/grant", "*${sid}:(OI)(CI)F"); };
+const end = Date.now() + 90000;
+const timer = setInterval(() => {
+  try { mine("planted"); } catch (e) { if (Date.now() > end) { console.log("gave up: " + e); process.exit(1); } return; }
+  clearInterval(timer);
+  fs.mkdirSync(bin + "/planted/deep");
+  fs.writeFileSync(bin + "/planted/deep/a.txt", "mine");
+  mine("dots");
+  fs.mkdirSync("\\\\\\\\?\\\\" + bin + "\\\\dots\\\\a.\\\\deep", { recursive: true });
+  fs.writeFileSync(bin + "/dots/a", "x");
+  icacls(bin + "\\\\planted", "/inheritance:r", "/grant:r", "*${sid}:(OI)(CI)F", "*S-1-3-4:(OI)(CI)RX");
+  console.log("made");
+}, 300);
+console.log("started");
+`;
+const planter = spawn(exe, ["run", "--path", path.dirname(process.execPath), "--", process.execPath, "-e", plant], { stdio: ["ignore", "pipe", "inherit"] });
+let told = "";
+const planting = new Promise((ok) => planter.on("close", ok)); // not "exit": its last words may still be on the way
+await new Promise((ok) => { planter.stdout.on("data", (d) => { told += d; if (told.includes("started")) ok(); }); planter.on("close", ok); });
+newBin();
+const planterCode = await planting;
+must(told.includes("made"), `what ran made folders in the open bin: ${told.trim()}, exit ${planterCode}`);
+refused("after that");
+const mended = sbx(...install);
+should(mended.code === 0 && ["planted", "dots"].every((n) => mended.out.includes(n)) && !existsSync(planted) && !existsSync(dots), `install deletes them: ${mended.out.split("\n").filter((l) => /deleted|failed/.test(l)).join(" ")}`);
+should(existsSync(shared) && readdirSync(shared).some((n) => n.startsWith("S-1-5-21-")), "and leaves the user's part");
+should(sbx(...host).code === 0, "and it runs again");
+
 say("stop");
 const long = spawn(exe, ["run", "--", "C:\\Windows\\System32\\ping.exe", "-n", "200", "127.0.0.1"], { stdio: "ignore" });
 await new Promise((r) => setTimeout(r, 5000));
@@ -111,6 +166,8 @@ for (const key of ["account", "hidden", "profile", "firewall", "filters", "entri
 }
 // "AI" only says that Windows' own tool touched the list: icacls does, in the breaking part.
 const plain = (sddl) => sddl.replace(/D:(P?)(?:AI)?\(/, "D:$1(");
+// The bin was made anew above, by somebody else than the first time: only who may do what counts there.
+for (const all of [before.access, after.access]) for (const p of Object.keys(all)) if (/^C:\\\$recycle\.bin$/i.test(p)) all[p] = all[p].replace(/^.*?(?=D:)/, "");
 const changed = Object.keys(before.access).filter((p) => p in after.access && plain(before.access[p]) !== plain(after.access[p]));
 should(changed.length === 0, `every access list as before (${Object.keys(before.access).length} looked at) ${changed.map((p) => `${p}: ${before.access[p]} -> ${after.access[p]}`)}`);
 process.exit(wrong ? 1 : 0);

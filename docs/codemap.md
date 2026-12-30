@@ -34,6 +34,7 @@ Lõi gọi nó cho việc vắng mặt (`packages/core/src/jobs/`, bảng Lõi T
 | Lệnh dòng lệnh, mã thoát | `native/sandbox/src/win/cli.rs` |
 | Cài, gỡ, `status`, sổ cài | `win/install.rs` (`install`, `uninstall`, `status`), `win/state.rs` (`State`, `STEPS`); UAC, quyền quản trị: `win/admin.rs`; tiến độ: `win/progress.rs` |
 | Khoá chỗ nào, cách đặt và gỡ quyền từng file | `win/drives.rs::plan`, `win/tree.rs` (`walk`, `put`, `denied`; Thùng rác riêng của user để nguyên: `private_bin`) |
+| Thùng rác bị Windows tạo lại: từ chối chạy, cài lại thì khoá và xoá thứ sandbox tạo ở đó (T-280.15) | `win/bins.rs` (`problems`), `win/install.rs::close_bins`, `win/tree.rs::erase_of` |
 | Tự kiểm trước mỗi `run` | `win/selfcheck.rs`, `win/probe.rs` |
 | Chạy một CLI sau tường (launcher, runner, job ngoài, biến môi trường) | `win/session.rs` (`run`, `ask`, `runner`, `cli_env`) |
 | Các lớp tường khác: token, màn hình riêng, khoá runner, named object, tường lửa, cổng trong máy | `win/token.rs`, `win/station.rs`, `win/lock.rs`, `win/names.rs`, `win/firewall.rs`, `win/loopback.rs` |

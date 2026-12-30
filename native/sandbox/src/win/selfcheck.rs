@@ -3,7 +3,7 @@
 //! From outside: the record, the firewall rules, the entry on every closed place, unknown drives.
 //! From inside: a process of the sandbox user tries what a hostile CLI would try first.
 
-use super::drives;
+use super::{bins, drives};
 use super::probe::{Ask, Outcome};
 use super::session::{self, cli_env, Order};
 use super::state::{self, State};
@@ -56,6 +56,11 @@ fn questions(st: &State, own_port: u16) -> Vec<Question> {
                 out.push(q("write", share(&deep), NO_SHARING));
             }
         }
+    }
+    for bin in bins::bins(&bins::roots(st)) {
+        let bin = bin.display().to_string();
+        out.push(q("write", bin.clone(), &[]));
+        out.push(q("read", bin, &[]));
     }
     let public = drives::system_root().join("Users").join("Public");
     out.push(q("write", share(&public), NO_SHARING));
