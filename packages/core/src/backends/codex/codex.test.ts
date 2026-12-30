@@ -345,7 +345,10 @@ describe("CodexBackend events", () => {
     say({ totalTokens: 5, inputTokens: 5 }, null);
     say({});
     await tick();
-    const got = events.filter((e) => e.type === "context").map(({ model: _m, ...e }: any) => e);
+    say({ totalTokens: 9000, inputTokens: 8000, cachedInputTokens: 6000 });
+    await tick();
+    expect(events.filter((e) => e.type === "cache").at(-1)).toEqual({ type: "cache", read: 6000, total: 8000 });
+    const got = events.filter((e) => e.type === "context" && e.used !== 9000).map(({ model: _m, ...e }: any) => e);
     expect(got).toEqual([
       { type: "context", used: 11591, window: 258400, input: 11196 },
       { type: "context", used: 13755, window: 258400 },

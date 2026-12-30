@@ -1,9 +1,10 @@
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { type ReactNode, useState } from "react";
+import { cacheLeft, useCacheNow } from "../cacheNotice";
 import { contextPct, fmtTok, leftBeforeSummary, rowColor, rowLabel, rowPct, windowRows } from "../contextUsage";
 import { aiName } from "../ais";
 import { useT } from "../i18n";
-import type { CliId, ContextRow, ContextUsage } from "../types";
+import type { CacheState, CliId, ContextRow, ContextUsage } from "../types";
 
 /**
  * Body of the Context Usage panel (T-343): one block per AI that took a turn, never a sum (what they share is
@@ -119,8 +120,17 @@ function AiBody({ usage: u, name }: { usage: ContextUsage; name: string }) {
         </>
       ) : null}
       <p className="ctx-report-note">{note}</p>
+      {u.cache ? <CacheNote cache={u.cache} /> : null}
     </div>
   );
+}
+
+/** What the provider still has of the chat (T-387): time left (Claude), else how much of the last call it was. */
+function CacheNote({ cache: c }: { cache: CacheState }) {
+  const t = useT();
+  const left = cacheLeft(c, useCacheNow(c, 30_000));
+  const text = left === undefined ? t("ctx.cacheRead", { pct: Math.round((c.read / Math.max(1, c.total)) * 100) }) : left > 0 ? t("ctx.cacheLeft", { n: Math.ceil(left / 60_000) }) : t("ctx.cacheGone", { n: fmtTok(c.total) });
+  return <p className="ctx-report-note">{text}</p>;
 }
 
 function Row({ row: r, share }: { row: ContextRow; share: string }) {

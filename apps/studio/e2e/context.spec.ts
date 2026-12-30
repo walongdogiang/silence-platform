@@ -69,3 +69,32 @@ test("Compact: Claude's memory gets smaller, the messages stay, and Stop leaves 
   await studio.send("again");
   await expect(win.getByText("Fake reply: again", { exact: true })).toBeVisible();
 });
+
+test("another model in a long chat: a line above the box says what is read again, and goes when the old one is back (T-387)", async ({ studio }) => {
+  const { win } = studio;
+  await studio.send("hello");
+  await expect(win.getByText("Fake reply: hello", { exact: true })).toBeVisible();
+  await win.locator(".model-trigger").click();
+  await win.getByRole("menuitem", { name: "Default" }).click();
+  await studio.send("cached one");
+  await expect(win.getByText("Fake reply: cached one", { exact: true })).toBeVisible();
+  await expect(win.getByRole("button", { name: "Stop" })).toHaveCount(0);
+  const line = win.getByText("The model changed: Claude will read about 208K tokens again with your next message.");
+  await expect(line).toHaveCount(0);
+  await win.getByRole("button", { name: "Show context usage" }).click();
+  await expect(win.locator(".ctx-report")).toContainText("Cache: about 60 min left.");
+  await win.screenshot({ path: test.info().outputPath("cache-left.png") });
+  await win.keyboard.press("Escape");
+
+  await win.locator(".model-trigger").click();
+  await win.getByRole("menuitem", { name: "Fake" }).click();
+  await expect(line).toBeVisible();
+  await win.screenshot({ path: test.info().outputPath("cache-model.png") });
+  await win.locator(".quota-bar").getByRole("button", { name: "Use the default model" }).click();
+  await expect(line).toHaveCount(0);
+
+  await win.locator(".model-trigger").click();
+  await win.getByRole("menuitem", { name: "Fake" }).click();
+  await win.locator(".quota-bar").getByRole("button", { name: "Hide" }).click();
+  await expect(line).toHaveCount(0);
+});

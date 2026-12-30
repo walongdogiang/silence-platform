@@ -266,6 +266,8 @@ export type BackendEvent =
    * sent with that call, when the CLI says so.
    */
   | { type: "context"; used: number; window: number; input?: number; model: string }
+  /** What a model call of the chat itself (no subagent) sent, and how much of it came from the cache (Claude, Codex; T-387). `ttlMs`: how long what it wrote lives. `ran`: the model. */
+  | { type: "cache"; read: number; total: number; ttlMs?: number; ran?: string }
   | { type: "compacted"; trigger: "auto" | "manual"; preTokens: number }
   /** What the AI runs in the background changed (Claude, Codex; T-351.3): `running` is always all of it, also between turns. `ended`: how the one that just left it ended, when the CLI says. */
   | { type: "background"; running: BackgroundTask[]; ended?: "finished" | "failed" | "stopped" }

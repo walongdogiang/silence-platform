@@ -1,7 +1,7 @@
 // T-381: Studio and the core show and count the same messages, after a CLI that hangs in a rewind or a fork, after the page was
 // loaded again in the middle of a rewind, after 5ilence was killed before Chromium wrote the chat list to the disk, and when a
 // message is sent before the core is up.
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Page } from "@playwright/test";
 import { expect, killStudio, launchStudio, openOnlyChat, startAgain, test, type Studio } from "./fixtures";
@@ -142,6 +142,33 @@ test("a message sent before the core is up goes on in the same chat", async () =
     await send(win).click();
     await expect(said(win, "Fake reply: third")).toBeVisible({ timeout: 30_000 });
     expect(inCore(studio)).toEqual([["hello", "second", "third"]]);
+  } finally {
+    await app?.close().catch(() => {});
+    await studio.dispose();
+  }
+});
+
+test("a long chat of an earlier run whose cache ran out: the line says so, and its button sums the chat up (T-387)", async () => {
+  test.setTimeout(180_000);
+  const studio = await launchStudio({ fakeAi: true });
+  let app;
+  try {
+    await two(studio, "cached two");
+    await studio.app.close();
+    const dir = path.join(studio.dataDir, "chats");
+    const file = readdirSync(dir).map((id) => path.join(dir, id, "chat.jsonl")).find((f) => readFileSync(f, "utf8").includes('"type":"cache"'))!;
+    writeFileSync(file, readFileSync(file, "utf8").replace(/("type":"cache"[^\n]*?"at":)\d+/g, `$1${Date.now() - 2 * 3_600_000}`));
+    app = await startAgain(studio);
+    const win = await app.firstWindow();
+    await openOnlyChat(win);
+    const line = win.getByText("This chat has rested for a while: Claude will read about 208K tokens again with your next message.");
+    await expect(line).toBeVisible({ timeout: 60_000 });
+    await win.screenshot({ path: test.info().outputPath("cache-expired.png") });
+    await win.getByRole("button", { name: "Summarize older messages…" }).click();
+    await win.getByRole("dialog").getByRole("button", { name: "Summarize", exact: true }).click();
+    await expect(win.getByText(/^Summarized conversation/)).toBeVisible({ timeout: 60_000 });
+    await expect(said(win, "cached two")).toBeVisible();
+    await expect(line).toHaveCount(0);
   } finally {
     await app?.close().catch(() => {});
     await studio.dispose();

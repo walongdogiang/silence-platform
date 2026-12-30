@@ -111,6 +111,9 @@ const FAKE_COMPACTED = {
   totalTokens: 37_900,
 };
 
+/** An answer with the word "cached" says what Claude sent and keeps for an hour (T-387). */
+const FAKE_CACHED = { input_tokens: 4, cache_read_input_tokens: 200_000, cache_creation_input_tokens: 8000, cache_creation: { ephemeral_1h_input_tokens: 8000, ephemeral_5m_input_tokens: 0 } };
+
 export const fakeClaudeQuery: QueryFn = ({ prompt, options }) => {
   const input = prompt[Symbol.asyncIterator]();
   // Stop can arrive before the slow command starts waiting (the hook is still returning): remember it.
@@ -157,7 +160,7 @@ export const fakeClaudeQuery: QueryFn = ({ prompt, options }) => {
   };
   const say = (t: string, id: string): Msg[] => [
     { type: "stream_event", parent_tool_use_id: null, event: { type: "content_block_delta", delta: { type: "text_delta", text: t } } },
-    { type: "assistant", parent_tool_use_id: null, message: { id, content: [{ type: "text", text: t }] } },
+    { type: "assistant", parent_tool_use_id: null, message: { id, content: [{ type: "text", text: t }], ...(/\bcached\b/.test(t) ? { model: "claude-opus-5-6", usage: FAKE_CACHED } : {}) } },
   ];
   const toolResult = (id: string, content: string, isError = false): Msg => ({
     type: "user",

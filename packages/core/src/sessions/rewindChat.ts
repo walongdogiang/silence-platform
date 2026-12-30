@@ -172,6 +172,7 @@ export class ChatRewind {
       s.plan = undefined;
       s.offer = undefined;
       s.measured.clear();
+      s.cache = undefined;
       s.turn = from - 1;
       if (bid && cut) {
         this.m.denyPending(s);

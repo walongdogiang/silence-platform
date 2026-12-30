@@ -1,6 +1,6 @@
 // Claude's `/context` numbers (Query.getContextUsage) as the rows of the protocol's `ContextUsage` (T-032.4, T-343).
 import type { SDKControlGetContextUsageResponse } from "@anthropic-ai/claude-agent-sdk";
-import type { ContextRow, ContextSnapshot } from "../types.js";
+import type { BackendEvent, ContextRow, ContextSnapshot } from "../types.js";
 
 type Item = { name: string; tokens: number };
 
@@ -21,4 +21,15 @@ export function toContextSnapshot(r: SDKControlGetContextUsageResponse): Context
   });
   const used = rows.reduce((n, row) => n + (row.kind === "used" ? row.tokens : 0), 0);
   return { used: rows.length ? used : r.totalTokens, window: r.rawMaxTokens || r.maxTokens, model: r.model, rows };
+}
+
+/** What a model call of the chat sent and what of it was cached (T-387); undefined for a message no model wrote. */
+export function cacheOf(message: unknown): Extract<BackendEvent, { type: "cache" }> | undefined {
+  const { usage: u, model } = (message ?? {}) as { model?: string; usage?: { input_tokens?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number; cache_creation?: { ephemeral_1h_input_tokens?: number; ephemeral_5m_input_tokens?: number } | null } };
+  const read = u?.cache_read_input_tokens ?? 0;
+  const total = read + (u?.cache_creation_input_tokens ?? 0) + (u?.input_tokens ?? 0);
+  if (!total) return undefined;
+  const wrote = u?.cache_creation;
+  const ttlMs = wrote?.ephemeral_1h_input_tokens ? 3_600_000 : wrote?.ephemeral_5m_input_tokens ? 300_000 : undefined;
+  return { type: "cache", read, total, ...(ttlMs ? { ttlMs } : {}), ...(model ? { ran: model } : {}) };
 }

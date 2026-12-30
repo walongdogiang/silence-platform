@@ -114,6 +114,9 @@ export const TEXT = {
   // Chat
   "chat.aiGone": ["{ai} can't be used now. Send the next message from Studio: it says why, or lets you pick another AI.", "Hiện không dùng được {ai}. Hãy gửi tin tiếp theo từ Studio: ở đó nói lý do, hoặc chọn AI khác."],
   "chat.off": ["Messages from the phone to chats are off. Turn them on in Studio: Settings, Phone.", "Đang tắt nhắn tin vào chat từ điện thoại. Bật trong Studio: Settings, Phone."],
+  "cache.expired": ["This chat has rested for a while: {ai} will read about {n} tokens again with your next message.", "Chat này đã nghỉ một lúc: tin kế sẽ khiến {ai} đọc lại khoảng {n} token."],
+  "cache.account": ["The account changed: {ai} will read about {n} tokens again with your next message.", "Đã đổi tài khoản: tin kế sẽ khiến {ai} đọc lại khoảng {n} token."],
+  "cache.model": ["The model changed: {ai} will read about {n} tokens again with your next message.", "Đã đổi model: tin kế sẽ khiến {ai} đọc lại khoảng {n} token."],
   "chat.next": ["Next turn: {what}", "Lượt sau: {what}"],
   "mode.auto": ["Auto", "Auto"],
   "mode.manual": ["Manual", "Manual"],
