@@ -239,13 +239,16 @@ fn close_places(st: &mut State, drives: &[Drive], say: &Progress) -> Result<()> 
 /// A bin that Windows made anew, on a drive that is closed otherwise: `close_places` goes past it.
 /// What the sandbox user made in there while it was open is taken from it, not deleted.
 fn close_bins(st: &State, say: &Progress) -> Result<()> {
-    for bin in bins::bins(&bins::roots(st)) {
+    let roots = bins::roots(st);
+    // A link stays as it is: closing it would close what it points to, and nobody would open that again.
+    for bin in bins::bins(&roots).into_iter().filter(|b| bins::plain(b)) {
         for p in tree::take_from(&bin, &st.user_sid)? {
             say.note(format!("made by the sandbox, now closed to it: {}", p.display()));
         }
         close(&Place { path: bin, entries: vec![tree::tree(tree::CLOSED)], deep: true, skip: vec![], before: String::new(), done: false }, &st.user_sid, say)?;
     }
-    bins::forget(&bins::notes_dir())
+    bins::tidy(&roots, &st.user_sid, &bins::notes_dir());
+    Ok(())
 }
 
 /// The list as it was without us (the trial left entries of its own on some folders).
@@ -406,7 +409,7 @@ fn uninstall(say: &Progress) -> Result<()> {
         bail!("not finished, run uninstall again: {}", wrong.join("; "));
     }
     let _ = std::fs::remove_file(state::cred_path());
-    let _ = bins::forget(&bins::notes_dir());
+    bins::forget(&bins::notes_dir());
     std::fs::remove_file(state::state_path()).context("delete state.json")
 }
 

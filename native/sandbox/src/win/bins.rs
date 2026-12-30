@@ -6,8 +6,8 @@
 //! have left a folder in there that stays its own, whatever the bin says, so nothing runs until
 //! `install` has taken that away from it.
 //!
-//! How we know: every run leaves a note in the user's own folder and takes it back only when all
-//! bins are still closed at its end.
+//! How we know: every run leaves a note in the user's own folder, with the drives that are here. At
+//! its end the drives whose bin is still closed come off the note; an empty one goes.
 
 use super::state::{self, State};
 use super::tree::{self, tree, CLOSED};
@@ -37,25 +37,37 @@ pub fn is_bin(p: &Path) -> bool {
     p.file_name().is_some_and(|n| n.eq_ignore_ascii_case("$RECYCLE.BIN"))
 }
 
-fn plain(bin: &Path) -> bool {
+pub fn plain(bin: &Path) -> bool {
     bin.symlink_metadata().is_ok_and(|m| m.file_attributes() & (DIRECTORY | REPARSE) == DIRECTORY)
 }
 
-/// Why this bin is not closed; `None` = it is.
+/// Why this bin is not closed, and what helps; `None` = it is.
 fn open(bin: &Path, sid: &str) -> Option<String> {
     if !plain(bin) {
-        return Some("is not a plain folder".into());
+        return Some("is not a plain folder: delete it, Windows makes a new one".into());
     }
     match tree::denied(bin, sid) {
         Ok(found) if found.contains(&tree(CLOSED)) => None,
-        Ok(_) => Some("is no longer closed".into()),
-        Err(e) => Some(format!("cannot be looked at ({e:#})")),
+        Ok(_) => Some("is no longer closed: run install again".into()),
+        Err(e) => Some(format!("cannot be looked at ({e:#}): run install again")),
     }
 }
 
+/// Is this drive here, and is its bin closed or not there?
+fn whole(root: &Path, sid: &str) -> bool {
+    root.exists() && bins(&[root.to_path_buf()]).iter().all(|b| open(b, sid).is_none())
+}
+
 pub fn problems(roots: &[PathBuf], sid: &str, notes: &Path) -> Vec<String> {
-    let meanwhile = if noted(notes) { ", and something ran in the sandbox meanwhile" } else { "" };
-    bins(roots).iter().filter_map(|b| open(b, sid).map(|why| format!("{} {why}{meanwhile}: run install again", b.display()))).collect()
+    let notes = Notes::read(notes);
+    let mut out = vec![];
+    for root in roots {
+        for (bin, why) in bins(std::slice::from_ref(root)).into_iter().filter_map(|b| open(&b, sid).map(|why| (b, why))) {
+            let meanwhile = if notes.about(root) { " (something ran in the sandbox meanwhile)" } else { "" };
+            out.push(format!("{}{meanwhile} {why}", bin.display()));
+        }
+    }
+    out
 }
 
 // ---- notes ----
@@ -64,48 +76,76 @@ pub fn notes_dir() -> PathBuf {
     state::user_dir().join("ran")
 }
 
-/// Is there a note? One that cannot be looked for counts.
-pub fn noted(notes: &Path) -> bool {
-    match std::fs::read_dir(notes) {
-        Ok(mut list) => list.next().is_some(),
-        Err(e) => e.kind() != ErrorKind::NotFound,
-    }
-}
-
-/// Before the command starts. Without a note nothing may run.
-pub fn note(notes: &Path) -> Result<PathBuf> {
+/// Before the command starts, with the drives that are here. Without a note nothing may run.
+pub fn note(notes: &Path, roots: &[PathBuf]) -> Result<PathBuf> {
     let file = notes.join(uuid::Uuid::new_v4().to_string());
-    std::fs::create_dir_all(notes).and_then(|()| std::fs::write(&file, "")).with_context(|| format!("write {}", file.display()))?;
+    let here: Vec<PathBuf> = roots.iter().filter(|r| r.exists()).cloned().collect();
+    std::fs::create_dir_all(notes).and_then(|()| std::fs::write(&file, text(&here))).with_context(|| format!("write {}", file.display()))?;
     Ok(file)
 }
 
-/// After the last process of the run has ended.
+fn text(roots: &[PathBuf]) -> String {
+    roots.iter().map(|r| format!("{}\n", r.display())).collect()
+}
+
+/// The drives a note is about. One that is empty (cut off while it was written) or cannot be read
+/// is about all of them: `None`.
+fn about(note: &Path) -> Option<Vec<PathBuf>> {
+    let text = std::fs::read_to_string(note).ok().filter(|t| t.ends_with('\n'))?;
+    Some(text.lines().map(PathBuf::from).collect())
+}
+
+/// After the last process of the run has ended. A drive plugged in meanwhile counts too.
 pub fn ended(note: &Path, roots: &[PathBuf], sid: &str) {
-    if all_closed(roots, sid) {
-        let _ = std::fs::remove_file(note);
+    let mut drives = about(note).unwrap_or_else(|| roots.to_vec());
+    drives.extend(roots.iter().filter(|r| r.exists() && !drives.contains(r)).cloned().collect::<Vec<_>>());
+    keep(note, drives, sid);
+}
+
+/// The note stays for the drives whose bin is open, or which are not here to be looked at.
+fn keep(note: &Path, mut drives: Vec<PathBuf>, sid: &str) {
+    drives.retain(|r| !whole(r, sid));
+    let _ = if drives.is_empty() { std::fs::remove_file(note) } else { std::fs::write(note, text(&drives)) };
+}
+
+/// Every note there is.
+struct Notes(Vec<Option<Vec<PathBuf>>>);
+impl Notes {
+    fn files(notes: &Path) -> std::io::Result<Vec<PathBuf>> {
+        match std::fs::read_dir(notes) {
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok(vec![]),
+            list => list?.map(|f| f.map(|f| f.path())).collect(),
+        }
+    }
+    /// Notes that cannot be looked for count as one about every drive.
+    fn read(notes: &Path) -> Self {
+        Self(Self::files(notes).map_or_else(|_| vec![None], |files| files.iter().map(|f| about(f)).collect()))
+    }
+    fn about(&self, root: &Path) -> bool {
+        self.0.iter().any(|n| n.as_ref().is_none_or(|roots| roots.iter().any(|r| r == root)))
     }
 }
 
-pub fn forget(notes: &Path) -> Result<()> {
-    match std::fs::remove_dir_all(notes) {
-        Err(e) if e.kind() != ErrorKind::NotFound => Err(e).with_context(|| format!("delete {}", notes.display())),
-        _ => Ok(()),
+/// Only while nothing runs in the sandbox: what is still true of the notes. After `install`, too,
+/// which has taken back what was left in the bins that are here.
+pub fn tidy(roots: &[PathBuf], sid: &str, notes: &Path) {
+    for note in Notes::files(notes).unwrap_or_default() {
+        keep(&note, about(&note).unwrap_or_else(|| roots.to_vec()), sid);
     }
 }
 
-/// A drive that is not plugged in may have a bin that was open.
-fn all_closed(roots: &[PathBuf], sid: &str) -> bool {
-    roots.iter().all(|r| r.exists()) && bins(roots).iter().all(|b| open(b, sid).is_none())
+pub fn forget(notes: &Path) {
+    let _ = std::fs::remove_dir_all(notes);
 }
 
 // ---- closing again ----
 
 /// Only while nothing runs in the sandbox. What it cannot do, `problems` tells afterwards.
 pub fn settle(roots: &[PathBuf], sid: &str, notes: &Path) {
-    if all_closed(roots, sid) {
-        let _ = forget(notes); // their launchers were ended, the bins were closed all the time
-    } else if !noted(notes) {
-        for b in bins(roots).iter().filter(|b| open(b, sid).is_some() && plain(b)) {
+    tidy(roots, sid, notes);
+    let left = Notes::read(notes);
+    for root in roots.iter().filter(|r| !left.about(r)) {
+        for b in bins(std::slice::from_ref(root)).iter().filter(|b| open(b, sid).is_some() && plain(b)) {
             let _ = tree::put(b, sid, &[tree(CLOSED)]);
         }
     }
@@ -116,7 +156,7 @@ pub fn settle_now() -> Result<()> {
     let installed = || State::load().map(|s| s.filter(|s| s.missing_step().is_none()));
     let notes = notes_dir();
     let Some(st) = installed()? else { return Ok(()) };
-    if !noted(&notes) && all_closed(&roots(&st), &st.user_sid) {
+    if Notes::read(&notes).0.is_empty() && problems(&roots(&st), &st.user_sid, &notes).is_empty() {
         return Ok(());
     }
     let Some(_alone) = gate::alone_now()? else { return Ok(()) };
@@ -159,6 +199,9 @@ mod tests {
             let me = crate::owner_only::current_user_sid().unwrap();
             replace_protected(&self.bin, &[all(ADMINISTRATORS, FULL), all(SYSTEM, FULL), all(&me, FULL), Ace { inherit: Inherit::None, ..all(USERS, READ_EXECUTE) }]).unwrap();
         }
+        fn note(&self) -> PathBuf {
+            note(&self.notes, &self.roots).unwrap()
+        }
         fn settle(&self) {
             settle(&self.roots, WHO, &self.notes);
         }
@@ -182,7 +225,7 @@ mod tests {
     fn not_when_something_ran_meanwhile() {
         let pc = Pc::new();
         pc.settle();
-        let (a, b) = (note(&pc.notes).unwrap(), note(&pc.notes).unwrap());
+        let (a, b) = (pc.note(), pc.note());
         ended(&a, &pc.roots, WHO);
         assert!(!a.exists(), "the bin was closed all the time");
         pc.anew();
@@ -192,22 +235,52 @@ mod tests {
             pc.settle();
             assert!(pc.wrong()[0].contains("something ran in the sandbox meanwhile"), "{:?}", pc.wrong());
         }
-        forget(&pc.notes).unwrap(); // as install does
-        pc.settle();
-        assert!(pc.wrong().is_empty());
+        tree::put(&pc.bin, WHO, &[tree(CLOSED)]).unwrap(); // as install does
+        tidy(&pc.roots, WHO, &pc.notes);
+        assert!(!b.exists() && pc.wrong().is_empty());
     }
 
     #[test]
     fn a_note_of_a_launcher_that_was_ended_goes_while_the_bins_are_closed() {
         let pc = Pc::new();
         pc.settle();
-        note(&pc.notes).unwrap();
-        let mut two = pc.roots.clone();
-        two.push(pc.roots[0].join("unplugged"));
-        settle(&two, WHO, &pc.notes);
-        assert!(noted(&pc.notes), "the bin of a drive that is not here may have been open");
+        let note = pc.note();
         pc.settle();
-        assert!(!noted(&pc.notes));
+        assert!(!note.exists());
+        // Cut off while it was written: about every drive.
+        std::fs::write(&note, "").unwrap();
+        pc.anew();
+        pc.settle();
+        assert!(note.exists() && pc.wrong()[0].contains("meanwhile"), "{:?}", pc.wrong());
+    }
+
+    #[test]
+    fn a_drive_that_is_away_keeps_its_own_note_and_stops_no_other() {
+        let (c, e) = (Pc::new(), Pc::new());
+        let both = [c.roots[0].clone(), e.roots[0].clone()];
+        settle(&both, WHO, &c.notes);
+        let note = note(&c.notes, &both).unwrap();
+        // The bin of E: is made anew while something runs, then the drive is unplugged.
+        e.anew();
+        let away = e.roots[0].with_extension("away");
+        std::fs::rename(&both[1], &away).unwrap();
+        ended(&note, &both, WHO);
+        assert!(note.exists());
+        c.anew();
+        settle(&both, WHO, &c.notes);
+        tidy(&both, WHO, &c.notes); // as an install without that drive
+        assert!(problems(&both, WHO, &c.notes).is_empty(), "C: is closed again by itself");
+        std::fs::rename(&away, &both[1]).unwrap();
+        settle(&both, WHO, &c.notes);
+        let wrong = problems(&both, WHO, &c.notes);
+        assert!(wrong.len() == 1 && wrong[0].contains("meanwhile"), "{wrong:?}");
+        // One that was away from the start does not keep a note alive.
+        settle(&c.roots, WHO, &c.notes);
+        let gone = [c.roots[0].clone(), c.roots[0].join("unplugged")];
+        let calm = Pc::new();
+        let n = super::note(&calm.notes, &gone).unwrap();
+        ended(&n, &gone, WHO);
+        assert!(!n.exists());
     }
 
     #[test]

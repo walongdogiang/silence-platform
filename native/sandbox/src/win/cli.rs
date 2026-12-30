@@ -177,11 +177,11 @@ fn run(args: &[String]) -> Result<i32> {
         env,
         limits: Limits { memory_mb: Some(8192), max_processes: Some(256) },
     };
-    let note = bins::note(&bins::notes_dir())?;
+    let st = st.context("the sandbox is not installed")?;
+    let roots = bins::roots(&st);
+    let note = bins::note(&bins::notes_dir(), &roots)?;
     let code = session::run(&exe, &Order::Cli { run, stop_on_eof: serve });
-    if let Some(st) = &st {
-        bins::ended(&note, &bins::roots(st), &st.user_sid);
-    }
+    bins::ended(&note, &roots, &st.user_sid);
     code
 }
 

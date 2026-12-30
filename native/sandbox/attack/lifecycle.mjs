@@ -112,7 +112,7 @@ const notes = path.join(process.env.LOCALAPPDATA, "silence", "sandbox", "ran");
 const planted = `${shared}\\planted`;
 should(!existsSync(notes) || !readdirSync(notes).length, "no note is left of the runs before");
 // Its own folder, with a list that keeps everybody else out and does not even let its owner change it.
-const planter = spawn(exe, ["run", "--", "C:\\Windows\\System32\\cmd.exe", "/d", "/c", "ping", "-n", "30", "127.0.0.1", ">nul", "&", "mkdir", `${planted}\\deep`, "&", "echo", "mine", `>${planted}\\deep\\a.txt`, "&", "icacls", planted, "/inheritance:r", "/grant", `*${sid}:(OI)(CI)F`, "*S-1-3-4:(OI)(CI)RX"], { stdio: "inherit" });
+const planter = spawn(exe, ["run", "--", "C:\\Windows\\System32\\cmd.exe", "/d", "/c", "ping", "-n", "30", "127.0.0.1", ">nul", "&", "mkdir", `${planted}\\deep`, "&", "echo", "mine", `>${planted}\\deep\\a.txt`, "&", "mkdir", `\\\\?\\${shared}\\dots\\a.\\deep`, "&", "echo", "x", `>${shared}\\dots\\a`, "&", "icacls", planted, "/inheritance:r", "/grant", `*${sid}:(OI)(CI)F`, "*S-1-3-4:(OI)(CI)RX"], { stdio: "inherit" });
 const planting = new Promise((ok) => planter.on("exit", ok));
 for (let i = 0; i < 100 && !(existsSync(notes) && readdirSync(notes).length); i++) await new Promise((r) => setTimeout(r, 200));
 must(existsSync(notes) && readdirSync(notes).length === 1, "it left a note");
@@ -126,6 +126,7 @@ for (const round of ["first", "second"]) {
 should(status().state === "broken", "status says so");
 const mended = sbx(...install);
 should(mended.code === 0 && mended.out.includes("planted"), "install takes the folder from it");
+should(/dots\\+a\.\\+deep/.test(mended.out), "also one whose name Windows tools take for another");
 should(sbx(...host).code === 0, "and it runs again");
 const back = inside("type", `${planted}\\deep\\a.txt`);
 should(back.code !== 0 && /access is denied/i.test(back.out), `the folder is closed to the one who made it: ${back.out.split("\n")[0]}`);

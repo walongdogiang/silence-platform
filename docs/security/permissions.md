@@ -546,8 +546,8 @@ Mạng: ra ngoài chỉ qua proxy ở cổng 47616; cổng trong máy dưới 49
 **Thùng rác (T-280.15).** Windows tạo lại `$RECYCLE.BIN` của một ổ khi nó mất hay hỏng, với quyền riêng không thừa kế lệnh cấm, và cho mọi tài khoản tạo thư mục trong đó. `status` và mỗi `run` xem thùng rác của ổ hệ thống và mọi ổ đã khoá:
 
 - Bị tạo lại lúc **không có gì chạy** trong sandbox: tự khoá lại, không cần quyền quản trị (thư mục mới là của user).
-- Bị tạo lại lúc **có thứ đang chạy**: từ chối chạy tới khi `install` lại, vì AI có thể đã để lại thư mục của riêng nó. `install` lấy các thư mục đó khỏi tay `silence-sbx` rồi khoá, không xoá. Nhận ra nhờ file dấu của từng lần chạy (`%LOCALAPPDATA%\silence\sandbox\ran`), chỉ được xoá khi chạy xong mà mọi thùng rác vẫn khoá.
-- Không khoá được (chương trình quản trị tạo ra, hoặc là liên kết): từ chối chạy tới khi `install` lại.
+- Bị tạo lại lúc **có thứ đang chạy**: từ chối chạy tới khi `install` lại, vì AI có thể đã để lại thư mục của riêng nó. `install` lấy các thư mục đó khỏi tay `silence-sbx` rồi khoá, không xoá. Nhận ra nhờ file dấu của từng lần chạy (`%LOCALAPPDATA%\silence\sandbox\ran`), ghi các ổ đang có mặt; chạy xong thì ổ nào thùng rác vẫn khoá mới được gạch tên. Ổ đã rút ra còn tên trong dấu tới khi cắm lại, không cản các ổ khác.
+- Không khoá được vì chương trình quản trị tạo ra nó: từ chối chạy tới khi `install` lại. Thùng rác là một liên kết: từ chối tới khi user xoá liên kết đó; `install` không đụng vào, để không khoá nhầm chỗ nó trỏ tới.
 
 **Rủi ro còn lại, đã chấp nhận:**
 

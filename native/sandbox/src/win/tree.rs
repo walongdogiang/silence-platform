@@ -288,26 +288,45 @@ pub fn own(path: &Path) -> Result<()> {
     replace_protected(path, &[Entry { sid: &me, mode: Mode::Grant, mask: FULL, inherit: Inherit::Tree }])
 }
 
+/// `root` and everything below it, links not followed. By verbatim names only: a folder `a.` is not
+/// `a`, and whoever made it may count on us mixing them up. What is gone meanwhile is left out.
+fn everything(root: &Path) -> Result<Vec<PathBuf>> {
+    let (mut todo, mut all) = (vec![root.to_path_buf()], vec![]);
+    while let Some(path) = todo.pop() {
+        let name = PathBuf::from(plain(&path));
+        let list = match name.symlink_metadata() {
+            Ok(m) if m.file_attributes() & (DIRECTORY | REPARSE) == DIRECTORY => Some(std::fs::read_dir(&name)),
+            Ok(_) => None,
+            Err(e) => Some(Err(e)),
+        };
+        match list {
+            Some(Err(e)) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Some(list) => {
+                for item in list.with_context(|| format!("look into {}", path.display()))? {
+                    todo.push(path.join(item.with_context(|| format!("look into {}", path.display()))?.file_name()));
+                }
+            }
+            None => {}
+        }
+        all.push(path);
+    }
+    Ok(all)
+}
+
 /// Everything in `root` that belongs to `sid` goes to the administrators: an owner can always let
-/// itself in again. Needs the backup and restore privileges. Links are not followed.
+/// itself in again. Needs the backup and restore privileges.
 pub fn take_from(root: &Path, sid: &str) -> Result<Vec<PathBuf>> {
     let (sid, to) = (sid_bytes(sid)?, sid_bytes(super::sid::ADMINISTRATORS)?);
-    let (mut todo, mut taken) = (vec![root.to_path_buf()], vec![]);
-    while let Some(path) = todo.pop() {
+    let mut taken = vec![];
+    for path in everything(root)? {
         let what = || format!("take {} from the sandbox", path.display());
-        let o = match Object::open(&path, false) {
+        let owner = match Object::open(&path, false).and_then(|o| o.read()) {
             Err(e) if gone(&e) => continue, // deleted since
-            o => o.with_context(what)?,
+            now => now.with_context(what)?.owner,
         };
-        if o.read().with_context(what)?.owner == sid {
+        if owner == sid {
             Object::open_for(&path, WRITE_OWNER).and_then(|o| o.write_owner(&to)).with_context(what)?;
-            taken.push(path.clone());
-        }
-        let attributes = path.symlink_metadata().with_context(what)?.file_attributes();
-        if attributes & (DIRECTORY | REPARSE) == DIRECTORY {
-            for item in std::fs::read_dir(PathBuf::from(plain(&path))).with_context(what)? {
-                todo.push(path.join(item.with_context(what)?.file_name()));
-            }
+            taken.push(path);
         }
     }
     Ok(taken)
@@ -686,6 +705,27 @@ mod tests {
         assert!(denied(&skip, WHO).unwrap().is_empty());
         assert_eq!(denied(&link, WHO).unwrap().len(), 1);
         std::fs::remove_dir(&link).unwrap();
+    }
+
+    #[test]
+    fn everything_is_found_whatever_it_is_called() {
+        let t = tempfile::tempdir().unwrap();
+        let odd = |p: &str| PathBuf::from(format!(r"\\?\{}\{p}", t.path().display()));
+        std::fs::write(odd("a"), "a file with the name the folder seems to have").unwrap();
+        for d in [r"a.\deep", r"b.\deep", r"c \deep", r"nul\deep"] {
+            std::fs::create_dir_all(odd(d)).unwrap();
+        }
+        let link = t.path().join("link");
+        assert!(Command::new("cmd").args(["/d", "/c", "mklink", "/J"]).arg(&link).arg(std::env::temp_dir()).output().unwrap().status.success());
+        let mut found: Vec<String> = everything(t.path()).unwrap().iter().map(|p| p.to_string_lossy()[t.path().to_string_lossy().len()..].to_string()).collect();
+        found.sort();
+        let mut want = ["", r"\a", r"\a.", r"\a.\deep", r"\b.", r"\b.\deep", r"\c ", r"\c \deep", r"\link", r"\nul", r"\nul\deep"];
+        want.sort();
+        assert_eq!(found, want);
+        std::fs::remove_dir(&link).unwrap();
+        for d in ["a.", "b.", "c ", "nul"] {
+            std::fs::remove_dir_all(odd(d)).unwrap();
+        }
     }
 
     #[test]
