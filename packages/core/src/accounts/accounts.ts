@@ -13,8 +13,9 @@ import { runLogin, sweepTempLogins, type LoginRun, type LoginSpawn } from "./log
 export interface AccountHost {
   cliBusy(cli: string): number;
   closeCli(cli: string): Promise<void>;
-  /** `another`: not a new sign-in of the account that was in use. */
-  accountSwitched(cli: string, another: boolean): void;
+  accountSwitched(cli: string): void;
+  /** Which account (`Identity.key`) was in use and which is now, when known (T-387). */
+  accountTimes: { changed(cli: string, from?: string, to?: string): void };
 }
 
 export interface AccountView {
@@ -241,7 +242,10 @@ export class Accounts {
     if (busy > 0) throw new AccountError("busy", `${busy} chat(s) are using ${cli}: wait for them to finish`);
     this.switching.add(cli);
     gate.close();
-    let was: Identity | null = null;
+    let was: string | undefined;
+    let is: string | undefined;
+    // No login of its own in the slot: the one shared with the terminal.
+    const keyOf = (d: Buffer | null) => (d ? this.who(slot, d)?.key : slot.useShared ? SHARED : undefined);
     try {
       const closed = this.o.host.closeCli(cli);
       await closed;
@@ -251,11 +255,12 @@ export class Accounts {
       await gate.drain();
       await this.saveCurrent(cli, slot, true);
       const now = await slot.read();
-      was = now ? this.who(slot, now) : null;
-      const left = was?.folder;
+      was = keyOf(now);
+      const left = now ? this.who(slot, now)?.folder : undefined;
       if (id === SHARED) await slot.useShared!();
       // Read again: when the login in use is the target itself, it was just saved fresher than before.
       else await slot.write((await this.o.store.get(cli, id)).secret);
+      is = await slot.read().then(keyOf, () => undefined);
       // Another account too: the newer login is in the store, and `saveBack` must not undo what the user chose.
       this.fresh.delete(cli);
       // The folder just left may be the one from before a new sign-in: no account names it, and it still holds a login.
@@ -264,8 +269,8 @@ export class Accounts {
       gate.open();
       this.switching.delete(cli);
     }
-    const before = was && (await this.o.store.byKey(cli, was.key).catch(() => undefined));
-    this.o.host.accountSwitched(cli, before?.id !== id);
+    this.o.host.accountTimes.changed(cli, was, is);
+    this.o.host.accountSwitched(cli);
     if (id === SHARED) {
       this.lastIn.delete(cli);
       this.o.audit?.("account_switch", { cli, label: SHARED });

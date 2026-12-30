@@ -43,9 +43,25 @@ export function latestCache(records: ChatRecord[], cli: string): CacheMeasure | 
 /** The record of it for `chat.jsonl`. */
 export const cacheRecord = (m: CacheMeasure) => ({ type: "cache" as const, ...m });
 
-/** As clients get it: `{ cache }` or nothing. `switched`: when the account of that CLI last changed (another account cannot read the cache). */
-export function shownCache(m: CacheMeasure | NoCache | undefined, switched = 0): { cache?: CacheState } {
+/** Which account each CLI was on, since 5ilence started: another account cannot read the cache. In memory only; an account nobody could name is like no other. */
+export class AccountTimes {
+  private readonly changes = new Map<string, Array<{ at: number; from?: string; to?: string }>>();
+
+  changed(cli: string, from?: string, to?: string): void {
+    this.changes.set(cli, [...(this.changes.get(cli) ?? []), { at: Date.now(), ...(from ? { from } : {}), ...(to ? { to } : {}) }]);
+  }
+
+  /** Is `cli` on another account now than it was at `at`? */
+  lost(cli: string, at: number): boolean {
+    const since = (this.changes.get(cli) ?? []).filter((c) => c.at >= at);
+    const from = since[0]?.from;
+    return since.length > 0 && (from === undefined || from !== since.at(-1)!.to);
+  }
+}
+
+/** As clients get it: `{ cache }` or nothing. */
+export function shownCache(m: CacheMeasure | NoCache | undefined, accounts?: AccountTimes): { cache?: CacheState } {
   if (m?.turn === undefined) return {};
   const { turn: _turn, cli: _cli, ...cache } = m;
-  return { cache: { ...cache, ...(m.at <= switched ? { lost: "account" as const } : {}) } };
+  return { cache: { ...cache, ...(accounts?.lost(m.cli, m.at) ? { lost: "account" as const } : {}) } };
 }

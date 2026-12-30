@@ -1,4 +1,6 @@
 // T-351.5: archiving a chat by hand while something runs in it asks first, and really stops it in the core.
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
 import type { Page } from "@playwright/test";
 import { expect, listArchived, startAgain, test } from "./fixtures";
 
@@ -122,4 +124,28 @@ test("a message still on its way when the chat is archived never reaches the AI"
   } finally {
     await app.close().catch(() => {});
   }
+});
+
+test("archived while a chat is being opened to be summed up: it is not summed up any more (T-387)", async ({ studio }) => {
+  const { win } = studio;
+  await studio.send("hello");
+  await expect(win.getByText("Fake reply: hello", { exact: true })).toBeVisible();
+  await studio.send("start-lags");
+  await expect(win.getByText("Fake reply: start-lags", { exact: true })).toBeVisible();
+  await expect(win.getByText(/^Worked for/)).toHaveCount(2);
+  const dir = path.join(studio.dataDir, "chats");
+  const id = readdirSync(dir)[0]!;
+  // As after a restart: the core has the chat, but not open. The next start of Claude takes 3 seconds.
+  await win.evaluate((x) => (window as unknown as { silence: { rpc(m: string, p: unknown): Promise<unknown> } }).silence.rpc("session.close", { session_id: x }), id);
+  await win.getByRole("main").getByText("start-lags", { exact: true }).click({ button: "right" });
+  await win.getByRole("menuitem", { name: /^Summarize up to here/ }).click();
+  await win.getByRole("dialog").getByRole("button", { name: "Summarize", exact: true }).click();
+  await choose(win, /^Archive/);
+  await win.getByRole("button", { name: "Stop and archive" }).click();
+  await expect(archived(win)).toBeVisible();
+  await win.waitForTimeout(5000);
+  expect(readFileSync(path.join(dir, id, "chat.jsonl"), "utf8")).not.toContain('"type":"summary"');
+  // Out of the archive again: as it was.
+  await expect(win.getByRole("alertdialog")).toHaveCount(0);
+  expect(await win.evaluate(() => JSON.stringify({ ...localStorage }))).not.toContain("Summarizing the conversation");
 });
