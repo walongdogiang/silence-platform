@@ -2,7 +2,7 @@
 id: T-372
 title: Bố cục Studio lấy chat làm chính
 type: feature
-status: in-progress
+status: todo
 area: [studio, core]
 size: L
 model: opus
@@ -68,7 +68,7 @@ Luôn nằm bên trái: không có tuỳ chọn đổi bên.
 - [x] T-372.5 Thanh trên một hàng, bỏ tab và 5 menu · [chi tiết](T-372.5-header-start.md) · blocked-by: T-372.3, T-372.4
 - [x] T-372.15 Search chung (cả trong tin nhắn), màn mở app, vòng hạn mức · [chi tiết](T-372.15-start-search.md) · blocked-by: T-372.5
 - [x] T-372.6 Nút Merge và nhờ AI sửa conflict ở cột phải · [chi tiết](T-372.6-composer-actions.md) · blocked-by: T-372.3
-- [ ] T-372.16 Ô nhập và ảnh có số · [chi tiết](T-372.16-composer-images.md) · blocked-by: T-372.3
+- [x] T-372.16 Ô nhập và ảnh có số · [chi tiết](T-372.16-composer-images.md) · blocked-by: T-372.3
 - [ ] T-372.7 AI con của `delegate` nằm dưới chat cha, xem và dừng được · [chi tiết](T-372.7-child-ai.md) · blocked-by: T-372.3
 
 ## Tiêu chí xong

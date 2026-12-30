@@ -39,7 +39,7 @@ import type { QuestionReq } from "./components/QuestionCard";
 import { ChatHeader } from "./components/ChatHeader";
 import type { ChatDoes, MenuItem } from "./components/chatMenu";
 import { ConfirmDialog, type ConfirmRequest } from "./components/ConfirmDialog";
-import { QuotaRing } from "./components/QuotaRing";
+import { limitText, QuotaRing } from "./components/QuotaRing";
 import { SinceLast } from "./components/SinceLast";
 import { QuickOpen, type QuickLast } from "./components/QuickOpen";
 import { RewindDialog, type RewindChoice, type RewindDialogProps } from "./components/RewindDialog";
@@ -59,7 +59,10 @@ import { CoreBanner, type CoreDown } from "./components/CoreBanner";
 import { CutOffBar } from "./components/CutOffBar";
 import { withMissing } from "./cutOff";
 import { applyQuota, clearCli, clearOnTurn, loadQuota, nextReset, outNow, saveQuota, type QuotaMap } from "./quotaState";
-import { applyUse, loadUse, nextExpiry, saveUse, usedOnTurn, type UseMap } from "./quotaUse";
+import { terminalTheme } from "./terminalTheme";
+import { ProjectMenu } from "./components/ProjectMenu";
+import { projectsOf } from "./projects";
+import { applyUse, loadUse, nextExpiry, ringOf, saveUse, usedOnTurn, type UseMap } from "./quotaUse";
 import { ImageLightbox, type LightboxState } from "./components/ImageLightbox";
 import { TooltipLayer } from "./components/TooltipLayer";
 import { UndoToast } from "./components/UndoToast";
@@ -141,18 +144,6 @@ function flushHistory(pending: { current: ChatThread[] | null }, synced: { curre
   } catch {
     // Out of localStorage quota: keep the previously saved copy rather than crash the app.
   }
-}
-
-/** xterm colours from the theme tokens, so the light theme gets a light terminal. */
-function terminalTheme() {
-  const css = getComputedStyle(document.documentElement);
-  const v = (name: string, fallback: string) => css.getPropertyValue(name).trim() || fallback;
-  return {
-    background: v("--workspace", "#191919"),
-    foreground: v("--text-primary", "#efefef"),
-    cursor: v("--accent", "#e5a05b"),
-    selectionBackground: v("--surface-active", "#333333"),
-  };
 }
 
 const MORE_ICON: Partial<Record<MenuCmd, LucideIcon>> = { openFolder: FolderOpen, phone: Smartphone, toggleMetrics: BarChart3, shortcuts: Keyboard, logs: FileText, dataFolder: Database, quit: LogOut };
@@ -2356,13 +2347,24 @@ export function App() {
     focusComposer();
   }
 
-  async function openWorkspace() {
+  /** A new chat was begun in another project (T-372.16): what is typed and chosen for it goes along. */
+  function pickProject(dir: string) {
+    if (dir === workspaceRef.current && !noChat) return focusComposer();
+    draftRef.current = { pick, reviewers };
+    setDraftPick(pick);
+    setDraftReviewers(reviewers);
+    void newChatRef.current(dir, { again: true });
+  }
+
+  /** `take`: opens it, else as a new chat without what is typed. */
+  async function openWorkspace(take?: (dir: string) => void) {
     const picked = await window.silence.pickFolder(workspace || undefined);
     if (!picked) return;
     const dir = sameSpelling(picked, [workspaceRef.current, ...threadsRef.current.map((x) => x.workspace)]);
     setTopProject(dir);
     // The dialog can stay open for long: what the chat got meanwhile, or that another one is open, counts.
-    await newChatRef.current(dir);
+    if (take) take(dir);
+    else await newChatRef.current(dir);
   }
 
   async function requestTitle(threadId: string, liveSessionId: string, userText: string, replyText: string) {
@@ -3396,6 +3398,12 @@ export function App() {
 
   const composerEl = (
     <Composer
+      projectMenu={
+        workspace && !activeStarted && !busyHere ? (
+          <ProjectMenu projects={projectsOf(threads, workspace)} open={workspace} onPick={pickProject} onOther={() => void openWorkspace(pickProject)} />
+        ) : null
+      }
+      aiLimit={(cli) => limitText(ringOf(quotaUse, cli, outNow(quota, cli, quotaNow), quotaNow), quotaNow, t)}
       permMenu={
         <>
           <PermModeMenu
