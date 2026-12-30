@@ -539,6 +539,8 @@ export function App() {
   const activeThread = threads.find((x) => x.id === activeThreadId);
   /** The open chat has had a message, even if rewound to empty since (T-156). */
   const activeStarted = lines.length > 0 || Boolean(activeThread?.started);
+  const activeStartedRef = useRef(activeStarted);
+  activeStartedRef.current = activeStarted;
   /** Pick while no chat is open (T-132); a new chat starts on it, else on the Settings default. */
   const [draftPick, setDraftPick] = useState<ChatPick | null>(null);
   /** AI · model · effort of the open chat (T-132): each chat keeps its own. */
@@ -2340,21 +2342,26 @@ export function App() {
     focusComposer();
   }
 
-  /** A new chat was begun in another project (T-372.16): what is typed and chosen for it goes along. */
+  /** A new chat was begun in another project (T-372.16). A folder that answers late counts only while that chat is still on screen, unsent. */
   async function pickProject(dir: string) {
-    if (activeStarted) return newChatRef.current(dir); // opened while the folder dialog was
-    if (dir === workspaceRef.current && !noChat) return focusComposer();
-    const seq = openSeqRef.current;
+    const no = ++pickNoRef.current;
+    const gone = await folderGone(dir);
+    if (no === pickNoRef.current) moveDraftRef.current(dir, gone);
+  }
+  /** Counts the projects picked, and the new chats begun since. */
+  const pickNoRef = useRef(0);
+  /** What is typed and chosen goes along. As of the last render, not of the click. */
+  const moveDraftRef = useRef((_dir: string, _gone: boolean) => {});
+  moveDraftRef.current = (dir, gone) => {
+    if (activeStarted || busy || page || externalView) return;
     // Said here, where the draft still is: a new chat there would have no box.
-    if (await folderGone(dir)) return window.alert(t("folder.gone", { path: dir }));
-    if (seq !== openSeqRef.current) return;
+    if (gone) return window.alert(t("folder.gone", { path: dir }));
+    if (dir === workspaceRef.current && !noChat) return focusComposer();
     draftRef.current = { pick, reviewers };
     setDraftPick(pick);
     setDraftReviewers(reviewers);
     void newChatRef.current(dir, { again: true });
-  }
-  const pickProjectRef = useRef(pickProject);
-  pickProjectRef.current = pickProject;
+  };
 
   /** `take`: opens it, else as a new chat without what is typed. */
   async function openWorkspace(take?: (dir: string) => void) {
@@ -2538,6 +2545,7 @@ export function App() {
    */
   async function newChat(dir = workspaceRef.current, { fresh = false, again = false } = {}) {
     if (!dir) return;
+    if (!again) pickNoRef.current++;
     setPage(null);
     setPaneMax(false);
     setExternalView(null);
@@ -3398,7 +3406,7 @@ export function App() {
     <Composer
       projectMenu={
         workspace && !activeStarted && !busyHere ? (
-          <ProjectMenu projects={projectsOf(threads, workspace)} open={workspace} onPick={(dir) => void pickProject(dir)} onOther={() => void openWorkspace((dir) => void pickProjectRef.current(dir))} />
+          <ProjectMenu projects={projectsOf(threads, workspace)} open={workspace} onPick={(dir) => void pickProject(dir)} onOther={() => void openWorkspace((dir) => void (activeStartedRef.current ? newChatRef.current(dir) : pickProject(dir)))} />
         ) : null
       }
       aiLimit={(cli) => limitText(ringOf(quotaUse, cli, outNow(quota, cli, quotaNow), quotaNow), quotaNow, t)}

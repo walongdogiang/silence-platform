@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Check, ChevronDown, Folder, FolderOpen } from "lucide-react";
+import { fitMenu } from "../fitMenu";
 import { useT } from "../i18n";
 import { folderName } from "../chatList";
 
@@ -26,6 +27,7 @@ export function ProjectMenu(props: { projects: string[]; open: string; onPick: (
   // Below the box there may be little room: the projects scroll, and "Open another folder…" stays in sight.
   useLayoutEffect(() => {
     const fit = () => setHeight(menu.current ? Math.max(140, window.innerHeight - 8 - menu.current.getBoundingClientRect().top) : undefined);
+    fitMenu(menu.current);
     fit();
     window.addEventListener("resize", fit);
     return () => window.removeEventListener("resize", fit);

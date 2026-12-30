@@ -25,3 +25,5 @@
 .chat-col.start .model-cli { max-height: 124px; }
 .chat-col.start .model-list { max-height: max(96px, min(320px, 100vh - 610px)); }
 .project-menu { max-width: min(420px, calc(100vw - 32px)); }
+/* In a narrow window the names are cut, the icons are not. */
+.composer-bar .mode-trigger > svg, .composer-bar .model-trigger > svg { flex: none; }
