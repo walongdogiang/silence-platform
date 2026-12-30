@@ -873,7 +873,7 @@ export function App() {
     setContextUsage([]);
   }, [sessionId]);
 
-  // Asked again when the session, mode, model or AI changes, when a turn ends, and on `contextTick` (also mid-turn).
+  // Asked again when the session, mode, model or AI changes, when a turn ends, when the user comes back, and on `contextTick` (also mid-turn).
   const contextAsked = useRef(0);
   useEffect(() => {
     if (!sessionId || !window.silence || (busy && contextAsked.current === contextTick)) return;
@@ -890,7 +890,7 @@ export function App() {
     return () => {
       stale = true;
     };
-  }, [sessionId, busy, mode, model, activeCli, contextTick]);
+  }, [sessionId, busy, mode, model, activeCli, contextTick, wtTick]);
 
   useEffect(() => {
     applyAppearance(appearance);
