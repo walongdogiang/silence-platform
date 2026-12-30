@@ -131,3 +131,18 @@ test("a chat that moves up in the list leaves the name being typed in another as
   await expect(box).toHaveValue("Half a na");
   await expect(box).toBeFocused();
 });
+
+test("a message sent from beside the child that is open brings the chat back", async ({ studio }) => {
+  const { win } = studio;
+  await studio.send("make-files");
+  await expect(reply(win, "files made.")).toBeVisible();
+  await expect(win.getByRole("button", { name: "Send", exact: true })).toBeVisible();
+  await studio.send("hand-over ends");
+  await expect(rows(win)).toHaveCount(1, { timeout: 20_000 });
+  await open(win);
+  await expect(view(win).getByText("Finished. Its answer is in the chat.")).toBeVisible();
+  await win.keyboard.press("Control+Shift+D");
+  await win.getByRole("region", { name: "Panel", exact: true }).getByRole("button", { name: "Explain simply" }).click();
+  await expect(win.getByText(/^Fake reply: Explain everything you changed in this chat/)).toBeVisible();
+  await expect(view(win)).toHaveCount(0);
+});

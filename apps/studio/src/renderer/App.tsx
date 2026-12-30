@@ -2820,6 +2820,8 @@ export function App() {
     // Thử lại (retry): ảnh do nơi gọi đưa vào (Retry trong menu tin nhắn); không thì chỉ gửi lại chữ.
     const turnImages = retryText === undefined ? images : (retryImages ?? []);
     if (!sessionId || (!text && turnImages.length === 0) || busy || wtChanging) return;
+    // Sent from beside a child AI that is open: the message, and the answer or why it was not sent, are in the chat.
+    setChildOpen(null);
     if (folderIsGone || whyNotSend(activeCli, turnImages.length)) {
       // The box or the bar above it says why. What was written elsewhere (the note on a card) must not be lost.
       if (retryText !== undefined) giveBack({ prompt: text, images: turnImages, imageFrom }, true);
