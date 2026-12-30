@@ -8,7 +8,7 @@ use super::progress::{new_lines, Event, Progress};
 use super::sid::{self, wide};
 use super::state::{self, Place, State, STEPS, USER};
 use super::tree::{self, walk, Counters, Memory, Work};
-use super::{account, admin};
+use super::{account, admin, bins};
 use anyhow::{bail, Context, Result};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -149,6 +149,7 @@ fn install(options: &Options, say: &Progress) -> Result<()> {
         rehearse(&mut st, &drives, say)?;
     }
     close_places(&mut st, &drives, say)?;
+    close_bins(&st, say)?;
     done(&mut st, "drives")?;
 
     say.say(&Event::Step { step: "profile".into() });
@@ -231,6 +232,19 @@ fn close_places(st: &mut State, drives: &[Drive], say: &Progress) -> Result<()> 
             st.places.pop();
         }
         st.save()?;
+    }
+    Ok(())
+}
+
+/// A bin that Windows made anew, on a drive that is closed otherwise: `close_places` goes past it.
+/// What the sandbox account made in there while it was open goes; the user's own part is not touched.
+fn close_bins(st: &State, say: &Progress) -> Result<()> {
+    // A link stays as it is: closing it would close what it points to, and nobody would open that again.
+    for bin in bins::bins(&bins::roots(st)).into_iter().filter(|b| bins::plain(b)) {
+        for p in tree::erase_of(&bin, &st.user_sid)? {
+            say.note(format!("deleted, the sandbox had made it: {}", p.display()));
+        }
+        close(&Place { path: bin, entries: vec![tree::tree(tree::CLOSED)], deep: true, skip: vec![], before: String::new(), done: false }, &st.user_sid, say)?;
     }
     Ok(())
 }
@@ -451,7 +465,10 @@ pub fn problems(st: &State) -> Vec<String> {
     if let Err(e) = super::firewall::check(&st.user_sid) {
         out.push(e);
     }
-    out.extend(drives::problems(&st.places, &drives::drives(), &drives::system_root(), &st.user_sid));
+    // The bins are asked for on their own: of every closed drive, also one that was not there before.
+    let places: Vec<Place> = st.places.iter().filter(|p| !bins::is_bin(&p.path)).cloned().collect();
+    out.extend(drives::problems(&places, &drives::drives(), &drives::system_root(), &st.user_sid));
+    out.extend(bins::problems(&bins::roots(st), &st.user_sid));
     out
 }
 

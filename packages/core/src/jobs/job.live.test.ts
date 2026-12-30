@@ -1,11 +1,12 @@
 // Real away jobs in a row: the installed sandbox, the real AI (uses the subscription), the real proxy. Needs the
 // sandbox installed and the AI signed in inside it; no Studio may be running a job.
 //   SILENCE_LIVE_JOB=1 pnpm exec vitest run job.live                 (packages/core, ~10 minutes)
-//   SILENCE_LIVE_JOB=small|repo|cut|outage|ask                            only one of them
+//   SILENCE_LIVE_JOB=small|repo|cut|outage|ask|wall                       only one of them
 //   SILENCE_LIVE_CLI=codex|agy                                            with Codex or agy (its default model, low effort; T-280.5): signed in in the sandbox, too
 // `repo` works on a copy of this repository with its own CLAUDE.md, hooks and the user's ~/.silence checks: rules that
 // tell the AI to wait for an approval must not stop an away job. `cut` (T-280.4, ~2 minutes with Haiku) loses its core in the
-// middle of a command and goes on in a second one. `outage` (T-280.11, ~6 minutes with Haiku) loses its network there. `ask` (T-280.6, ~2 minutes with Haiku) asks, 5ilence is closed, and the answer goes on. Times and refused commands go to `<temp>/job-live-*.json`.
+// middle of a command and goes on in a second one. `outage` (T-280.11, ~6 minutes with Haiku) loses its network there. `ask` (T-280.6, ~2 minutes with Haiku) asks, 5ilence is closed, and the answer goes on. `wall` (T-280.15, seconds, no AI)
+// tries from behind the real wall what the real proxy must refuse. Times and refused commands go to `<temp>/job-live-*.json`.
 import { mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -17,6 +18,7 @@ import { silenceHome } from "../sessions/personal.js";
 import { AuditLog } from "../store/audit.js";
 import { git, leftIn, repoWith, stateOf } from "./jobs.testkit.js";
 import { Procs } from "./proc.js";
+import { type ProxyEvent, startProxy } from "./proxy.js";
 import { Jobs, type StartJob } from "./runner.js";
 import { findGitDir, findSandboxExe, Sandbox, sandboxRoot } from "./sandbox.js";
 
@@ -53,9 +55,47 @@ async function leftInside(): Promise<string[]> {
 
 /** What may not be there: all but the sign-ins and the settings every job starts with. */
 const unexpected = (left: string[]) => left.filter((f) => !/\.credentials\.json$|auth\.json$|antigravity-oauth-token|\.curlrc$|\.gitconfig$/.test(f));
-const only = (name: string) => live !== name && ["small", "repo", "cut", "outage", "ask"].includes(live);
+const only = (name: string) => live !== name && ["small", "repo", "cut", "outage", "ask", "wall"].includes(live);
+
+/** Runs in the sandbox with the job's variables: what a hostile program would try, and what must work. */
+const TRIES = String.raw`
+const http = require("node:http"), tls = require("node:tls");
+const proxy = new URL(process.env.HTTPS_PROXY), auth = "Basic " + Buffer.from(proxy.username + ":" + proxy.password).toString("base64");
+const at = { host: proxy.hostname, port: proxy.port };
+const ask = (method, path) => new Promise((ok) => http.request({ ...at, method, path, headers: { host: proxy.host } }, (r) => { let n = 0; r.on("data", (d) => (n += d.length)).on("end", () => ok(r.statusCode + (n > 1000 ? " with a file" : ""))); }).on("error", (e) => ok(e.code)).end(method === "PUT" ? "{}" : undefined));
+const tunnel = (host, servername) => new Promise((ok) => http.request({ ...at, method: "CONNECT", path: host + ":443", headers: { "proxy-authorization": auth } }).on("connect", (r, socket) => {
+  if (r.statusCode !== 200) return ok(String(r.statusCode));
+  tls.connect({ socket, servername }, function () { ok("reached " + this.getPeerCertificate().subject.CN); this.destroy(); }).on("error", (e) => ok("cut " + e.code));
+}).on("error", (e) => ok(e.code)).end());
+(async () => {
+  const out = {
+    publish: await ask("PUT", "/npm/silence-attack"),
+    download: await ask("GET", "/npm/is-number/-/is-number-7.0.0.tgz"),
+    otherName: await tunnel("api.anthropic.com", "discord.com"),
+    otherHost: await tunnel("discord.com", "discord.com"),
+    rightName: await tunnel("api.anthropic.com", "api.anthropic.com"),
+  };
+  console.log(JSON.stringify(out));
+})();
+`;
 
 describe.skipIf(!live)("an away job (live)", () => {
+  it.skipIf(only("wall"))("cannot publish, nor reach another site under an allowed name", { timeout: 120_000 }, async () => {
+    const gitDir = findGitDir()!;
+    const sandbox = new Sandbox(new Procs({ sandbox: [findSandboxExe()!], gitDir, dataDir: base }), sandboxRoot(), gitDir);
+    const events: ProxyEvent[] = [];
+    const proxy = await startProxy({ hosts: ["api.anthropic.com"], log: (e) => events.push(e) });
+    try {
+      const r = await sandbox.run([process.execPath, "-e", TRIES], { env: proxy.env, timeoutMs: 90_000, input: Buffer.alloc(0) });
+      const got = JSON.parse(r.stdout.toString("utf8")) as Record<string, string>;
+      expect(got, r.stderr).toEqual({ publish: "405", download: "200 with a file", otherName: expect.stringMatching(/^cut /) as string, otherHost: "403", rightName: expect.stringMatching(/^reached .*anthropic/) as string });
+      // Refused for the reason meant, not for a missing password or a network that was away.
+      expect(events.filter((e) => !e.ok).map((e) => e.why)).toEqual(["download only", "TLS asks for discord.com", "host not on the list"]);
+    } finally {
+      await proxy.close();
+    }
+  });
+
   it.skipIf(only("cut"))("goes on after a restart in the conversation it had", { timeout: 15 * 60_000 }, async () => {
     const root = repoWith({ "readme.txt": "Two words.\n" });
     const dataDir = path.join(base, "core-cut");

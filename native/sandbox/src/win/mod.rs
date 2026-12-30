@@ -3,6 +3,7 @@
 pub mod account;
 pub mod acl;
 pub mod admin;
+pub mod bins;
 pub mod cli;
 pub mod drives;
 pub mod firewall;

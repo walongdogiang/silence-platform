@@ -99,4 +99,4 @@ Xong: dòng xanh có tên nhánh và link **Pull request #n** (mở trình duy�
 
 ## Kiểm
 
-`e2e/jobs.spec.ts` (câu trả lời `job.*` giả ở main, vì lõi AI giả cố ý từ chối `job.*`; mỗi trạng thái một ảnh trong `test-results/`), `e2e/live/job.spec.ts` (sandbox và Claude thật, chạy tay).
+`e2e/jobs.spec.ts` (câu trả lời `job.*` giả ở main, vì lõi AI giả cố ý từ chối `job.*`; mỗi trạng thái một ảnh trong `test-results/`), `e2e/live/job.spec.ts` (sandbox và Claude thật, chạy tay), `e2e/live/phone-job.spec.ts` (cùng thứ đó, giao từ trang điện thoại).

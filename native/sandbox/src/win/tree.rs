@@ -14,7 +14,7 @@ use anyhow::{bail, Context, Result};
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::hash::{DefaultHasher, Hash, Hasher};
-use std::os::windows::ffi::OsStrExt;
+use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
@@ -28,7 +28,7 @@ use windows::Win32::Security::{
     SE_DACL_AUTO_INHERIT_REQ, SE_DACL_PROTECTED,
 };
 use windows::Win32::Storage::FileSystem::{
-    CreateFileW, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
+    CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_DELETE_ON_CLOSE, FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
 };
 
 /// No reading, no writing, no running. Attributes and `SYNCHRONIZE` stay: programs ask for the
@@ -40,6 +40,7 @@ pub const NO_WRITE: u32 = 0x000D_0156;
 const OI_CI: u8 = 0x3;
 const INHERIT_ONLY: u8 = 0x8;
 const INHERITED: u8 = 0x10;
+const DELETE: u32 = 0x0001_0000;
 const REPARSE: u32 = 0x400;
 const DIRECTORY: u32 = 0x10;
 
@@ -176,8 +177,11 @@ fn verbatim(path: &Path) -> Vec<u16> {
 impl Object {
     /// Opens a link itself, never what it points to.
     fn open(path: &Path, change: bool) -> windows::core::Result<Self> {
+        Self::open_as(path, 0x0002_0000 | if change { 0x0004_0000 } else { 0 }, FILE_FLAGS_AND_ATTRIBUTES(0))
+    }
+
+    fn open_as(path: &Path, rights: u32, more: FILE_FLAGS_AND_ATTRIBUTES) -> windows::core::Result<Self> {
         let w = verbatim(path);
-        let rights = 0x0002_0000 | if change { 0x0004_0000 } else { 0 };
         let h = unsafe {
             CreateFileW(
                 PCWSTR(w.as_ptr()),
@@ -185,7 +189,7 @@ impl Object {
                 FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                 None,
                 OPEN_EXISTING,
-                FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
+                FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT | more,
                 HANDLE::default(),
             )?
         };
@@ -268,6 +272,98 @@ pub fn own(path: &Path) -> Result<()> {
     use super::acl::{replace_protected, Entry, Inherit, Mode, FULL};
     let me = crate::owner_only::current_user_sid()?;
     replace_protected(path, &[Entry { sid: &me, mode: Mode::Grant, mask: FULL, inherit: Inherit::Tree }])
+}
+
+/// Delete what is directly in `folder` and belongs to `sid`, with all it holds. An owner can always let
+/// itself in again, so a deny entry would not do. Needs the backup and restore privileges against a
+/// list that keeps everybody out. A folder that still holds something cannot be deleted, so whatever
+/// is overlooked makes this fail and is never passed over in silence. With something of anybody else
+/// in it nothing is deleted: that may be the user's.
+pub fn erase_of(folder: &Path, sid: &str) -> Result<Vec<PathBuf>> {
+    let sid = sid_bytes(sid)?;
+    let mut made = vec![];
+    for item in std::fs::read_dir(plain(folder)).with_context(|| format!("look into {}", folder.display()))? {
+        let path = folder.join(item.with_context(|| format!("look into {}", folder.display()))?.file_name());
+        if owner(&path)?.is_some_and(|o| o == sid) {
+            all_of(&path, &sid)?;
+            made.push(path);
+        }
+    }
+    for path in &made {
+        erase(path).with_context(|| format!("delete {}, which the sandbox made", path.display()))?;
+    }
+    Ok(made)
+}
+
+/// `None`: deleted since.
+fn owner(path: &Path) -> Result<Option<Vec<u8>>> {
+    match Object::open(path, false).and_then(|o| o.read()) {
+        Err(e) if gone(&e) => Ok(None),
+        now => Ok(Some(now.with_context(|| format!("whose is {}", path.display()))?.owner)),
+    }
+}
+
+/// A folder, not a link to one.
+fn real_folder(name: &Path) -> std::io::Result<bool> {
+    Ok(name.symlink_metadata()?.file_attributes() & (DIRECTORY | REPARSE) == DIRECTORY)
+}
+
+fn all_of(path: &Path, sid: &[u8]) -> Result<()> {
+    let mut todo = vec![path.to_path_buf()];
+    while let Some(path) = todo.pop() {
+        if owner(&path)?.is_some_and(|o| o != sid) {
+            bail!("{} is in a folder that the sandbox made, but is not the sandbox's: move it away, then install again", path.display());
+        }
+        if real_folder(&plain(&path)).with_context(|| format!("look at {}", path.display()))? {
+            for item in std::fs::read_dir(plain(&path)).with_context(|| format!("look into {}", path.display()))? {
+                todo.push(path.join(item?.file_name()));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Links are deleted themselves, never what they point to. Down and up again with one path and no
+/// recursion: whoever made the tree chose how deep it is.
+fn erase(path: &Path) -> Result<()> {
+    let mut at = path.to_path_buf();
+    loop {
+        let mut below = None;
+        if real_folder(&plain(&at))? {
+            for item in std::fs::read_dir(plain(&at))? {
+                let child = at.join(item?.file_name());
+                if real_folder(&plain(&child))? {
+                    below = Some(child);
+                    break;
+                }
+                erase_one(&child)?;
+            }
+        }
+        if let Some(child) = below {
+            at = child;
+            continue;
+        }
+        erase_one(&at)?;
+        if at == path {
+            return Ok(());
+        }
+        at.pop();
+    }
+}
+
+fn erase_one(path: &Path) -> Result<()> {
+    let name = plain(path);
+    let mut may = name.symlink_metadata()?.permissions();
+    if may.readonly() {
+        #[allow(clippy::permissions_set_readonly_false)] // Windows: only takes the mark off
+        may.set_readonly(false);
+        let _ = std::fs::set_permissions(&name, may);
+    }
+    drop(Object::open_as(path, DELETE, FILE_FLAG_DELETE_ON_CLOSE)?);
+    match name.symlink_metadata() {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        _ => bail!("{} is still there", path.display()),
+    }
 }
 
 /// Every deny entry for `sid` on one object, whatever put it there.
@@ -399,7 +495,7 @@ pub fn walk(root: &Path, skip: &[PathBuf], sid: &str, work: &Work, count: &Count
                 };
                 one(&dir, true); // before looking inside: what is made there from now on inherits it
                 let mut found = vec![];
-                match std::fs::read_dir(PathBuf::from(std::ffi::OsString::from(plain(&dir)))) {
+                match std::fs::read_dir(plain(&dir)) {
                     Ok(list) => {
                         for item in list {
                             if count.stop.load(Relaxed) {
@@ -440,10 +536,11 @@ pub fn walk(root: &Path, skip: &[PathBuf], sid: &str, work: &Work, count: &Count
     Ok(report)
 }
 
-/// Long paths need the verbatim form.
-fn plain(p: &Path) -> String {
+/// Long paths need the verbatim form, and odd names (`a.`, half a surrogate pair) mean something else
+/// or nothing without it.
+fn plain(p: &Path) -> PathBuf {
     let w = verbatim(p);
-    String::from_utf16_lossy(&w[..w.len() - 1])
+    std::ffi::OsString::from_wide(&w[..w.len() - 1]).into()
 }
 
 /// Changing an access list needs no share of the data, so only a file Windows keeps for itself says this.
@@ -643,6 +740,81 @@ mod tests {
         assert!(denied(&skip, WHO).unwrap().is_empty());
         assert_eq!(denied(&link, WHO).unwrap().len(), 1);
         std::fs::remove_dir(&link).unwrap();
+    }
+
+    /// Names that a program sees as another one, or as none.
+    fn odd(at: &Path) -> Vec<PathBuf> {
+        let half = std::ffi::OsString::from_wide(&[0xD800]);
+        ["a.", "b ", "nul"].into_iter().map(|n| at.join(n)).chain([at.join(half)]).collect()
+    }
+
+    #[test]
+    fn what_an_account_made_in_a_folder_goes_whatever_it_is_called() {
+        let t = tempfile::tempdir().unwrap();
+        let (bin, away) = (t.path().join("bin"), t.path().join("away"));
+        std::fs::create_dir_all(&away).unwrap();
+        std::fs::write(away.join("kept.txt"), "x").unwrap();
+        let made = odd(&bin.join("x")).into_iter().chain(odd(&bin)).collect::<Vec<_>>();
+        for d in &made {
+            std::fs::create_dir_all(plain(&d.join("deep"))).unwrap();
+            let f = plain(&d.join("deep").join("f."));
+            std::fs::write(&f, "x").unwrap();
+            let mut p = f.metadata().unwrap().permissions();
+            p.set_readonly(true);
+            std::fs::set_permissions(&f, p).unwrap();
+        }
+        std::fs::write(bin.join("a"), "a file with the name the folder seems to have").unwrap();
+        assert!(Command::new("cmd").args(["/d", "/c", "mklink", "/J"]).arg(bin.join("link")).arg(&away).output().unwrap().status.success());
+        // CI runs elevated: there the administrators own what the test makes.
+        let me = sid_text(&owner(&bin.join("a")).unwrap().unwrap());
+
+        assert!(erase_of(&bin, WHO).unwrap().is_empty(), "nothing of this account");
+        assert_eq!(std::fs::read_dir(&bin).unwrap().count(), 7);
+        assert_eq!(erase_of(&bin, &me).unwrap().len(), 7);
+        assert_eq!(std::fs::read_dir(&bin).unwrap().count(), 0);
+        assert!(away.join("kept.txt").exists(), "links are not followed");
+    }
+
+    #[test]
+    fn a_very_deep_tree_goes_too() {
+        let t = tempfile::tempdir().unwrap();
+        let mut at = t.path().join("p");
+        std::fs::create_dir(&at).unwrap();
+        for _ in 0..1500 {
+            at.push("a");
+            std::fs::create_dir(plain(&at)).unwrap();
+        }
+        let me = sid_text(&owner(&at).unwrap().unwrap());
+        assert_eq!(erase_of(t.path(), &me).unwrap(), [t.path().join("p")]);
+        assert_eq!(std::fs::read_dir(t.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn with_something_of_another_account_in_it_nothing_goes() {
+        let t = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(t.path().join("p").join("deep")).unwrap();
+        // Everything here has one owner, so ask as if the folder were WHO's.
+        let e = all_of(&t.path().join("p"), &sid_bytes(WHO).unwrap()).unwrap_err().to_string();
+        assert!(e.contains("is not the sandbox's: move it away"), "{e}");
+        assert!(t.path().join("p").join("deep").exists());
+    }
+
+    #[test]
+    fn closing_reaches_below_oddly_named_folders() {
+        let t = tempfile::tempdir().unwrap();
+        for d in odd(t.path()) {
+            std::fs::create_dir_all(plain(&d.join("deep"))).unwrap();
+        }
+        assert!(close(t.path(), &[], &Counters::default()).failed.is_empty());
+        for d in odd(t.path()) {
+            assert_eq!(denied(&d.join("deep"), WHO).unwrap().len(), 1, "{}", d.display());
+            erase(&d).unwrap();
+        }
+    }
+
+    fn sid_text(sid: &[u8]) -> String {
+        let id = sid[2..8].iter().fold(0u64, |n, b| n << 8 | u64::from(*b));
+        sid[8..].chunks(4).fold(format!("S-{}-{id}", sid[0]), |s, c| format!("{s}-{}", u32::from_le_bytes(c.try_into().unwrap())))
     }
 
     #[test]

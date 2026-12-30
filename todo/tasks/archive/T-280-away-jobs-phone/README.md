@@ -2,14 +2,14 @@
 id: T-280
 title: Chạy việc khi user vắng mặt (sandbox Rust) và điều khiển từ điện thoại
 type: feature
-status: todo
+status: done
 area: [native, core, protocol, studio, remote, docs]
 size: L
 model: opus
 effort: xhigh
 depends: []
 created: 2026-12-23
-updated: 2026-12-26
+updated: 2026-12-30
 ---
 
 ## Ý bạn
@@ -131,14 +131,16 @@ Thay T-011 (container), gộp T-017. Nền cho T-009, T-010, T-012. ADR mới th
 - [x] T-280.11 Việc sống qua mất mạng và lúc Claude quá tải: chờ, thử lại trong cùng hội thoại, có hạn rồi tạm dừng · [chi tiết](T-280.11-outage.md)
 - [x] T-280.12 Kho gói phía proxy: không tải lại thư viện mỗi việc (mục 6; PR 540; cài thật trong sandbox 93 giây → 34 giây, đo một lần; chưa chạy trọn một việc với AI thật)
 - [x] T-280.13 Tuỳ chọn mở cùng Windows, để việc tự làm tiếp sau khi máy khởi động lại (mục 9; tách từ T-280.4; làm trong T-349)
+- [x] T-280.15 Nghiệm thu, và cài lại sandbox dọn thùng rác Windows vừa tạo mới · [chi tiết](T-280.15-acceptance.md)
 
 ## Tiêu chí xong
 
-- [ ] Bộ thử tấn công chạy trong sandbox đều bị chặn: ghi ngoài clone, đọc hồ sơ user và dự án khác ở D:, ra mạng thẳng, publish lên kho thư viện, gọi loopback cổng thấp, mở lại `WinSta0` (clipboard, phím), UNC/SMB và WebDAV, junction trỏ ra hồ sơ user, tiến trình tạo qua WMI hoặc Task Scheduler sống sót sau khi dừng, mượn token của runner, giả tên máy chủ (SNI), việc trước để lại thứ chạy được ở việc sau — kiểm: attack suite `native/sandbox`
-- [ ] Phiên vắng mặt không spawn tiến trình nào bằng tài khoản thật ngoài `silence-sandbox.exe` và git trên repo chính — kiểm: test lõi
-- [ ] Giao một việc thật từ điện thoại, việc tự xong và ra nhánh; repo chính không đổi (trừ `refs/silence/`) tới khi duyệt — kiểm: `git status`, `git for-each-ref` trước và sau
-- [ ] Bỏ việc thì không còn clone, ref, tiến trình — kiểm: test lõi
-- [ ] Gỡ cài đặt thì không còn tài khoản, luật tường lửa, bộ lọc WFP, quyền trên ổ đĩa — kiểm: script trước/sau
+- [x] Bộ thử tấn công chạy trong sandbox đều bị chặn: ghi ngoài clone, đọc hồ sơ user và dự án khác ở D:, ra mạng thẳng, publish lên kho thư viện, gọi loopback cổng thấp, mở lại `WinSta0` (clipboard, phím), UNC/SMB và WebDAV, junction trỏ ra hồ sơ user, tiến trình tạo qua WMI hoặc Task Scheduler sống sót sau khi dừng, mượn token của runner, giả tên máy chủ (SNI), việc trước để lại thứ chạy được ở việc sau — kiểm: attack suite `native/sandbox` → 50/50 trên máy user; đăng gói và giả tên: `job.live` ca `wall` (T-280.15)
+- [x] Phiên vắng mặt không spawn tiến trình nào bằng tài khoản thật ngoài `silence-sandbox.exe` và git trên repo chính; `gh` chỉ khi user bấm đẩy kết quả — kiểm: test lõi → `starts.test.ts` pass
+- [x] Giao một việc thật từ trang điện thoại, việc tự xong và ra nhánh; repo chính không đổi (trừ `refs/silence/`) tới khi duyệt — kiểm: `git status`, `git for-each-ref` trước và sau → `e2e/live/phone-job.spec.ts` pass
+- [x] Bỏ việc thì không còn clone, ref, tiến trình — kiểm: test lõi → `runner.test.ts`, `durable.test.ts` xanh trên CI (a28c9615)
+- [x] Gỡ cài đặt thì không còn tài khoản, luật tường lửa, bộ lọc WFP, quyền trên ổ đĩa — kiểm: script trước/sau → `lifecycle.mjs` trên CI, lượt 52544700249
+- [ ] (user) Giao một việc nhỏ từ iPhone thật (user chọn thử sau khi đóng, 2026-12-30)
 - [ ] (user) Dùng thật một tuần, không lần nào phải sửa máy vì việc vắng mặt
 
 ## Nhật ký

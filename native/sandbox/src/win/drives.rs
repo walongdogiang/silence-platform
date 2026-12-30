@@ -125,7 +125,7 @@ pub fn problems(places: &[Place], drives: &[Drive], system: &Path, sid: &str) ->
     out
 }
 
-fn refused(e: &anyhow::Error) -> bool {
+pub fn refused(e: &anyhow::Error) -> bool {
     e.chain().filter_map(|c| c.downcast_ref::<windows::core::Error>()).any(|w| w.code() == windows::Win32::Foundation::E_ACCESSDENIED)
 }
 
