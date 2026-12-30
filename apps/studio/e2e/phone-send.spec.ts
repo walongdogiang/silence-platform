@@ -212,7 +212,7 @@ test("the +: pictures in a chat and in a new one, and what is asked for often (T
     await expect(page.locator(".bubble").last()).toHaveText("2 pictures");
     await expect(page.locator(".thumbs")).toHaveCount(0);
     expect((sent("session.prompt").images as string[]).map((x) => x.slice(0, 22))).toEqual(["data:image/png;base64,", "data:image/jpeg;base64"]);
-    await expect(win.getByText("(+2 image(s) sent from the phone)")).toBeVisible();
+    await expect(win.getByText("2 image(s), #1–#2 (not kept in history)")).toBeVisible();
     await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0, TURN);
     await look("pictures-sent");
 

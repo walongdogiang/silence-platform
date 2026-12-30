@@ -73,7 +73,7 @@ import { imagesFromFiles, threadsForStorage } from "./pastedImages";
 import { hydrateImages, needsHydrate, pruneImages, putImages, referencedImageIds } from "./imageStore";
 import { addCost, markStopping, setRetry, startRun, type RunMeter } from "./runStatus";
 import { answerExpired, blockedStep, effectivePermMode, expiredPermText, withExpiredNotes, loadBypassEnabled, loadPermMode, permTarget, ruleSaveFailedText, saveBypassEnabled, savePermMode, takeLegacyAskMode, type UiPermMode } from "./permissionUi";
-import type { PermAnswer, ReplyOffer, WaitingMessage } from "./types";
+import type { PermAnswer, WaitingMessage } from "./types";
 import { PermModeMenu } from "./components/PermModeMenu";
 import { LessonDialog } from "./components/LessonDialog";
 import { JobsPage } from "./components/jobs/JobsPage";
@@ -94,20 +94,10 @@ import { isReplyOver, withoutClick, withoutOffer } from "./replies";
 import { putSteps } from "./steps";
 import { ShowChats, WindowCorner } from "./components/WindowCorner";
 import { askText, needsUser, panelState } from "./remote";
-import {
-  briefFromNarrations,
-  briefFromThinkingBody,
-  isPlanningVerb,
-  narrateFromLine,
-  narrateToPast,
-  narrateToolLive,
-  newCheckpointId,
-  parseNarrateLegacy,
-  planningStep,
-  thinkingLiveStep,
-  type NarrateStep,
-} from "./chatMeta";
-import { attachToPrompt, cutParams, rewindImages, rewindPrompt, summarizedCount, summarizeLines } from "./messageMenu";
+import { isPlanningVerb, narrateFromLine, narrateToPast, narrateToolLive, parseNarrateLegacy, planningStep } from "./chatMeta";
+import { attachToPrompt, cutParams, summarizedCount, summarizeLines } from "./messageMenu";
+import { appendThinkingText, appendTurnMeta, sealThoughtMs, upsertThinkingNarrate } from "./turnMeta";
+import { againOf, backInBox, mentionImage, nextImage, NO_DRAFT, numbered, unnumbered, useDraftNumbers } from "./imageNumbers";
 import { isLocalUrl } from "./procs";
 import { applyBrowser, type BrowserView } from "./browserView";
 import type { ChatLine, ChatThread, CheckpointFile, Diff, Perm } from "./models";
@@ -187,142 +177,8 @@ function chatsToOpen(): string[] {
   }
 }
 
-function appendTurnMeta(
-  lines: ChatLine[],
-  startMs: number,
-  turnFiles: CheckpointFile[],
-  replies?: ReplyOffer,
-): ChatLine[] {
-  const at = Date.now();
-  const ms = startMs > 0 ? Math.max(0, at - startMs) : 0;
-  /* Luôn ghi worked khi finalize — tránh Worked for — */
-  const worked: ChatLine = { kind: "worked", ms: Math.max(ms, 1), at, ...(replies ? { replies } : {}) };
-
-  const turnSlice = lines.slice(
-    (() => {
-      for (let i = lines.length - 1; i >= 0; i--) {
-        if (lines[i].kind === "user") return i + 1;
-      }
-      return 0;
-    })(),
-  );
-  const narrations: NarrateStep[] = turnSlice
-    .filter((l): l is Extract<ChatLine, { kind: "narrate" }> => l.kind === "narrate")
-    .map((l) => (l.verb ? { verb: l.verb, detail: l.detail } : parseNarrateLegacy(l.text ?? "")))
-    .filter((s) => !isPlanningVerb(s.verb) && !/^Thinking$/i.test(s.verb) && !/^Thought$/i.test(s.verb));
-  const pastNarrations = narrations.map(narrateToPast);
-  const existingThought = [...turnSlice]
-    .reverse()
-    .find((l): l is Extract<ChatLine, { kind: "thought" }> => l.kind === "thought");
-  const body = existingThought?.body?.trim() ?? "";
-  const thoughtMs = existingThought?.ms;
-  const brief =
-    (body ? briefFromThinkingBody(body) : "") ||
-    (existingThought?.brief &&
-    existingThought.brief.trim() &&
-    !/^Thought$/i.test(existingThought.brief.trim())
-      ? existingThought.brief.trim()
-      : "") ||
-    briefFromNarrations(pastNarrations);
-  const hasThought = Boolean(body) || (thoughtMs != null && thoughtMs >= 400);
-  const thoughtLine: ChatLine | null = hasThought
-    ? {
-        kind: "thought",
-        brief: brief || (thoughtMs != null ? `Thought ${Math.max(1, Math.round(thoughtMs / 1000))}s` : "Thought briefly"),
-        body: body || undefined,
-        ms: thoughtMs,
-      }
-    : null;
-
-  const checkpoint: ChatLine = {
-    kind: "checkpoint",
-    id: newCheckpointId(),
-    at,
-    label: "Checkpoint",
-    files: turnFiles.map((f) => ({ ...f })),
-  };
-
-  let userIdx = -1;
-  for (let i = lines.length - 1; i >= 0; i--) {
-    if (lines[i].kind === "user") {
-      userIdx = i;
-      break;
-    }
-  }
-  /* Past hóa bước thật; drop Planning/Thinking/Thought narrate; Thought chỉ qua thoughtLine */
-  const normalized = lines.flatMap((l, i): ChatLine[] => {
-    if (userIdx >= 0 && i <= userIdx) return [l];
-    if (l.kind === "thought" || l.kind === "worked" || l.kind === "checkpoint") return [];
-    if (l.kind !== "narrate") return [l];
-    const step = l.verb ? narrateFromLine(l) : parseNarrateLegacy(l.text ?? "");
-    if (isPlanningVerb(step.verb) || /^Thinking$/i.test(step.verb) || /^Thought$/i.test(step.verb)) return [];
-    return [{ kind: "narrate", ...narrateToPast(step) }];
-  });
-  const meta: ChatLine[] = thoughtLine ? [worked, thoughtLine, checkpoint] : [worked, checkpoint];
-  if (userIdx < 0) return [...normalized, ...meta];
-  return [...normalized.slice(0, userIdx + 1), ...meta, ...normalized.slice(userIdx + 1)];
-}
-
-function upsertThinkingNarrate(lines: ChatLine[]): ChatLine[] {
-  const next = [...lines];
-  const last = next[next.length - 1];
-  const live = thinkingLiveStep();
-  if (last?.kind === "narrate" && (isPlanningVerb(last.verb) || /^Thinking$/i.test(last.verb ?? ""))) {
-    next[next.length - 1] = { kind: "narrate", verb: live.verb, detail: live.detail };
-    return next;
-  }
-  if (last?.kind === "narrate" && /^Thought$/i.test(last.verb ?? "")) {
-    return next;
-  }
-  next.push({ kind: "narrate", verb: live.verb, detail: live.detail });
-  return next;
-}
-
-function appendThinkingText(lines: ChatLine[], text: string, startedAt: number): ChatLine[] {
-  const next = upsertThinkingNarrate(lines);
-  const ms = Math.max(0, Date.now() - startedAt);
-  for (let i = next.length - 1; i >= 0; i--) {
-    const l = next[i];
-    if (l.kind === "thought") {
-      next[i] = {
-        kind: "thought",
-        brief: briefFromThinkingBody((l.body ?? "") + text) || l.brief,
-        body: (l.body ?? "") + text,
-        ms,
-      };
-      return next;
-    }
-    if (l.kind === "user") break;
-  }
-  next.push({
-    kind: "thought",
-    brief: briefFromThinkingBody(text) || "Thinking",
-    body: text,
-    ms,
-  });
-  return next;
-}
-
-function sealThoughtMs(lines: ChatLine[], startedAt: number): ChatLine[] {
-  if (!startedAt) return lines;
-  const ms = Math.max(0, Date.now() - startedAt);
-  const next = [...lines];
-  for (let i = next.length - 1; i >= 0; i--) {
-    const l = next[i];
-    if (l.kind === "thought") {
-      next[i] = { ...l, ms: l.ms && l.ms > ms ? l.ms : ms };
-      return next;
-    }
-    if (l.kind === "user") break;
-  }
-  if (ms >= 400) {
-    next.push({ kind: "thought", brief: "Thought", ms });
-  }
-  return next;
-}
-
 /** Bookkeeping of one session's running turn (roadmap 1.11: one per session, several at once). */
-type TurnTrack = { startedAt: number; files: CheckpointFile[]; thoughtAt: number; prompt: string; images?: string[]; mode: SessionMode; /** The AI that takes the turn; the user may pick another one meanwhile. */ cli?: CliId };
+type TurnTrack = { startedAt: number; files: CheckpointFile[]; thoughtAt: number; prompt: string; images?: string[]; imageFrom?: number; mode: SessionMode; /** The AI that takes the turn; the user may pick another one meanwhile. */ cli?: CliId };
 
 const samePath = (a: string, b: string) => folderKey(a) === folderKey(b);
 
@@ -452,6 +308,8 @@ export function App() {
   /** Ảnh workspace mở từ chip / menu Files / panel Review. */
   const [lightbox, setLightbox] = useState<LightboxState>(null);
   const [lines, setLines] = useState<ChatLine[]>([]);
+  const imageNext = useMemo(() => nextImage(lines), [lines]);
+  const draftFrom = useDraftNumbers(imageNext, images.length, setPrompt);
   /** Setter gốc — handler sự kiện Engine che `setLines` bằng bản định tuyến theo session. */
   const setLinesState = setLines;
   /** Last file diff and the chat it belongs to: another chat (e.g. after deleting this one) never shows it (T-142). */
@@ -1440,10 +1298,12 @@ export function App() {
         // The phone sent this turn (T-015): show its message and the running state as if typed here.
         const at = Date.now();
         Object.assign(tr, { startedAt: at, files: [], thoughtAt: at, prompt: ev.request ? "" : ev.text, images: [], cli: threadCli(sid) }); // one with a request stays with the phone, or waits, when it fails
-        const note = ev.images ? `\n\n${t("remote.promptImages", { n: ev.images })}` : "";
-        setLines((xs) => [...xs, { kind: "user", text: ev.text + note, at }]);
+        setLines((xs) => [...xs, { kind: "user", text: ev.text, at, ...(ev.images ? { imageCount: ev.images, imageFrom: ev.image_from } : {}) }]);
         setPlanFor(sid, null);
         startRunFor(sid, at);
+      } else if (ev.type === "images_numbered") {
+        Object.assign(tr, { prompt: ev.text, imageFrom: ev.image_from });
+        setLines((xs) => numbered(xs, ev.text, ev.image_from));
       } else if (ev.type === "mode_changed") {
         // Claude switched itself (EnterPlanMode, plan approved): the mode menu follows the open thread.
         if (here && (ev.mode === "plan" || ev.mode === "agent")) setMode(ev.mode);
@@ -1506,7 +1366,7 @@ export function App() {
       } else if (ev.type === "browser") {
         setBrowserView((prev) => applyBrowser(prev, ev));
       } else if (ev.type === "error") {
-        const { files, thoughtAt: thoughtStart, startedAt: turnStart, prompt: last, images: lastImages = [] } = tr;
+        const { files, thoughtAt: thoughtStart, startedAt: turnStart, images: lastImages = [] } = tr;
         setLines((xs) => {
           const sealed = thoughtStart ? sealThoughtMs(xs, thoughtStart) : xs;
           const withMeta = appendTurnMeta(sealed, turnStart, files);
@@ -1518,11 +1378,15 @@ export function App() {
         setOutputLog((xs) => [...xs.slice(-199), logLine]);
         endRunFor(sid);
         if (here) {
+          const { text: last, from } = againOf(tr);
           givenBackRef.current = { sid, text: last, images: lastImages };
           // Giữ prompt: trả lại câu vừa gửi nếu composer đang trống. Không auto-retry.
           setPrompt((p) => (p.trim() ? p : last));
           // Ảnh đi cùng câu của nó: đang có bản nháp khác thì không gắn ảnh cũ vào.
-          if (!promptRef.current.trim()) setImages((xs) => (xs.length ? xs : lastImages));
+          if (!promptRef.current.trim() && !imagesRef.current.length) {
+            setImages(lastImages);
+            draftFrom.current = from;
+          }
         }
         flagBg();
       } else if (ev.type === "verify") {
@@ -2042,8 +1906,7 @@ export function App() {
     if (target?.kind !== "user") return;
     await forkLines(activeThreadId, lines.slice(0, userLine), {
       cut: cutParams(lines, userLine),
-      prompt: target.text,
-      images: target.images,
+      ...(({ text, images }) => ({ prompt: text, images }))(backInBox(target, NO_DRAFT, nextImage(lines.slice(0, userLine)))),
     });
   }
 
@@ -2286,13 +2149,20 @@ export function App() {
     if (r.ai_lost) tellAiLost(sessionId, activeCli, r.ai_lost);
     if (retry) {
       // Retry gửi lại cả ảnh của tin gốc (nếu còn trong bộ nhớ).
-      void send(target.text, undefined, target.images);
+      const to = nextImage(lines.slice(0, userLine));
+      void send(backInBox(target, NO_DRAFT, to).text, undefined, target.images, undefined, to);
       return;
     }
-    setPrompt((p) => rewindPrompt(target.text, p));
-    // Ảnh của tin về composer, không đè ảnh đang đính kèm trong bản nháp.
-    if (target.images?.length) setImages((prev) => rewindImages(target.images, prev));
+    toBox(target, lines.slice(0, userLine));
     focusComposer();
+  }
+
+  /** A message goes back to the box, above the draft; `left`: the lines that stay. */
+  function toBox(target: Extract<ChatLine, { kind: "user" }>, left: ChatLine[]) {
+    const box = backInBox(target, { text: promptRef.current, images: imagesRef.current, from: draftFrom.current }, nextImage(left));
+    setPrompt(box.text);
+    setImages(box.images);
+    draftFrom.current = box.from;
   }
 
   /** Menu → Restore code to here (T-103.14): files back to before user message `userLine`, conversation kept. */
@@ -2395,8 +2265,7 @@ export function App() {
       setPlanFor(sid, null);
       setPermFor(sid, null);
       if (range === "from") {
-        setPrompt((p) => rewindPrompt(target.text, p));
-        if (target.images?.length) setImages((prev) => rewindImages(target.images, prev));
+        toBox(target, before);
         focusComposer();
       }
     } catch (e) {
@@ -2970,7 +2839,7 @@ export function App() {
   }
 
   /** `replyTo`: `retryText` is a button under the last answer (T-390). */
-  async function send(retryText?: string, modeOverride?: SessionMode, retryImages?: string[], replyTo?: string) {
+  async function send(retryText?: string, modeOverride?: SessionMode, retryImages?: string[], replyTo?: string, imageFrom = imageNext) {
     const text = (retryText ?? prompt).trim();
     // Thử lại (retry): ảnh do nơi gọi đưa vào (Retry trong menu tin nhắn); không thì chỉ gửi lại chữ.
     const turnImages = retryText === undefined ? images : (retryImages ?? []);
@@ -2995,9 +2864,10 @@ export function App() {
     // A new turn answers the plan card in words ("go ahead", feedback): close it (T-177).
     setPlanFor(sessionId, null);
     const startedAt = Date.now();
-    tracksRef.current.set(sessionId, { startedAt, files: [], thoughtAt: startedAt, prompt: text, images: turnImages, mode: turnMode, cli: activeCli });
+    tracksRef.current.set(sessionId, { startedAt, files: [], thoughtAt: startedAt, prompt: text, images: turnImages, imageFrom, mode: turnMode, cli: activeCli });
+    const track = tracksRef.current.get(sessionId)!;
     const plan = planningStep();
-    const said: ChatLine = { kind: "user", text, ...(turnImages.length ? { images: turnImages } : {}), at: Date.now(), ...(coreOn ? { cli: activeCli } : {}) };
+    const said: ChatLine = { kind: "user", text, ...(turnImages.length ? { images: turnImages, imageFrom } : {}), at: Date.now(), ...(coreOn ? { cli: activeCli } : {}) };
     setLines((xs) => [
       ...xs,
       said,
@@ -3055,7 +2925,7 @@ export function App() {
         ...(coreOn ? { cli: activeCli, ...promptPick(pick) } : {}),
         // Automatic review (T-103.8, T-133): when (Settings) and who (this chat's reviewers; none = no review).
         ...(coreOn ? { auto_review: prefsRef.current.autoReview, reviewers } : {}),
-        ...(turnImages.length ? { images: turnImages } : {}),
+        ...(turnImages.length ? { images: turnImages, image_from: imageFrom } : {}),
         ...(replyTo ? { reply_to: replyTo } : {}),
       });
     } catch (e) {
@@ -3069,14 +2939,19 @@ export function App() {
         if (!/already running/i.test(message)) endRunFor(sid);
         return;
       }
-      linesFor(sid, (xs) => [...xs, { kind: "error", message }]);
+      // A message of the phone was a moment earlier: its turn runs, and its `done` ends the run. The core has no record of this one.
+      const busyThere = /already running/i.test(message);
+      const again = busyThere ? { text, from: imageFrom } : againOf(track);
+      linesFor(sid, (xs) => [...(busyThere && turnImages.length ? unnumbered(xs, said) : xs), { kind: "error", message }]);
       setOutputLog((xs) => [...xs.slice(-199), `[error] ${message}`]);
-      // A message of the phone was a moment earlier: its turn runs, and its `done` ends the run.
-      if (!/already running/i.test(message)) endRunFor(sid);
+      if (!busyThere) endRunFor(sid);
       // Chỉ trả prompt/ảnh về composer khi user còn ở thread đã gửi (không đổ sang chat khác).
       if (stillHere) {
-        setPrompt((p) => (p.trim() ? p : text));
-        setImages((xs) => (xs.length ? xs : turnImages));
+        setPrompt((p) => (p.trim() ? p : again.text));
+        if (turnImages.length && !imagesRef.current.length) {
+          setImages(turnImages);
+          draftFrom.current = again.from;
+        }
       }
     } finally {
       doneSending(sending);
@@ -3333,7 +3208,7 @@ export function App() {
   async function attachEdited(png: Blob, text: string): Promise<string | null> {
     // "Gửi cho agent" từ trình chỉnh sửa ảnh: đính PNG đã đánh dấu + điền sẵn yêu cầu; user tự gửi.
     const file = new File([png], "anh-danh-dau.png", { type: "image/png" });
-    const r = await imagesFromFiles([file], images.length, t);
+    const r = await imagesFromFiles([file], images, t);
     if (!r.images.length) return r.error ?? t("app.attachFailed");
     setImages((xs) => [...xs, ...r.images]);
     // Ô nhập đang có chữ thì giữ lại, đặt sau yêu cầu sửa.
@@ -3543,6 +3418,7 @@ export function App() {
       }}
       images={images}
       onImages={setImages}
+      imageFrom={imageNext}
       onSend={() => void (noteActive ? denyWithNote() : send())}
       note={noteActive ? { onCancel: () => setNoteFor(null) } : undefined}
       onSendAs={(m) => {
@@ -3655,10 +3531,12 @@ export function App() {
             )
           }
           onAttachMessage={attachMessage}
+          onMentionImage={(n) => mentionImage(n, promptRef.current, setPrompt)}
           onOpenWorkspace={() => void openWorkspace()}
           onRetry={goneAi || folderIsGone || outNow(quota, activeCli, quotaNow) ? undefined : (text, resend = []) => {
             if (cannotSend(resend.length)) return;
-            const again = text ?? lastPromptRef.current;
+            const failed = [...lines].reverse().find((l) => l.kind === "user");
+            const again = text !== undefined && failed?.kind === "user" ? backInBox(failed, NO_DRAFT, imageNext).text : lastPromptRef.current;
             // Lỗi đã trả prompt về composer: gửi lại thì dọn đi để không gửi trùng lần nữa.
             // Câu đã sửa thì là bản nháp mới: giữ nguyên cả chữ lẫn ảnh.
             if (prompt.trim() === again.trim()) {

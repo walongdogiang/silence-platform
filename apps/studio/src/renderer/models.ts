@@ -8,7 +8,7 @@ export type ChatLine =
    * `images`: data URL ảnh dán (trong bộ nhớ, không vào localStorage); `imageIds`: key ảnh trong
    * IndexedDB (`imageStore.ts`) để mở lại thread; `imageCount`: số ảnh, dùng khi không lấy lại được.
    */
-  | { kind: "user"; text: string; images?: string[]; imageIds?: string[]; imageCount?: number; /** Lúc gửi (ms); tin cũ không có. */ at?: number; /** Tên chương khi lượt này được ghim. */ chapter?: string; /** AI nhận lượt này (T-124); tin cũ không có = Claude. */ cli?: CliId }
+  | { kind: "user"; text: string; images?: string[]; imageIds?: string[]; imageCount?: number; /** Number of the first image in the chat (T-372.16, `imageNumbers.ts`); missing = the AI was told none. */ imageFrom?: number; /** Lúc gửi (ms); tin cũ không có. */ at?: number; /** Tên chương khi lượt này được ghim. */ chapter?: string; /** AI nhận lượt này (T-124); tin cũ không có = Claude. */ cli?: CliId }
   | { kind: "token"; text: string }
   | { kind: "tool"; name: string; output: string }
   /**
@@ -77,7 +77,7 @@ export type ChatLine =
   | { kind: "thought"; ms?: number; brief: string; body?: string }
   | { kind: "checkpoint"; id: string; at: number; label: string; files: CheckpointFile[] }
   /** Messages replaced by a summary (`session.summarize`, T-103.13); `turns` = user messages it stands for. */
-  | { kind: "summary"; text: string; turns: number; at: number };
+  | { kind: "summary"; text: string; turns: number; at: number; /** Number after the images the core counts in them (T-372.16). */ imageNext?: number };
 
 export type ChatThread = {
   id: string;

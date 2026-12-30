@@ -1,8 +1,9 @@
 // Pictures for a message (T-327.6). Each is drawn anew before it goes out: small enough for the connection and the AI, and without
 // what the camera wrote into the file (the place it was taken). iPhone's own format (HEIC) goes through where the browser can read it.
-import { fitSize, MAX_IMAGES } from "../renderer/pastedImages";
+import { fitSize } from "../renderer/pastedImages";
 
-export { MAX_IMAGES };
+/** Of one message; fewer than in Studio, as they go through a socket that takes 16 MB (the core: `PHONE_MAX_IMAGES`). */
+export const MAX_IMAGES = 4;
 /** Text in a picture of a screen stays sharp as PNG; past this it is a photo. */
 const PNG_MAX = 400_000;
 /** What an AI looks at; more only takes longer to send. */

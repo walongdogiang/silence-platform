@@ -8,7 +8,7 @@ import type { Backend, HistoryItem } from "../backends/types.js";
 import { hasSnapshot } from "../git/snapshot.js";
 import { loggedSummary, toolPaths, toolSummary, type ChatBody, type ChatLog, type ChatRecord } from "../store/chatLog.js";
 import { maskings } from "../store/redact.js";
-import { promptText } from "./promptText.js";
+import { saidIn } from "./images.js";
 import { CONTINUE_TAG } from "./split.js";
 import { turnFiles, type SnapshotFn } from "./turnFiles.js";
 
@@ -53,7 +53,7 @@ export function planBackfill(records: ChatRecord[], history: HistoryItem[] | nul
   const edited = written.filter((r) => r.type === "tool" && isEdit(r.name)).flatMap((r) => (r as { paths?: string[] }).paths ?? [(r as { summary: string }).summary.replace(/^\S+\s/, "")]);
   // By text too: agy's history numbers its messages anew in every session.
   const old = (h: HistoryItem) => h.kind === "assistant" && records.some((r) => r.type === "assistant" && r.turn < turn && r.ref === h.ref && maskings(h.text).some((t) => t.trim() === r.text.trim()));
-  const items = history ? itemsOfTurn(history, written, promptText(userRec!.text, userRec!.images ?? 0), old) : null;
+  const items = history ? itemsOfTurn(history, written, saidIn(userRec!), old) : null;
   const checks = known?.checks ? { checks: known.checks } : {};
   if (!items) return { turn, records: dead, stop: known?.stop ?? "lost", ...checks, edited };
 

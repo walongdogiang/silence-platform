@@ -177,7 +177,7 @@ Mọi tin từ điện thoại vào hàng của lõi trước (`packages/core/sr
 
 - **Run tests**, **Summarize chat** gửi ngay một tin thường bằng ngôn ngữ của app; chữ đang gõ trong ô giữ nguyên. **Commit and open PR** chỉ điền vào ô để user bấm gửi; lệnh push của AI vẫn qua thẻ duyệt như mọi lệnh. Ở trang chính mọi mục đều chỉ điền vào ô, không có Summarize.
 - **Ảnh** (`images.ts`): tối đa 4 ảnh một tin. App vẽ lại từng ảnh trước khi gửi: cạnh dài 1600px, JPEG (PNG khi nhỏ), tổng tối đa 3 triệu ký tự, nên vị trí chụp trong file ảnh không đi theo. Trình duyệt không mở được ảnh (vd. HEIC trên Android) thì nói rõ. AI không nhận ảnh thì lõi trả `no_images`, ảnh và chữ còn trong ô. Việc nền không nhận ảnh.
-- Bong bóng chỉ ghi số ảnh: lõi không giữ ảnh trong lịch sử chat.
+- Ảnh từ điện thoại được đánh số nối tiếp cả chat như ở Studio, lúc tin đi ra (T-372.16). Bong bóng trên điện thoại chỉ ghi có mấy ảnh: lõi không giữ ảnh trong lịch sử chat.
 - App bị đóng khi ảnh chưa gửi: chữ còn, ảnh mất, app nói phải thêm lại.
 
 ## Dừng tất cả (T-327.6)

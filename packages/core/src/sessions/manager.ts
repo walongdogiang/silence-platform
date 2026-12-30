@@ -19,10 +19,10 @@ import { type ChatEnvironment, type ChatOutputs, environmentOf, outputsOf } from
 import { type ChangedFileText, type ChangesScope, type ChatChanges, changedFileOf, changesOf, DIFF_MAX, FILE_MAX } from "./changes.js";
 import { backfill } from "./backfill.js";
 import { StopTimes } from "../host/stopTimes.js";
-import { promptText } from "./promptText.js";
+import { numberImages, parseImages, PHONE_MAX_IMAGES, promptText, saidIn } from "./images.js";
 import { type HeldWhy, REQUEST_ID, type ShownWaiting, Waiting, WAITING_MAX, type WaitingMessage } from "./waiting.js";
 import { CLOSE_MS, obj, str, whyFailed, within } from "./common.js";
-import { clisOf, cutInCli, cutPoint, keepOf, lastSession, sessionStart, startsAlike, turnAfter, wasCompacted } from "./rewind.js";
+import { checkImage, clisOf, cutInCli, cutPoint, keepOf, lastSession, sessionStart, startsAlike, turnAfter, wasCompacted } from "./rewind.js";
 import { ChatRewind, type LiveOrClosed } from "./rewindChat.js";
 import type { RewindPreview } from "./rewindCode.js";
 import { realExistingPrefix } from "../fs/workspaceFs.js";
@@ -123,7 +123,9 @@ export type ClientEvent =
   /** A write/edit was refused by a hard block, a deny rule or the user's Deny (T-218); `path` is absolute. */
   | { type: "file_blocked"; path: string; reason: string; by: "policy" | "rule" | "user" | "changed" }
   /** A remote client (the phone) sent this turn's message: other clients show it (T-015); `images` = count, `request` = its `request_id`. */
-  | { type: "user_prompt"; text: string; images?: number; request?: string }
+  | { type: "user_prompt"; text: string; images?: number; image_from?: number; request?: string }
+  /** The images of the message Studio just sent got other numbers than it showed (T-372.16); `text`: with them. */
+  | { type: "images_numbered"; text: string; image_from: number }
   /** The phone's messages of this chat that wait (T-327.6): all of them, whenever one comes, goes or is held. */
   | { type: "waiting"; messages: ShownWaiting[] }
   /** What a turn sent from the phone would run on changed (`session.turn_defaults`, T-191). */
@@ -510,6 +512,8 @@ export interface Session {
   userText: string;
   /** Its images, while the turn runs: a new CLI session in the middle of it gets them again (T-332). */
   userImages?: UserMessage["images"];
+  /** Number of the first one (T-372.16). */
+  userImageFrom?: number;
   /** An automatic review already ran this turn (at most one). */
   reviewed: boolean;
   /** Review handed to the writer this turn, closed when the turn finishes. */
@@ -1469,7 +1473,7 @@ export class SessionManager {
     const turns = records.flatMap((r) => (r.type === "user" ? [r.turn] : []));
     const at = turnAfter(records, keep);
     const picked = records.find((r) => r.type === "user" && r.turn === at);
-    if (text && (picked?.type !== "user" || !startsAlike(picked.text, text))) {
+    if (text && (picked?.type !== "user" || !startsAlike(saidIn(picked), text))) {
       throw new RpcFailure(ErrorCodes.InvalidParams, "message not found in the chat (the chat and the core disagree)");
     }
     let from = range === "from" ? at : 1;
@@ -1678,6 +1682,7 @@ export class SessionManager {
     // So does one of an AI that opens no old session, or is gone (T-367.6).
     const multi = clisOf(records).size > 1 || sessionStart(records, s.backend) > 0 || (keep !== undefined && wasCompacted(records, s.backend)) || !this.ais.can(s.backend, "resume");
     const bid = multi ? undefined : (s.backendSessionId ?? lastSession(records, s.backend) ?? (await this.inTime(s, this.backendIdOf(s))));
+    if (typeof keep === "number") checkImage(records, keep, str(p.text), this.cutsItself(s));
     let at: string | undefined;
     let copy = Boolean(bid) && !letGo(records, s.backend);
     // No cut in the CLI's history when only messages it never got are left out (T-269): the whole of it is copied.
@@ -1914,7 +1919,7 @@ export class SessionManager {
     const p = obj(params);
     const s = this.get(p.session_id);
     this.join(s, ctx);
-    const text = typeof p.text === "string" ? p.text : "";
+    let text = typeof p.text === "string" ? p.text : "";
     const context = str(p.context);
     // Images alone are a message (T-342).
     if (!text.trim() && !context && !(Array.isArray(p.images) && p.images.length)) throw new RpcFailure(ErrorCodes.InvalidParams, "text is required");
@@ -1958,7 +1963,15 @@ export class SessionManager {
       }
       pick = turnPick(p) ?? next.pick;
       images = parseImages(p.images);
-      s.userText = promptText(text, images.length);
+      s.userImageFrom = undefined;
+      if (images.length) {
+        await s.chatGate?.catch(() => {}); // the message before is in the chat, its end need not be (T-178)
+        const got = numberImages(text, images.length, line ? undefined : p.image_from, await this.o.chats.read(s.id).catch(() => []));
+        if (typeof p.image_from === "number" && got.from !== p.image_from) this.emit(s, { type: "images_numbered", text: got.text, image_from: got.from });
+        text = got.text;
+        s.userImageFrom = got.from;
+      }
+      s.userText = text.trim() ? text : promptText(text, images.length, s.userImageFrom);
       s.userImages = images;
       await this.reviewRepo(s, cli, p.repo_config === "ignore");
       s.rules = await this.rulesFor(s.project, s.cwd, this.localDir(s));
@@ -1977,7 +1990,7 @@ export class SessionManager {
     if (line?.told) this.tellWaiting(s.id);
     // Studio did not type this message: show it there (and on other phones) like its own (T-015).
     const request = line?.id ?? (remote ? str(p.request_id) : undefined);
-    if (remote) this.emit(s, { type: "user_prompt", text, ...(images.length ? { images: images.length } : {}), ...(request ? { request } : {}) });
+    if (remote) this.emit(s, { type: "user_prompt", text, ...sentImages(s), ...(request ? { request } : {}) });
     if (full) {
       // No free slot: wait in line; the turn starts when another one finishes.
       s.queued = true;
@@ -2168,7 +2181,7 @@ export class SessionManager {
       // Not in a chat closed or deleted meanwhile: that would bring its folder back.
       if (this.sessions.get(s.id) === s) {
         this.countTurn(s);
-        this.chat(s, { type: "user", turn: s.turn, text, cli, ...(images.length ? { images: images.length } : {}), ...(context ? { context_chars: context.length } : {}), undelivered: true });
+        this.chatUser(s, { type: "user", turn: s.turn, text, cli, ...sentImages(s), ...(context ? { context_chars: context.length } : {}), undelivered: true });
         this.chat(s, { type: "turn_end", turn: s.turn, stop: "error" });
       }
       s.running = false;
@@ -2189,7 +2202,7 @@ export class SessionManager {
       cli: s.backend,
       ...(s.pick.model ? { model: s.pick.model } : {}),
       ...(s.pick.effort ? { effort: s.pick.effort } : {}),
-      ...(images.length ? { images: images.length } : {}),
+      ...sentImages(s),
       ...(request ? { request } : {}),
       ...(replyTo ? { reply_to: replyTo } : {}),
       ...(context ? { context_chars: context.length } : {}),
@@ -2204,7 +2217,7 @@ export class SessionManager {
         })
       : undefined;
     if (logged) this.gateChat(s, logged);
-    else this.chat(s, user);
+    else this.chatUser(s, user);
     s.verifyRound = 0;
     s.delegates = 0;
     s.reviewed = false;
@@ -2238,7 +2251,7 @@ export class SessionManager {
     }
     try {
       // The notes go after the user's text: a rewind finds the prompt by how it starts (`cutPoint`).
-      const body = `${promptText(text, images.length)}${context ? `\n\n${context}` : ""}${notes ? `\n\n${notes}` : ""}`;
+      const body = `${promptText(text, images.length, s.userImageFrom)}${context ? `\n\n${context}` : ""}${notes ? `\n\n${notes}` : ""}`;
       const full = delta ? `${delta}\n\n${body}` : body;
       this.noteFirst(s, full, images.length);
       s.sent = true;
@@ -2465,7 +2478,7 @@ export class SessionManager {
         // This turn's images go with this message.
         const records = (await this.chatRecords(s)).map((r) => (r.type === "user" && r.turn === s.turn ? { ...r, images: 0 } : r));
         const delta = buildDelta(records, s.backend, this.o.chats.file(s.id), { fresh: true });
-        text = `${CONTINUE_TAG}\n${delta ? `${delta}\n\n` : ""}The user's message this turn:\n${s.userText}\n\n${text.slice(CONTINUE_TAG.length).trimStart()}`;
+        text = `${CONTINUE_TAG}\n${delta ? `${delta}\n\n` : ""}The user's message this turn:\n${promptText(s.userText, s.userImages?.length ?? 0, s.userImageFrom)}\n\n${text.slice(CONTINUE_TAG.length).trimStart()}`;
       }
       if (!resumed) this.noteFirst(s, text, s.userImages?.length ?? 0);
       s.sent = true;
@@ -4954,6 +4967,12 @@ export class SessionManager {
     else this.track(this.chatNow(s, body));
   }
 
+  /** A message of the user: what is written after it waits for it, and so does whoever counts the images of the chat (T-372.16). */
+  private chatUser(s: Session, body: ChatBody): void {
+    if (s.chatGate) this.chat(s, body);
+    else this.gateChat(s, this.chatNow(s, body));
+  }
+
   /** Records of `s` wait for `p` (and so stay after it); the gate goes once the last write in line is done (T-178). */
   private gateChat(s: Session, p: Promise<void>): void {
     s.chatGate = p;
@@ -5695,10 +5714,12 @@ type PhoneMessage = { id: string; text: string; images: string[]; replyTo?: stri
 /** The button stood under an answer that is no longer the last one. The code is in the message too: Studio's page gets nothing else. */
 const replyOver = (why = "this answer is no longer the last one of the chat") => new RpcFailure(ErrorCodes.InvalidRequest, `reply_over: ${why}`, { code: "reply_over" });
 
+/** For the record and the event of the message that goes out. */
+const sentImages = (s: Session) => (s.userImages?.length ? { images: s.userImages.length, image_from: s.userImageFrom } : {});
+
 function phoneMessage(p: { text: unknown; images?: unknown; request_id?: unknown; reply_to?: unknown }): PhoneMessage {
   const text = typeof p.text === "string" ? p.text : "";
-  parseImages(p.images); // throws when one is none
-  const images = Array.isArray(p.images) ? (p.images as string[]).slice(0, 4) : [];
+  const images = parseImages(p.images, PHONE_MAX_IMAGES).length ? (p.images as string[]) : []; // throws when one is none
   if (!text.trim() && !images.length) throw new RpcFailure(ErrorCodes.InvalidParams, "text is required");
   return { id: typeof p.request_id === "string" && REQUEST_ID.test(p.request_id) ? p.request_id : randomUUID(), text, images, ...(typeof p.reply_to === "string" && p.reply_to ? { replyTo: p.reply_to } : {}) };
 }
@@ -5709,15 +5730,3 @@ function reviewNeeded(review: RepoReview): RpcFailure {
 
 
 /** Text blocks of an assistant message (Claude content blocks, or a plain string). */
-/** `data:image/<png|jpeg|gif|webp>;base64,...` URLs (max 4) → backend images. */
-export function parseImages(v: unknown): Array<{ mediaType: string; data: string }> {
-  if (!Array.isArray(v)) return [];
-  const out: Array<{ mediaType: string; data: string }> = [];
-  for (const u of v.slice(0, 4)) {
-    const m = typeof u === "string" ? u.match(/^data:(image\/(?:png|jpeg|gif|webp));base64,([A-Za-z0-9+/=]+)$/) : null;
-    if (!m) throw new RpcFailure(ErrorCodes.InvalidParams, "images must be base64 data URLs (png, jpeg, gif, webp)");
-    if (m[2]!.length > Math.ceil((5 * 1024 * 1024 * 4) / 3)) throw new RpcFailure(ErrorCodes.InvalidParams, "image larger than 5 MB");
-    out.push({ mediaType: m[1]!, data: m[2]! });
-  }
-  return out;
-}

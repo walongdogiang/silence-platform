@@ -6,7 +6,7 @@ import type { AuditLog } from "../store/audit.js";
 import type { ChatBody, ChatLog, ChatRecord } from "../store/chatLog.js";
 import { CLOSE_MS, obj, str, whyFailed, within } from "./common.js";
 import type { Session } from "./manager.js";
-import { clisOf, cutInCli, keepOf, lastSession, sessionStart, turnAfter, wasCompacted, type CutPoint } from "./rewind.js";
+import { checkImage, clisOf, cutInCli, keepOf, lastSession, sessionStart, turnAfter, wasCompacted, type CutPoint } from "./rewind.js";
 import { applyRewind, lastUndoable, previewRewind, undoRewind, type RewindApplied, type RewindPreview } from "./rewindCode.js";
 
 /** A chat that is open (`s`), or one of an earlier run (`SessionManager.liveOrClosed`). */
@@ -101,6 +101,7 @@ export class ChatRewind {
     if (!code && !conversation) throw new RpcFailure(ErrorCodes.InvalidParams, "nothing to rewind: code and conversation are both off");
     const files = Array.isArray(p.files) ? p.files.filter((f): f is string => typeof f === "string") : undefined;
     const records = await this.m.inTime(s, this.m.chatRecords(s));
+    if (conversation) checkImage(records, keep, str(p.text), this.m.cutsItself(s));
     const from = turnAfter(records, keep);
     // What the CLI's own history loses; `null` = nothing (only messages it never got are dropped, T-269), so it is
     // not touched and need not be able to start.

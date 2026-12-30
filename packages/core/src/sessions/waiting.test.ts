@@ -105,13 +105,13 @@ describe("messages while a turn runs", () => {
     for (const c of [t.studio, t.phone]) expect(c.events.filter((e) => e.event.type === "waiting").at(-1)!.event.messages).toHaveLength(2);
     expect(t.files(id)).toBe(2);
     await t.end(id);
-    expect(t.sent).toEqual(["one", "two"]);
+    expect(t.sent).toEqual(["one", "two\n\nAttached to this message, in this order: [Image #1], [Image #2]"]);
     expect(t.pictures).toEqual([0, 2]);
     expect(await t.lines(id)).toEqual(["three"]);
     expect(t.studio.events.filter((e) => e.event.type === "user_prompt").map((e) => e.event.text)).toEqual(["two"]);
     await t.end(id);
     await t.end(id);
-    expect(t.sent).toEqual(["one", "two", "three"]);
+    expect(t.sent.map((x) => x.split("\n")[0])).toEqual(["one", "two", "three"]);
     await t.core.sessions.settle();
     expect([await t.lines(id), t.files(id)]).toEqual([[], 0]);
   });

@@ -26,14 +26,14 @@ export function startCliOf(records: readonly ChatRecord[]): string {
 export type ChatBody =
   | { type: "chat.start"; cwd: string; backend: string; mode: string; model?: string }
   /**
-   * A user message as typed; `images` = how many, `context_chars` = size of the attached context.
+   * A user message as typed; `images` = how many, `image_from` = the number of the first one in the chat (T-372.16; missing in older chats), `context_chars` = size of the attached context.
    * `cli` = the CLI that took this turn (T-103.5; missing in older chats: `chat.start.backend`);
    * `model` / `effort` = what that CLI was told to use (T-132; missing = its default);
    * `delta_chars` = size of the turns of other CLIs sent with it (`sessions/delta.ts`);
    * `undelivered` = `cli` could not start, so no AI got it (T-269): kept because the client shows it and counts it
    * (rewind, fork, summary), left out of everything an AI is sent.
    */
-  | { type: "user"; turn: number; text: string; cli?: string; model?: string; effort?: string; images?: number; context_chars?: number; delta_chars?: number; undelivered?: true; /** The phone's `request_id` (T-327.6). */ request?: string; /** Not typed: a button under the answer with this offer (T-390). */ reply_to?: string }
+  | { type: "user"; turn: number; text: string; cli?: string; model?: string; effort?: string; images?: number; image_from?: number; context_chars?: number; delta_chars?: number; undelivered?: true; /** The phone's `request_id` (T-327.6). */ request?: string; /** Not typed: a button under the answer with this offer (T-390). */ reply_to?: string }
   /** `ref` = the CLI's own id of that message. */
   | { type: "assistant"; turn: number; cli: string; text: string; ref?: string; backfilled?: boolean; /** The CLI's words for an error Studio shows as a card (T-381). */ notice?: true }
   /** One line per tool call, e.g. `edit src/x.ts`, `shell npm test`. `paths`: the files of an edit whose summary does not hold them all (T-353). */

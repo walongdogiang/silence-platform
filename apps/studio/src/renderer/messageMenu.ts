@@ -2,6 +2,7 @@
  * Message context menu (right-click a chat message): text helpers and history cuts.
  * Spec: docs/frontend/chat.md → "Menu chuột phải trên tin nhắn".
  */
+import { nextImage } from "./imageNumbers";
 import type { ChatLine } from "./models";
 
 /** Placeholder chars (Private Use Area) that never appear in model output. */
@@ -62,12 +63,6 @@ export function stripMarkdown(md: string): string {
   return out.join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 
-/** Composer images after Rewind: the message's images first, then any the draft already had. */
-export function rewindImages(message: string[] | undefined, draft: string[]): string[] {
-  if (!message?.length) return draft;
-  return [...message, ...draft.filter((x) => !message.includes(x))];
-}
-
 /** "Attach message as context": a Markdown quote the user can write under. */
 export function quoteBlock(text: string): string {
   const body = text.trim();
@@ -112,7 +107,8 @@ export function summarizedCount(lines: ChatLine[], idx: number, range: "from" | 
  * message goes back to the composer), `upto` keeps the picked message and what follows.
  */
 export function summarizeLines(lines: ChatLine[], idx: number, range: "from" | "upto", text: string, turns: number, at: number): ChatLine[] {
-  const line: ChatLine = { kind: "summary", text, turns, at };
+  const imageNext = nextImage(range === "from" ? lines : lines.slice(0, idx));
+  const line: ChatLine = { kind: "summary", text, turns, at, ...(imageNext > 1 ? { imageNext } : {}) };
   return range === "from" ? [...lines.slice(0, idx), line] : [line, ...lines.slice(idx)];
 }
 
@@ -132,12 +128,5 @@ export function firstUserFrom(lines: ChatLine[], idx: number): Extract<ChatLine,
 export function cutParams(lines: ChatLine[], idx: number): { keep_user_turns?: number; text?: string } {
   const next = firstUserFrom(lines, idx);
   if (!next) return {};
-  return { keep_user_turns: userTurnsBefore(lines, idx), text: next.text };
-}
-
-/** Composer text after Rewind: the message back, with any unsent draft kept below it. */
-export function rewindPrompt(message: string, draft: string): string {
-  const d = draft.trim();
-  if (!d || d === message.trim()) return message;
-  return `${message}\n\n${d}`;
+  return { keep_user_turns: userTurnsBefore(lines, idx), text: next.text || (next.imageFrom ? `[Image #${next.imageFrom}]` : "") }; // images only: named by the first one
 }
