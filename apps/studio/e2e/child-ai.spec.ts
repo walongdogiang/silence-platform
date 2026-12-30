@@ -106,3 +106,28 @@ test("a card of a child is told while another is read, and one that lay under it
   await card(win).getByRole("button", { name: /^Allow/ }).first().click();
   await expect(reply(win, "1 answers, 1 stopped.")).toBeVisible();
 });
+
+test("a chat that moves up in the list leaves the name being typed in another as it is", async ({ studio }) => {
+  const { win } = studio;
+  await studio.send("hand-over reads");
+  await expect(rows(win)).toHaveCount(1, { timeout: 20_000 });
+  await newChatButton(win).click();
+  await expect(blankChat(win)).toBeVisible();
+  await studio.send("hello");
+  await expect(reply(win, "hello")).toBeVisible();
+  await expect(win.getByText(/^Worked for/)).toBeVisible(); // its turn is over: the other chat ends later
+  const names = win.locator("aside.history-panel [data-chat]");
+  await expect(names.first()).toContainText("Hello");
+  await names.first().locator(".history-open").dblclick();
+  const box = win.locator("aside.history-panel").getByRole("textbox");
+  await box.fill("Half a na");
+  // The other chat ends its turn now. Not by a click, which would end the renaming.
+  await win.evaluate(async () => {
+    const rpc = (window as unknown as { silence: { rpc: (m: string, p?: unknown) => Promise<unknown> } }).silence.rpc;
+    const { children } = (await rpc("session.pending")) as { children: { session_id: string; children: { id: string }[] }[] };
+    await rpc("session.stop_child", { session_id: children[0]!.session_id, id: children[0]!.children[0]!.id });
+  });
+  await expect(names.first()).toContainText("Hand-over");
+  await expect(box).toHaveValue("Half a na");
+  await expect(box).toBeFocused();
+});

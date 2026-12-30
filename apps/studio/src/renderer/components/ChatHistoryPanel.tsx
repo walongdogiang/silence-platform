@@ -574,7 +574,8 @@ export function ChatHistoryPanel(props: ChatDoes & {
             </button>
           ) : null}
         </div>
-        {g.rows.map((r) => [row(r), r.folded ? null : childRows(r)])}
+        {/* One flat list: in a list of their own the rows would be made anew, the focus and a name being typed lost, whenever a chat moves. */}
+        {g.rows.flatMap((r) => (r.folded ? [row(r)] : [row(r), childRows(r)]))}
         {!g.folded && !g.rows.length ? <p className="hint">{tr("history.empty")}</p> : null}
         {g.more || g.long ? (
           <button type="button" className="history-long" onClick={() => list.toggleLong(g.key)}>
