@@ -74,6 +74,8 @@ export function backInBox(said: Pick<UserLine, "text" | "images" | "imageIds" | 
   const text = mapNumbers(said.text, (n) => (own(n) ? (images.length === count ? n - said.imageFrom! + to : null) : n));
   const more = draft.images.filter((x) => !images.includes(x));
   const kept = mapNumbers(draft.text, (n) => {
+    // Of a message that goes from the chat: this one's are in the box now, those after it are nowhere, and their numbers are given again.
+    if (n >= to && n < draft.from) return own(n) && images.length === count ? n - said.imageFrom! + to : null;
     const x = draft.images[n - draft.from];
     if (n < draft.from || x === undefined) return n;
     const at = images.indexOf(x);

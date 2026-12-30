@@ -514,6 +514,8 @@ export interface Session {
   userImages?: UserMessage["images"];
   /** Number of the first one (T-372.16). */
   userImageFrom?: number;
+  /** Its record is being written, or is. */
+  userLogged?: Promise<void>;
   /** An automatic review already ran this turn (at most one). */
   reviewed: boolean;
   /** Review handed to the writer this turn, closed when the turn finishes. */
@@ -1965,7 +1967,7 @@ export class SessionManager {
       images = parseImages(p.images);
       s.userImageFrom = undefined;
       if (images.length) {
-        await s.chatGate?.catch(() => {}); // the message before is in the chat, its end need not be (T-178)
+        await Promise.allSettled([s.chatGate, s.userLogged]); // the message before is in the chat, its end need not be (T-178)
         const got = numberImages(text, images.length, line ? undefined : p.image_from, await this.o.chats.read(s.id).catch(() => []));
         if (typeof p.image_from === "number" && got.from !== p.image_from) this.emit(s, { type: "images_numbered", text: got.text, image_from: got.from });
         text = got.text;
@@ -4967,10 +4969,10 @@ export class SessionManager {
     else this.track(this.chatNow(s, body));
   }
 
-  /** A message of the user: what is written after it waits for it, and so does whoever counts the images of the chat (T-372.16). */
+  /** A message of the user; whoever counts the images of the chat waits for it (T-372.16). No gate: a `turn_end` does not stand behind one. */
   private chatUser(s: Session, body: ChatBody): void {
     if (s.chatGate) this.chat(s, body);
-    else this.gateChat(s, this.chatNow(s, body));
+    else this.track((s.userLogged = this.chatNow(s, body)));
   }
 
   /** Records of `s` wait for `p` (and so stay after it); the gate goes once the last write in line is done (T-178). */
@@ -5727,6 +5729,3 @@ function phoneMessage(p: { text: unknown; images?: unknown; request_id?: unknown
 function reviewNeeded(review: RepoReview): RpcFailure {
   return new RpcFailure(REPO_CONFIG_REVIEW, review.unknown ? `${review.ai} was not allowed to work in ${review.workspace} yet, or files it may take its configuration from changed` : `the repo config of ${review.workspace} runs commands outside tool calls and needs review`, { review });
 }
-
-
-/** Text blocks of an assistant message (Claude content blocks, or a plain string). */

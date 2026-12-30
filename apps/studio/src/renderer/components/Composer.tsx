@@ -374,7 +374,7 @@ export function Composer(props: {
       {props.onSendAs && props.mode === "ask" && !props.busy && !props.disabled && looksLikeEditRequest(props.prompt) ? (
         <div className="composer-hint" role="status">
           <span>{t("composer.readOnlyHint", { mode: MODE_LABEL[props.mode] })}</span>
-          <button type="button" onClick={() => props.onSendAs?.("agent")}>
+          <button type="button" disabled={blocked} onClick={() => props.onSendAs?.("agent")}>
             {t("composer.sendAsAgent")}
           </button>
         </div>
@@ -385,7 +385,8 @@ export function Composer(props: {
           from={imageFrom}
           onOpen={(index) => setLightbox({ images, index })}
           onRemove={(i) => {
-            props.onPrompt(withoutImage(props.prompt, imageFrom + i, imageFrom + images.length - 1));
+            const text = withoutImage(props.prompt, imageFrom + i, imageFrom + images.length - 1);
+            if (text !== props.prompt) props.onPrompt(text); // else it would count as typing, which answers a waiting card
             props.onImages?.(images.filter((_, j) => j !== i));
           }}
           onMention={(n) => mentionImage(n, props.prompt, props.onPrompt)}

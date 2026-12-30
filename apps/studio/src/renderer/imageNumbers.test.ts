@@ -66,6 +66,12 @@ describe("a message back in the box", () => {
     expect(backInBox(message, { ...again, images: message.images }, 4)).toEqual({ text: message.text, images: ["a", "b"], from: 4 });
   });
 
+  it("the draft names images of messages that go: this one's are in the box, the others are not named any more", () => {
+    const first = { text: "a", images: ["a"], imageFrom: 1 };
+    expect(backInBox(first, { text: "[Image #2] like [Image #3], [Image #1]", images: ["c"], from: 3 }, 1).text).toBe("a\n\nlike [Image #2], [Image #1]");
+    expect(backInBox(first, { text: "x [Image #2]", images: [], from: 3 }, 1).text).toBe("a\n\nx");
+  });
+
   it("without its images: they are not named, or the next one added would be taken for them", () => {
     expect(backInBox({ text: message.text, imageCount: 2, imageFrom: 4 }, NO_DRAFT, 4)).toEqual({ text: "m [Image #1]", images: [], from: 4 });
   });
