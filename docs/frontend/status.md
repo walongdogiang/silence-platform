@@ -270,7 +270,7 @@ Thứ AI khởi động rồi không chờ: dev server, bộ test dài, AI con c
 - **Claude, Codex** có báo. **agy không báo** lệnh nền cho app và không cho app dừng, nên chat dùng agy không có mục này, dù nó có thể đang chạy lệnh nền.
 - **Chỉ hiện cái còn biết chắc.** CLI của chat kết thúc (đóng chat, đổi AI, đổi tài khoản, CLI chết, lõi dừng) thì không còn dòng nào "đang chạy". Với Claude, đóng chat, tua lại hay đổi tài khoản không dừng lệnh nền (T-279), nên lệnh đó có thể vẫn chạy trên máy mà không hiện ở đây. Thoát 5ilence thì lệnh nền của các chat còn mở dừng theo.
 - Lõi tự báo khi có thay đổi, kể cả giữa hai lượt; Studio không hỏi tiến trình. Điện thoại chưa có mục này.
-- Chưa có: AI được giao việc (`delegate`) và review đang chạy; xem output của lệnh.
+- AI được giao việc (`delegate`) không nằm ở đây mà ở dòng dưới chat, cột trái (T-372.7, [layout.md](layout.md) → History); review tự động có thẻ riêng. Chưa có: xem output của lệnh.
 - Code: `renderer/components/BackgroundTasks.tsx`, `chatOverview.ts::noteBackground`, `App.tsx::stopTask`; lõi `backends/shared/background.ts`, `SessionHandle.stopBackground`, sự kiện `background`, RPC `session.stop_background`; e2e `chat-overview.spec.ts`.
 
 ## Ai quyết định cái gì (3 tầng)
@@ -344,7 +344,7 @@ Quy tắc cho "Duyệt + tự sửa file":
 | S2 | **Session rail**: tab "Sessions" trong panel phải, cạnh Lịch sử. Gồm Environment (workspace, nhánh git), Context (dùng lại `contextUsage.ts`/`windowRows`), Changes `+N −M` của các diff đã apply trong phiên (bấm để mở `DiffPane`) | Protocol: event `compact{before,after}`, RPC `workspace.status → {root, branch, dirty}` (git chỉ đọc, có timeout) | 1–2 |
 | S3 | **Danh sách bước** ✅ (T-348, mục riêng ở trên); còn lại: hiện trong rail, Plan card dùng số bước thật thay cho 8% hard-code. **Duyệt plan 4 nút** (có "Duyệt + tự sửa file"). **`description` cho `shell`**. Abort cắt được stream và tool đang chạy; Stop khi đang chờ duyệt thì tự Từ chối | tools, lõi (`sessions/manager.ts`), protocol, eval mới | 2 |
 | Phase 3 | **`tool_pending`**: báo động từ ngay khi biết tên tool | protocol, adapter của từng CLI | 3 |
-| S4 | **Background tasks** ✅ cho lệnh nền và AI con của CLI (T-351.3, mục riêng ở trên). Còn lại: AI `delegate`/review đang chạy nền, chat chờ báo cáo thì ghi "Report waits — n background tasks still running" (ý tưởng ShanFlow, 2026-12-09) | tools, runtime, sandbox (Job Object) | 5 |
+| S4 | **Background tasks** ✅ cho lệnh nền và AI con của CLI (T-351.3, mục riêng ở trên). AI `delegate` ở cột trái (T-372.7). Còn lại: chat chờ báo cáo thì ghi "Report waits — n background tasks still running" (ý tưởng ShanFlow, 2026-12-09) | tools, runtime, sandbox (Job Object) | 5 |
 | S5 | **Cost/Audit**: tổng theo session (không phải toàn cục như `cost.summary`), panel audit | runtime, renderer | 6 |
 | — | Create PR, Remote/cloud | ngoài v1 (không bind LAN, commit/push phải hỏi) | sau v1 |
 

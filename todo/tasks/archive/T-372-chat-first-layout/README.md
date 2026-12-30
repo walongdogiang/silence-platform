@@ -2,7 +2,7 @@
 id: T-372
 title: Bố cục Studio lấy chat làm chính
 type: feature
-status: in-progress
+status: done
 area: [studio, core]
 size: L
 model: opus
@@ -69,11 +69,11 @@ Luôn nằm bên trái: không có tuỳ chọn đổi bên.
 - [x] T-372.15 Search chung (cả trong tin nhắn), màn mở app, vòng hạn mức · [chi tiết](T-372.15-start-search.md) · blocked-by: T-372.5
 - [x] T-372.6 Nút Merge và nhờ AI sửa conflict ở cột phải · [chi tiết](T-372.6-composer-actions.md) · blocked-by: T-372.3
 - [x] T-372.16 Ô nhập và ảnh có số · [chi tiết](T-372.16-composer-images.md) · blocked-by: T-372.3
-- [ ] T-372.7 AI con của `delegate` nằm dưới chat cha, xem và dừng được · [chi tiết](T-372.7-child-ai.md) · blocked-by: T-372.3
+- [x] T-372.7 AI con của `delegate` nằm dưới chat cha, xem và dừng được · [chi tiết](T-372.7-child-ai.md) · blocked-by: T-372.3
 
 ## Tiêu chí xong
 
-- [ ] 12 việc hay làm xong trong tối đa 2 lần bấm trên app thật (trả lời AI đang chờ, dừng AI, xem thay đổi, mở Terminal, tìm chat theo chữ trong tin, đổi AI, chat mới ở dự án khác, xử lý conflict, xếp theo trạng thái, gập dự án, dùng từ điện thoại, chọn quyền) — kiểm: spec e2e của T-372.5, T-372.6 và T-372.16
+- [x] 12 việc hay làm xong trong tối đa 2 lần bấm trên app thật (trả lời AI đang chờ, dừng AI, xem thay đổi, mở Terminal, tìm chat theo chữ trong tin, đổi AI, chat mới ở dự án khác, xử lý conflict, xếp theo trạng thái, gập dự án, dùng từ điện thoại, chọn quyền) — kiểm: spec e2e của T-372.5, T-372.6 và T-372.16 → `attention`, `stop`, `tools-panel`, `search`, `composer-menus`, `worktree-merge`, `chat-list`, `top-row` pass (2026-12-30); đếm theo thao tác trong spec: không việc nào quá 2 lần bấm, tìm chat có thêm bước gõ chữ; mở trên điện thoại (More → Use from your phone) theo `phone.spec.ts`, CI chạy
 - [x] Nút chỉ có icon nào cũng có tên và chú thích — kiểm: test của T-372.2 → `iconButtons.test.ts` pass
 - [ ] (user) Dùng một ngày trên màn hình 1366×768: không thấy rối, không phải tìm chức năng cũ
 

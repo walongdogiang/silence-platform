@@ -6,6 +6,7 @@ import "./theme/tokens.css";
 import "./styles.css";
 import "./imageRow.css";
 import "./composerMenus.css";
+import "./childAi.css";
 
 applyAppearance(loadAppearance());
 

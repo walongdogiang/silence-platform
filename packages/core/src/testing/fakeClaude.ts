@@ -34,6 +34,9 @@
 //            "Fake reply: the server said <answer>.", "Fake reply: the call was refused." or "Fake reply: no shared server.";
 //   "offer-replies" → says "The cart is fixed.", offers `FAKE_REPLIES` with `suggest_replies` as Claude does, and asks (T-390);
 //   "give-commands" → an answer with the commands of `FAKE_COMMANDS`, each in a block of its own (T-394);
+//   "hand-over <kind> <kind>" → gives each to an AI of its own with `delegate`, at once (T-372.7), and says "Fake reply: <n> answers, <n> stopped.".
+//            A child "reads" (says something, reads README.md, goes on until it is stopped), "ends" (the same, done after 4 s) or
+//            "asks" (needs approval to read a secret file, then is done);
 //   the message of "Ask the AI to fix it" (T-372.6) → really merges the base branch into the chat's worktree, keeps both sides of
 //            README.md and commits; says "Fake reply: conflict resolved.";
 //   anything else → replies "Fake reply: <message>".
@@ -41,6 +44,7 @@
 // own worktree first."); the core's "go on" message (`<silence-continue>`) then runs the same script again.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import path from "node:path";
 import type { Options, Query, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { ClaudeBackend, type QueryFn } from "../backends/claude/index.js";
@@ -206,6 +210,30 @@ export const fakeClaudeQuery: QueryFn = ({ prompt, options }) => {
       // Claude's shape: a success that says `is_error`.
       yield { ...result("stop_sequence"), is_error: true, terminal_reason: "api_error", api_error_status: null, ...fields };
     };
+    const child = /\bchild-(reads|ends|asks)\b/.exec(text)?.[1];
+    if (child) {
+      yield* say("Looking at the change.", `fake-msg-${n}-a`);
+      const { id, out } = await hook("Read", { file_path: child === "asks" ? path.join(homedir(), ".ssh", "config") : path.join(options.cwd ?? "", "README.md") });
+      yield { type: "assistant", parent_tool_use_id: null, message: { id: `fake-msg-${n}-b`, content: [{ type: "tool_use", id, name: "Read", input: { file_path: "README.md" } }] } };
+      if (out.continue === false) return yield result("tool_use");
+      yield toolResult(id, "# e2e", denied(out));
+      if (child !== "asks" && !stopped) await new Promise<void>((r) => ((stopTurn = r), child === "ends" && setTimeout(r, 4000)));
+      stopTurn = null;
+      if (!stopped) yield* say("No bugs found.", `fake-msg-${n}-c`);
+      return yield result("end_turn");
+    }
+    const kinds = /\bhand-over ([a-z ]+)/i.exec(text)?.[1]?.trim().split(/ +/);
+    if (kinds) {
+      const got = await Promise.all(
+        kinds.map(async (kind) => {
+          const args = { goal: `Review the login fix (child-${kind})` };
+          const { out } = await hook("mcp__silence__delegate", args, { name: "silence", source: "sdk" });
+          return denied(out) ? "" : String(((await (await wayTo(mcp.silence!.instance))("tools/call", { name: "delegate", arguments: args })).content as Msg[] | undefined)?.[0]?.text);
+        }),
+      );
+      yield* say(`Fake reply: ${got.filter((x) => x.includes("No bugs found.")).length} answers, ${got.filter((x) => x.startsWith("The user stopped this AI")).length} stopped.`, `fake-msg-${n}-a`);
+      return yield result("end_turn");
+    }
     const start = /\bstart-(hangs|lags)\b/i.exec(text)?.[1]?.toLowerCase();
     if (start) nextStart = () => new Promise((r) => start === "lags" && setTimeout(r, 3000));
     if (/\bsigned-out\b/i.test(text)) {

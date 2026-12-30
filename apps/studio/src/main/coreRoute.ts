@@ -115,6 +115,8 @@ const PASS = new Set([
   "session.set_mode",
   "session.set_permission",
   "session.stop_background",
+  "session.child",
+  "session.stop_child",
   "session.summarize",
   // What the page missed or had not saved (T-381).
   "session.sync",
