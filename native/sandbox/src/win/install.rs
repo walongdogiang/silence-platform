@@ -8,7 +8,7 @@ use super::progress::{new_lines, Event, Progress};
 use super::sid::{self, wide};
 use super::state::{self, Place, State, STEPS, USER};
 use super::tree::{self, walk, Counters, Memory, Work};
-use super::{account, admin};
+use super::{account, admin, bins};
 use anyhow::{bail, Context, Result};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -149,6 +149,7 @@ fn install(options: &Options, say: &Progress) -> Result<()> {
         rehearse(&mut st, &drives, say)?;
     }
     close_places(&mut st, &drives, say)?;
+    close_bins(&st, say)?;
     done(&mut st, "drives")?;
 
     say.say(&Event::Step { step: "profile".into() });
@@ -233,6 +234,18 @@ fn close_places(st: &mut State, drives: &[Drive], say: &Progress) -> Result<()> 
         st.save()?;
     }
     Ok(())
+}
+
+/// A bin that Windows made anew, on a drive that is closed otherwise: `close_places` goes past it.
+/// What the sandbox user made in there while it was open is taken from it, not deleted.
+fn close_bins(st: &State, say: &Progress) -> Result<()> {
+    for bin in bins::bins(&bins::roots(st)) {
+        for p in tree::take_from(&bin, &st.user_sid)? {
+            say.note(format!("made by the sandbox, now closed to it: {}", p.display()));
+        }
+        close(&Place { path: bin, entries: vec![tree::tree(tree::CLOSED)], deep: true, skip: vec![], before: String::new(), done: false }, &st.user_sid, say)?;
+    }
+    bins::forget(&bins::notes_dir())
 }
 
 /// The list as it was without us (the trial left entries of its own on some folders).
@@ -393,6 +406,7 @@ fn uninstall(say: &Progress) -> Result<()> {
         bail!("not finished, run uninstall again: {}", wrong.join("; "));
     }
     let _ = std::fs::remove_file(state::cred_path());
+    let _ = bins::forget(&bins::notes_dir());
     std::fs::remove_file(state::state_path()).context("delete state.json")
 }
 
@@ -422,6 +436,7 @@ const TOOLS: [(&str, &str); 3] = [
 ];
 
 pub fn status() -> Result<Status> {
+    let _ = bins::settle_now(); // what it could not do is told below
     let Some(st) = State::load()? else { return Ok(Status::NotInstalled) };
     if let Some(step) = st.missing_step() {
         return Ok(Status::Incomplete { step: step.into() });
@@ -451,7 +466,10 @@ pub fn problems(st: &State) -> Vec<String> {
     if let Err(e) = super::firewall::check(&st.user_sid) {
         out.push(e);
     }
-    out.extend(drives::problems(&st.places, &drives::drives(), &drives::system_root(), &st.user_sid));
+    // The bins are asked for on their own: of every closed drive, also one that was not there before.
+    let places: Vec<Place> = st.places.iter().filter(|p| !bins::is_bin(&p.path)).cloned().collect();
+    out.extend(drives::problems(&places, &drives::drives(), &drives::system_root(), &st.user_sid));
+    out.extend(bins::problems(&bins::roots(st), &st.user_sid, &bins::notes_dir()));
     out
 }
 

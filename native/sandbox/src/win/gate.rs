@@ -52,10 +52,24 @@ pub fn share() -> Result<Held> {
 fn share_in(dir: &Path) -> Result<Held> {
     // Passing through `closing` keeps new runs out while `stop` waits for the old ones.
     let Some(_door) = lock(&dir.join("closing.lock"), false)? else { bail!("the sandbox is being stopped, cleaned or changed") };
-    match lock(&dir.join("runs.lock"), false)? {
-        Some(h) => Ok(h),
-        None => bail!("the sandbox is being stopped, cleaned or changed"),
+    // Held alone with this door open: `alone_now`, for a moment.
+    let t = Instant::now();
+    loop {
+        match lock(&dir.join("runs.lock"), false)? {
+            Some(h) => return Ok(h),
+            None if t.elapsed() < Duration::from_secs(3) => std::thread::sleep(Duration::from_millis(20)),
+            None => bail!("the sandbox is being stopped, cleaned or changed"),
+        }
     }
+}
+
+/// Nothing runs and nothing else changes the sandbox while this is held; `None` when something does.
+pub fn alone_now() -> Result<Option<(Held, Held)>> {
+    alone_now_in(&state::user_dir())
+}
+fn alone_now_in(dir: &Path) -> Result<Option<(Held, Held)>> {
+    let Some(door) = lock(&dir.join("closing.lock"), false)? else { return Ok(None) };
+    Ok(lock(&dir.join("runs.lock"), true)?.map(|alone| (alone, door)))
 }
 
 /// No new runs from here on; `empty` waits until the old ones are gone.
@@ -97,5 +111,22 @@ mod tests {
         let alone = door.empty(Duration::from_millis(60)).unwrap();
         drop((alone, door));
         assert!(share_in(t.path()).is_ok());
+    }
+
+    #[test]
+    fn alone_for_a_moment_waits_for_nobody_and_a_run_waits_for_it() {
+        let t = tempfile::tempdir().unwrap();
+        let run = share_in(t.path()).unwrap();
+        assert!(alone_now_in(t.path()).unwrap().is_none(), "something runs");
+        drop(run);
+        let door = close_door_in(t.path()).unwrap();
+        assert!(alone_now_in(t.path()).unwrap().is_none(), "stop, clean or install is at work");
+        drop(door);
+        let alone = alone_now_in(t.path()).unwrap().unwrap();
+        let dir = t.path().to_path_buf();
+        let run = std::thread::spawn(move || share_in(&dir).is_ok());
+        std::thread::sleep(Duration::from_millis(100));
+        drop(alone);
+        assert!(run.join().unwrap());
     }
 }

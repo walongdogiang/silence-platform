@@ -89,6 +89,49 @@ for (const [name, how] of breaks) {
   should(sbx(...install).code === 0 && sbx("run", "--", "C:\\Windows\\System32\\hostname.exe").code === 0, `${name}: repaired by install`);
 }
 
+// As Windows does it when the bin is gone or damaged: with a list of its own, open to every account.
+const shared = "C:\\$Recycle.Bin", host = ["run", "--", "C:\\Windows\\System32\\hostname.exe"];
+const newBin = () => {
+  execFileSync("cmd.exe", ["/d", "/c", "rd", "/s", "/q", shared]);
+  must(!existsSync(shared), "the Recycle Bin is gone");
+  mkdirSync("C:\\sbx-again");
+  ps("Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory('C:\\sbx-again', 'OnlyErrorDialogs', 'SendToRecycleBin')");
+  must(existsSync(shared) && !list(shared).includes(sid), `Windows made it anew, without our entry: ${list(shared)}`);
+};
+const inside = (...a) => sbx("run", "--", "C:\\Windows\\System32\\cmd.exe", "/d", "/c", ...a);
+
+say("the Recycle Bin made anew while nothing runs");
+newBin();
+const again = sbx(...host);
+should(again.code === 0 && list(shared).includes(sid), `closed again before the run, without install: ${again.out.split("\n")[0]}`);
+newBin();
+should(status().state === "ready" && list(shared).includes(sid), "by status too");
+
+say("the Recycle Bin made anew while something runs");
+const notes = path.join(process.env.LOCALAPPDATA, "silence", "sandbox", "ran");
+const planted = `${shared}\\planted`;
+should(!existsSync(notes) || !readdirSync(notes).length, "no note is left of the runs before");
+// Its own folder, with a list that keeps everybody else out and does not even let its owner change it.
+const planter = spawn(exe, ["run", "--", "C:\\Windows\\System32\\cmd.exe", "/d", "/c", "ping", "-n", "30", "127.0.0.1", ">nul", "&", "mkdir", `${planted}\\deep`, "&", "echo", "mine", `>${planted}\\deep\\a.txt`, "&", "icacls", planted, "/inheritance:r", "/grant", `*${sid}:(OI)(CI)F`, "*S-1-3-4:(OI)(CI)RX"], { stdio: "inherit" });
+const planting = new Promise((ok) => planter.on("exit", ok));
+for (let i = 0; i < 100 && !(existsSync(notes) && readdirSync(notes).length); i++) await new Promise((r) => setTimeout(r, 200));
+must(existsSync(notes) && readdirSync(notes).length === 1, "it left a note");
+newBin();
+await planting;
+must(existsSync(planted), "it made a folder in the open bin");
+for (const round of ["first", "second"]) {
+  const r = sbx(...host);
+  should(r.code === 23526 && /something ran in the sandbox meanwhile/.test(r.out), `${round} run after it refused: ${r.out.split("\n")[0]}`);
+}
+should(status().state === "broken", "status says so");
+const mended = sbx(...install);
+should(mended.code === 0 && mended.out.includes("planted"), "install takes the folder from it");
+should(sbx(...host).code === 0, "and it runs again");
+const back = inside("type", `${planted}\\deep\\a.txt`);
+should(back.code !== 0 && /access is denied/i.test(back.out), `the folder is closed to the one who made it: ${back.out.split("\n")[0]}`);
+const regain = inside("icacls", planted, "/grant", `*${sid}:(OI)(CI)F`);
+should(/access is denied/i.test(regain.out), `and it cannot open it again: ${regain.out.split("\n")[0]}`);
+
 say("stop");
 const long = spawn(exe, ["run", "--", "C:\\Windows\\System32\\ping.exe", "-n", "200", "127.0.0.1"], { stdio: "ignore" });
 await new Promise((r) => setTimeout(r, 5000));
@@ -111,6 +154,8 @@ for (const key of ["account", "hidden", "profile", "firewall", "filters", "entri
 }
 // "AI" only says that Windows' own tool touched the list: icacls does, in the breaking part.
 const plain = (sddl) => sddl.replace(/D:(P?)(?:AI)?\(/, "D:$1(");
+// The bin was made anew above, by somebody else than the first time: only who may do what counts there.
+for (const all of [before.access, after.access]) for (const p of Object.keys(all)) if (/^C:\\\$recycle\.bin$/i.test(p)) all[p] = all[p].replace(/^.*?(?=D:)/, "");
 const changed = Object.keys(before.access).filter((p) => p in after.access && plain(before.access[p]) !== plain(after.access[p]));
 should(changed.length === 0, `every access list as before (${Object.keys(before.access).length} looked at) ${changed.map((p) => `${p}: ${before.access[p]} -> ${after.access[p]}`)}`);
 process.exit(wrong ? 1 : 0);

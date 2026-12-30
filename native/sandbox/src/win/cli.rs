@@ -4,7 +4,7 @@ use super::install::{self, Options, Status};
 use super::progress::Progress;
 use super::session::{self, cli_env, Order};
 use super::state::{self, State};
-use super::{admin, gate, home, probe, selfcheck, sweep};
+use super::{admin, bins, gate, home, probe, selfcheck, sweep};
 use crate::spec::{Limits, RunSpec, RUNNER_FAILED, WALL_FAILED};
 use anyhow::{bail, Context, Result};
 use std::path::PathBuf;
@@ -119,6 +119,9 @@ fn stop(elevated: bool) -> Result<i32> {
     };
     println!("{}", serde_json::to_string(&swept)?);
     let _alone = door.empty(Duration::from_secs(10))?; // their launchers are gone too
+    if let Some(st) = State::load()?.filter(|s| swept.left.is_empty() && s.missing_step().is_none()) {
+        bins::settle(&bins::roots(&st), &st.user_sid, &bins::notes_dir());
+    }
     Ok(if swept.left.is_empty() { 0 } else { 3 })
 }
 
@@ -153,13 +156,15 @@ fn run(args: &[String]) -> Result<i32> {
     env.retain(|(k, _)| !extra.iter().any(|(e, _)| e.eq_ignore_ascii_case(k)));
     env.extend(extra);
 
+    let _ = bins::settle_now(); // what it could not do, the check below tells
     let _shared = gate::share()?;
     let exe = std::env::current_exe()?;
-    let wrong = match State::load()? {
+    let st = State::load()?;
+    let wrong = match &st {
         None => vec!["the sandbox is not installed".into()],
         Some(st) => match st.missing_step() {
             Some(step) => vec![format!("the installation stopped at \"{step}\": run install again")],
-            None => selfcheck::check(&exe, &st),
+            None => selfcheck::check(&exe, st),
         },
     };
     if !wrong.is_empty() {
@@ -172,7 +177,12 @@ fn run(args: &[String]) -> Result<i32> {
         env,
         limits: Limits { memory_mb: Some(8192), max_processes: Some(256) },
     };
-    session::run(&exe, &Order::Cli { run, stop_on_eof: serve })
+    let note = bins::note(&bins::notes_dir())?;
+    let code = session::run(&exe, &Order::Cli { run, stop_on_eof: serve });
+    if let Some(st) = &st {
+        bins::ended(&note, &bins::roots(st), &st.user_sid);
+    }
+    code
 }
 
 /// One argument, quoted the way the Windows C runtime reads it back.

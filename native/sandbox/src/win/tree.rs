@@ -23,7 +23,7 @@ use windows::core::PCWSTR;
 use windows::Win32::Foundation::{BOOL, HANDLE};
 use windows::Win32::Security::{
     GetKernelObjectSecurity, GetLengthSid, GetSecurityDescriptorControl, GetSecurityDescriptorDacl, GetSecurityDescriptorOwner,
-    InitializeSecurityDescriptor, SetKernelObjectSecurity, SetSecurityDescriptorControl, SetSecurityDescriptorDacl, ACL, DACL_SECURITY_INFORMATION,
+    InitializeSecurityDescriptor, SetKernelObjectSecurity, SetSecurityDescriptorControl, SetSecurityDescriptorDacl, SetSecurityDescriptorOwner, ACL, DACL_SECURITY_INFORMATION,
     OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, SECURITY_DESCRIPTOR, SECURITY_DESCRIPTOR_CONTROL, SE_DACL_AUTO_INHERITED,
     SE_DACL_AUTO_INHERIT_REQ, SE_DACL_PROTECTED,
 };
@@ -40,6 +40,7 @@ pub const NO_WRITE: u32 = 0x000D_0156;
 const OI_CI: u8 = 0x3;
 const INHERIT_ONLY: u8 = 0x8;
 const INHERITED: u8 = 0x10;
+const WRITE_OWNER: u32 = 0x0008_0000;
 const REPARSE: u32 = 0x400;
 const DIRECTORY: u32 = 0x10;
 
@@ -176,8 +177,11 @@ fn verbatim(path: &Path) -> Vec<u16> {
 impl Object {
     /// Opens a link itself, never what it points to.
     fn open(path: &Path, change: bool) -> windows::core::Result<Self> {
+        Self::open_for(path, 0x0002_0000 | if change { 0x0004_0000 } else { 0 })
+    }
+
+    fn open_for(path: &Path, rights: u32) -> windows::core::Result<Self> {
         let w = verbatim(path);
-        let rights = 0x0002_0000 | if change { 0x0004_0000 } else { 0 };
         let h = unsafe {
             CreateFileW(
                 PCWSTR(w.as_ptr()),
@@ -238,6 +242,20 @@ impl Object {
     }
 }
 
+impl Object {
+    fn write_owner(&self, owner: &[u8]) -> windows::core::Result<()> {
+        let mut aligned = vec![0u32; owner.len().div_ceil(4)];
+        unsafe {
+            std::ptr::copy_nonoverlapping(owner.as_ptr(), aligned.as_mut_ptr() as *mut u8, owner.len());
+            let mut sd = SECURITY_DESCRIPTOR::default();
+            let p = PSECURITY_DESCRIPTOR(&mut sd as *mut _ as *mut c_void);
+            InitializeSecurityDescriptor(p, 1)?;
+            SetSecurityDescriptorOwner(p, PSID(aligned.as_mut_ptr() as *mut c_void), false)?;
+            SetKernelObjectSecurity(self.0 .0, OWNER_SECURITY_INFORMATION, p)
+        }
+    }
+}
+
 /// An empty list lets nobody in, no list lets everybody in: spelled out so an entry can go in front.
 fn everybody() -> Vec<u8> {
     let sid = [1u8, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0]; // S-1-1-0
@@ -268,6 +286,31 @@ pub fn own(path: &Path) -> Result<()> {
     use super::acl::{replace_protected, Entry, Inherit, Mode, FULL};
     let me = crate::owner_only::current_user_sid()?;
     replace_protected(path, &[Entry { sid: &me, mode: Mode::Grant, mask: FULL, inherit: Inherit::Tree }])
+}
+
+/// Everything in `root` that belongs to `sid` goes to the administrators: an owner can always let
+/// itself in again. Needs the backup and restore privileges. Links are not followed.
+pub fn take_from(root: &Path, sid: &str) -> Result<Vec<PathBuf>> {
+    let (sid, to) = (sid_bytes(sid)?, sid_bytes(super::sid::ADMINISTRATORS)?);
+    let (mut todo, mut taken) = (vec![root.to_path_buf()], vec![]);
+    while let Some(path) = todo.pop() {
+        let what = || format!("take {} from the sandbox", path.display());
+        let o = match Object::open(&path, false) {
+            Err(e) if gone(&e) => continue, // deleted since
+            o => o.with_context(what)?,
+        };
+        if o.read().with_context(what)?.owner == sid {
+            Object::open_for(&path, WRITE_OWNER).and_then(|o| o.write_owner(&to)).with_context(what)?;
+            taken.push(path.clone());
+        }
+        let attributes = path.symlink_metadata().with_context(what)?.file_attributes();
+        if attributes & (DIRECTORY | REPARSE) == DIRECTORY {
+            for item in std::fs::read_dir(PathBuf::from(plain(&path))).with_context(what)? {
+                todo.push(path.join(item.with_context(what)?.file_name()));
+            }
+        }
+    }
+    Ok(taken)
 }
 
 /// Every deny entry for `sid` on one object, whatever put it there.

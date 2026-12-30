@@ -543,8 +543,15 @@ Tài khoản Windows ẩn `silence-sbx`, chương trình `silence-sandbox.exe` (
 
 Mạng: ra ngoài chỉ qua proxy ở cổng 47616; cổng trong máy dưới 49152 bị chặn (lõi 47615, dev server, database); máy khác không gọi vào được. Luật chặn chia sẻ file (445, 139) ra internet áp cho **cả máy**.
 
+**Thùng rác (T-280.15).** Windows tạo lại `$RECYCLE.BIN` của một ổ khi nó mất hay hỏng, với quyền riêng không thừa kế lệnh cấm, và cho mọi tài khoản tạo thư mục trong đó. `status` và mỗi `run` xem thùng rác của ổ hệ thống và mọi ổ đã khoá:
+
+- Bị tạo lại lúc **không có gì chạy** trong sandbox: tự khoá lại, không cần quyền quản trị (thư mục mới là của user).
+- Bị tạo lại lúc **có thứ đang chạy**: từ chối chạy tới khi `install` lại, vì AI có thể đã để lại thư mục của riêng nó. `install` lấy các thư mục đó khỏi tay `silence-sbx` rồi khoá, không xoá. Nhận ra nhờ file dấu của từng lần chạy (`%LOCALAPPDATA%\silence\sandbox\ran`), chỉ được xoá khi chạy xong mà mọi thùng rác vẫn khoá.
+- Không khoá được (chương trình quản trị tạo ra, hoặc là liên kết): từ chối chạy tới khi `install` lại.
+
 **Rủi ro còn lại, đã chấp nhận:**
 
+- Thùng rác bị Windows tạo lại **giữa** một lần chạy: lần đó chạy nốt với thùng rác hở, các lần sau bị từ chối. AI không tự gây ra được khi thùng rác còn khoá.
 - Điểm khôi phục Windows tạo **trước** khi cài giữ quyền cũ: thư mục gốc của `C:\` ở bản cũ vẫn đọc được. `status` liệt kê (`old_snapshots`).
 - `C:\ProgramData\Microsoft\Windows\WER\Temp` ghi được qua `\\localhost\C$`: dịch vụ báo lỗi của Windows đặt lại quyền thư mục này mỗi lần chạy nên lệnh cấm không giữ được. Bộ tấn công in nó riêng; chỗ thứ hai ghi được thì trượt.
 - Biết trước đường dẫn thì xem được ngày giờ và kích thước file ở chỗ đã khoá (chương trình cần quyền này để khởi động).
@@ -567,7 +574,7 @@ Trang Away jobs có nút cài (hoặc cài tiếp, sửa) sandbox và nút đăn
 - **Mạng lúc đăng nhập** đúng bằng lúc chạy việc, không mở thêm máy chủ nào.
 - **Rủi ro còn lại:** việc đang tạm dừng có thể đã sửa cấu hình Claude trong nhà sandbox (dòng tương ứng ở **Rủi ro còn lại** của Việc vắng mặt). Chương trình cài nằm ở chỗ tiến trình của user ghi được, và chưa có chữ ký: ai sửa được nó thì chờ user bấm **Yes** cho mình.
 
-Đổi bất cứ gì trong `native/sandbox` thì chạy `cargo test` và bộ tấn công `node native/sandbox/attack/attack.mjs`; job CI `sandbox` cài và gỡ thật ([ci.md](../ci.md)).
+Đổi bất cứ gì trong `native/sandbox` thì chạy `cargo test` và bộ tấn công `node native/sandbox/attack/attack.mjs` (thêm `--webdav` để thử cả đường WebDAV: nó bật dịch vụ WebClient của Windows tới lần khởi động lại máy); job CI `sandbox` cài và gỡ thật ([ci.md](../ci.md)).
 
 ## Việc vắng mặt (T-280.3)
 
