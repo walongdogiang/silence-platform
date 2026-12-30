@@ -180,7 +180,7 @@ export class Targets {
   take(chat: string, args: Record<string, unknown>, own: string): Target | null {
     const key = keyOf(args);
     const open = (this.calls.get(chat) ?? []).filter((c) => c.allowed && !c.taken);
-    const call = open.find((c) => c.key === key);
+    const call = open.filter((c) => c.key === key).at(-1); // the card answered last: an earlier one may never have run
     if (!call) return open.length ? null : resolveTarget(args, own, this.roles);
     call.taken = true;
     return call.to;

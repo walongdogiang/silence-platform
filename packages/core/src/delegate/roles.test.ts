@@ -88,6 +88,18 @@ describe("Targets", () => {
     expect(t.take("c", { goal: "g" }, "claude")!.cli).toBe("agy");
   });
 
+  it("an allowed call that never ran (agy ends its prompt early) does not stand in for the same call allowed later", () => {
+    let cli = "codex";
+    const t = new Targets({ get: () => ({ cli }) });
+    for (const id of ["1", "2"]) {
+      t.settle("c", id, { goal: "g" }, "claude");
+      t.allow("c", id, { goal: "g" });
+      cli = "agy";
+    }
+    expect(t.shown("c", "2", { goal: "g" }, "claude").cli).toBe("agy");
+    expect(t.take("c", { goal: "g" }, "claude")!.cli).toBe("agy");
+  });
+
   it("a run that is not the one that was allowed is refused; refused and old calls count for nothing", () => {
     const t = new Targets({ get: () => undefined });
     t.settle("c", "1", { goal: "a" }, "claude"); // the user said no
