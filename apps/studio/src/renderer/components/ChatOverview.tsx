@@ -1,11 +1,12 @@
 import { ChevronRight, Folder, Plug } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { iconUrl } from "../fileIcons";
 import { useT } from "../i18n";
 import { CONNECTOR, namesOf, showsInApp, splitOutputs } from "../outputs";
 import type { RunPhase } from "../runStatus";
 import type { StepsLine } from "../steps";
 import type { ChatConnector, ChatEnvironment, ChatOutput, PrInfo, SessionOverview } from "../types";
+import { useFocusHandOff } from "../useFocusHandOff";
 import { anyBackground, BackgroundTasks } from "./BackgroundTasks";
 import { ChatChanges, CHANGES_OPEN, type ChatChangesProps } from "./ChatChanges";
 import { OverviewSection, savedOpen, saveOpen } from "./OverviewSection";
@@ -44,7 +45,7 @@ export function ChatOverview(props: { overview?: SessionOverview; /** Only while
       {environment || connectors.length ? (
         <div className="overview-foot">
           {environment ? <Environment env={environment} branchAbove={changesOpen ? props.changes.worktree?.w.branch : undefined} /> : null}
-          {connectors.length ? <Connectors list={connectors} /> : null}
+          {connectors.length ? <Connectors list={connectors} onFocusLost={props.onFocusLost} /> : null}
         </div>
       ) : null}
     </div>
@@ -69,46 +70,58 @@ function Environment({ env, branchAbove }: { env: ChatEnvironment; branchAbove?:
 const CONNECTORS_OPEN = "silence.shell.connectorsOpen";
 
 /** One line that unfolds; a connector that does not work has a line of its own at all times. */
-function Connectors({ list }: { list: ChatConnector[] }) {
+function Connectors({ list, onFocusLost }: { list: ChatConnector[]; onFocusLost?: () => void }) {
   const tr = useT();
-  const [open, setOpen] = useState(() => savedOpen(CONNECTORS_OPEN, false));
   const isBad = (c: ChatConnector) => c.status === "failed" || c.status === "needs_auth";
   const bad = list.filter(isBad);
   const rest = list.filter((c) => !isBad(c));
-  const key = (c: ChatConnector) => `${c.shared ? "shared" : "own"}:${c.name}`;
   return (
     <section aria-label={tr("connectors.title")}>
       <ul>
         {bad.map((c) => (
-          <li key={key(c)} className="overview-row overview-bad">
+          <li key={connectorKey(c)} className="overview-row overview-bad">
             <Plug size={18} aria-hidden="true" />
             <span className="overview-name" title={c.name}>{c.name}</span>
             <span className="overview-dim keep">{tr(CONNECTOR[c.status].label)}</span>
           </li>
         ))}
       </ul>
-      {rest.length ? (
-        <button
-          type="button"
-          className={`overview-row overview-more${open ? " open" : ""}`}
-          aria-expanded={open}
-          onClick={() => {
-            setOpen(!open);
-            saveOpen(CONNECTORS_OPEN, !open);
-          }}
-        >
-          <Plug size={18} aria-hidden="true" />
-          <span className="overview-name">{tr(bad.length ? (rest.length === 1 ? "connectors.more1" : "connectors.more") : rest.length === 1 ? "connectors.count1" : "connectors.count", { count: rest.length })}</span>
-          <ChevronRight size={12} aria-hidden="true" />
-        </button>
-      ) : null}
-      {open && rest.length ? (
+      {rest.length ? <OtherConnectors rest={rest} more={bad.length > 0} onFocusLost={onFocusLost} /> : null}
+    </section>
+  );
+}
+
+const connectorKey = (c: ChatConnector) => `${c.shared ? "shared" : "own"}:${c.name}`;
+
+/** Goes away once none of them works: its button hands the focus on. */
+function OtherConnectors({ rest, more, onFocusLost }: { rest: ChatConnector[]; more: boolean; onFocusLost?: () => void }) {
+  const tr = useT();
+  const [open, setOpen] = useState(() => savedOpen(CONNECTORS_OPEN, false));
+  const head = useRef<HTMLButtonElement>(null);
+  useFocusHandOff(head, onFocusLost);
+  return (
+    <>
+      <button
+        ref={head}
+        type="button"
+        className={`overview-row overview-more${open ? " open" : ""}`}
+        aria-expanded={open}
+        onClick={() => {
+          setOpen(!open);
+          saveOpen(CONNECTORS_OPEN, !open);
+        }}
+      >
+        <Plug size={18} aria-hidden="true" />
+        <span className="overview-name">{tr(more ? (rest.length === 1 ? "connectors.more1" : "connectors.more") : rest.length === 1 ? "connectors.count1" : "connectors.count", { count: rest.length })}</span>
+        <ChevronRight size={12} aria-hidden="true" />
+      </button>
+      {open ? (
         <ul>
           {rest.map((c) => {
             // The AI has only the way to the core, which reaches a shared server when it is called: "Connected" would promise more.
             const shared = c.shared && c.status === "connected";
             return (
-              <li key={key(c)} className="overview-row">
+              <li key={connectorKey(c)} className="overview-row">
                 <span className={`chat-pr-dot${shared ? " off" : CONNECTOR[c.status].dot}`} aria-hidden="true" />
                 <span className="overview-name" title={c.name}>{c.name}</span>
                 <span className="overview-dim keep">{tr(shared ? "connectors.shared" : CONNECTOR[c.status].label)}</span>
@@ -117,7 +130,7 @@ function Connectors({ list }: { list: ChatConnector[] }) {
           })}
         </ul>
       ) : null}
-    </section>
+    </>
   );
 }
 

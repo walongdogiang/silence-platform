@@ -1,12 +1,29 @@
 // T-351.2: where the open chat works, its connectors and what the AI made, in the details column, at the size of
 // a small laptop screen. The files are really written, by the fake AI's tool and as a command would; git and the disk are real.
-import type { Page } from "@playwright/test";
+import type { ElectronApplication, Page } from "@playwright/test";
 import { rmSync } from "node:fs";
 import path from "node:path";
 import { expect, newChatButton, test } from "./fixtures";
 
 const part = (win: Page, name: string) => win.getByRole("region", { name, exact: true });
 const firstSession = async (win: Page) => ((await win.evaluate(() => window.silence.rpc("session.list", { external: false }))) as { sessions: { session_id: string }[] }).sessions[0]!.session_id;
+/** From now on the page gets `over` in the open chat's overview, also when it reads again (a window that gets the focus does). */
+const overviewWith = (app: ElectronApplication, over: { background?: object; failConnectors?: true }) =>
+  app.evaluate(({ ipcMain }, o) => {
+    type Handler = (e: unknown, method: string, params?: unknown) => Promise<unknown>;
+    const g = globalThis as unknown as { over?: typeof o };
+    const first = !g.over;
+    g.over = o;
+    if (!first) return;
+    const real = (ipcMain as unknown as { _invokeHandlers: Map<string, Handler> })._invokeHandlers.get("silence-rpc")!;
+    ipcMain.removeHandler("silence-rpc");
+    ipcMain.handle("silence-rpc", async (e, method: string, params?: unknown) => {
+      const r = (await real(e, method, params)) as { result?: { connectors?: object[] } };
+      if (method !== "session.overview" || !r.result) return r;
+      const { background, failConnectors } = g.over!;
+      return { result: { ...r.result, ...(background ? { background } : {}), ...(failConnectors ? { connectors: r.result.connectors?.map((c) => ({ ...c, status: "failed" })) } : {}) } };
+    });
+  }, over);
 const pr = (number: number, session: string, over = {}) => ({
   url: `https://github.com/acme/app/pull/${number}`,
   repo: "acme/app",
@@ -75,29 +92,26 @@ test("Background tasks: what runs, Stop, and nothing left of them once the core 
   await win.screenshot({ path: info.outputPath("ended-dark.png") });
 
   // Stopped with nothing else to tell: the part goes, and the focus is in the box, not on nothing.
-  await app.evaluate(({ BrowserWindow }, session_id) => {
-    const win = BrowserWindow.getAllWindows()[0]!;
-    win.webContents.send("silence-event", { session_id, event: { type: "background", background: { running: [{ id: "x", kind: "command", title: "Watch", since: Date.now() }], finished: 1, failed: 0, stopped: 0 } } });
-  }, await firstSession(win));
+  const session_id = await firstSession(win);
+  const background = async (running: object[]) => {
+    const now = { running, finished: 1, failed: 0, stopped: 1 };
+    await overviewWith(app, { background: now });
+    await app.evaluate(({ BrowserWindow }, p) => BrowserWindow.getAllWindows()[0]!.webContents.send("silence-event", p), { session_id, event: { type: "background", background: now } });
+  };
+  await background([{ id: "x", kind: "command", title: "Watch", since: Date.now() }]);
   await expect(tasks).not.toContainText("failed");
   await stop.focus();
   await win.keyboard.press("Enter");
-  await app.evaluate(({ BrowserWindow }, session_id) => {
-    BrowserWindow.getAllWindows()[0]!.webContents.send("silence-event", { session_id, event: { type: "background", background: { running: [], finished: 1, failed: 0, stopped: 1 } } });
-  }, await firstSession(win));
+  await background([]);
   await expect(tasks).toHaveCount(0);
   await expect(win.locator(".composer textarea")).toBeFocused();
-
   // One that ends by itself while the head has the focus: the same.
-  const background = async (running: object[]) => {
-    const session_id = await firstSession(win);
-    await app.evaluate(({ BrowserWindow }, p) => BrowserWindow.getAllWindows()[0]!.webContents.send("silence-event", p), { session_id, event: { type: "background", background: { running, finished: 1, failed: 0, stopped: 1 } } });
-  };
   await background([{ id: "y", kind: "command", title: "Build", since: Date.now() }]);
   await tasks.getByRole("button", { name: /^Background tasks/ }).focus();
   await background([]);
   await expect(tasks).toHaveCount(0);
   await expect(win.locator(".composer textarea")).toBeFocused();
+  await overviewWith(app, {});
 
   // The core dies while one runs.
   await studio.send("dev-server");
@@ -202,6 +216,14 @@ test("Changes and Outputs of the open chat, then where it works and its connecto
   for (const p of ["Changes", "Outputs"]) await part(win, p).getByRole("button", { name: new RegExp(`^${p}`) }).click();
   await expect(outputs).toContainText("15 files");
   await both("folded");
+
+  // None of the others works any more: their line goes, and the focus on it is in the box, not on nothing.
+  await overviewWith(app, { failConnectors: true });
+  const others = part(win, "Connectors").getByRole("button");
+  await others.focus();
+  await win.evaluate(() => void window.dispatchEvent(new Event("focus")));
+  await expect(others).toHaveCount(0);
+  await expect(win.locator(".composer textarea")).toBeFocused();
   await part(win, "Outputs").getByRole("button", { name: /^Outputs/ }).click();
   await outputs.getByRole("button", { name: /release plan/ }).click();
   await expect(win.getByText("# Plan").first()).toBeVisible();
