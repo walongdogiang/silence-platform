@@ -88,7 +88,7 @@ Một AI riêng rà bản đầu 2026-12-31: 3 nặng, 7 vừa, 3 nhỏ. Đã đ
 
 ## Tiêu chí xong
 
-- [x] Rewind, Restore code, preview, Fork cắt đúng tin user chọn hoặc từ chối mà không đổi gì; đỏ trước, xanh sau — kiểm: `pnpm --filter @silence/core exec vitest run src/sessions/miscount.test.ts src/sessions/locate.test.ts` → 36 pass (6 ca đầu đỏ trên `main`)
+- [x] Rewind, Restore code, preview, Fork cắt đúng tin user chọn hoặc từ chối mà không đổi gì; đỏ trước, xanh sau — kiểm: `pnpm --filter @silence/core exec vitest run src/sessions/miscount.test.ts src/sessions/locate.test.ts` → 40 pass (6 ca đầu đỏ trên `main`)
 - [x] Fork chat Codex / agy (từ giữa và cả chat) có phiên riêng, AI nhận các lượt đã giữ — kiểm: cùng `miscount.test.ts` → đạt với AI giả; chưa chạy Codex, agy thật
 - [x] Các đường cắt cũ không đổi — kiểm: `pnpm --filter @silence/core exec vitest run src/sessions/rewind.test.ts src/sessions/undelivered.test.ts src/sessions/imageNumbers.test.ts src/sessions/coreSync.test.ts src/sessions/compact.test.ts src/ais/added.test.ts` và `pnpm --filter @silence/core typecheck` → đạt, thêm `backfill`, `replies`, `splitGroundwork`, `overview`, `reopen`, `changes`, `jsonrpc`
 - [x] Studio gửi đúng danh sách và dấu — kiểm: `pnpm --filter @silence/studio exec vitest related --run src/renderer/messageMenu.ts` và tsc Studio → 662 pass
@@ -98,7 +98,7 @@ Một AI riêng rà bản đầu 2026-12-31: 3 nặng, 7 vừa, 3 nhỏ. Đã đ
 
 ## Phát sinh
 
-- Bấm Stop đúng lúc tin đang chuẩn bị gửi: lõi ghi tin như bình thường dù Claude chưa nhận (`manager.ts` → `startTurn`, chỗ `s.aborted || this.quitting`), nên lõi đếm một lượt mà Claude không có. Rewind giờ vẫn tìm đúng chỗ, trừ khi ngay trước đó vừa Rewind. AI rà nêu, chưa tái hiện.
+- Bấm Stop đúng lúc tin đang chuẩn bị gửi: lõi ghi tin như bình thường dù Claude chưa nhận (`manager.ts` → `startTurn`, chỗ `s.aborted || this.quitting`), nên lõi đếm một lượt mà Claude không có. Rewind giờ vẫn tìm đúng chỗ. AI rà nêu, chưa tái hiện.
 
 ## Nhật ký
 
@@ -107,5 +107,9 @@ Một AI riêng rà bản đầu 2026-12-31: 3 nặng, 7 vừa, 3 nhỏ. Đã đ
 - 👤 Duyệt, sửa cả Fork.
 
 ### 2026-12-31 · build · Opus
-- Phát hiện: ngay sau một lần Rewind, transcript của Claude vẫn còn phần đã cắt tới khi có tin mới, nên `screenCut` nhận `got` (số tin Claude phải có) để bỏ phần đuôi đó.
+- Phát hiện: ngay sau một lần Rewind, transcript của Claude vẫn còn phần đã cắt tới khi có tin mới, nên bỏ phần đuôi thừa khi so (`transcriptCut`).
 - Phát hiện: chat từ trước `chat.jsonl` không có tin nào ở lõi mà AI vẫn nhớ, nên không được coi là "không có gì để cắt".
+
+### 2026-12-31 · soát PR 677 · Opus
+- Hai AI soát, 2 lỗi nặng thật: bản đầu bắt mọi tin trong transcript Claude phải khớp màn hình, nên một lần Stop ("[Request interrupted by user]") làm Rewind bị từ chối, và chat có từ trước `chat.jsonl` bị cắt sai.
+- Quyết định: so transcript với danh sách tin lõi biết chắc, cho phép dòng thừa; không chắc thì Claude mở phiên mới kèm các lượt đã giữ, vì lõi biết đúng các lượt đó.

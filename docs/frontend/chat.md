@@ -100,6 +100,7 @@ Studio và `chat.jsonl` của lõi nên có cùng các tin, nhưng màn hình c�
 
 - Mọi cách ghép ra cùng một chỗ → cắt đúng tin đó. Không ghép được, hoặc nhiều tin giống hệt nhau nên không chắc → **từ chối, không đổi gì**, hộp báo `app.whichMessage`.
 - Tin Studio biết chắc chưa tới lõi mang dấu `unsent` (`markUnsent` trong `send`), nên gửi lại đúng chữ đó vẫn phân biệt được. Tin không có giờ gửi (`at`) là của phiên ngoài (`outside`).
+- Claude: lõi tìm tin đó trong transcript của Claude, bỏ qua các dòng không phải tin trong chat (ghi chú khi bấm Stop, tin gõ ở terminal). Không chắc chỗ thì chat vẫn cắt đúng và Claude mở phiên mới, được kể lại các tin đã giữ; riêng chat có tin cũ mà lõi không có thì từ chối.
 - Chọn một tin chưa từng gửi được, sau nó lõi không có tin nào → chỉ màn hình bỏ tin; AI không bị đụng tới.
 
 - **AI treo hoặc không khởi động được khi Rewind / Fork:** lõi chờ mỗi việc của AI tối đa 30 giây, rồi màn khoá (`BusyVeil`) mở. Chat **vẫn được cắt / chép** như user muốn; phiên của AI đó bị bỏ, và dòng ngay trên ô soạn tin (chỗ của **Undo rewind**, mất khi gửi tin kế; cũng ghi Output) nói `app.aiLost`: "Claude could not go on in its session: …. Your next message starts a new one, with the messages above." Lõi không đọc được chat đúng hạn → không cắt gì, hộp báo lỗi.

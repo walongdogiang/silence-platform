@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import type { TranscriptMessage } from "../metrics/metrics.js";
 import type { ChatRecord } from "../store/chatLog.js";
-import { askedCut, locate, screenCut, type Shown } from "./locate.js";
+import { askedCut, locate, type Shown, transcriptCut } from "./locate.js";
 
 const user = (text: string, turn: number, more = {}) => ({ type: "user", turn, text, ...more }) as unknown as ChatRecord;
 const records = (...texts: string[]) => texts.map((t, i) => user(t, i + 1));
@@ -85,14 +85,42 @@ describe("askedCut", () => {
   });
 });
 
-describe("screenCut", () => {
-  const said = (text: string, uuid: string) => [{ type: "user", uuid, message: { content: [{ type: "text", text }] } }, { type: "assistant", uuid: `${uuid}-a`, message: {} }] as unknown as TranscriptMessage[];
+describe("transcriptCut", () => {
+  /** Claude's transcript, one prompt and its answer each; the uuid is the place. */
+  const transcript = (...texts: string[]) =>
+    texts.flatMap((text, i) => [{ type: "user", uuid: `${i}`, message: { content: [{ type: "text", text }] } }, { type: "assistant", uuid: `${i}-a`, message: {} }]) as unknown as TranscriptMessage[];
+  const before = (texts: string[], own: ChatRecord[], shown: Shown[], pick: number) => {
+    const point = transcriptCut(transcript(...texts), askedCut(own, { shown, pick }).known!);
+    return point && (point.beforeUuid ?? "anew");
+  };
 
-  it("finds the prompt among those Claude has, the core's own messages apart", () => {
-    const own = [...said("a\n\ncontext", "1"), ...said("[5ilence verify] fix it", "2"), ...said("c", "3")];
-    expect(screenCut(own, { shown: screen("a", "x", "c"), pick: 2 })).toEqual({ userUuid: "3", beforeUuid: "2-a" });
-    expect(screenCut(own, { shown: screen("a", "x", "c"), pick: 0 })).toEqual({ userUuid: "1" });
-    expect(screenCut(own, { shown: screen("a", "c", "x"), pick: 2 })).toEqual({ userUuid: "", beforeUuid: "3-a", end: true });
-    expect(screenCut(own, { shown: screen("b"), pick: 0 })).toBeNull();
+  it("with Claude's own notes, the core's, and prompts typed elsewhere among the messages", () => {
+    const texts = ["one\n\ncontext", "two", "[Request interrupted by user]", "[5ilence verify] fix it", "typed in a terminal", "three", "four"];
+    const own = records("one", "two", "three", "four");
+    const shown = screen("one", "two", "lost", "three", "four");
+    expect([0, 1, 3, 4].map((pick) => before(texts, own, shown, pick))).toEqual(["anew", "0-a", "4-a", "5-a"]);
+  });
+
+  it("what the last rewind cut is still at its end", () => {
+    expect(before(["go", "on", "go", "go"], records("go", "on", "go"), screen("go", "on", "go"), 2)).toBe("1-a");
+  });
+
+  it("messages the core has no record of, with a time on them or not", () => {
+    const old = (text: string, outside: boolean): Shown => ({ text, ...(outside ? { outside: true } : {}) });
+    for (const outside of [true, false]) {
+      const shown = [old("a", outside), old("b", outside), { text: "c" }];
+      expect([1, 2].map((pick) => before(["a", "b", "c"], records("c"), shown, pick))).toEqual(["0-a", "1-a"]);
+      expect(before(["a", "b"], [], shown.slice(0, 2), 1)).toBe("0-a");
+      // Not to be found: the core cannot tell Claude of the ones that stay.
+      expect(before(["x", "y"], records("c"), shown, 2)).toBeNull();
+    }
+  });
+
+  it("not certain: Claude starts anew, and is told what stays", () => {
+    expect(before(["go", "go"], records("one", "go", "two"), screen("one", "go", "two"), 1)).toBe("anew");
+    expect(before([], records("one", "two"), screen("one", "two"), 1)).toBe("anew");
+    // Stopped before it went out: Claude never had it.
+    expect(before(["one", "three"], records("one", "two", "three"), screen("one", "two", "three"), 1)).toBe("anew");
+    expect(before(["one", "three"], records("one", "two", "three"), screen("one", "two", "three"), 2)).toBe("0-a");
   });
 });

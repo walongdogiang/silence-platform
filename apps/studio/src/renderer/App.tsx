@@ -1878,7 +1878,7 @@ export function App() {
       cut,
     );
     if (live.hung !== undefined) {
-      const line = t("app.forkFailed", { message: live.hung });
+      const line = t("app.forkFailed", { message: whyNotCut(live.hung, t) });
       setOutputLog((xs) => [...xs.slice(-199), `[error] ${line}`]);
       window.alert(line);
     }

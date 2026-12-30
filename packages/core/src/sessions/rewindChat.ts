@@ -35,7 +35,7 @@ export interface RewindHost {
   stale(s: Session): boolean;
   reopenStale(s: Session, ms?: number): Promise<void>;
   backendIdOf(s: Session): Promise<string | undefined>;
-  cutFor(s: Session, bid: string, cut: { keep: number; text?: string }, asked: AskedCut): Promise<CutPoint & { end?: true }>;
+  cutFor(s: Session, bid: string, cut: { keep: number; text?: string }, asked: AskedCut): Promise<CutPoint>;
   startHandle(s: Session, resume?: { backendSessionId: string; fork: boolean; atMessageId?: string }, ms?: number): Promise<SessionHandle>;
   dropAi(s: Session): Promise<void>;
   denyPending(s: Session): void;
@@ -103,19 +103,17 @@ export class ChatRewind {
     const records = await this.m.inTime(s, this.m.chatRecords(s));
     // Before anything is touched: refused when it cannot be told which message is meant (T-405).
     const asked = askedCut(records, p);
-    const { keep, screen, text } = asked;
-    if (conversation && !screen) checkImage(records, keep, text, this.m.cutsItself(s));
+    const { keep, known, text } = asked;
+    if (conversation && !known) checkImage(records, keep, text, this.m.cutsItself(s));
+    // Only messages that the core never got go, and no AI has them: the screen alone drops them.
+    if (asked.end && !code) return { ok: true };
     const from = turnAfter(records, keep);
     // What the CLI's own history loses; `null` = nothing (only messages it never got are dropped, T-269), so it is
     // not touched and need not be able to start.
-    const cut = conversation ? cutInCli(records, from, keep, text, !screen && this.m.cutsItself(s)) : null;
+    const cut = conversation ? cutInCli(records, from, keep, text, !known && this.m.cutsItself(s)) : null;
     // Turns taken by more than one CLI (T-103.5): Claude's transcript has only its own turns (and their
     // context), so it cannot be cut by turn count; its new session gets the kept turns from `chat.jsonl`.
     const multi = clisOf(records).size > 1 || wasCompacted(records, s.backend) || sessionStart(records, s.backend) > 0;
-    const own = this.m.cutsItself(s) && !multi;
-    // Only messages that the core never got go, and no AI has them: the screen alone drops them. Not in a chat from before
-    // `chat.jsonl`, where the core has none at all but the AI may: that one starts anew.
-    if (asked.end && !code && !own && records.some((r) => r.type === "user")) return { ok: true };
     let lost: string | undefined;
     // A handle closed by an account switch is reopened first: the cut below must not reach a closed one (T-227).
     if (cut && this.m.stale(s)) {
@@ -127,8 +125,7 @@ export class ChatRewind {
     const bid = s.backendSessionId ?? lastSession(records, s.backend) ?? (await this.m.inTime(s, this.m.backendIdOf(s)));
 
     // Claude: find the cut in its transcript before touching anything (throws when the chat and Claude disagree).
-    const point = cut && bid && own && (screen || keep > 0) ? await this.m.inTime(s, this.m.cutFor(s, bid, cut, asked)) : null;
-    if (asked.end && !code && own && (!point || point.end)) return { ok: true };
+    const point = cut && bid && this.m.cutsItself(s) && (known ? known.at : keep) > 0 && !multi ? await this.m.inTime(s, this.m.cutFor(s, bid, cut, asked)) : null;
     // Code next: a refusal leaves the conversation as it was.
     let applied: RewindApplied | null = null;
     let preview: RewindPreview | null = null;

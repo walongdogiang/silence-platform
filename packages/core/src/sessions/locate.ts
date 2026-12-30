@@ -29,12 +29,18 @@ export interface AskedCut {
   keep: number;
   /** Text of the first one to go. */
   text?: string;
-  /** Missing: a client that only counts. */
-  screen?: Screen;
-  /** With `screen`: how many messages the AI of the chat should have. */
-  got?: number;
-  /** The core has none of the messages that go. */
+  /** The core has messages, and none of them goes. */
   end?: boolean;
+  /** Missing: a client that only counts. */
+  known?: Known;
+}
+
+/** The messages the AI of the chat should have: `older` ones the core has no record of, then those it has. */
+interface Known {
+  texts: string[];
+  older: number;
+  /** Place of the first one to go; the length: none of them does. */
+  at: number;
 }
 
 const notFound = () => new RpcFailure(ErrorCodes.InvalidParams, "message not found in the chat (the chat and the core disagree)");
@@ -116,30 +122,75 @@ function sameRecord(r: Extract<ChatRecord, { type: "user" }>, shown: string): bo
 export function askedCut(records: ChatRecord[], p: Record<string, unknown>): AskedCut {
   const screen = screenOf(p);
   if (!screen) return { keep: keepOf(p), ...(typeof p.text === "string" && p.text ? { text: p.text } : {}) };
+  const { shown, pick } = screen;
   const users = records.flatMap((r) => (r.type === "user" ? [r] : []));
   const keep = locate(screen, users.length, (x, j) => sameRecord(users[j]!, x.text), (x) => Boolean(x.unsent || x.outside));
   if (keep === null) throw notFound();
-  const got = users.filter((r) => !r.undelivered).length + screen.shown.filter((x) => "outside" in x && x.outside).length;
-  return { keep, screen, got, ...(keep < users.length ? { text: saidIn(users[keep]!) } : { end: true }) };
+  // What stands above the first message of the core for certain: its AI may know it (a chat from outside, or from before `chat.jsonl`).
+  const first = shown.findIndex((x) => "turns" in x || (!x.outside && !x.unsent && users[0] && sameRecord(users[0], x.text)));
+  const above = shown.slice(0, first < 0 ? shown.length : first);
+  const older = above.flatMap((x, i) => ("turns" in x || x.unsent ? [] : [{ text: said(x.text), i }]));
+  const got = users.flatMap((r, i) => (r.undelivered ? [] : [{ text: saidIn(r), i }]));
+  const at = keep === 0 && pick < above.length ? older.filter((x) => x.i < pick).length : older.length + got.filter((x) => x.i < keep).length;
+  return {
+    keep,
+    ...(keep < users.length ? { text: saidIn(users[keep]!) } : {}),
+    ...(users.length && keep === users.length ? { end: true as const } : {}),
+    known: { texts: [...older, ...got].map((x) => x.text), older: older.length, at },
+  };
+}
+
+/** Skipping a message Claude should have, against one more of its own that nobody here sent. */
+const LACKS = 1000;
+
+/**
+ * The entry of Claude's transcript that message `known.at` is, or null when that is not certain. The transcript can have more: notes
+ * Claude writes itself ("[Request interrupted by user]"), prompts typed in a terminal, and at its end what the last rewind cut, which
+ * stays until the next message. It can lack a message that was stopped before it went out. Of all ways to lay the two side by
+ * side, those that leave out the least have to agree.
+ */
+function entryOf(prompts: string[], { texts, at }: Known): number | null {
+  const n = texts.length;
+  const m = prompts.length;
+  const same = texts.map((t) => prompts.map((p) => startsAlike(p, t)));
+  const grid = () => Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(Infinity));
+  /** Least left out before `texts[i]`, `prompts[j]`, and from there on. */
+  const before = grid();
+  const after = grid();
+  before[0]![0] = 0;
+  for (let i = 0; i <= n; i++) {
+    for (let j = 0; j <= m; j++) {
+      if (i) before[i]![j] = Math.min(before[i]![j]!, before[i - 1]![j]! + LACKS);
+      if (j) before[i]![j] = Math.min(before[i]![j]!, before[i]![j - 1]! + 1);
+      if (i && j && same[i - 1]![j - 1]) before[i]![j] = Math.min(before[i]![j]!, before[i - 1]![j - 1]!);
+    }
+  }
+  for (let i = n; i >= 0; i--) {
+    for (let j = m; j >= 0; j--) {
+      if (i === n) after[i]![j] = 0;
+      else after[i]![j] = Math.min(after[i + 1]![j]! + LACKS, j < m ? after[i]![j + 1]! + 1 : Infinity, j < m && same[i]![j] ? after[i + 1]![j + 1]! : Infinity);
+    }
+  }
+  const least = after[0]![0]!;
+  if (before[at]!.some((x, j) => x + after[at + 1]![j]! + LACKS === least)) return null; // it may not be there at all
+  const places = prompts.flatMap((_, j) => (same[at]![j] && before[at]![j]! + after[at + 1]![j + 1]! === least ? [j] : []));
+  return places.length === 1 ? places[0]! : null;
 }
 
 /**
- * Where to cut Claude's own transcript for `screen`. It can lack messages the core has (stopped before they went out) and have some
- * the core lacks: from outside, and what the last rewind cut, which stays at its end until the next message. `got`: how many it has
- * without those. `end`: it has none of those that go. `null`: it cannot be told.
+ * Where to cut Claude's own transcript for what `askedCut` found. When that is not certain, Claude starts a new session, which is
+ * told the turns that stay (as for an AI that cannot go back); `null` when the core does not have all of them to tell.
  */
-export function screenCut(messages: TranscriptMessage[], screen: Screen, got = Infinity): (CutPoint & { end?: true }) | null {
+export function transcriptCut(messages: TranscriptMessage[], known: Known): CutPoint | null {
+  const anew = { userUuid: "" };
+  if (known.at === 0) return anew;
   const prompts = messages.flatMap((m, i) => {
     const text = typedPrompt(m);
     return text === null || OWN.some((o) => text.trimStart().startsWith(o)) ? [] : [{ i, text, uuid: m.uuid }];
   });
-  const find = (own: number) => locate(screen, own, (x, j) => startsAlike(prompts[j]!.text, said(x.text)), (x) => Boolean(x.unsent));
-  let own = Math.min(got, prompts.length);
-  let at = find(own);
-  if (at === null) at = find((own = prompts.length));
-  if (at === null) return null;
-  const first = prompts[at];
-  if (first && !first.uuid) return null;
-  const before = messages.slice(0, first?.i).filter((m) => m.uuid).at(-1)?.uuid;
-  return { userUuid: first?.uuid ?? "", ...(at > 0 && before ? { beforeUuid: before } : {}), ...(at < own ? {} : { end: true as const }) };
+  const place = known.at < known.texts.length ? entryOf(prompts.map((x) => x.text), known) : null;
+  const entry = place === null ? undefined : prompts[place];
+  const before = entry?.uuid ? messages.slice(0, entry.i).filter((m) => m.uuid).at(-1)?.uuid : undefined;
+  if (entry?.uuid && before) return { userUuid: entry.uuid, beforeUuid: before };
+  return known.older ? null : anew;
 }

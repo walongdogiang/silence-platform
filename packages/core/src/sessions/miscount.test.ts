@@ -166,15 +166,16 @@ for (const cli of ["claude", "codex", "agy"]) {
       expect(await c.users()).toEqual(["one"]);
     });
 
-    if (cli !== "claude")
-      it("a chat the core has no messages of, but its AI does: the AI starts anew", async () => {
-        const t = setup();
-        const c = await t.create(cli);
-        c.ready();
-        const n = t.starts.length;
-        expect(await c.cut("session.rewind", ["old", "older"], 1)).toBe("ok");
-        expect(t.starts.slice(n).map((x) => x.resume)).toEqual([undefined]);
-      });
+    it("a chat the core has no messages of, but its AI does: Claude goes back, another AI starts anew", async () => {
+      const t = setup();
+      t.prompt("old", "o1");
+      t.prompt("newer", "o2");
+      const c = await t.create(cli);
+      c.ready();
+      const n = t.starts.length;
+      expect(await c.cut("session.rewind", ["old", "newer"], 1)).toBe("ok");
+      expect(t.starts.slice(n).map((x) => x.resume?.atMessageId)).toEqual([cli === "claude" ? "o1-a" : undefined]);
+    });
 
     it("a client that only counts: as before", async () => {
       const { c } = await refused();
@@ -185,6 +186,19 @@ for (const cli of ["claude", "codex", "agy"]) {
 }
 
 describe("Claude", () => {
+  it("not certain where it is in Claude's history: the chat is cut right, and a new session is told what stays", async () => {
+    const t = setup();
+    const c = await t.create("claude");
+    for (const x of ["one", "go"]) await c.say(x);
+    t.prompt("go", "typed in a terminal");
+    await c.say("three");
+    expect(await c.cut("session.rewind", ["one", "go", "three"], 1)).toBe("ok");
+    expect(await c.users()).toEqual(["one"]);
+    expect(t.starts.at(-1)!.resume).toBeUndefined();
+    await c.say("next");
+    expect(t.sent.at(-1)).toMatch(/one[^]*next/);
+  });
+
   it("two rewinds in a row: its history still has what the first one cut", async () => {
     const t = setup();
     const c = await t.create("claude");
