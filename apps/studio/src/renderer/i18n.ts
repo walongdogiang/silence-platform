@@ -331,6 +331,7 @@ const en = {
   "summarize.marker": "Summarized conversation",
   "summarize.markerTurns": "{count} messages",
   "summarize.failed": "Could not summarize: {message}",
+  "app.whichMessage": "5ilence could not tell which message you mean: some messages here were never sent, and others say the same. Nothing was changed. Pick another message.",
   "app.rewindFailed": "Could not rewind the session: {message}",
   "app.rewindOldEngine": "This Engine cannot cut the session's history yet (needs protocol 0.1.16). Restart the Engine and try again.",
   "app.forkFailed": "Could not fork the chat: {message}",

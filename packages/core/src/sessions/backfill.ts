@@ -28,7 +28,7 @@ export interface BackfillPlan {
 
 const isEdit = (name: string) => name === "edit" || name === "write";
 /** Starts of the messages the core itself sends in the middle of a turn (`fixPrompt`, `writerPrompt`, `splitContinueText`): no prompt of the user. */
-const OWN = ["[5ilence verify]", "[Automatic review", CONTINUE_TAG];
+export const OWN = ["[5ilence verify]", "[Automatic review", CONTINUE_TAG];
 /** How long reading a CLI's history may take before the turn is closed without it. */
 export const HISTORY_TIMEOUT_MS = 30_000;
 

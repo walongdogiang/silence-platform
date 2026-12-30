@@ -4,11 +4,13 @@ import {
   attachToPrompt,
   cutParams,
   firstUserFrom,
+  markUnsent,
   quoteBlock,
   stripMarkdown,
   summarizedCount,
   summarizeLines,
   userTurnsBefore,
+  whyNotCut,
 } from "./messageMenu";
 
 describe("stripMarkdown", () => {
@@ -94,11 +96,36 @@ describe("history cuts", () => {
   });
 
   it("builds rewind/fork params", () => {
-    expect(cutParams(lines, 2)).toEqual({ keep_user_turns: 1, text: "second" });
+    expect(cutParams(lines, 2)).toMatchObject({ keep_user_turns: 1, text: "second", pick: 1 });
     // Cutting after the end of a turn (Fork chat on an answer): the next user message is dropped.
-    expect(cutParams(lines, 4)).toEqual({ keep_user_turns: 2, text: "third" });
+    expect(cutParams(lines, 4)).toMatchObject({ keep_user_turns: 2, text: "third", pick: 2 });
     // Nothing after: whole history.
     expect(cutParams(lines, 5)).toEqual({});
+  });
+
+  it("names every message on the screen, and says which the core never got (T-405)", () => {
+    const lost: ChatLine = { kind: "user", text: "go on", at: 2 };
+    const all: ChatLine[] = [
+      { kind: "user", text: "from outside" },
+      { kind: "summary", text: "S", turns: 3, at: 1 },
+      lost,
+      { kind: "error", message: "a turn is already running" },
+      { kind: "user", text: "", at: 3, imageCount: 1, imageFrom: 4 },
+    ];
+    // The line was written anew meanwhile, as when its images are stored.
+    const marked = markUnsent(all.map((l) => ({ ...l })), lost);
+    expect(cutParams(marked, 4)).toEqual({
+      keep_user_turns: 5,
+      text: "[Image #4]",
+      shown: [{ text: "from outside", outside: true }, { turns: 3 }, { text: "go on", unsent: true }, { text: "[Image #4]" }],
+      pick: 3,
+    });
+  });
+
+  it("says in words why nothing was cut", () => {
+    const t = (key: string) => key;
+    expect(whyNotCut(new Error("message not found in the chat (the chat and the core disagree)"), t)).toBe("app.whichMessage");
+    expect(whyNotCut("a turn is running", t)).toBe("a turn is running");
   });
 });
 
@@ -117,7 +144,7 @@ describe("summarize (T-103.13)", () => {
     const out = summarizeLines(chat, 4, "upto", "S", 2, 1);
     expect(out).toEqual([{ kind: "summary", text: "S", turns: 2, at: 1 }, { kind: "user", text: "three" }, { kind: "token", text: "A3" }]);
     // The summary stands for 2 user turns: cutting at "three" still keeps 2, as the core counts.
-    expect(cutParams(out, 1)).toEqual({ keep_user_turns: 2, text: "three" });
+    expect(cutParams(out, 1)).toMatchObject({ keep_user_turns: 2, text: "three", pick: 1 });
   });
 
   it("from here: the picked message and after become one summary line at the end", () => {
@@ -131,6 +158,6 @@ describe("summarize (T-103.13)", () => {
   it("an older summary inside the range counts the messages it stands for", () => {
     const lines: ChatLine[] = [{ kind: "summary", text: "old", turns: 3, at: 1 }, { kind: "user", text: "four" }, { kind: "user", text: "five" }];
     expect(summarizedCount(lines, 2, "upto")).toBe(4);
-    expect(cutParams(lines, 2)).toEqual({ keep_user_turns: 4, text: "five" });
+    expect(cutParams(lines, 2)).toMatchObject({ keep_user_turns: 4, text: "five", pick: 2 });
   });
 });

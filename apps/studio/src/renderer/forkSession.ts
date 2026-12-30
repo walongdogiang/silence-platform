@@ -2,7 +2,9 @@
 // A chat of an earlier run is open in the core only after its first message, so it is reopened before it is copied. When the
 // history cannot be carried over, the fork is an empty chat and `forgot` says so.
 
-export type ForkCut = { keep_user_turns?: number; text?: string };
+import type { CutParams } from "./messageMenu";
+
+export type ForkCut = CutParams;
 
 export type ForkCore = {
   /** `session.fork`. */
