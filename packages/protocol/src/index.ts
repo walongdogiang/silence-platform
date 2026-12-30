@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = "0.1.70";
+export const PROTOCOL_VERSION = "0.1.71";
 
 /** Schema version of one line in a session `events.jsonl`. */
 export const EVENT_LOG_VERSION = 1;
@@ -1106,6 +1106,17 @@ export type RemoteSetParams = { enabled?: boolean; pairing?: boolean; unpair?: t
 /** `id`: of `asking`; `answered: false`: that question was over. */
 export type RemoteAnswerParams = { id: string; allow: boolean };
 export type RemoteAnswerResult = RemoteStatusResult & { answered: boolean };
+
+// ---- Who does handed-over work (0.1.71, T-413): `role.list`, `role.set`, local clients only ----
+
+/** `review`: looks at a change when the user asks; `research`: finds something out. */
+export type RoleId = "review" | "research";
+/** No `model` / `effort`: the default of that AI. */
+export type RolePick = { cli: CliId; model?: string; effort?: "low" | "medium" | "high" | "xhigh" | "max" };
+/** A role without a pick: the AI of the chat, with the chat's model. `broken`: the table cannot be read, so no role has one until it can be or one is set. */
+export type RoleListResult = { roles: Partial<Record<RoleId, RolePick>>; broken?: true };
+/** `null`: the AI of the chat again. Answers with `RoleListResult`. */
+export type RoleSetParams = { role: RoleId; pick: RolePick | null };
 
 // ---- What the phone may do (0.1.35, T-280.7): `phone.settings`, `phone.set`, local clients only ----
 

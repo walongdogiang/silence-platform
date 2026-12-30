@@ -1,6 +1,6 @@
 // The reviewers of one chat (T-133): 0–3 AIs, each with one of its own models (never "Default") and an
 // optional effort. A chat keeps its list on its `ChatThread`; a new chat copies Settings →
-// "Reviewers for new chats" (empty by default: no review). Sent as `reviewers` on every `session.prompt`.
+// AI roles → "Reviews changes by itself" (empty by default: no review). Sent as `reviewers` on every `session.prompt`.
 import { isAiId } from "./ais";
 import { isEffort } from "./effort";
 import type { ReviewerPick } from "./types";
@@ -21,12 +21,19 @@ export function normalizeReviewers(raw: unknown): ReviewerPick[] {
   return out;
 }
 
+const partial = new WeakSet<object>();
+/** The core gave its fixed list, because the AI has not told its own yet: a model that is not in it may still be offered. */
+export function markPartial<L extends object>(list: L): L {
+  partial.add(list);
+  return list;
+}
+
 /**
  * True when the AI's model list has loaded (not empty) and a saved reviewer's model is not in it: the AI
  * dropped that model, so the review would fail. An unloaded or empty list says nothing (T-187).
  */
 export function isStaleModel(offered: ReadonlyArray<{ id: string }> | undefined, model: string): boolean {
-  return !!offered?.length && !offered.some((m) => m.id === model);
+  return !!offered?.length && !partial.has(offered) && !offered.some((m) => m.id === model);
 }
 
 /** The chat's list; a chat saved before T-133 has none (no review). */

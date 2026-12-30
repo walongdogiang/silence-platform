@@ -7,6 +7,7 @@ export type SettingsSection =
   | "chat"
   | "profile"
   | "ais"
+  | "roles"
   | "accounts"
   | "tools"
   | "notifications"
@@ -22,6 +23,7 @@ export const SECTIONS: { id: SettingsSection; label: MsgKey }[] = [
   { id: "chat", label: "settings.chat" },
   { id: "profile", label: "settings.profile" },
   { id: "ais", label: "settings.ais" },
+  { id: "roles", label: "settings.roles" },
   { id: "accounts", label: "settings.accounts" },
   { id: "tools", label: "settings.tools" },
   { id: "notifications", label: "settings.notifications" },
@@ -81,13 +83,15 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   { id: "code-size", section: "appearance", label: "code.size", desc: "code.size.desc", keywords: "font size zoom editor terminal" },
   { id: "chat-view", section: "chat", label: "chat.view", desc: "chat.view.desc", keywords: "transcript thinking verbose tool" },
   { id: "chat-style", section: "chat", label: "chat.style", desc: "chat.style.desc", keywords: "style concise explanatory output" },
-  { id: "chat-new-pick", section: "chat", label: "chat.newPick", desc: "chat.newPick.desc", keywords: "default model effort thinking claude codex agy antigravity opus new chat" },
-  { id: "chat-review", section: "chat", label: "chat.review", desc: "chat.review.desc", keywords: "review codex cross check bug" },
-  { id: "chat-new-reviewers", section: "chat", label: "chat.newReviewers", desc: "chat.newReviewers.desc", keywords: "review reviewer codex claude agy antigravity model openai anthropic google privacy" },
-  { id: "chat-review-stats", section: "chat", label: "chat.review.stats", desc: "chat.review.stats.desc", keywords: "review results statistics" },
   { id: "profile-main", section: "profile", label: "profile.main", desc: "set.profile.desc", keywords: "profile silence convention" },
   { id: "profile-skills", section: "profile", label: "profile.skills", desc: "set.profile.desc", keywords: "plugin skill claude cli" },
   { id: "ais", section: "ais", label: "ais.add", desc: "ais.intro", keywords: "add new ai agent cli command acp model provider check remove gemini opencode" },
+  { id: "chat-new-pick", section: "roles", label: "chat.newPick", desc: "chat.newPick.desc", keywords: "default model effort thinking claude codex agy antigravity opus new chat" },
+  { id: "chat-new-reviewers", section: "roles", label: "chat.newReviewers", desc: "chat.newReviewers.desc", keywords: "review reviewer codex claude agy antigravity model openai anthropic google privacy" },
+  { id: "chat-review", section: "roles", label: "chat.review", desc: "chat.review.desc", keywords: "review codex cross check bug" },
+  { id: "role-review", section: "roles", label: "roles.review", desc: "roles.review.desc", keywords: "delegate hand over second opinion codex claude agy antigravity model team role" },
+  { id: "role-research", section: "roles", label: "roles.research", desc: "roles.research.desc", keywords: "delegate hand over explore search investigate model team role" },
+  { id: "chat-review-stats", section: "roles", label: "chat.review.stats", desc: "chat.review.stats.desc", keywords: "review results statistics" },
   { id: "accounts", section: "accounts", label: "accounts.saved", desc: "accounts.saved.desc", keywords: "account login sign in switch codex claude agy antigravity quota limit" },
   { id: "tools", section: "tools", label: "tools.servers", desc: "tools.intro", keywords: "mcp server tool connector plugin secret program always allow revoke" },
   { id: "notif-permission", section: "notifications", label: "notif.permission", desc: "notif.permission.desc", keywords: "notification approve" },

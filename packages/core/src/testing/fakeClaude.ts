@@ -525,6 +525,7 @@ const fakeCodex: Backend = {
 /** An AI with a name no code knows (T-367.3): what it declares is all that Studio can go by. No pictures; a model to pick. */
 const fakeDemo: Backend = {
   info: { id: "acp-demo", name: "Demo AI", version: "fake", capabilities: { ...fakeCodex.info.capabilities } },
+  listModels: async () => [{ id: "demo-1", label: "Demo One" }],
   start: async (_start, hooks) => {
     hooks.emit({ type: "ready", backendSessionId: "fake-demo", model: "demo-1", tools: [], backendVersion: "fake", auth: { source: "none" } });
     return {

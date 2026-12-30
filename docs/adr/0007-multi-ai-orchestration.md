@@ -105,12 +105,14 @@ Luật ở mọi chế độ:
 
 ### 8. Quota và vai trò
 
-- CLI báo hết quota: chat chuyển trạng thái "hết lượt", đề xuất giao tiếp cho CLI khác hoặc chờ reset; không tự chuyển khi user chưa cho trong `team.yaml`.
-- Sau: `~/.silence/team.yaml` ánh xạ vai trò → CLI·model (plan, code, review, test, dự phòng khi hết quota).
+- CLI báo hết quota: chat chuyển trạng thái "hết lượt", đề xuất giao tiếp cho CLI khác hoặc chờ reset; không tự chuyển khi user chưa cho trong bảng phân vai (T-415).
+- **Bảng phân vai** (T-413, 2026-12-31): Settings → AI roles, bốn vai. AI viết code và AI review tự động là mặc định của chat mới, ở prefs của Studio; AI review và AI tìm hiểu khi user nhờ (`review`, `research`) ở `<coreDataDir>/roles.json`, mỗi vai một AI kèm model và effort tuỳ chọn. `delegate` nhận vai; AI mà user gọi tên thắng vai. Đặt một vai = đồng ý gửi phần code liên quan cho hãng đó.
+  - Không dùng `~/.silence/team.yaml` như dự định cũ: AI sửa được file đó thì đổi được nơi nhận code; dữ liệu của lõi thì đã chặn AI ghi, và lượt mở từ điện thoại cũng đọc được.
+  - Dự phòng khi hết quota: T-415.
 
 ### 9. Tài nguyên chung (sau)
 
-Một nguồn, nhiều bản chiếu: hồ sơ, skill, `team.yaml` ở `~/.silence`; `AGENTS.md` là nguồn của project. Lõi tạo/nối file gốc của từng CLI và báo lệch. Không chia sẻ đăng nhập; chat không bao giờ vào `~/.silence`.
+Một nguồn, nhiều bản chiếu: hồ sơ, skill ở `~/.silence`; `AGENTS.md` là nguồn của project. Lõi tạo/nối file gốc của từng CLI và báo lệch. Không chia sẻ đăng nhập; chat không bao giờ vào `~/.silence`.
 
 **MCP thì không chiếu file (T-379, user duyệt 2026-12-27).** Bỏ `mcp.json` ở `~/.silence`: chiếu ra file của từng CLI là đưa khoá cho mọi AI và mọi chương trình đọc được file đó, và lời gọi không qua lõi. Thay vào đó user khai một lần ở Settings → Tools; danh sách niêm trong thư mục dữ liệu của lõi, chỉ lõi giữ khoá và nối máy chủ, AI gọi qua lõi và qua cổng quyền ([shared-mcp.md](../adapters/shared-mcp.md)). MCP user tự khai trong cấu hình riêng của từng CLI vẫn chạy như trước.
 

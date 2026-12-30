@@ -4153,8 +4153,8 @@ mark.find-cur { background: color-mix(in srgb, var(--warning) 36%, transparent);
 }
 .explorer-open-ws:hover { background: var(--surface-hover); }
 
-/* Settings → Chat → Default for new chats (T-132): AI segmented, then model and thinking level. */
-/* Reviewers of a chat (T-133): model menu → Review, and Settings → Reviewers for new chats. */
+/* Settings → AI roles: AI, model and thinking level of each (`.new-pick`; T-132, T-413). */
+/* Reviewers of a chat (T-133): model menu → Review, and Settings → AI roles. */
 .reviewers-menu { width: 360px; }
 .reviewers-editor { display: flex; flex-direction: column; gap: 6px; padding: 0 4px 4px; }
 .reviewers-none { margin: 0; padding: 0 6px; font-size: var(--font-size-sm); }

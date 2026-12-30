@@ -4,7 +4,8 @@
 import { randomUUID } from "node:crypto";
 import type { AiList } from "../ais/list.js";
 import { OutOfQuota, type Backend, type BackendEvent, type Decision, type Effort, type SessionHandle, type ToolCall } from "../backends/types.js";
-import { CHILD_SYSTEM, childPrompt, MAX_DELEGATES_PER_TURN, parseDelegateArgs, STOPPED_BY_USER, workspaceDiff, wrapResult } from "../delegate/delegate.js";
+import { CHILD_SYSTEM, childPrompt, MAX_DELEGATES_PER_TURN, parseDelegateArgs, RESEARCH_SYSTEM, seesDiff, STOPPED_BY_USER, workspaceDiff, wrapResult } from "../delegate/delegate.js";
+import { type Roles, Targets, withTarget } from "../delegate/roles.js";
 import type { Unasked, UnaskedHow } from "../permissions/unasked.js";
 import type { RuleSet } from "../permissions/rules.js";
 import type { RepoFiles } from "../repoConfig/review.js";
@@ -38,8 +39,9 @@ export class SideFailure extends Error {
   }
 }
 
-/** What the delegating AI, or the user (`forUser`), reads when an AI cannot take the task now (T-173). */
-export function notReadyText(name: string, why: Unready | "quota", quotaUntil?: number, forUser = false): string {
+const KEEP_PICK = "The user chose this AI in Settings → AI roles: tell the user, and do not hand the task to another AI unless the user says so.";
+/** What the delegating AI, or the user (`forUser`), reads when an AI cannot take the task now (T-173). `picked`: the user's own choice for the role (T-413). */
+export function notReadyText(name: string, why: Unready | "quota", quotaUntil?: number, forUser = false, picked = false): string {
   const what =
     why === "quota"
       ? `${name} is out of quota${quotaUntil ? ` until ${new Date(quotaUntil).toISOString()}` : ""}`
@@ -47,6 +49,7 @@ export function notReadyText(name: string, why: Unready | "quota", quotaUntil?: 
         ? `${name} is not logged in${forUser ? "" : " (the user must log in to it)"}`
         : `${name} is not installed${forUser ? "" : " (the user must install it)"}`;
   if (forUser) return `${what}. Pick another AI.`;
+  if (picked) return `${what}; it was not started. ${KEEP_PICK}`;
   return `${what}; it was not started. Use another AI or do the task yourself, and tell the user.`;
 }
 
@@ -114,12 +117,15 @@ export interface SideOptions {
   abortable?: boolean;
   model?: string;
   effort?: Effort;
+  /** The user picked this AI (T-413): without a `model` it runs its own default, not the model of the chat. */
+  picked?: true;
   child?: Child;
 }
 
 /** What `SideRuns` needs of the session manager; each member is the manager's own of that name. */
 export interface SideHost {
   ais: AiList;
+  roles: Roles;
   audit: AuditLog;
   /** The open chat of this id. */
   open(id: string): Session | undefined;
@@ -155,7 +161,17 @@ export class SideRuns {
   /** Per chat, the children told to wait for the user. */
   private readonly toldWaiting = new Map<string, string>();
 
-  constructor(private readonly m: SideHost) {}
+  /** Who gets each `delegate` call, from the gate to the run (T-413). */
+  readonly targets: Targets;
+
+  constructor(private readonly m: SideHost) {
+    this.targets = new Targets(m.roles);
+  }
+
+  /** `shown`, what the user sees of a call: for `delegate` with the AI that gets it. */
+  withTarget(s: Session, callId: string, name: string, args: Record<string, unknown>, shown = args): Record<string, unknown> {
+    return name === "delegate" ? withTarget(args, this.targets.shown(s.id, callId, args, s.backend), shown) : shown;
+  }
 
   // ---- what an AI can take now -----------------------------------------------------------------
 
@@ -217,11 +233,13 @@ export class SideRuns {
   /** `delegate` tool of chat `s`: check, log, run a fresh read-only child, return its answer as data. `own`: the AI that calls. */
   async delegate(s: Session, raw: Record<string, unknown>, own: string): Promise<{ text: string; isError?: boolean }> {
     const { ais } = this.m;
-    const a = parseDelegateArgs(raw, ais.ids(), own);
+    const to = this.targets.take(s.id, raw, own);
+    if (!to) return { text: "this is not the call that was allowed, so nothing was started. Call delegate again.", isError: true };
+    const a = parseDelegateArgs(raw, ais.ids(), own, to);
     if ("error" in a) return { text: a.error, isError: true };
     // An AI known not to run now is refused at once, with why (T-173); it does not use up a delegation.
     const why = ais.get(a.cli) ? this.notReady(a.cli) : undefined;
-    if (why) return { text: notReadyText(ais.name(a.cli), why, this.m.quotaUntil(a.cli)), isError: true };
+    if (why) return { text: notReadyText(ais.name(a.cli), why, this.m.quotaUntil(a.cli), false, a.picked), isError: true };
     if (s.delegates >= MAX_DELEGATES_PER_TURN) {
       return {
         text: `already ${MAX_DELEGATES_PER_TURN} delegated tasks for this user message (at most ${MAX_DELEGATES_PER_TURN} review rounds). Do not call delegate again; finish with what you have and tell the user.`,
@@ -236,12 +254,12 @@ export class SideRuns {
     left.catch(() => {}); // stopped before anybody waits
     this.children.set(s.id, [...(this.children.get(s.id) ?? []), child]);
     this.tell(s);
-    await this.m.chatNow(s, { type: "dispatch", id, cli: a.cli, permission: a.permission, goal: child.at.goal });
-    this.m.track(this.m.audit.append({ session: s.id, kind: "dispatch", detail: { id, cli: a.cli, permission: a.permission, scope: a.scope } }));
+    await this.m.chatNow(s, { type: "dispatch", id, cli: a.cli, permission: a.permission, goal: child.at.goal, role: a.role, ...(a.model ? { model: a.model } : {}) });
+    this.m.track(this.m.audit.append({ session: s.id, kind: "dispatch", detail: { id, cli: a.cli, permission: a.permission, scope: a.scope, role: a.role, ...(a.model ? { model: a.model } : {}) } }));
     let answer: string;
     let ok = false;
     const work = async () => {
-      const prompt = childPrompt(a, await workspaceDiff(s.cwd, a.scope));
+      const prompt = childPrompt(a, seesDiff(a) ? await workspaceDiff(s.cwd, a.scope) : undefined);
       if (child.stopped) throw new Error(STOPPED_TEXT); // before its CLI was started
       const view = this.sideView(s, id, child);
       /**
@@ -255,7 +273,8 @@ export class SideRuns {
         // Allowed, and stopped while that was written down.
         return d.action !== "deny" && view.aborted ? { action: "deny", reason: STOPPED_REASON, interrupt: true } : d;
       };
-      return this.runSide(s, { cli: a.cli, id, prompt, systemAppend: CHILD_SYSTEM, maxTurns: CHILD_MAX_TURNS, abortable: true, decide, taint: () => void (view.tainted = true), child });
+      const { cli, model, effort, picked } = a;
+      return this.runSide(s, { cli, id, prompt, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(picked ? { picked } : {}), systemAppend: a.role === "research" ? RESEARCH_SYSTEM : CHILD_SYSTEM, maxTurns: CHILD_MAX_TURNS, abortable: true, decide, taint: () => void (view.tainted = true), child });
     };
     try {
       answer = await Promise.race([left, work()]);
@@ -272,7 +291,7 @@ export class SideRuns {
     this.m.track(this.m.audit.append({ session: s.id, kind: "dispatch_end", detail: { id, ok, ms, ...(stopped ? { stopped } : {}) } }));
     if (ok) return { text: wrapResult(a.cli, id, answer) };
     // An error, not an answer: 5ilence's own words must not taint the chat.
-    return { text: answer === STOPPED_BY_USER ? answer : `delegate ${id} failed: ${answer}`, isError: true };
+    return { text: answer === STOPPED_BY_USER ? answer : `delegate ${id} failed: ${answer}${a.picked ? `. ${KEEP_PICK}` : ""}`, isError: true };
   }
 
   // ---- the children, for the user --------------------------------------------------------------
@@ -360,6 +379,7 @@ export class SideRuns {
 
   /** The chat is closed. Nothing is written about its children: its log may be deleted next. */
   closed(s: Session): void {
+    this.targets.forget(s.id);
     const had = this.children.get(s.id);
     for (const c of had ?? []) c.stopped ??= "turn";
     this.children.delete(s.id);
@@ -455,9 +475,9 @@ export class SideRuns {
             sessionId: `${s.id}~${id}`,
             cwd: s.cwd,
             mode: "ask",
-            // A reviewer runs the model it was picked with (T-133). Otherwise the chat's model names a
+            // A reviewer, or the AI of a role, runs the model it was picked with (T-133, T-413). Otherwise the chat's model names a
             // model of its own backend; another CLI uses its own default.
-            ...(o.model ? { model: o.model, ...(o.effort ? { effort: o.effort } : {}) } : s.model && o.cli === s.backend ? { model: s.model } : {}),
+            ...(o.model || o.picked ? { ...(o.model ? { model: o.model } : {}), ...(o.effort ? { effort: o.effort } : {}) } : s.model && o.cli === s.backend ? { model: s.model } : {}),
             systemAppend: o.systemAppend,
             limits: { maxTurns: o.maxTurns },
             ...(ok ? { repoConfigOk: () => m.configApproved(s, o.cli) } : { projectConfig: false }),

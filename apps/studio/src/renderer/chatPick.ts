@@ -1,5 +1,5 @@
 // The AI, model and effort of one chat (T-132). Each chat keeps its own pick on its `ChatThread`;
-// a new chat starts on Settings → "Default for new chats"; switching the AI of a chat starts that AI on
+// a new chat starts on Settings → AI roles → "Writes the code"; switching the AI of a chat starts that AI on
 // its default (user choice 2026-12-06: no per-AI memory inside a chat).
 import { getAis, isAiId, isGone, OLD_CHAT_AI } from "./ais";
 import { isEffort, type Effort } from "./effort";

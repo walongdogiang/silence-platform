@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-413
+Mã tiếp theo: T-416
 
 ## Now
 
@@ -25,6 +25,9 @@ Mã tiếp theo: T-413
 ## Next
 
 <!-- Có thứ tự, 3–7 việc. Việc tiếp theo = việc đầu tiên không bị blocked-by. -->
+
+- T-414 AI chính tự giao việc đọc cho AI khác · [chi tiết](tasks/T-414-auto-delegate-reading.md)
+- T-415 Hết hạn mức thì chat tự chạy tiếp bằng tài khoản hoặc AI dự phòng · [chi tiết](tasks/T-415-quota-auto-switch.md)
 
 
 

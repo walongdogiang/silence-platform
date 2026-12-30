@@ -3,7 +3,7 @@ import { Fragment, useEffect, useState } from "react";
 import { aiName, isGone, useAis } from "../ais";
 import { effortOptions, type Effort } from "../effort";
 import { useT } from "../i18n";
-import { addReviewer, isStaleModel, MAX_REVIEWERS, removeReviewer, setReviewer } from "../reviewers";
+import { addReviewer, isStaleModel, markPartial, MAX_REVIEWERS, removeReviewer, setReviewer } from "../reviewers";
 import type { CliId, ModelInfo, ReviewerPick } from "../types";
 
 /** `models.list {cli}` once per AI for this component; `undefined` while loading. */
@@ -16,7 +16,11 @@ export function useModels(clis: CliId[]): Partial<Record<CliId, ModelInfo[]>> {
       if (byCli[cli]) continue;
       void window.silence
         ?.rpc("models.list", { cli })
-        .then((r) => live && setByCli((all) => ({ ...all, [cli]: ((r as { models?: ModelInfo[] }).models ?? []).filter((m) => m.available !== false) })))
+        .then((r) => {
+          const { models = [], source } = r as { models?: ModelInfo[]; source?: string };
+          const usable = models.filter((m) => m.available !== false);
+          if (live) setByCli((all) => ({ ...all, [cli]: source === "fallback" ? markPartial(usable) : usable }));
+        })
         .catch(() => live && setByCli((all) => ({ ...all, [cli]: [] })));
     }
     return () => {

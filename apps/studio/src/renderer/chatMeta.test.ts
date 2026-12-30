@@ -108,6 +108,9 @@ describe("delegate step (ADR 0007, T-103.1)", () => {
     expect(live).toEqual({ verb: "Requesting review", detail: "Claude (new session) · Review the login fix" });
     expect(narrateToPast(live).verb).toBe("Requested review");
     expect(narrateToolLive("delegate", {}).detail).toBe("Claude (new session)");
+    const research = narrateToolLive("delegate", { goal: "Find it", cli: "codex", model: "gpt-x", role: "research" });
+    expect(research).toEqual({ verb: "Asking for research", detail: "Codex · gpt-x (new session) · Find it" });
+    expect(narrateToPast(research).verb).toBe("Asked for research");
   });
 });
 

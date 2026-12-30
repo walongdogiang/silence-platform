@@ -143,11 +143,11 @@ function isTestCommand(cmd: string): boolean {
   ) || /\btest[s]?\b/i.test(cmd);
 }
 
-/** `delegate` step detail: which AI (new session) and the goal. */
+/** `delegate` step detail: which AI, the model when the user set one for the role (T-413), and the goal. */
 function delegateDetail(input: unknown): string {
   const o = input && typeof input === "object" ? (input as Record<string, unknown>) : {};
   // The core names the AI since T-367.2; a step from before that without one went to Claude.
-  const who = `${aiName(typeof o.cli === "string" && o.cli ? o.cli : OLD_CHAT_AI)} (new session)`;
+  const who = `${aiName(typeof o.cli === "string" && o.cli ? o.cli : OLD_CHAT_AI)}${typeof o.model === "string" && o.model ? ` · ${o.model}` : ""} (new session)`;
   return typeof o.goal === "string" && o.goal.trim() ? `${who} · ${clip(o.goal.trim(), 48)}` : who;
 }
 
@@ -204,8 +204,8 @@ export function narrateToolLive(name: string, input: unknown): NarrateStep {
   if (n === "submit_plan") return { verb: "Writing plan" };
   /* task = khảo sát/giao việc rộng — chưa đủ tín hiệu Delegating riêng */
   if (n === "task") return { verb: "Exploring", detail: "codebase" };
-  /* core `delegate` (ADR 0007): a new AI session reviews; its answer is the tool output below */
-  if (n === "delegate") return { verb: "Requesting review", detail: delegateDetail(input) };
+  /* core `delegate` (ADR 0007): a new AI session reviews or looks something up; its answer is the tool output below */
+  if (n === "delegate") return { verb: (input as { role?: unknown } | null)?.role === "research" ? "Asking for research" : "Requesting review", detail: delegateDetail(input) };
   /* MCP / tool lẻ → Using tool, không gọi Exploring */
   if (n.startsWith("mcp__") || /\bmcp\b/.test(n)) {
     return { verb: "Using tool", detail: mcpLabel(name) };
@@ -233,6 +233,7 @@ export function narrateToPast(step: NarrateStep): NarrateStep {
     Testing: "Tested",
     Exploring: "Explored",
     "Requesting review": "Requested review",
+    "Asking for research": "Asked for research",
     "Writing plan": "Wrote plan",
     Starting: "Started",
     "Reading logs": "Read logs",
@@ -310,7 +311,7 @@ export function briefFromNarrations(steps: NarrateStep[]): string {
 /** Known step verbs (stored in English in chat history), shown in the UI language. */
 const VERBS = new Set([
   "Reading", "Read", "Searching", "Searched", "Editing", "Edited", "Running", "Ran", "Testing", "Tested",
-  "Exploring", "Explored", "Requesting review", "Requested review", "Writing plan", "Wrote plan", "Using tool", "Used tool", "Blocked", "Allowed", "Denied", "Thinking",
+  "Exploring", "Explored", "Requesting review", "Requested review", "Asking for research", "Asked for research", "Writing plan", "Wrote plan", "Using tool", "Used tool", "Blocked", "Allowed", "Denied", "Thinking",
   "Thought", "Planning next moves", "Starting", "Started", "Reading logs", "Read logs", "Stopping", "Stopped",
   "Checking processes", "Checked processes", "Checking", "Checked",
   "Opening", "Opened", "Reading page", "Read page", "Clicking", "Clicked", "Typing", "Typed", "Selecting", "Selected", "Pressing", "Pressed", "Hovering", "Hovered", "Reading console", "Read console", "Reading network", "Read network", "Closing browser", "Closed browser", "Taking screenshot", "Took screenshot", "Writing test", "Wrote test",
