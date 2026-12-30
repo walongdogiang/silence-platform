@@ -10,15 +10,30 @@ export const PIECE_MAX = 4_000;
 export const EVENTS_MAX = 500;
 export const CHARS_MAX = 400_000;
 
+/** Longest single text of the AI kept (some CLIs give a whole answer at once), and all the text in one call's arguments. */
+const TEXT_MAX = 100_000;
+const INPUT_MAX = 12_000;
+
 const clip = (t: string) => (t.length > PIECE_MAX ? `${t.slice(0, PIECE_MAX - 1)}…` : t);
 
-/** Tool arguments with every text in them clipped; what lies deeper than a tool's arguments go is left out. */
-function clipInput(v: unknown, deep = 0): unknown {
-  if (typeof v === "string") return clip(v);
+/** Tool arguments with every text in them clipped, until `room` is used up; what comes after that, or lies deeper than a tool's arguments go, is left out. */
+function clipInput(v: unknown, room = { left: INPUT_MAX }, deep = 0): unknown {
+  room.left -= 8;
+  if (typeof v === "string") {
+    const t = clip(v).slice(0, Math.max(0, room.left));
+    room.left -= t.length;
+    return t;
+  }
   if (typeof v !== "object" || v === null) return v;
   if (deep > 3) return undefined;
-  if (Array.isArray(v)) return v.slice(0, 50).map((x) => clipInput(x, deep + 1));
-  return Object.fromEntries(Object.entries(v).slice(0, 50).map(([k, x]) => [k.slice(0, 200), clipInput(x, deep + 1)]));
+  const out: Array<[string, unknown]> = [];
+  for (const [k, x] of Object.entries(v)) {
+    if (room.left <= 0) break;
+    const key = k.slice(0, 200);
+    room.left -= key.length;
+    out.push([key, clipInput(x, room, deep + 1)]);
+  }
+  return Array.isArray(v) ? out.map(([, x]) => x) : Object.fromEntries(out);
 }
 
 export class ChildLog {
@@ -42,9 +57,9 @@ export class ChildLog {
   private shown(ev: BackendEvent): ChildEvent | undefined {
     switch (ev.type) {
       case "text.delta":
-        return ev.text ? { type: "token", text: ev.text } : undefined;
+        return ev.text ? { type: "token", text: ev.text.slice(0, TEXT_MAX) } : undefined;
       case "thinking.delta":
-        return ev.text ? { type: "thinking", text: ev.text } : undefined;
+        return ev.text ? { type: "thinking", text: ev.text.slice(0, TEXT_MAX) } : undefined;
       case "tool.start":
         this.names.set(ev.callId, ev.name);
         return { type: "tool_start", call_id: ev.callId, name: ev.name, input: clipInput(ev.args) };

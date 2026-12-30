@@ -25,7 +25,7 @@ const UNREADY_HOLD_MS = 5 * 60_000;
 export const CHILD_MAX_TURNS = 40;
 /** How long a child the user stopped may take to end its turn before its CLI is closed. */
 const STOP_CHILD_MS = 3_000;
-/** How long a CLI that is still starting counts as busy once nobody waits for it. */
+/** How long a CLI that is still starting counts as busy once nobody waits for it. It is closed whenever it comes up. */
 const START_MS = 30_000;
 
 /** A `runSide` failure whose cause is known (T-173); `message` is the CLI's own hint (install / log in). */
@@ -79,8 +79,13 @@ export interface ChildEnd {
 /** A child of `delegate`, from the call to its answer. */
 interface Child {
   readonly at: Omit<ChildAi, "waiting">;
-  /** Stop, of it alone or of its chat. Its own: the chat's `aborted` is over with the next message, which must not wake an old child. */
-  stopped: boolean;
+  /**
+   * It is to end: the user stopped it, alone or with its chat; or the turn of its chat broke off. Its own: the chat's `aborted` is
+   * over with the next message, which must not wake an old child.
+   */
+  stopped?: "user" | "turn";
+  /** The chat's AI goes on at once with this error, wherever the child is: its diff may still be read. */
+  leave: (err: Error) => void;
   readonly log: ChildLog;
 }
 
@@ -226,14 +231,16 @@ export class SideRuns {
     s.delegates += 1;
     const id = randomUUID().slice(0, 8);
     const started = Date.now();
-    const child: Child = { at: { id, cli: a.cli, goal: a.goal.slice(0, 500), since: started }, stopped: false, log: new ChildLog() };
+    const child: Child = { at: { id, cli: a.cli, goal: a.goal.slice(0, 500), since: started }, leave: () => {}, log: new ChildLog() };
+    const left = new Promise<never>((_, reject) => (child.leave = reject));
+    left.catch(() => {}); // stopped before anybody waits
     this.children.set(s.id, [...(this.children.get(s.id) ?? []), child]);
     this.tell(s);
     await this.m.chatNow(s, { type: "dispatch", id, cli: a.cli, permission: a.permission, goal: child.at.goal });
     this.m.track(this.m.audit.append({ session: s.id, kind: "dispatch", detail: { id, cli: a.cli, permission: a.permission, scope: a.scope } }));
     let answer: string;
     let ok = false;
-    try {
+    const work = async () => {
       const prompt = childPrompt(a, await workspaceDiff(s.cwd, a.scope));
       if (child.stopped) throw new Error(STOPPED_TEXT); // before its CLI was started
       const view = this.sideView(s, id, child);
@@ -248,13 +255,17 @@ export class SideRuns {
         // Allowed, and stopped while that was written down.
         return d.action !== "deny" && view.aborted ? { action: "deny", reason: STOPPED_REASON, interrupt: true } : d;
       };
-      answer = await this.runSide(s, { cli: a.cli, id, prompt, systemAppend: CHILD_SYSTEM, maxTurns: CHILD_MAX_TURNS, abortable: true, decide, taint: () => void (view.tainted = true), child });
+      return this.runSide(s, { cli: a.cli, id, prompt, systemAppend: CHILD_SYSTEM, maxTurns: CHILD_MAX_TURNS, abortable: true, decide, taint: () => void (view.tainted = true), child });
+    };
+    try {
+      answer = await Promise.race([left, work()]);
       ok = true;
     } catch (e) {
       answer = e instanceof Error ? e.message : String(e);
     }
     if (this.m.open(s.id) !== s) return { text: STOPPED_TEXT, isError: true }; // closed: nothing is written any more, its log may be gone
-    const stopped = !ok && child.stopped;
+    const stopped = !ok && child.stopped === "user";
+    if (!ok && child.stopped === "turn") answer = "the turn it worked for broke off";
     this.forget(s, child, { id, how: ok ? "finished" : stopped ? "stopped" : "failed", ...(ok || stopped ? {} : { why: answer.slice(0, 300) }) });
     const ms = Date.now() - started;
     await this.m.chatNow(s, { type: "dispatch_end", id, ok, ms, summary: answer.slice(0, 300), ...(stopped ? { stopped: true as const } : {}) });
@@ -324,9 +335,10 @@ export class SideRuns {
     const child = s && this.children.get(s.id)?.find((c) => c.at.id === p.id);
     if (!s || !child) return { ok: false };
     if (child.stopped) return { ok: true };
-    child.stopped = true;
+    child.stopped = "user";
     this.m.track(this.m.audit.append({ session: s.id, kind: "delegate.stop", detail: { id: child.at.id, cli: child.at.cli } }));
     this.m.denyChild(s, child.at.id);
+    child.leave(new Error(STOPPED_BY_USER));
     for (const r of s.children) if (r.child === child) r.stop(new Error(STOPPED_BY_USER));
     return { ok: true };
   }
@@ -335,21 +347,21 @@ export class SideRuns {
 
   /** Stop of the chat, all that runs beside it included. */
   abort(s: Session): void {
-    for (const c of this.children.get(s.id) ?? []) c.stopped = true;
+    for (const c of this.children.get(s.id) ?? []) c.stopped = "user";
     for (const r of s.children) r.abort();
   }
 
   /** The turn of the chat's AI ended: one that broke off will not take the answers of its children. */
   turnEnded(s: Session, stop: string): void {
     if (stop === "completed" || !this.children.has(s.id)) return;
-    for (const c of this.children.get(s.id)!) c.stopped = true;
+    for (const c of this.children.get(s.id)!) c.stopped ??= "turn";
     for (const r of s.children) if (r.child) r.abort();
   }
 
   /** The chat is closed. Nothing is written about its children: its log may be deleted next. */
   closed(s: Session): void {
     const had = this.children.get(s.id);
-    for (const c of had ?? []) c.stopped = true;
+    for (const c of had ?? []) c.stopped ??= "turn";
     this.children.delete(s.id);
     for (const r of s.children) r.drop();
     if (had) this.tell(s);
@@ -390,11 +402,13 @@ export class SideRuns {
         else resolve(last);
       };
       let closing: Promise<void> | undefined;
-      /** It counts as running until its CLI is gone. */
+      /** It counts as running until its CLI is gone. One that never comes up must not hold up an account switch for ever, but is waited for, or its process would stay. */
       const close = () =>
         (closing ??= (async () => {
-          const h = handle ?? (await within(started, START_MS));
+          const late = setTimeout(release, START_MS);
+          const h = handle ?? (await started.catch(() => undefined));
           if (h) await within(h.close(), CLOSE_MS);
+          clearTimeout(late);
           s.children.delete(run);
           release();
         })());
@@ -419,6 +433,8 @@ export class SideRuns {
           })();
         },
         drop: () => {
+          // A summary has a client waiting for it. A child or a review has nobody left, and must write nothing into the closed chat.
+          if (!o.abortable) settle(new Error("the chat was closed"));
           settled = true;
           if (timer) clearTimeout(timer);
           void close();

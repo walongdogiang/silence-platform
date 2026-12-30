@@ -2,7 +2,7 @@
 import { mkdtempSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { RpcClient } from "../api/jsonrpc.js";
 import { REMOTE_ALLOW } from "../api/remote.js";
 import { memoryPair } from "../api/transport.js";
@@ -55,6 +55,14 @@ const until = async <T>(get: () => T | undefined | false): Promise<T> => {
   }
   throw new Error("did not happen");
 };
+const until2 = async <T>(get: () => Promise<T | undefined>): Promise<T> => {
+  for (let i = 0; i < 200; i++) {
+    const v = await get();
+    if (v) return v;
+    await new Promise((r) => setTimeout(r, 10));
+  }
+  throw new Error("did not happen");
+};
 const finish = (a: Ai, text: string) => {
   a.hooks.emit({ type: "message", role: "assistant", content: [{ type: "text", text }], messageId: "m" });
   a.hooks.emit({ type: "turn.end", stop: "completed", durationMs: 1 });
@@ -80,7 +88,7 @@ async function chat(codex = ai("codex"), permission = "manual") {
   const parent = claude.all[0]!;
   const tool = parent.opts.coreTools!.find((t) => t.name === "delegate")!;
   const now = () => studio.of("children").at(-1);
-  return { dataDir, sessions, client, studio, sid, parent, codex, tool, now, delegate: (goal: string) => tool.run({ goal, cli: "codex" }), stop: (id: string) => studio.call("session.stop_child", { session_id: sid, id }) };
+  return { dataDir, sessions, client, studio, sid, parent, claude, codex, tool, now, delegate: (goal: string) => tool.run({ goal, cli: "codex" }), stop: (id: string) => studio.call("session.stop_child", { session_id: sid, id }) };
 }
 
 describe("children of a chat, told to Studio", () => {
@@ -141,6 +149,8 @@ describe("children of a chat, told to Studio", () => {
     const log = new ChildLog();
     expect(log.add({ type: "tool.end", callId: "x", ok: true, output: "o".repeat(50_000), untrusted: false })).toMatchObject({ name: "tool", output: expect.stringMatching(/^o+…$/) });
     expect(JSON.stringify(log.add({ type: "tool.start", callId: "y", name: "grep", args: { deep: { list: ["p".repeat(50_000)] } } })).length).toBeLessThan(PIECE_MAX + 200);
+    const many = (x: unknown): unknown => Array.from({ length: 50 }, () => x);
+    expect(JSON.stringify(log.add({ type: "tool.start", callId: "z", name: "grep", args: { a: many(many("p".repeat(4_000))), b: "kept out" } })).length).toBeLessThan(20_000);
     for (let i = 0; i < 300; i++) log.add({ type: "text.delta", text: "t".repeat(3_000) });
     expect(log.cut).toBe(true);
     expect(JSON.stringify(log.all()).length).toBeLessThan(CHARS_MAX + 50_000);
@@ -213,6 +223,36 @@ describe("Stop of one child", () => {
     await run;
   });
 
+  it("before its CLI is started (the diff is being read): the chat's AI hears the same at once, and nothing is started", async () => {
+    const t = await chat();
+    const run = t.delegate("r");
+    const [at] = await until(() => (t.now()?.children.length ? t.now()!.children : undefined));
+    expect(t.codex.children()).toEqual([]);
+    await t.stop(at!.id);
+    expect(await run).toEqual({ text: STOPPED_BY_USER, isError: true });
+    await new Promise((r) => setTimeout(r, 300)); // git is through by now
+    expect([t.codex.children(), t.sessions.cliBusy("codex")]).toEqual([[], 0]);
+  });
+
+  it("a CLI that comes up long after it was given up is closed all the same", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+    try {
+      let open!: () => void;
+      const t = await chat(ai("codex", { gate: new Promise<void>((r) => (open = r)) }));
+      const run = t.delegate("r");
+      const child = await until(() => t.codex.children()[0]);
+      await t.stop(t.now()!.children[0]!.id);
+      await run;
+      await vi.advanceTimersByTimeAsync(40_000);
+      expect([t.sessions.cliBusy("codex"), child.closed]).toEqual([0, false]); // it holds up nobody any more
+      open();
+      await until(() => child.closed);
+      expect(child.sent).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("while its CLI starts: it never gets the task, and is closed once it is there", async () => {
     let open!: () => void;
     const t = await chat(ai("codex", { gate: new Promise<void>((r) => (open = r)) }));
@@ -254,7 +294,20 @@ describe("the end of the chat's own turn, or of the chat", () => {
     const child = await until(() => t.codex.children().find((c) => c.sent.length));
     t.parent.hooks.emit({ type: "turn.end", stop: "error", durationMs: 1 });
     await until(() => child.closed && !t.now()!.children.length);
-    expect(t.now()!.ended).toMatchObject({ how: "stopped" });
+    // Nobody stopped it: the next AI must not read that the user did.
+    expect(t.now()!.ended).toMatchObject({ how: "failed", why: expect.stringContaining("broke off") });
+    expect((await until2(async () => (await new ChatLog(t.dataDir).read(t.sid)).find((x) => x.type === "dispatch_end")))).not.toHaveProperty("stopped");
+  });
+
+  it("closing the chat ends a summary with an error: its caller waits for it", async () => {
+    const t = await chat();
+    await t.studio.call("session.prompt", { session_id: t.sid, text: "go" });
+    finish(t.parent, "done");
+    await until(() => t.studio.of("done").length);
+    const sum = t.studio.call("session.summarize", { session_id: t.sid, range: "from", keep_user_turns: 0 }).then(() => "ok", (e: Error) => e.message);
+    await until(() => t.claude.children().find((c) => c.sent.length));
+    await t.studio.call("session.close", { session_id: t.sid });
+    expect(await sum).toContain("the chat was closed");
   });
 
   it("a closed chat has no children left, its CLI is free again, and nothing more is written", async () => {
