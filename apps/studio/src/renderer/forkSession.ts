@@ -51,7 +51,7 @@ export async function forkSession(core: ForkCore, parentSid: string, cut: ForkCu
   const dropped = (e: unknown): ForkResult | null => {
     const message = failure(e);
     // Nor when the core cannot tell which message is meant (T-405): the user picks another one.
-    if (/did not answer within|message not found in the chat/i.test(message)) return { id: "", hung: message };
+    if (/did not answer within|message not found in/i.test(message)) return { id: "", hung: message };
     core.failed(message);
     return null;
   };

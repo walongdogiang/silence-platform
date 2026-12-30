@@ -1673,7 +1673,7 @@ export class SessionManager {
     let at: string | undefined;
     let copy = Boolean(bid) && !letGo(records, s.backend);
     // No cut in the CLI's history when only messages it never got are left out (T-269): the whole of it is copied.
-    const cut = bid && asked ? cutInCli(records, turnAfter(records, asked.keep), asked.keep, asked.text, !asked.known && this.cutsItself(s)) : null;
+    const cut = !bid || !asked ? null : asked.cli !== undefined ? asked.cli : cutInCli(records, turnAfter(records, asked.keep), asked.keep, asked.text, this.cutsItself(s));
     if (bid && cut && asked) {
       const point = await this.inTime(s, this.cutFor(s, bid, cut, asked));
       at = point.beforeUuid;

@@ -186,6 +186,23 @@ for (const cli of ["claude", "codex", "agy"]) {
 }
 
 describe("Claude", () => {
+  it("to a message from outside, when no AI got the one sent here: Claude goes back too, and so does a fork", async () => {
+    const t = setup();
+    t.prompt("a", "o1");
+    t.prompt("b", "o2");
+    const c = await t.create("claude");
+    c.ready();
+    await c.log({ type: "user", turn: 1, text: "c", cli: "claude", undelivered: true });
+    await c.log({ type: "turn_end", turn: 1, stop: "error" });
+    const shown = [{ text: "a", outside: true }, { text: "b", outside: true }, { text: "c" }];
+    const copy = await c.fork({ keep_user_turns: 1, text: "b", shown, pick: 1 });
+    expect(await copy.users()).toEqual([]);
+    expect(t.starts.at(-1)!.resume).toMatchObject({ fork: true, atMessageId: "o1-a" });
+    expect(await c.cut("session.rewind", ["a", "b", "c"], 1, { shown })).toBe("ok");
+    expect(await c.users()).toEqual([]);
+    expect(t.starts.at(-1)!.resume).toMatchObject({ fork: false, atMessageId: "o1-a" });
+  });
+
   it("not certain where it is in Claude's history: the chat is cut right, and a new session is told what stays", async () => {
     const t = setup();
     const c = await t.create("claude");

@@ -94,8 +94,8 @@ describe("forkSession", () => {
   ])("makes no chat when the AI hangs in %s", async (_name, over, reopens) => {
     const c = core(over);
     expect(await forkSession(c, "parent", cut)).toEqual({ id: "", hung: silent().message });
-    const unknown = "message not found in the chat (the chat and the core disagree)";
-    expect(await forkSession({ ...c, fork: () => Promise.reject(new Error(unknown)) }, "parent", cut)).toEqual({ id: "", hung: unknown });
+    for (const unknown of ["message not found in the chat (the chat and the core disagree)", "message not found in the Claude session (the chat and Claude disagree)"])
+      expect(await forkSession({ ...c, fork: () => Promise.reject(new Error(unknown)) }, "parent", cut)).toEqual({ id: "", hung: unknown });
     expect(c.reopen).toHaveBeenCalledTimes(reopens);
     expect(c.create).not.toHaveBeenCalled();
     expect(c.failed).not.toHaveBeenCalled();

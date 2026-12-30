@@ -5,7 +5,8 @@ import type { ChatRecord } from "../store/chatLog.js";
 import { askedCut, locate, type Shown, transcriptCut } from "./locate.js";
 
 const user = (text: string, turn: number, more = {}) => ({ type: "user", turn, text, ...more }) as unknown as ChatRecord;
-const records = (...texts: string[]) => texts.map((t, i) => user(t, i + 1));
+const end = (turn: number, stop = "completed") => ({ type: "turn_end", turn, stop }) as unknown as ChatRecord;
+const records = (...texts: string[]) => texts.flatMap((t, i) => [user(t, i + 1), end(i + 1)]);
 const screen = (...xs: Array<string | Shown>): Shown[] => xs.map((x) => (typeof x === "string" ? { text: x } : x));
 const lost = (text: string): Shown => ({ text, unsent: true });
 const keep = (own: ChatRecord[], shown: Shown[], pick: number) => {
@@ -90,8 +91,13 @@ describe("transcriptCut", () => {
   const transcript = (...texts: string[]) =>
     texts.flatMap((text, i) => [{ type: "user", uuid: `${i}`, message: { content: [{ type: "text", text }] } }, { type: "assistant", uuid: `${i}-a`, message: {} }]) as unknown as TranscriptMessage[];
   const before = (texts: string[], own: ChatRecord[], shown: Shown[], pick: number) => {
-    const point = transcriptCut(transcript(...texts), askedCut(own, { shown, pick }).known!);
-    return point && (point.beforeUuid ?? "anew");
+    const asked = askedCut(own, { shown, pick });
+    if (!asked.cli) return "nothing";
+    try {
+      return transcriptCut(transcript(...texts), asked.known!).beforeUuid ?? "anew";
+    } catch (e) {
+      return (e as Error).message.slice(0, 29);
+    }
   };
 
   it("with Claude's own notes, the core's, and prompts typed elsewhere among the messages", () => {
@@ -112,8 +118,56 @@ describe("transcriptCut", () => {
       expect([1, 2].map((pick) => before(["a", "b", "c"], records("c"), shown, pick))).toEqual(["0-a", "1-a"]);
       expect(before(["a", "b"], [], shown.slice(0, 2), 1)).toBe("0-a");
       // Not to be found: the core cannot tell Claude of the ones that stay.
-      expect(before(["x", "y"], records("c"), shown, 2)).toBeNull();
+      expect(before(["x", "y"], records("c"), shown, 2)).toBe("message not found in the chat");
     }
+  });
+
+  it("one of ours that no AI got does not hide that Claude loses an older one", () => {
+    const shown = [{ text: "a", outside: true }, { text: "b", outside: true }, { text: "c" }];
+    const own = [user("c", 1, { undelivered: true })];
+    expect([1, 2].map((pick) => before(["a", "b"], own, shown, pick))).toEqual(["0-a", "nothing"]);
+  });
+
+  it("random chats of every kind of message: Claude keeps those before the one picked, or starts anew, or it is refused", () => {
+    let seed = 677;
+    const rnd = (n: number) => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) >> 8) % n;
+    const said = { cut: 0, anew: 0, refused: 0, nothing: 0 };
+    for (let q = 0; q < 20_000; q++) {
+      const word = () => `m${rnd(2 + (q % 7))}`;
+      const flags = rnd(2) > 0;
+      const all: Array<{ text: string; kind: "outside" | "sent" | "undelivered" | "stopped" | "lost" }> = [];
+      for (let n = rnd(3); n > 0; n--) all.push({ text: word(), kind: "outside" });
+      for (let n = 1 + rnd(6); n > 0; n--) all.push({ text: word(), kind: (["sent", "sent", "sent", "sent", "undelivered", "stopped", "lost"] as const)[rnd(7)]! });
+      const shown = all.map((x): Shown => ({ text: x.text, ...(flags && x.kind === "lost" ? { unsent: true } : {}), ...(x.kind === "outside" ? { outside: true } : {}) }));
+      const noted = all.map(() => rnd(5) === 0);
+      /** Claude's prompts, each with the place on the screen; its own notes stand after some, and a cut end that is still there. */
+      const claude = all.flatMap((x, at) => (x.kind === "outside" || x.kind === "sent" ? [{ text: x.text, at }, ...(noted[at] ? [{ text: "[Request interrupted by user]", at }] : [])] : []));
+      const own = all.flatMap((x, i) => (x.kind === "outside" || x.kind === "lost" ? [] : [user(x.text, i + 1, x.kind === "undelivered" ? { undelivered: true } : {}), end(i + 1, x.kind === "stopped" || noted[i] ? "interrupted" : "completed")]));
+      const cutBefore = rnd(4) === 0 ? [{ text: word(), at: Infinity }] : [];
+      const pick = rnd(all.length);
+      let got: string;
+      try {
+        got = before([...claude, ...cutBefore].map((x) => x.text), own, shown, pick);
+      } catch {
+        got = "message not found";
+      }
+      const what = JSON.stringify({ all, claude, cutBefore, pick });
+      if (got === "nothing") {
+        expect(claude.some((x) => x.at >= pick), what).toBe(false);
+        said.nothing++;
+      } else if (got.startsWith("message")) said.refused++;
+      else if (got === "anew") {
+        // It is told what the core has: nothing of outside may be lost by that.
+        expect(all.slice(0, pick).some((x) => x.kind === "outside"), what).toBe(false);
+        said.anew++;
+      } else {
+        const last = Number(got.split("-")[0]);
+        expect([...claude, ...cutBefore].map((x, i) => (i <= last ? "stays" : x.at >= pick ? "goes" : x.text.startsWith("[") ? "goes" : "lost")).includes("lost"), what).toBe(false);
+        expect([...claude, ...cutBefore].slice(0, last + 1).some((x) => x.at >= pick), what).toBe(false);
+        said.cut++;
+      }
+    }
+    expect(said.cut).toBeGreaterThan(5000);
   });
 
   it("not certain: Claude starts anew, and is told what stays", () => {
