@@ -21,8 +21,10 @@ import { backfill } from "./backfill.js";
 import { StopTimes } from "../host/stopTimes.js";
 import { promptText } from "./promptText.js";
 import { type HeldWhy, REQUEST_ID, type ShownWaiting, Waiting, WAITING_MAX, type WaitingMessage } from "./waiting.js";
-import { cliCut, cutPoint, startsAlike, type CliCut } from "./rewind.js";
-import { applyRewind, lastUndoable, previewRewind, undoRewind, type RewindApplied, type RewindPreview } from "./rewindCode.js";
+import { CLOSE_MS, obj, str, whyFailed, within } from "./common.js";
+import { clisOf, cutInCli, cutPoint, keepOf, lastSession, sessionStart, startsAlike, turnAfter, wasCompacted } from "./rewind.js";
+import { ChatRewind, type LiveOrClosed } from "./rewindChat.js";
+import type { RewindPreview } from "./rewindCode.js";
 import { realExistingPrefix } from "../fs/workspaceFs.js";
 import { canSplitAt, createWorktree, dirtyFiles, discardWorktree, findWorktree, restoreWorktree, isDirty, isInside, mergeWorktree, removeIfDone, repoPrefix, repoRoot, unmergedFiles, worktreeBase, worktreeChanges, type KeepReason, type WorktreeInfo, type WorktreeReason } from "../worktrees/worktrees.js";
 import { COMMIT_TIMEOUT_MS } from "../worktrees/commitMessage.js";
@@ -50,7 +52,7 @@ import { StepTrack, type StepsView } from "../steps/track.js";
 import type { AuditLog } from "../store/audit.js";
 import { backendSession, currentCwd, lastModes, lastMove, type EventLog, type SessionSummary, type WorktreeMode } from "../store/eventLog.js";
 import { secretArgs } from "../risk/secretArgs.js";
-import { loggedSummary, OLD_RECORD_CLI, startCliOf, toolPaths, type ChatBody, type ChatLog, type ChatRecord, type ChatState } from "../store/chatLog.js";
+import { loggedSummary, OLD_RECORD_CLI, toolPaths, type ChatBody, type ChatLog, type ChatRecord, type ChatState } from "../store/chatLog.js";
 import { type ChatEnded, outcomeOf } from "../store/chatEnd.js";
 import { type ChatNow, type PhoneEvent, PhoneStream } from "./phone.js";
 import { estTokens, latestContexts, type Measured, rowsOf } from "./contextMeter.js";
@@ -307,7 +309,7 @@ interface PendingQuestion {
   at: number;
 }
 
-interface Session {
+export interface Session {
   id: string;
   cwd: string;
   backend: string;
@@ -536,19 +538,6 @@ function storedFinding(f: Finding): Finding {
 /** Files the AI's write/edit calls changed this turn, as written ("changed files" outside git). */
 const editedPaths = (s: Session): string[] => [...new Set([...s.edits.values()].flat())];
 
-/** What `p` gives, or undefined when it fails or takes longer than `ms`. */
-async function within<T>(p: Promise<T>, ms: number): Promise<T | undefined> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<undefined>((r) => (timer = setTimeout(() => r(undefined), ms)));
-  try {
-    return await Promise.race([p, late]);
-  } catch {
-    return undefined;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 /**
  * How long a rewind, a fork or the opening of an old chat waits for each thing a CLI has to do (T-381). Studio is locked
  * meanwhile; opening takes agy about 15 s at worst.
@@ -556,8 +545,6 @@ async function within<T>(p: Promise<T>, ms: number): Promise<T | undefined> {
 const CUT_MS = 30_000;
 /** The same for a new chat: longer than an AI over ACP takes for its own (`openMs`), which tells more. */
 const OPEN_MS = 100_000;
-/** For a CLI that is to end. */
-const CLOSE_MS = 5_000;
 
 /** The CLI did not answer in time. */
 class AiSilent extends RpcFailure {
@@ -683,16 +670,6 @@ function toMode(m: unknown): Mode {
 /** Same rule as the event log's file names. */
 const SAFE_SESSION_ID = /^[A-Za-z0-9._-]{1,128}$/;
 
-function str(v: unknown): string | undefined {
-  return typeof v === "string" && v ? v : undefined;
-}
-
-/** An error's message only (no stack, no env), one line, cut to 300 characters: safe to put in a log (T-141). */
-function whyFailed(e: unknown): string {
-  const msg = (e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ").trim();
-  return msg.length > 300 ? `${msg.slice(0, 300)}…` : msg;
-}
-
 /** The name the backend gave a session; "" while it only has the first prompt (not named yet). */
 export function backendTitle(x: Pick<ExternalSession, "summary" | "customTitle" | "firstPrompt">): string {
   if (x.customTitle?.trim()) return x.customTitle.trim();
@@ -700,72 +677,8 @@ export function backendTitle(x: Pick<ExternalSession, "summary" | "customTitle" 
   return summary && summary !== x.firstPrompt?.trim() ? summary : "";
 }
 
-/**
- * The session `cli` is on now was compacted (T-344): where a turn of the chat is in its history can no longer be
- * told, so a rewind or a fork from a message starts a new session with the kept turns, as in a chat of several AIs.
- */
-function wasCompacted(records: ChatRecord[], cli: string): boolean {
-  return records.filter((r) => (r.type === "link" || r.type === "compact") && r.cli === cli).at(-1)?.type === "compact";
-}
-
-/** The session `cli` is on by the chat's own links, or was on last, when it was let go of and none came after it. */
-const lastSession = (records: ChatRecord[], cli: string): string | undefined =>
-  records.flatMap((r) => (r.type === "link" && r.cli === cli && r.session ? [r.session] : [])).at(-1);
-
-/**
- * Where in `records` the session `cli` is on now begins; 0 = it got every turn that went to this CLI. Later when it took the place of
- * another one (T-381): the turns before are only told in its first message, so none of them can be found in its history.
- */
-function sessionStart(records: ChatRecord[], cli: string): number {
-  const now = lastSession(records, cli);
-  if (!now) return 0;
-  const links = records.flatMap((r, at) => (r.type === "link" && r.cli === cli ? [{ at, session: r.session, told: r.told }] : []));
-  const told = links.filter((l) => l.told && l.session === now).at(-1);
-  if (told) return told.at;
-  const first = links.find((l) => l.session === now)!.at;
-  // The first of the chat, or a copy of the session of the chat it was forked from: that has the turns.
-  if (links[0]!.at === first) return 0;
-  // Claude tells its session only once it has the message: that one is its own.
-  let start = first;
-  for (let at = first - 1; at >= 0 && records[at]!.type !== "turn_end"; at--) if (records[at]!.type === "user") start = at;
-  return clisOf(records.slice(0, start)).has(cli) ? start : 0;
-}
-
 /** A rewind let go of the session of `cli`, and no message started another one: the old one still knows what was cut. */
 const letGo = (records: ChatRecord[], cli: string): boolean => records.flatMap((r) => (r.type === "link" && r.cli === cli ? [r.session] : [])).at(-1) === "";
-
-/**
- * CLIs that took the user turns of a chat from turn `from` on (records without `cli`: the starting backend);
- * one that could not start took none (T-269).
- */
-function clisOf(records: ChatRecord[], from = 1): Set<string> {
-  const first = startCliOf(records);
-  return new Set(records.flatMap((r) => (r.type === "user" && !r.undelivered && r.turn >= from ? [r.cli ?? first] : [])));
-}
-
-/**
- * Turn of user message number `keep + 1` (`keep` = messages kept, as Studio counts them) in `chat.jsonl`
- * (T-147). Turn numbers can skip: a chat reopened after its whole conversation was cut goes on from its
- * old snapshots, so the message count is not the turn. Past the last message: the turn after it.
- */
-function turnAfter(records: ChatRecord[], keep: number): number {
-  const turns = [...new Set(records.flatMap((r) => (r.type === "user" ? [r.turn] : [])))].sort((a, b) => a - b);
-  return turns[keep] ?? Math.max(keep, turns.at(-1) ?? 0) + 1;
-}
-
-/** `cliCut` for the chat's CLI; refused when the picked message is one no AI got and `text` is not its text. `cutsItself`: `cutFor` finds the place. */
-function cutInCli(records: ChatRecord[], from: number, keep: number, text: string | undefined, cutsItself: boolean): CliCut | null {
-  const cut = cliCut(records, from, keep, text);
-  if (cut !== "mismatch") return cut;
-  // The CLI's transcript still tells whether the client is right.
-  if (cutsItself && clisOf(records).size <= 1) return { keep, turn: from, text };
-  throw new RpcFailure(ErrorCodes.InvalidParams, "message not found in the chat (the chat and the core disagree)");
-}
-
-function obj(params: unknown): Record<string, unknown> {
-  if (typeof params !== "object" || params === null) throw new RpcFailure(ErrorCodes.InvalidParams, "params must be an object");
-  return params as Record<string, unknown>;
-}
 
 export class SessionManager {
   private readonly sessions = new Map<string, Session>();
@@ -820,6 +733,8 @@ export class SessionManager {
 
   /** What each AI is called and can do. */
   private readonly ais: AiList;
+  /** The rewind methods of chats (`rewindChat.ts`). */
+  private readonly rewinds: ChatRewind;
 
   constructor(private readonly o: SessionManagerOptions) {
     this.ais = new AiList(o.backends, o.added);
@@ -827,6 +742,28 @@ export class SessionManager {
     this.waiting = new Waiting(o.chats.dataDir);
     this.cuts = new CutOffs({ chats: o.chats, ais: this.ais, list: () => o.log.list() });
     this.browser = o.browser ?? new BrowserService(playwrightEngine({ appsDir: path.join(o.chats.dataDir, "apps") }));
+    this.rewinds = new ChatRewind({
+      chats: o.chats,
+      audit: o.audit,
+      get: (id) => this.get(id),
+      liveOrClosed: (id) => this.liveOrClosed(id),
+      chatRecords: (s) => this.chatRecords(s),
+      whileCutting: (s, work) => this.whileCutting(s, work),
+      inTime: (s, work) => this.inTime(s, work),
+      cutMs: () => this.cutMs,
+      mergeOver: (s) => this.mergeOver(s),
+      pump: () => this.pump(),
+      cutsItself: (s) => this.cutsItself(s),
+      stale: (s) => this.stale(s),
+      reopenStale: (s, ms) => this.reopenStale(s, ms),
+      backendIdOf: (s) => this.backendIdOf(s),
+      cutFor: (s, bid, cut, asked) => this.cutFor(s, bid, cut, asked),
+      startHandle: (s, resume, ms) => this.startHandle(s, resume, ms),
+      dropAi: (s) => this.dropAi(s),
+      denyPending: (s) => this.denyPending(s),
+      chatNow: (s, body) => this.chatNow(s, body),
+      track: (p) => this.track(p),
+    });
   }
 
   // ---- RPC ---------------------------------------------------------------------------------
@@ -1432,23 +1369,6 @@ export class SessionManager {
     this.track(s.measuring, "context numbers");
   }
 
-  /** `keep_user_turns` (user messages kept); the first turn a rewind drops is `turnAfter(records, keep)`. */
-  private keepOf(p: Record<string, unknown>): number {
-    const keep = p.keep_user_turns;
-    if (typeof keep !== "number" || !Number.isInteger(keep) || keep < 0) throw new RpcFailure(ErrorCodes.InvalidParams, "keep_user_turns must be a whole number");
-    return keep;
-  }
-
-  /**
-   * First turn a code rewind may restore (T-228): never before the turn the chat moved into its worktree.
-   * Turns before it only read, and their snapshots are of the main checkout (with the user's uncommitted files).
-   */
-  private codeFrom(s: Session, dropped: number, records: ChatRecord[]): number {
-    // A turn whose AI never started has no snapshot: the next one that ran starts from the same files (T-269).
-    const from = records.flatMap((r) => (r.type === "user" && !r.undelivered && r.turn >= dropped ? [r.turn] : []))[0] ?? dropped;
-    return s.splitTurn !== undefined && from < s.splitTurn ? s.splitTurn : from;
-  }
-
   /** `chat.jsonl` of a chat once the last turn's end is written. */
   private async chatRecords(s: Session) {
     await s.closing?.catch(() => {});
@@ -1456,41 +1376,14 @@ export class SessionManager {
     return this.o.chats.read(s.id).catch(() => []);
   }
 
-  /**
-   * `session.rewind_preview` (T-103.11): what a code rewind to before user message `keep_user_turns`
-   * would do: files put back, removed, in conflict (changed after the AI), changed only by commands.
-   */
-  async rewindPreview(params: unknown): Promise<RewindPreview> {
-    const p = obj(params);
-    const s = this.get(p.session_id);
-    const keep = this.keepOf(p);
-    const records = await this.chatRecords(s);
-    return previewRewind(s.cwd, s.id, this.codeFrom(s, turnAfter(records, keep), records), records);
+  /** `session.rewind_preview`: `ChatRewind.preview`. */
+  rewindPreview(params: unknown): Promise<RewindPreview> {
+    return this.rewinds.preview(params);
   }
 
-  /**
-   * `session.rewind` (T-032.3, T-103.11): go back to before user message `keep_user_turns`.
-   * `conversation` (default true): cut `chat.jsonl` there and the CLI's own history (Claude: reopen at
-   * the entry before it; Codex: `thread/revert`; others: a new session). `code`: put back the files
-   * turns from then on changed (core change record, every CLI), `files` = the paths picked (default:
-   * all but conflicts). `skipped` = files left as they are.
-   *
-   * The chat is cut or it is not, and `chat.jsonl` says so in one step (T-381). What its AI has to do comes after that: an
-   * AI that fails, or does not answer in time, loses its session (`ai_lost` = why), and the next message starts a new one
-   * with the turns that stay.
-   */
-  async rewind(params: unknown): Promise<{ ok: true; restored?: number; removed?: number; skipped?: string[]; ai_lost?: string }> {
-    const s = this.get(obj(params).session_id);
-    return this.whileCutting(s, async () => {
-      s.rewinding = true;
-      try {
-        await this.mergeOver(s);
-        return await this.rewindInner(s, params);
-      } finally {
-        s.rewinding = false;
-        this.pump();
-      }
-    });
+  /** `session.rewind`: `ChatRewind.rewind`. */
+  rewind(params: unknown): Promise<{ ok: true; restored?: number; removed?: number; skipped?: string[]; ai_lost?: string }> {
+    return this.rewinds.rewind(params);
   }
 
   /** Rewinds and forks of one chat run one after the other; its next message and `sync` wait for them. */
@@ -1509,120 +1402,6 @@ export class SessionManager {
     }
   }
 
-  private async rewindInner(s: Session, params: unknown): Promise<{ ok: true; restored?: number; removed?: number; skipped?: string[]; ai_lost?: string }> {
-    const p = obj(params);
-    if (s.running || s.starting || s.queued) throw new RpcFailure(ErrorCodes.InvalidRequest, "a turn is running");
-    const keep = this.keepOf(p);
-    const code = p.code === true;
-    const conversation = p.conversation !== false;
-    if (!code && !conversation) throw new RpcFailure(ErrorCodes.InvalidParams, "nothing to rewind: code and conversation are both off");
-    const files = Array.isArray(p.files) ? p.files.filter((f): f is string => typeof f === "string") : undefined;
-    const records = await this.inTime(s, this.chatRecords(s));
-    const from = turnAfter(records, keep);
-    // What the CLI's own history loses; `null` = nothing (only messages it never got are dropped, T-269), so it is
-    // not touched and need not be able to start.
-    const cut = conversation ? cutInCli(records, from, keep, str(p.text), this.cutsItself(s)) : null;
-    let lost: string | undefined;
-    // A handle closed by an account switch is reopened first: the cut below must not reach a closed one (T-227).
-    if (cut && this.stale(s)) {
-      await this.reopenStale(s, this.cutMs).catch((e: unknown) => {
-        lost = whyFailed(e);
-      });
-    }
-    // As the links say it, not the event log, which also has a session whose turns were all cut.
-    const bid = s.backendSessionId ?? lastSession(records, s.backend) ?? (await this.inTime(s, this.backendIdOf(s)));
-    // Turns taken by more than one CLI (T-103.5): Claude's transcript has only its own turns (and their
-    // context), so it cannot be cut by turn count; its new session gets the kept turns from `chat.jsonl`.
-    const multi = clisOf(records).size > 1 || wasCompacted(records, s.backend) || sessionStart(records, s.backend) > 0;
-
-    // Claude: find the cut in its transcript before touching anything (throws when the chat and Claude disagree).
-    const point = cut && bid && this.cutsItself(s) && keep > 0 && !multi ? await this.inTime(s, this.cutFor(s, bid, cut, { keep, text: str(p.text) })) : null;
-    // Code next: a refusal leaves the conversation as it was.
-    let applied: RewindApplied | null = null;
-    let preview: RewindPreview | null = null;
-    if (code) {
-      preview = await previewRewind(s.cwd, s.id, this.codeFrom(s, from, records), records);
-      if (preview.unavailable) throw new RpcFailure(ErrorCodes.InvalidRequest, `cannot rewind the code: ${preview.unavailable}`);
-      if (!preview.unavailable) applied = await applyRewind(s.cwd, s.id, this.codeFrom(s, from, records), preview, files);
-    }
-    const all = preview ? [...preview.restore, ...preview.remove, ...preview.other, ...preview.conflict] : [];
-    const skipped = applied ? all.filter((f) => !applied!.files.includes(f)) : all;
-    // Turned back by hand or by an earlier rewind: nothing to write, but it is as it was there all the same.
-    // Also when only the conversation goes: Studio offers no code then, for there is nothing to put back.
-    const codeTurn = this.codeFrom(s, from, records);
-    const seen = preview ?? (records.some((r) => r.type === "rewind" && (r.code || r.same || r.undone)) ? await previewRewind(s.cwd, s.id, codeTurn, records).catch(() => null) : null);
-    const differ = seen ? [...seen.restore, ...seen.remove, ...seen.other, ...seen.conflict] : [];
-    const same = seen && !seen.unavailable ? [...new Set(records.flatMap((r) => (r.type === "turn_files" && r.turn >= codeTurn ? r.files.map((f) => f.path) : [])))].filter((f) => !differ.includes(f)) : [];
-    const counts = applied ? { restored: applied.restored, removed: applied.removed } : {};
-    const said: ChatBody = {
-      type: "rewind",
-      to_turn: from,
-      code: Boolean(applied),
-      conversation,
-      ...(applied ? { snap: applied.snap, files: applied.files, ...counts } : {}),
-      ...(code ? { skipped: skipped.length } : {}),
-      ...(same.length ? { same } : {}),
-      ...(codeTurn !== from ? { code_turn: codeTurn } : {}),
-    };
-
-    if (!conversation || !records.some((r) => r.type === "chat.start")) await this.chatNow(s, said);
-    else {
-      // Each CLI whose session saw a dropped turn loses it: its next turn starts a new one (ADR 0007 Decision 2). The chat's
-      // own gets its link back below, once it is cut too.
-      const gone = new Set([...clisOf(records, from)].filter((cli) => cli !== s.backend));
-      if (cut) gone.add(s.backend);
-      // Claude goes on in the same session: its link may be among what is cut.
-      const link: ChatBody[] = bid && point?.beforeUuid ? [{ type: "link", cli: s.backend, session: bid }] : [];
-      const then: ChatBody[] = [...link, ...[...gone].map((cli) => ({ type: "link" as const, cli, session: "" })), said];
-      if (cut) await this.o.chats.truncate(s.id, from, then);
-      else await this.o.chats.dropUndelivered(s.id, from, then);
-      // Taint read in a dropped turn is gone from the conversation; one read before stays (T-162).
-      s.tainted = await this.o.chats.state(s.id).then((x) => x.tainted, () => s.tainted);
-    }
-    if (conversation) {
-      s.plan = undefined;
-      s.offer = undefined;
-      s.measured.clear();
-      s.turn = from - 1;
-      if (bid && cut) {
-        this.denyPending(s);
-        for (const m of s.mcps) m.stop();
-        // Codex id of the first turn dropped that it took, read before the cut.
-        const ref = records.find((r) => r.type === "turn_end" && r.turn === cut.turn && r.ref);
-        // Going back to before its first turn would leave it with nothing, not with the turns that stay.
-        const more = records.slice(sessionStart(records, s.backend)).some((r) => r.type === "user" && !r.undelivered && r.turn < cut.turn);
-        const turnRef = ref?.type === "turn_end" && cut.keep > 0 && more && !s.fresh && !wasCompacted(records, s.backend) ? ref.ref : undefined;
-        lost ??= await this.cutAi(s, bid, turnRef, point?.beforeUuid).then(
-          () => undefined,
-          (e: unknown) => whyFailed(e),
-        );
-        if (lost) await this.dropAi(s);
-      }
-    }
-    this.track(
-      this.o.audit.append({
-        session: s.id,
-        kind: "session.rewind",
-        detail: { keep_user_turns: keep, conversation, code, ...counts, ...(code ? { skipped: skipped.length, ...(preview?.unavailable ? { unavailable: preview.unavailable } : {}) } : {}), ...(lost ? { ai_lost: lost } : {}) },
-      }),
-    );
-    return { ok: true, ...(code ? { ...counts, restored: applied?.restored ?? 0, removed: applied?.removed ?? 0, skipped } : {}), ...(lost && bid ? { ai_lost: lost } : {}) };
-  }
-
-  /** The chat's AI forgets what was cut: Codex goes back to before its turn `turnRef`, Claude goes on from its message `at`, any other starts anew. */
-  private async cutAi(s: Session, bid: string, turnRef: string | undefined, at: string | undefined): Promise<void> {
-    if (s.handle.revertTo && turnRef) {
-      await this.inTime(s, s.handle.revertTo(turnRef));
-      await this.chatNow(s, { type: "link", cli: s.backend, session: bid });
-      return;
-    }
-    await within(s.handle.close(), CLOSE_MS);
-    s.backendSessionId = undefined;
-    // Written again when the AI is ready. Until then a restart starts a new session: the old one still has what was cut.
-    s.linked = undefined;
-    s.handle = await this.startHandle(s, at ? { backendSessionId: bid, fork: false, atMessageId: at } : undefined, this.cutMs);
-  }
-
   /** The chat goes on without the session its AI was in: the next message starts a new one, with the turns of the chat. */
   private async dropAi(s: Session): Promise<void> {
     await within(s.handle.close(), CLOSE_MS);
@@ -1634,50 +1413,21 @@ export class SessionManager {
     s.linked = undefined;
   }
 
-  /** `session.rewind_undo` (T-103.11): put the files of the last code rewind back as they were before it. */
-  async rewindUndo(params: unknown): Promise<{ ok: true; restored: number; removed: number }> {
-    const c = await this.liveOrClosed(obj(params).session_id);
-    const s = c.s;
-    if (!s) return this.undoNow(c);
-    return this.whileCutting(s, async () => {
-      // Busy, so that no merge takes in files that are half put back (T-372.6).
-      s.rewinding = true;
-      try {
-        return await this.undoNow(c);
-      } finally {
-        s.rewinding = false;
-        this.pump();
-      }
-    });
+  /** `session.rewind_undo`: `ChatRewind.undo`. */
+  rewindUndo(params: unknown): Promise<{ ok: true; restored: number; removed: number }> {
+    return this.rewinds.undo(params);
   }
 
-  private async undoNow(c: Awaited<ReturnType<SessionManager["liveOrClosed"]>>): Promise<{ ok: true; restored: number; removed: number }> {
-    await this.mergeOver(c);
-    if (c.s && (c.s.running || c.s.queued)) throw new RpcFailure(ErrorCodes.InvalidRequest, "a turn is running");
-    const last = lastUndoable(await c.records());
-    if (!last) throw new RpcFailure(ErrorCodes.InvalidRequest, "no code rewind to undo (a turn ran since, or it was undone)");
-    const r = await undoRewind(c.cwd, c.id, last.snap, last.files);
-    if (c.s) await this.chatNow(c.s, { type: "rewind_undo", snap: last.snap });
-    else await this.o.chats.append(c.id, { type: "rewind_undo", snap: last.snap });
-    this.track(this.o.audit.append({ session: c.id, kind: "session.rewind_undo", detail: { snap: last.snap, ...r } }));
-    return { ok: true, ...r };
-  }
-
-  /**
-   * `session.rewind_state` (T-121): whether "Undo rewind" still works for this chat and what the rewind
-   * did, so Studio shows the button again when the chat is opened (also after the app restarted).
-   */
-  async rewindState(params: unknown): Promise<{ undo: { restored: number; removed: number } | null }> {
-    const c = await this.liveOrClosed(obj(params).session_id);
-    const last = lastUndoable(await c.records());
-    return { undo: last ? { restored: last.restored, removed: last.removed } : null };
+  /** `session.rewind_state`: `ChatRewind.state`. */
+  rewindState(params: unknown): Promise<{ undo: { restored: number; removed: number } | null }> {
+    return this.rewinds.state(params);
   }
 
   /**
    * A live chat, or one of an earlier run not reopened yet (T-121: Studio reopens it only on the next
    * message): its id, folder and `chat.jsonl` records. Unknown id → `unknown session`.
    */
-  private async liveOrClosed(id: unknown): Promise<{ s?: Session; id: string; cwd: string; records: () => Promise<ChatRecord[]> }> {
+  private async liveOrClosed(id: unknown): Promise<LiveOrClosed> {
     const s = typeof id === "string" ? this.sessions.get(id) : undefined;
     if (s) return { s, id: s.id, cwd: s.cwd, records: () => this.chatRecords(s) };
     const r = typeof id === "string" ? await this.reopenable(id) : null;
@@ -1709,7 +1459,7 @@ export class SessionManager {
     const p = obj(params);
     const s = this.get(p.session_id);
     if (s.running || s.starting || s.queued) throw new RpcFailure(ErrorCodes.InvalidRequest, "a turn is running");
-    const keep = this.keepOf(p);
+    const keep = keepOf(p);
     const range = p.range;
     if (range !== "from" && range !== "upto") throw new RpcFailure(ErrorCodes.InvalidParams, 'range must be "from" or "upto"');
     const text = str(p.text);

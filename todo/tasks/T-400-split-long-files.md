@@ -13,7 +13,7 @@ effort-build:
 depends: [T-372, T-399]
 branch:
 created: 2026-12-29
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
 ## Ý bạn
@@ -32,5 +32,7 @@ Hai chat làm hai việc khác nhau ít phải sửa cùng một file. Từ 2026
 
 **Làm:** mỗi PR chuyển một cụm ra file riêng, không đổi hành vi, test cũ giữ nguyên và xanh; cập nhật `docs/codemap.md`. Cụm gợi ý ở `manager.ts` (lớp `SessionManager`): hàng đợi tin nhắn, thư mục riêng của chat (worktree), tua lại. `App.tsx`: hàm `App()` dài ~3.800 dòng, hơn 100 `useState`, gom trạng thái theo cụm trước rồi mới tách.
 **Không làm:** đổi tính năng, sửa lỗi hay viết lại cùng lúc với việc chuyển code.
+
+**Đã chuyển:** tua lại (Rewind) sang `sessions/rewindChat.ts`, làm trước riêng cụm này theo lời user 2026-12-30.
 
 Việc cỡ L: pha design chia thành việc con, mỗi việc con một PR.

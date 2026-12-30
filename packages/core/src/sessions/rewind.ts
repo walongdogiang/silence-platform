@@ -1,8 +1,10 @@
 // Rewind / fork points in a Claude transcript (T-032.3). The UI cuts a chat before its user message
 // number `keep` (0-based, `text` = that message); Claude resumes "at" a transcript uuid, so the cut
 // becomes: the prompt's own uuid (file checkpoint) and the uuid of the entry just before it.
+// Also what a chat's own records say about a cut (rewind, fork, summarize).
+import { ErrorCodes, RpcFailure } from "../api/jsonrpc.js";
 import { typedPrompt, type TranscriptMessage } from "../metrics/metrics.js";
-import type { ChatRecord } from "../store/chatLog.js";
+import { startCliOf, type ChatRecord } from "../store/chatLog.js";
 import { maskings } from "../store/redact.js";
 
 export interface CutPoint {
@@ -67,4 +69,70 @@ export function cliCut(records: ChatRecord[], from: number, keep: number, text?:
   if (picked && !first) return null;
   const unseen = users.filter((r) => r.turn < from && r.undelivered).length;
   return { keep: Math.max(0, keep - unseen), turn: first?.turn ?? from, text: first === picked ? text : first?.text };
+}
+
+/**
+ * The session `cli` is on now was compacted (T-344): where a turn of the chat is in its history can no longer be
+ * told, so a rewind or a fork from a message starts a new session with the kept turns, as in a chat of several AIs.
+ */
+export function wasCompacted(records: ChatRecord[], cli: string): boolean {
+  return records.filter((r) => (r.type === "link" || r.type === "compact") && r.cli === cli).at(-1)?.type === "compact";
+}
+
+/** The session `cli` is on by the chat's own links, or was on last, when it was let go of and none came after it. */
+export const lastSession = (records: ChatRecord[], cli: string): string | undefined =>
+  records.flatMap((r) => (r.type === "link" && r.cli === cli && r.session ? [r.session] : [])).at(-1);
+
+/**
+ * Where in `records` the session `cli` is on now begins; 0 = it got every turn that went to this CLI. Later when it took the place of
+ * another one (T-381): the turns before are only told in its first message, so none of them can be found in its history.
+ */
+export function sessionStart(records: ChatRecord[], cli: string): number {
+  const now = lastSession(records, cli);
+  if (!now) return 0;
+  const links = records.flatMap((r, at) => (r.type === "link" && r.cli === cli ? [{ at, session: r.session, told: r.told }] : []));
+  const told = links.filter((l) => l.told && l.session === now).at(-1);
+  if (told) return told.at;
+  const first = links.find((l) => l.session === now)!.at;
+  // The first of the chat, or a copy of the session of the chat it was forked from: that has the turns.
+  if (links[0]!.at === first) return 0;
+  // Claude tells its session only once it has the message: that one is its own.
+  let start = first;
+  for (let at = first - 1; at >= 0 && records[at]!.type !== "turn_end"; at--) if (records[at]!.type === "user") start = at;
+  return clisOf(records.slice(0, start)).has(cli) ? start : 0;
+}
+
+/**
+ * CLIs that took the user turns of a chat from turn `from` on (records without `cli`: the starting backend);
+ * one that could not start took none (T-269).
+ */
+export function clisOf(records: ChatRecord[], from = 1): Set<string> {
+  const first = startCliOf(records);
+  return new Set(records.flatMap((r) => (r.type === "user" && !r.undelivered && r.turn >= from ? [r.cli ?? first] : [])));
+}
+
+/**
+ * Turn of user message number `keep + 1` (`keep` = messages kept, as Studio counts them) in `chat.jsonl`
+ * (T-147). Turn numbers can skip: a chat reopened after its whole conversation was cut goes on from its
+ * old snapshots, so the message count is not the turn. Past the last message: the turn after it.
+ */
+export function turnAfter(records: ChatRecord[], keep: number): number {
+  const turns = [...new Set(records.flatMap((r) => (r.type === "user" ? [r.turn] : [])))].sort((a, b) => a - b);
+  return turns[keep] ?? Math.max(keep, turns.at(-1) ?? 0) + 1;
+}
+
+/** `cliCut` for the chat's CLI; refused when the picked message is one no AI got and `text` is not its text. `cutsItself`: `cutFor` finds the place. */
+export function cutInCli(records: ChatRecord[], from: number, keep: number, text: string | undefined, cutsItself: boolean): CliCut | null {
+  const cut = cliCut(records, from, keep, text);
+  if (cut !== "mismatch") return cut;
+  // The CLI's transcript still tells whether the client is right.
+  if (cutsItself && clisOf(records).size <= 1) return { keep, turn: from, text };
+  throw new RpcFailure(ErrorCodes.InvalidParams, "message not found in the chat (the chat and the core disagree)");
+}
+
+/** `keep_user_turns` (user messages kept); the first turn a rewind drops is `turnAfter(records, keep)`. */
+export function keepOf(p: Record<string, unknown>): number {
+  const keep = p.keep_user_turns;
+  if (typeof keep !== "number" || !Number.isInteger(keep) || keep < 0) throw new RpcFailure(ErrorCodes.InvalidParams, "keep_user_turns must be a whole number");
+  return keep;
 }
