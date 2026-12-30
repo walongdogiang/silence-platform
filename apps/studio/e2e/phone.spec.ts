@@ -545,6 +545,27 @@ test("the home screen: what waits, then one list; an answer in one tap, Stop, Se
   });
 });
 
+test("the chat screen says when the next message makes the AI read a long chat again (T-387)", async ({}, info) => {
+  await withStudio(async (studio) => {
+    const { win, send } = studio;
+    await openNewChat(win);
+    await send("cached one");
+    await expect(win.getByText("Fake reply: cached one", { exact: true })).toBeVisible();
+    await expect(win.getByRole("button", { name: "Stop" })).toHaveCount(0);
+    const { page } = await openPhone(studio, PORT);
+    await page.locator(".line .go").first().click();
+    const line = page.getByText("The model changed: Claude will read about 208K tokens again with your next message.");
+    await expect(page.getByText(/^Next turn: Claude/)).toBeVisible();
+    // The chat ran on Opus, which the fake AI does not have: Studio goes on with the default model.
+    await expect(line).toBeVisible();
+    await camera(page, info)("chat-reread");
+    await send("cached two");
+    await expect(page.getByText("Fake reply: cached two")).toBeVisible();
+    await expect(page.getByText(/^Next turn: Claude/)).toBeVisible();
+    await expect(line).toHaveCount(0);
+  });
+});
+
 test("the chat screen names what the next turn runs on, and it runs on that (T-191)", async ({}, info) => {
   await withStudio(async (studio) => {
     const { win, send, dataDir } = studio;

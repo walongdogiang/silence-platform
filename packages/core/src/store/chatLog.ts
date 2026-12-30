@@ -96,6 +96,8 @@ export type ChatBody =
    * `base` = tokens of the CLI's own prompt and tools (`sessions/contextMeter.ts`); `rows` = Claude's categories.
    */
   | { type: "context"; turn: number; cli: string; used: number; window: number; model: string; base?: number; rows?: ContextRow[] }
+  /** The cache of the session of `cli` after turn `turn` (T-387, `sessions/cacheMeter.ts`); void like `context`. */
+  | { type: "cache"; turn: number; cli: string; at: number; read: number; total: number; model: string; ran?: string; ttl_ms?: number }
   /** The session of `cli` was compacted by that CLI itself (T-344) after turn `turn`: its earlier `context` is void, all but `base`. */
   | { type: "compact"; turn: number; cli: string }
   /** `delegate` handed work to a new session of another AI (ADR 0007 Decision 5); `dispatch_end` closes it. */

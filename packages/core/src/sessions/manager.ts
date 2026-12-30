@@ -58,6 +58,7 @@ import { secretArgs } from "../risk/secretArgs.js";
 import { loggedSummary, OLD_RECORD_CLI, toolPaths, type ChatBody, type ChatLog, type ChatRecord, type ChatState } from "../store/chatLog.js";
 import { type ChatEnded, outcomeOf } from "../store/chatEnd.js";
 import { type ChatNow, type PhoneEvent, PhoneStream } from "./phone.js";
+import { type CacheMeasure, cacheRecord, type CacheState, latestCache, measureCache, shownCache } from "./cacheMeter.js";
 import { estTokens, latestContexts, type Measured, rowsOf } from "./contextMeter.js";
 import { type CutOff, CutOffs } from "./cutOff.js";
 import { activeSummaries, buildDelta, cutOffNote, lostWorkNote, summaryInput } from "./delta.js";
@@ -395,6 +396,7 @@ export interface Session {
   closing?: Promise<void>;
   /** How full the session of each CLI is, as measured in this run (T-343); `chat.jsonl` `context` has the rest. */
   measured: Map<string, Measured>;
+  cache?: CacheMeasure;
   /** Estimated size of the message that opened a new CLI session, until its first call was measured. */
   firstSent?: number;
   /** The chat's CLI compacts its session (T-344): its events go here, not into the chat. `end` with an error = give up. */
@@ -676,6 +678,8 @@ export class SessionManager {
   private quotaUntil = new Map<string, number>();
   /** Account epoch per CLI (T-227): bumped by `closeCli`. */
   private readonly cliEpochs = new Map<string, number>();
+  private readonly switchedAt = new Map<string, number>();
+  private cacheOf = (records: ChatRecord[], cli: string, s?: Session) => shownCache(s?.cache?.cli === cli ? s.cache : latestCache(records, cli), this.switchedAt.get(cli));
   /** Questions to an AI outside a chat (`askOnce`) whose process is not gone yet. */
   private readonly oneCalls = new Set<OneCall>();
   /** Merges under way, by main checkout: the worktree each takes in, and when it is over (T-372.6). */
@@ -1302,7 +1306,8 @@ export class SessionManager {
     // A live chat is not made to wait for its writes: a running turn always has some.
     const s = typeof id === "string" ? this.sessions.get(id) : undefined;
     const closed = s ? undefined : await this.liveOrClosed(id);
-    const all = latestContexts(s ? await this.o.chats.read(s.id).catch(() => []) : await closed!.records());
+    const records = s ? await this.o.chats.read(s.id).catch(() => []) : await closed!.records();
+    const all = latestContexts(records);
     const current = s?.backend ?? (await this.o.chats.state(closed!.id)).cli ?? OLD_RECORD_CLI;
     if (s) {
       for (const [cli, m] of s.measured) {
@@ -1319,7 +1324,7 @@ export class SessionManager {
     const none: Measured = { turn: 0, used: 0, window: 0, model: "" };
     const view = (cli: string, m: Measured | undefined) => {
       const { turn, used, window, model } = m ?? none;
-      return { cli, current: cli === current, turn, used, window, model, measured: m !== undefined, rows: m ? rowsOf(m) : [], ...(cli === s?.backend && (!s.handle.compact || s.handle.cannotCompact?.()) ? { can_compact: false as const } : {}) };
+      return { cli, current: cli === current, turn, used, window, model, measured: m !== undefined, rows: m ? rowsOf(m) : [], ...(m ? this.cacheOf(records, cli, s) : {}), ...(cli === s?.backend && (!s.handle.compact || s.handle.cannotCompact?.()) ? { can_compact: false as const } : {}) };
     };
     const others = [...all].filter(([cli]) => cli !== current).sort((a, b) => b[1].turn - a[1].turn);
     return { ais: [view(current, all.get(current)), ...others.map(([cli, m]) => view(cli, m))] };
@@ -1514,7 +1519,7 @@ export class SessionManager {
     const links = (await this.o.chats.state(s.id).catch(() => null))?.links ?? new Map<string, string>();
     for (const cli of new Set([...links.keys(), s.backend])) await this.chatNow(s, { type: "link", cli, session: "" });
     s.plan = undefined;
-    s.measured.clear();
+    s.measured.clear(), (s.cache = undefined);
     this.denyPending(s);
     await s.handle.close().catch(() => undefined);
     s.backendSessionId = undefined;
@@ -1565,7 +1570,7 @@ export class SessionManager {
       if (no) throw new RpcFailure(ErrorCodes.InvalidRequest, no);
       const last = await this.runCompact(s);
       const base = s.measured.get(cli)?.base;
-      s.measured.delete(cli);
+      s.measured.delete(cli), (s.cache = undefined);
       const turn = this.turnOf(s);
       await this.chatNow(s, { type: "compact", turn, cli });
       const now = last ?? (await this.askContext(s));
@@ -2272,7 +2277,7 @@ export class SessionManager {
   /** Before a message goes out: the first one of a new CLI session tells what its own prompt and tools take (T-343). */
   private noteFirst(s: Session, text: string, images: number): void {
     s.firstSent = s.fresh ? estTokens(text, images) : undefined;
-    if (s.fresh) s.measured.delete(s.backend);
+    if (s.fresh) s.measured.delete(s.backend), (s.cache = undefined);
   }
 
   /** A CLI said how full its session is (T-343). */
@@ -2619,6 +2624,7 @@ export class SessionManager {
    * starts from here on reopens its handle (through the CLI's gate) instead of using the closed one.
    */
   async closeCli(cli: string): Promise<void> {
+    this.switchedAt.set(cli, Date.now());
     this.cliEpochs.set(cli, (this.cliEpochs.get(cli) ?? 0) + 1);
     const closing: Promise<void>[] = [];
     for (const s of this.sessions.values()) {
@@ -3076,7 +3082,7 @@ export class SessionManager {
     const records = p.all === true && ctx?.origin !== "remote" ? chat.filter((r) => HISTORY_TYPES.has(r.type)) : shownRecords(chat, p.limit, ctx?.origin === "remote");
     const questions = [...s.questions].map(([request_id, q]) => ({ request_id, questions: q.questions }));
     const permissions = this.cardsOf(s, Date.now()).flatMap((c) => (c.event.type === "permission" ? [c.event] : []));
-    return { records, running: s.running || s.starting === true, questions, permissions, next: this.shownNext(s), waiting: this.waiting.shown(s.id), ...(s.running && s.steps?.list ? { steps: s.steps.view()! } : {}), ...(this.inUse(s.id) ? {} : cut) };
+    return { records, running: s.running || s.starting === true, questions, permissions, next: this.shownNext(s), ...this.cacheOf(chat, this.shownNext(s).cli, s), waiting: this.waiting.shown(s.id), ...(s.running && s.steps?.list ? { steps: s.steps.view()! } : {}), ...(this.inUse(s.id) ? {} : cut) };
   }
 
   /**
@@ -4238,6 +4244,7 @@ export class SessionManager {
       }
     }
     if (context) await this.chatNow(s, context);
+    if (s.cache?.turn === turn) await this.chatNow(s, cacheRecord(s.cache));
     await this.chatNow(s, { type: "turn_end", turn, stop, ...(ref ? { ref } : {}), ...(checksFailed ? { checks: "failed" as const } : {}), ...(replies && s.offer?.id === replies.id ? { replies } : {}) });
   }
 
@@ -4687,6 +4694,7 @@ export class SessionManager {
     if (this.quitting) return; // a CLI being closed may still report an error or the end of its turn
     if (s.compacting && !this.compactEvent(s, ev)) return;
     if (ev.type === "context") return this.noteContext(s, ev);
+    if (ev.type === "cache") return void (s.cache = measureCache(ev, { turn: this.turnOf(s), cli: s.backend, model: s.pick.model }, s.cache));
     if (this.isStepsCall(s, ev) || this.isRepliesCall(s, ev)) return;
     // Claude goes on by itself when a background command ends: what stood under the answer before is not about this one.
     // Not `running`: that lasts through the checks and the review, when the CLI is done with what it was sent.
@@ -4912,6 +4920,7 @@ export class SessionManager {
         return ev;
       case "background": // kept by `noteBackground`
       case "context": // kept by `noteContext`
+      case "cache":
         return null;
       case "compacted":
       case "subagent": {
@@ -5060,7 +5069,7 @@ export class SessionManager {
     const cut = await this.cutHere(String(id));
     const { chat, next, permission } = await this.closedChat(String(id));
     const { model, effort } = next.pick;
-    return { records: shownRecords(chat, undefined, true), running: false, questions: [], permissions: [], next: { cli: next.cli, ...(model ? { model } : {}), ...(effort ? { effort } : {}) }, opens_as: permission, waiting: this.waiting.shown(String(id)), ...cut };
+    return { records: shownRecords(chat, undefined, true), running: false, questions: [], permissions: [], next: { cli: next.cli, ...(model ? { model } : {}), ...(effort ? { effort } : {}) }, opens_as: permission, ...this.cacheOf(chat, next.cli), waiting: this.waiting.shown(String(id)), ...cut };
   }
 
   /** A chat for the phone to write in. One that is not open is reopened, in the modes it was in (Bypass, or not known: Manual) and on the AI and model of its last message. Inside `inTurn`. */
@@ -5460,6 +5469,7 @@ export interface ChatHistory {
   questions: Array<{ request_id: string; questions: Question[] }>;
   permissions: PermissionEvent[];
   next: NextTurn;
+  cache?: CacheState;
   /** Messages of the phone that did not go out yet (T-327.6). */
   waiting: ShownWaiting[];
   /** The chat is not open: the permission mode a message from the phone reopens it in. */

@@ -8,6 +8,8 @@ code:
   - apps/studio/src/renderer/models.ts
   - apps/studio/src/renderer/contextUsage.ts
   - apps/studio/src/renderer/components/ContextPanel.tsx
+  - apps/studio/src/renderer/cacheNotice.ts
+  - apps/studio/src/renderer/components/CacheBar.tsx
   - apps/studio/src/renderer/pastedImages.ts
   - apps/studio/src/renderer/imageNumbers.ts
   - apps/studio/src/renderer/components/ProjectMenu.tsx
@@ -134,6 +136,10 @@ Không có mic / waveform tới khi làm giọng nói (T-139). Vòng gauge conte
 - **Nén phiên** (T-344): nút "Compact" cuối khối của AI đang giữ chat, khi AI đó đã có số. AI tự nén phiên của nó (`session.compact`); tin nhắn trong chat và phiên của AI khác giữ nguyên, chat không có lượt mới. Đang nén: chat bận, nút ghi "Compacting…" (bảng đóng thì một dòng trên ô nhập), nút Dừng dùng được. Đang chạy lượt hoặc AI không nén được (`can_compact: false`): nút mờ kèm lý do, trường hợp sau chỉ sang Summarize. Xong hay dừng: báo cạnh nút; hỏng: hộp báo lỗi như Summarize. Không dùng dòng hệ thống trong chat: nó bị gấp vào chi tiết của lượt trước.
   - Số sau khi nén: Claude, Codex có ngay; agy "no number yet" tới lượt kế.
   - Tua lại hoặc fork từ một tin sau khi đã nén: AI mở phiên mới và nhận lại các lượt còn giữ, như chat nhiều AI.
+- **Cache của chat** (T-387): phần chat mà nhà cung cấp AI còn giữ, tin kế đọc lại phần đó rẻ. Số từ lần gọi model cuối của chat (không tính agent con), lõi gửi trong `cache` của `session.context`. Không gọi model để biết.
+  - Cuối khối trong bảng Context: Claude ghi còn bao nhiêu phút, hoặc đã hết và tin kế phải đọc lại bao nhiêu token. AI không nói thời hạn (Codex) thì ghi phần trăm lần gọi cuối đọc từ cache, không đếm ngược.
+  - **Dải nhắc trên ô nhập** (`components/CacheBar.tsx`; luật ở `cacheNotice.ts`, chung với điện thoại): khi tin kế khiến AI đọc lại cả chat. Mỗi lúc một lý do: cache hết hạn (từ 150K token; nút **Summarize older messages…** tóm tắt các tin trước tin cuối, có hỏi trước), đổi tài khoản, đổi model (từ 50K; nút về model cũ). Không chặn gửi. Ẩn khi đang chạy lượt; chọn lại model cũ thì mất; × ẩn tới câu trả lời kế tiếp của chat đó.
+  - Không nhắc khi đổi effort (cache không mất) và với AI không nói thời hạn. Chưa biết model mặc định của Claude là gì nên chuyển sang **Default** luôn coi là đổi model. Chưa đo nên chưa nhắc: bật/tắt máy chủ MCP, đổi sang AI khác.
 - Enter xóa ô **ngay**. Nút gửi disable nếu chưa session/busy.
 - Khi `busy`: nút gửi đổi thành nút **Dừng** (hình vuông, `aria-label="Stop"`) → `session.abort`; lõi ngắt CLI (`interrupt()`) và phát `done` (stop `interrupted`) thì tắt busy.
 

@@ -77,6 +77,56 @@ function run(contextUsage: () => Promise<ContextSnapshot> = async () => SNAP, di
   return { client, core, opened, context, turn, create, dirs };
 }
 
+describe("the cache of a chat (T-387)", () => {
+  const cacheOf = async (t: ReturnType<typeof run>, cli = "claude") => (await t.context()).find((a) => a.cli === cli)?.cache;
+  /** A turn of Claude that says what it sent. */
+  const said = async (t: ReturnType<typeof run>, more: object = {}, model?: string) => {
+    await t.client.call("session.prompt", { session_id: "c-1", text: "go", cli: "claude", ...(model ? { model } : {}) });
+    const h = t.opened.at(-1)!;
+    h.hooks.emit({ type: "cache", read: 90_000, total: 120_000, ttlMs: 3_600_000, ran: "claude-opus-5-6", ...more });
+    h.hooks.emit({ type: "turn.end", stop: "completed", durationMs: 1 });
+    await t.core.sessions.settle();
+  };
+
+  it("is told with the context and the history, with the model picked, and is there after a restart", async () => {
+    const t = run();
+    await t.create();
+    await said(t, {}, "opus");
+    const want = { at: expect.any(Number), ttl_ms: 3_600_000, read: 90_000, total: 120_000, model: "opus", ran: "claude-opus-5-6" };
+    expect(await cacheOf(t)).toEqual(want);
+    expect((await t.client.call<any>("session.history", { session_id: "c-1" })).cache).toEqual(want);
+    const again = run(undefined, t.dirs);
+    expect(await cacheOf(again)).toEqual(want);
+    expect((await again.core.sessions.closedHistory("c-1")).cache).toEqual(want);
+  });
+
+  it("is lost with another account, until the next turn", async () => {
+    const t = run();
+    await t.create();
+    await said(t);
+    await t.core.sessions.closeCli("codex");
+    expect(await cacheOf(t)).not.toHaveProperty("lost");
+    await t.core.sessions.closeCli("claude");
+    expect(await cacheOf(t)).toMatchObject({ lost: "account" });
+    await new Promise((r) => setTimeout(r, 5));
+    await said(t);
+    expect(await cacheOf(t)).not.toHaveProperty("lost");
+  });
+
+  it("is not known any more once the AI compacted its session", async () => {
+    const t = run();
+    await t.create();
+    await said(t);
+    const done = t.client.call("session.compact", { session_id: "c-1", cli: "claude" });
+    await new Promise((r) => setTimeout(r, 20));
+    t.opened.at(-1)!.hooks.emit({ type: "compacted", trigger: "manual", preTokens: 1 });
+    t.opened.at(-1)!.hooks.emit({ type: "turn.end", stop: "completed", durationMs: 1 });
+    await done;
+    expect(await cacheOf(t)).toBeUndefined();
+    expect(await cacheOf(run(undefined, t.dirs))).toBeUndefined();
+  });
+});
+
 describe("session.context", () => {
   it("has the chat's AI without a number before the first turn, and does not ask it", async () => {
     const t = run(async () => {

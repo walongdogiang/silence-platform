@@ -53,6 +53,7 @@ import { onAiEvent } from "./addedAis";
 import { GoneAiBar } from "./components/GoneAiBar";
 import { BusyVeil } from "./components/BusyVeil";
 import { GoneFolderBar } from "./components/GoneFolderBar";
+import { CacheBar } from "./components/CacheBar";
 import { otherAccounts, QuotaBar } from "./components/QuotaBar";
 import { WaitingMessages } from "./components/WaitingMessages";
 import { CoreBanner, type CoreDown } from "./components/CoreBanner";
@@ -648,6 +649,7 @@ export function App() {
   const onAccountSwitched = (cli: CliId) => {
     setQuota((m) => clearCli(m, cli));
     setQuotaUse((m) => clearCli(m, cli));
+    setContextTick((n) => n + 1);
   };
   async function applyAccount(cli: CliId, id: string) {
     setAccountSwitch({ cli, busy: true, error: "" });
@@ -3276,6 +3278,7 @@ export function App() {
     .pop() ?? "";
   const wp = appearance.wallpaper === "mountains" ? `url(${mountains})` : "";
   const pickerModels = allModels;
+  const askedAt = lines.flatMap((l, i) => (l.kind === "user" ? [i] : []));
   /** Lượt đang chạy thuộc thread đang mở? Thread khác chỉ thấy composer khoá, không thấy pulse/Stop. */
   const busyHere = busy;
   /** Other chats may run at the same time (roadmap 1.11); the core queues beyond its limit. */
@@ -3572,6 +3575,9 @@ export function App() {
                 error={accountSwitch?.cli === activeCli ? accountSwitch.error : ""}
                 onDismiss={() => setQuotaHidden((h) => ({ ...h, [activeCli]: quota[activeCli]?.at ?? 0 }))}
               />
+            ) : null}
+            {coreOn && sessionId && !goneAi && !busyHere ? (
+              <CacheBar chat={sessionId} cli={activeCli} cache={contextUsage.find((a) => a.cli === activeCli)?.cache} model={model} models={pickerModels} onModel={setModel} onSummarize={askedAt.length > 1 ? () => void summarizeAt(askedAt.at(-1)!, "upto") : undefined} />
             ) : null}
             {composerEl}
           </>

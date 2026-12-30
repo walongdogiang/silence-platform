@@ -310,3 +310,13 @@ describe("a change is shown whole or not at all (T-327.7)", () => {
     for (const [text, added] of [[patch, 2], [patch.replace("+c\n", ""), 1], ["+c\n", 1]] as const) expect(wholePatch(text, { added, removed: 1 })).toBeNull();
   });
 });
+
+describe("the cache of the chat (T-387)", () => {
+  const cache = { at: 1, ttl_ms: 5, read: 1, total: 2, model: "opus" };
+  it("comes with the history and is about the AI of the next turn", () => {
+    const v = fromHistory({ records: [], running: false, questions: [], next: { cli: "claude", model: "opus" }, cache });
+    expect(v.cache).toEqual(cache);
+    expect(applyEvent(v, { type: "next_turn", cli: "claude", model: "sonnet" }).cache).toEqual(cache);
+    expect(applyEvent(v, { type: "next_turn", cli: "codex" }).cache).toBeUndefined();
+  });
+});

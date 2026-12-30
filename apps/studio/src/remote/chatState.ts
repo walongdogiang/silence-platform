@@ -4,7 +4,7 @@
 import { formatAgo } from "../renderer/components/MessageTime";
 import { aiName } from "../renderer/ais";
 import { RETRY_LABEL, type Retry } from "../renderer/runStatus";
-import type { ErrorInfo, Question, ReplyOffer } from "../renderer/types";
+import type { CacheState, ErrorInfo, Question, ReplyOffer } from "../renderer/types";
 import { type Key, studioT, t } from "./i18n";
 import { TEXT } from "./text";
 
@@ -150,6 +150,7 @@ export interface ChatView {
   retry?: Retry;
   /** null until the history came. */
   next: NextTurn | null;
+  cache?: CacheState;
   opensAs?: string;
   /** What the AI works through in the turn that runs. */
   steps?: StepList;
@@ -178,6 +179,8 @@ export interface History {
   /** Permission cards that wait on the computer. */
   permissions?: PermissionReq[];
   next?: NextTurn;
+  /** What the AI of `next` still has cached of the chat (T-387). */
+  cache?: CacheState;
   waiting?: WaitingMsg[];
   /** The chat is not open on the computer: the permission mode a message from here opens it in (T-327.5). */
   opens_as?: string;
@@ -226,6 +229,7 @@ export function fromHistory(h: History, prev: ChatView = EMPTY_VIEW): ChatView {
     asked: h.running ? prev.asked : undefined,
     queued: h.running ? prev.queued : false,
     next: h.next ?? prev.next,
+    cache: h.cache,
     opensAs: h.opens_as,
     steps: h.running ? h.steps : undefined,
     cut: h.running ? undefined : h.cut,
@@ -277,7 +281,7 @@ export function applyEvent(before: ChatView, ev: Ev): ChatView {
     case "steps":
       return { ...view, steps: { steps: ev.steps as string[], current: Number(ev.current), ...(ev.intro ? { intro: String(ev.intro) } : {}), ...(Array.isArray(ev.work) ? { work: ev.work as StepList["work"] } : {}) } };
     case "next_turn":
-      return { ...view, next: { cli: String(ev.cli), ...(ev.model ? { model: String(ev.model) } : {}), ...(ev.effort ? { effort: String(ev.effort) } : {}) } };
+      return { ...view, ...(ev.cli === view.next?.cli ? {} : { cache: undefined }), next: { cli: String(ev.cli), ...(ev.model ? { model: String(ev.model) } : {}), ...(ev.effort ? { effort: String(ev.effort) } : {}) } };
     case "retrying":
       return { ...view, retry: (ev.retry as Retry | null) ?? undefined };
     case "user_prompt": {

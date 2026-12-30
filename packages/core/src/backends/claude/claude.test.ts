@@ -86,6 +86,28 @@ async function run(script: Script, decide: (c: ToolCall) => Promise<Decision>, e
 const init = { type: "system", subtype: "init", session_id: "b-1", model: "claude-haiku-5-5", tools: ["Bash"], claude_code_version: "2.1.327", apiKeySource: "none" };
 const result = { type: "result", subtype: "success", usage: { input_tokens: 5, output_tokens: 7, cache_read_input_tokens: 100, cache_creation_input_tokens: 40000 }, total_cost_usd: 0.009, duration_ms: 1234, stop_reason: "end_turn" };
 
+describe("the cache (T-387)", () => {
+  it("tells what each call of the chat sent and how long it is kept; not those of a subagent, nor a message no model wrote", async () => {
+    const said = (usage: object, parent: string | null = null) => ({ type: "assistant", parent_tool_use_id: parent, message: { id: "m", model: "claude-opus-5-6", content: [], usage } });
+    const { events } = await run(async function* ({ input }) {
+      await input.next();
+      yield init;
+      yield said({ input_tokens: 3, cache_read_input_tokens: 1000, cache_creation_input_tokens: 200, cache_creation: { ephemeral_1h_input_tokens: 200, ephemeral_5m_input_tokens: 0 } });
+      yield said({ input_tokens: 9, cache_read_input_tokens: 9, cache_creation_input_tokens: 9 }, "agent-1");
+      yield said({ input_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 });
+      yield said({ input_tokens: 2, cache_read_input_tokens: 0, cache_creation_input_tokens: 50, cache_creation: { ephemeral_5m_input_tokens: 50 } });
+      yield said({ input_tokens: 4, cache_read_input_tokens: 1200 });
+      yield result;
+    }, async () => ({ action: "allow" }));
+    const ran = "claude-opus-5-6";
+    expect(events.filter((e) => e.type === "cache")).toEqual([
+      { type: "cache", read: 1000, total: 1203, ttlMs: 3_600_000, ran },
+      { type: "cache", read: 0, total: 52, ttlMs: 300_000, ran },
+      { type: "cache", read: 1200, total: 1204, ran },
+    ]);
+  });
+});
+
 describe("closing (T-279)", () => {
   /** A chat whose turn runs a command until it is told to stop; `order` = what the CLI was asked, in order. */
   async function midTurn(onInterrupt: () => Promise<void>) {
