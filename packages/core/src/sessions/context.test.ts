@@ -106,10 +106,10 @@ describe("the cache of a chat (T-387)", () => {
     await t.create();
     await said(t);
     await t.core.sessions.closeCli("claude"); // signed in again to the same one
-    t.core.sessions.accountSwitched("claude", false);
-    t.core.sessions.accountSwitched("codex", true);
+    t.core.sessions.accountTimes.changed("claude", "a", "a");
+    t.core.sessions.accountTimes.changed("codex", "a", "b");
     expect(await cacheOf(t)).not.toHaveProperty("lost");
-    t.core.sessions.accountSwitched("claude", true);
+    t.core.sessions.accountTimes.changed("claude", "a", "b");
     expect(await cacheOf(t)).toMatchObject({ lost: "account" });
     await new Promise((r) => setTimeout(r, 5));
     await said(t);

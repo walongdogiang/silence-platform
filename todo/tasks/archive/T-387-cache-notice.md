@@ -72,7 +72,7 @@ Quy tắc:
 - So model bằng lựa chọn của lượt trước (`pick`), không bằng id đầy đủ.
 - Đổi effort không báo (0/276 lần mất).
 - Dải chỉ cho Claude. Codex hiện phần đọc từ cache của lần gọi gần nhất trong bảng Context.
-- Đăng nhập lại đúng tài khoản đang dùng không tính là đổi (`accountSwitched(cli, another)`).
+- Chỉ báo khi tài khoản lúc đo khác tài khoản bây giờ (`AccountTimes`): đăng nhập lại, hoặc đổi đi rồi đổi về thì không báo.
 - Lần đổi tài khoản nhớ trong bộ nhớ của lõi; mở lại app thì quên (chấp nhận: cache cùng lắm sống 1 giờ).
 
 Ra khỏi phạm vi đợt này:
@@ -124,3 +124,4 @@ Ra khỏi phạm vi đợt này:
 - Nút Summarize tóm tắt các tin trước tin cuối (`upto`), để không ghi đè chữ đang soạn; chat một tin thì không có nút.
 - AI soát PR nêu 5 lỗi, đều có thật, đã sửa: hook giờ tự vẽ lại mãi khi không còn cache; Summarize báo lỗi ở chat chưa mở lại (`inCore` trong `App.tsx`); phiên AI mới vẫn lấy số cũ; đăng nhập lại cùng tài khoản bị coi là đổi; lần gọi model giữa hai lượt không được ghi.
 - E2e tìm thêm: tắt app ngay sau câu trả lời thì số cache mất, nên lõi ghi nó trước bước chụp git.
+- Sửa sau merge (2 lỗi nhỏ AI soát nêu, user bảo sửa 2026-12-31): đổi tài khoản rồi đổi về vẫn bị nhắc; lưu trữ hay dừng lúc chat đang mở lại để tóm tắt mà tóm tắt vẫn chạy.

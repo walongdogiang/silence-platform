@@ -117,6 +117,19 @@ describe.skipIf(process.platform !== "win32")("Claude accounts (T-227.3)", () =>
     expect(t.history()).toBe("history");
   });
 
+  it("the cache of a chat is lost with another account, and there again with the one that made it (T-387)", async () => {
+    const t = setup();
+    const { account } = await t.add("b");
+    const made = { type: "cache", turn: 1, cli: "claude", at: Date.now(), read: 1, total: 2, model: "" };
+    const seen = () => (t.core.sessions as unknown as { cacheOf(r: unknown[], cli: string): { cache: object } }).cacheOf([made], "claude").cache;
+    expect(seen()).not.toHaveProperty("lost");
+    await new Promise((r) => setTimeout(r, 5));
+    await t.client.call("accounts.switch", { cli: "claude", id: account!.id });
+    expect(seen()).toHaveProperty("lost", "account");
+    await t.client.call("accounts.switch", { cli: "claude", id: "shared" });
+    expect(seen()).not.toHaveProperty("lost");
+  });
+
   it("never copies the login: not in the core's data, not in an event", async () => {
     const t = setup();
     await t.client.call("accounts.switch", { cli: "claude", id: (await t.add("b")).account!.id });

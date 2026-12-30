@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ChatRecord } from "../store/chatLog.js";
-import { latestCache, measureCache, shownCache } from "./cacheMeter.js";
+import { AccountTimes, latestCache, measureCache, shownCache } from "./cacheMeter.js";
 
 const rec = (body: object) => body as ChatRecord;
 const call = (turn: number, more: object = {}) => rec({ type: "cache", turn, cli: "claude", at: turn * 100, read: 1, total: 2, model: "opus", ...more });
@@ -21,8 +21,18 @@ describe("the cache of an AI's session (T-387)", () => {
 
   it("is lost when the account changed after it", () => {
     const m = latestCache([call(2)], "claude");
-    expect(shownCache(m, 100)).toEqual({ cache: { at: 200, read: 1, total: 2, model: "opus" } });
-    expect(shownCache(m, 300).cache).toMatchObject({ lost: "account" });
+    const on = new AccountTimes();
+    const kept = { cache: { at: 200, read: 1, total: 2, model: "opus" } };
+    on.changed("codex", "a", "b");
+    on.changed("claude", "a", "a"); // signed in again
+    expect(shownCache(m, on)).toEqual(kept);
+    on.changed("claude", "a", "b");
+    expect(shownCache(m, on).cache).toMatchObject({ lost: "account" });
+    on.changed("claude", "b", "a");
+    expect(shownCache(m, on)).toEqual(kept);
+    on.changed("claude", "a", undefined);
+    on.changed("claude", undefined, undefined);
+    expect(shownCache(m, on).cache).toMatchObject({ lost: "account" });
     expect(shownCache(undefined)).toEqual({});
     expect(shownCache({ cli: "claude" })).toEqual({});
   });

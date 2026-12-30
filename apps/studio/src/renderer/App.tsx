@@ -1986,10 +1986,13 @@ export function App() {
   }
 
   /** A chat of an earlier run is open in the core only after its first message: open it as `send` does, or the core would keep what goes from the screen (T-381). */
-  async function inCore<R>(run: () => Promise<R>): Promise<R> {
+  async function inCore<R>(run: () => Promise<R>, sending?: { stopped: boolean; over: Promise<void> }): Promise<R> {
     return run().catch(async (e: unknown) => {
       if (!workspace || !/unknown session/i.test(e instanceof Error ? e.message : String(e))) throw e;
-      const opened = await createLiveSession(workspace, { reopen_session_id: sessionId }, pick);
+      const opening = createLiveSession(workspace, { reopen_session_id: sessionId }, pick);
+      if (sending) sending.over = opening.then(() => undefined, () => undefined);
+      const opened = await opening;
+      if (sending?.stopped) throw e;
       if (opened === sessionId) return run();
       void window.silence.rpc("session.delete", { session_ids: [opened] }).catch(() => undefined);
       throw e;
@@ -2211,12 +2214,15 @@ export function App() {
     if (!choice) return;
     const sid = sessionId;
     const before = lines;
+    // Archived, deleted or stopped while the chat is still being opened: it is not summed up then.
+    const sending = { stopped: false, over: Promise.resolve(), sid };
+    sendingRef.current.set(sid, sending);
     setSummarizing(sid);
     setLines([...before, { kind: "sys", text: t("summarize.running") }]);
     try {
       const asked = { session_id: sid, ...cutParams(before, userLine), range, ...(choice.instructions ? { instructions: choice.instructions } : {}) };
-      const r = await inCore(() => window.silence.rpc("session.summarize", asked) as Promise<{ summary: string; from_turn: number; to_turn: number }>);
-      setLines(summarizeLines(before, userLine, range, r.summary, r.to_turn - r.from_turn + 1, Date.now()));
+      const r = await inCore(() => window.silence.rpc("session.summarize", asked) as Promise<{ summary: string; from_turn: number; to_turn: number }>, sending);
+      linesFor(sid, () => summarizeLines(before, userLine, range, r.summary, r.to_turn - r.from_turn + 1, Date.now()));
       setPlanFor(sid, null);
       setPermFor(sid, null);
       if (range === "from") {
@@ -2224,11 +2230,14 @@ export function App() {
         focusComposer();
       }
     } catch (e) {
-      setLines(before);
+      linesFor(sid, () => before);
+      setUndoDel((u) => (u?.thread.sessionId === sid ? { ...u, thread: { ...u.thread, lines: before } } : u));
+      if (sending.stopped) return;
       const line = t("summarize.failed", { message: whyNotCut(e, t) });
       setOutputLog((xs) => [...xs.slice(-199), `[error] ${line}`]);
       window.alert(line);
     } finally {
+      doneSending(sending);
       setSummarizing((x) => (x === sid ? null : x));
     }
   }
@@ -2940,6 +2949,7 @@ export function App() {
   async function stop() {
     const target = sessionId;
     if (!target || !busy) return;
+    if (summarizing === target && sendingRef.current.has(target)) sendingRef.current.get(target)!.stopped = true;
     updateRunFor(target, (m) => (m ? markStopping(m) : m));
     // Engine từ chối quyền đang chờ khi abort; gỡ card ngay để không còn nút duyệt "mồ côi".
     setPermFor(target, null);

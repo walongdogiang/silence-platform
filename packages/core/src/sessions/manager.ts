@@ -58,7 +58,7 @@ import { secretArgs } from "../risk/secretArgs.js";
 import { loggedSummary, OLD_RECORD_CLI, toolPaths, type ChatBody, type ChatLog, type ChatRecord, type ChatState } from "../store/chatLog.js";
 import { type ChatEnded, outcomeOf } from "../store/chatEnd.js";
 import { type ChatNow, type PhoneEvent, PhoneStream } from "./phone.js";
-import { type CacheMeasure, cacheRecord, type CacheState, latestCache, measureCache, type NoCache, shownCache } from "./cacheMeter.js";
+import { AccountTimes, type CacheMeasure, cacheRecord, type CacheState, latestCache, measureCache, type NoCache, shownCache } from "./cacheMeter.js";
 import { estTokens, latestContexts, type Measured, rowsOf } from "./contextMeter.js";
 import { type CutOff, CutOffs } from "./cutOff.js";
 import { activeSummaries, buildDelta, cutOffNote, lostWorkNote, summaryInput } from "./delta.js";
@@ -678,8 +678,8 @@ export class SessionManager {
   private quotaUntil = new Map<string, number>();
   /** Account epoch per CLI (T-227): bumped by `closeCli`. */
   private readonly cliEpochs = new Map<string, number>();
-  private readonly switchedAt = new Map<string, number>();
-  private cacheOf = (records: ChatRecord[], cli: string, s?: Session) => (s?.fresh && s.backend === cli ? {} : shownCache(s?.cache?.cli === cli ? s.cache : latestCache(records, cli), this.switchedAt.get(cli)));
+  readonly accountTimes = new AccountTimes();
+  private cacheOf = (records: ChatRecord[], cli: string, s?: Session) => (s?.fresh && s.backend === cli ? {} : shownCache(s?.cache?.cli === cli ? s.cache : latestCache(records, cli), this.accountTimes));
   /** Questions to an AI outside a chat (`askOnce`) whose process is not gone yet. */
   private readonly oneCalls = new Set<OneCall>();
   /** Merges under way, by main checkout: the worktree each takes in, and when it is over (T-372.6). */
@@ -2635,8 +2635,7 @@ export class SessionManager {
   }
 
   /** After an account switch: the new account has its own quota and login state. */
-  accountSwitched(cli: string, another = false): void {
-    if (another) this.switchedAt.set(cli, Date.now());
+  accountSwitched(cli: string): void {
     this.quotaUntil.delete(cli);
     this.side.ready(cli);
     this.cliModels.delete(cli);
