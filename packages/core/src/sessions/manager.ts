@@ -66,6 +66,7 @@ import { assistantText, oneCall, type OneCall } from "./oneCall.js";
 import { linkPersonalToCli, loadPersonal, personalText, projectName, silenceHome, type Personal } from "./personal.js";
 import { type RepoApprovals, type RepoFiles, type RepoReview, scanForUnknown, scanRepoConfig } from "../repoConfig/review.js";
 import { CHAT_SYSTEM, delegateTool, DIFF_MAX_CHARS, SUMMARY_MAX_CHARS, SUMMARY_SYSTEM, summaryPrompt } from "../delegate/delegate.js";
+import { Roles, withTarget } from "../delegate/roles.js";
 import { catalog, type CatalogModel } from "../models/catalog.js";
 import { BrowserService, type BrowserFrameEvent } from "../browser/tools.js";
 import { playwrightEngine } from "../browser/playwright.js";
@@ -585,14 +586,6 @@ function turnPick(p: Record<string, unknown>): TurnPick | null {
   return { ...(model ? { model } : {}), ...(effort ? { effort } : {}) };
 }
 
-/**
- * `shown` (what the user sees of a call) with the AI a `delegate` goes to when `args` names none: the one that asks, which only the core
- * knows. `args` = the neutral ones: `shown` may be the CLI's own envelope around them (Codex), where the name is not at the top.
- */
-function withTarget(name: string, args: Record<string, unknown>, own: string, shown = args): Record<string, unknown> {
-  return name === "delegate" && args.cli == null ? { ...shown, cli: own } : shown;
-}
-
 /** Errors Studio's card names the AI for (T-103.7, T-253). */
 const NAMED_ERRORS: ReadonlySet<string> = new Set(["quota_exhausted", "auth_required", "rate_limited", "overloaded", "network", "api_error", "backend_not_found"]);
 
@@ -703,9 +696,12 @@ export class SessionManager {
   private readonly rewinds: ChatRewind;
   /** AIs that run beside a chat: `delegate`, reviews, summaries (`sideRuns.ts`). */
   private readonly side: SideRuns;
+  /** The AI the user set for each kind of handed-over work (T-413). */
+  readonly roles: Roles;
 
   constructor(private readonly o: SessionManagerOptions) {
     this.ais = new AiList(o.backends, o.added);
+    this.roles = new Roles(o.chats.dataDir);
     this.maxConcurrent = clampLimit(o.maxConcurrent ?? 2);
     this.waiting = new Waiting(o.chats.dataDir);
     this.cuts = new CutOffs({ chats: o.chats, ais: this.ais, list: () => o.log.list() });
@@ -734,6 +730,7 @@ export class SessionManager {
     });
     this.side = new SideRuns({
       ais: this.ais,
+      roles: this.roles,
       audit: o.audit,
       open: (id) => this.sessions.get(id),
       quitting: () => this.quitting,
@@ -4033,7 +4030,7 @@ export class SessionManager {
           }
         }, countdownSec * 1000);
       }
-      const event = { type: "permission" as const, request_id: requestId, name: call.mcp && call.name.startsWith("mcp__") ? call.name : call.raw.tool, input: withTarget(call.name, call.args, s.backend, call.raw.input), reason: v.title(), risk, ...(preview ? { preview } : {}), ...(editPath ? { edit_path: editPath } : {}), ...(s.delegateOf ? { child: s.delegateOf } : {}), phone: phoneApproval(call, { cwd: s.cwd, level, countdown: !!countdownSec, bypass: s.permMode === "bypass", secret: v.secretArgs.length > 0, change: forPhone }) };
+      const event = { type: "permission" as const, request_id: requestId, name: call.mcp && call.name.startsWith("mcp__") ? call.name : call.raw.tool, input: withTarget(call.name, call.args, s.backend, this.roles, call.raw.input), reason: v.title(), risk, ...(preview ? { preview } : {}), ...(editPath ? { edit_path: editPath } : {}), ...(s.delegateOf ? { child: s.delegateOf } : {}), phone: phoneApproval(call, { cwd: s.cwd, level, countdown: !!countdownSec, bypass: s.permMode === "bypass", secret: v.secretArgs.length > 0, change: forPhone }) };
       s.pending.set(requestId, { resolve: done, callId: call.callId, event, at: ++this.cardOrder, ...(countdownSec ? { expiresAt: Date.now() + countdownSec * 1000 } : {}) });
       this.emit(s, event);
       this.o.onWaiting?.(() => s.pending.has(requestId));
@@ -4836,7 +4833,7 @@ export class SessionManager {
         if (ev.name === "web_search" && this.ais.can(s.backend, "searchUnasked")) this.track(this.o.audit.append({ session: s.id, kind: "web_search", tool: ev.name, detail: { cli: s.backend, ...(secretArgs(ev.args).length ? { secret: true } : { query: ev.args.query }), mode: this.modeOf(s), callId: ev.callId } }));
         if (ev.name === "shell" && opensPr(ev.args.command)) s.prCommands.set(ev.callId, ev.args.command);
         if (ev.name === "write" || ev.name === "edit") s.edits.set(ev.callId, toolPaths(ev.args));
-        return { type: "tool_start", call_id: ev.callId, name: ev.name, input: withTarget(ev.name, ev.args, s.backend) };
+        return { type: "tool_start", call_id: ev.callId, name: ev.name, input: withTarget(ev.name, ev.args, s.backend, this.roles) };
       case "tool.end":
         if (!ev.ok) s.edits.delete(ev.callId);
         s.steps?.toolEnd(ev.callId, ev.ok, ev.background);

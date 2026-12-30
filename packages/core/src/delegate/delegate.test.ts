@@ -12,7 +12,8 @@ import { createCoreWithSessions } from "../core.js";
 import type { ClientEvent } from "../sessions/manager.js";
 import { ChatLog } from "../store/chatLog.js";
 import { EventLog } from "../store/eventLog.js";
-import { CHAT_SYSTEM, CHILD_SYSTEM, childPrompt, delegateTool, MAX_DELEGATES_PER_TURN, parseDelegateArgs, workspaceDiff, wrapResult } from "./delegate.js";
+import { CHAT_SYSTEM, CHILD_SYSTEM, childPrompt, delegateTool, MAX_DELEGATES_PER_TURN, parseDelegateArgs, RESEARCH_SYSTEM, workspaceDiff, wrapResult } from "./delegate.js";
+import { Roles } from "./roles.js";
 import { AiList } from "../ais/list.js";
 import { coreToolCall } from "../backends/codex/toolMap.js";
 import { fakeInfo } from "../testing/fakeInfo.js";
@@ -55,7 +56,7 @@ describe("parseDelegateArgs", () => {
     const ais = new AiList({ claude: { info: { ...fakeInfo("claude"), about: "Anthropic Claude Code" } } as Backend, mine: { info: fakeInfo("mine") } as Backend });
     const cli = delegateTool(async () => ({ text: "" }), ais, "mine").params.cli!;
     expect(cli.enum).toEqual(["claude", "mine"]);
-    expect(cli.description).toContain('default "mine"');
+    expect(cli.description).toContain('none set: "mine"');
     expect(cli.description).toContain('Pick "claude" (Anthropic Claude Code) only when');
     expect(delegateTool(async () => ({ text: "" }), new AiList({ mine: { info: fakeInfo("mine") } as Backend }), "mine").params.cli!.description).not.toContain("Pick");
   });
@@ -350,6 +351,52 @@ describe("delegate in a chat", () => {
     const missing: Backend = { info: fakeInfo("codex"), start: async () => { throw new Error("Codex CLI not found: install it"); } };
     const t2 = await setup("auto", async (hooks) => answer(hooks, "x"), { codex: missing });
     expect(await t2.tool.run({ goal: "r", cli: "codex" })).toMatchObject({ isError: true, text: expect.stringContaining("Codex CLI not found") });
+  });
+
+  it("goes to the AI, model and effort the user set for the role, and the step and the card say so (T-413)", async () => {
+    const codex = fakeBackend(async (hooks) => answer(hooks, "codex says fine"));
+    const t = await setup("manual", async (hooks) => answer(hooks, "claude"), { codex: { ...codex.backend, info: fakeInfo("codex") } }, { model: "opus" });
+    await t.client.call("role.set", { role: "review", pick: { cli: "codex", model: "gpt-x", effort: "high" } });
+    void t.parent.hooks.decide(delegateCall("p1", { goal: "Review" }));
+    const card = (await t.waitFor((e) => e.type === "permission")) as Extract<ClientEvent, { type: "permission" }>;
+    expect(card.input).toEqual({ goal: "Review", cli: "codex", model: "gpt-x" });
+    t.parent.hooks.emit({ type: "tool.start", callId: "p1", name: "delegate", args: { goal: "Review" } });
+    expect(await t.waitFor((e) => e.type === "tool_start")).toMatchObject({ input: { cli: "codex", model: "gpt-x" } });
+    expect((await t.tool.run({ goal: "Review" })).text).toContain("codex says fine");
+    expect(codex.started[0]!.opts).toMatchObject({ mode: "ask", model: "gpt-x", effort: "high", systemAppend: CHILD_SYSTEM });
+    // The user named another AI: that one, as if no role were set.
+    await t.tool.run({ goal: "Review", cli: "claude" });
+    expect(t.started[1]!.opts.model).toBe("opus");
+    const log = (await new ChatLog(t.dataDir).read(t.sid)).filter((r) => r.type === "dispatch");
+    expect(log).toMatchObject([{ cli: "codex", role: "review", model: "gpt-x" }, { cli: "claude", role: "review" }]);
+    expect(log[1]).not.toHaveProperty("model");
+  });
+
+  it("the AI of the chat, set for a role without a model, runs its own default and not the chat's model (T-413)", async () => {
+    const t = await setup("auto", async (hooks) => answer(hooks, "ok"), {}, { model: "opus" });
+    await t.client.call("role.set", { role: "review", pick: { cli: "claude", effort: "low" } });
+    await t.tool.run({ goal: "Review" });
+    expect(t.started[1]!.opts).toMatchObject({ effort: "low" });
+    expect(t.started[1]!.opts.model).toBeUndefined();
+  });
+
+  it("research gets its own instructions, and the changes only when it is pointed at files (T-413)", async () => {
+    const t = await setup("auto", async (hooks) => answer(hooks, "in a.ts"));
+    await t.tool.run({ goal: "Where is a set?", role: "research" });
+    expect(t.started[1]!.opts.systemAppend).toBe(RESEARCH_SYSTEM);
+    expect(t.started[1]!.sent[0]).toContain("Where is a set?");
+    expect(t.started[1]!.sent[0]).not.toContain("export const a = 2");
+    await t.tool.run({ goal: "What changed?", role: "research", scope: ["a.ts"] });
+    expect(t.started[2]!.sent[0]).toContain("export const a = 2");
+  });
+
+  it("the AI of a role that is gone is an error for the user to solve; no other AI gets the code (T-413)", async () => {
+    const t = await setup("auto", async (hooks) => answer(hooks, "claude"));
+    writeFileSync(path.join(t.dataDir, "roles.json"), JSON.stringify({ review: { cli: "gone" } }));
+    const again = parseDelegateArgs({ goal: "r" }, CLIS, "claude", new Roles(t.dataDir));
+    expect(again).toMatchObject({ error: expect.stringContaining("Settings → AI roles") });
+    expect(await t.tool.run({ goal: "r", role: "boss" })).toMatchObject({ isError: true, text: expect.stringContaining("review, research") });
+    expect(t.started).toHaveLength(1);
   });
 
   it("runs an agy child on cli agy in Ask mode without the chat's model; agy blocked for strict is a clear tool error", async () => {

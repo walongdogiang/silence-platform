@@ -37,6 +37,7 @@ import { phoneCheck, phoneDiff, phoneError, phoneJob, phonePlan, phonePush, phon
 import { isJobCli, JOB_CLIS, type JobCli } from "./jobs/ai.js";
 import type { JobRecord, JobState } from "./jobs/types.js";
 import { phoneChat, phoneFailure, phoneHistory, phoneStates } from "./sessions/phone.js";
+import { isRole, parsePick, ROLES } from "./delegate/roles.js";
 import { inCheckoutOf, inProject, PhoneSettings, type PhoneProject } from "./phone/settings.js";
 import { Push, type PushOptions } from "./push/push.js";
 import { stopAll } from "./stopAll.js";
@@ -513,6 +514,26 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   server.register("worktree.status", (p) => sessions.worktreeStatus(p));
   server.register("worktree.merge", (p) => sessions.worktreeMerge(p));
   server.register("worktree.discard", (p) => sessions.worktreeDiscard(p));
+  // Which AI reviews and looks things up when the user asks (T-413); the phone neither sees nor changes it.
+  server.register("role.list", (_p, ctx) => {
+    localOnly(ctx);
+    return sessions.roles.view();
+  });
+  server.register("role.set", async (p, ctx) => {
+    localOnly(ctx);
+    const { role, pick: raw } = params(p);
+    if (!isRole(role)) throw new RpcFailure(ErrorCodes.InvalidParams, `role must be one of: ${ROLES.join(", ")}`);
+    let pick = raw === null ? null : parsePick(raw);
+    if (!pick && raw !== null) throw new RpcFailure(ErrorCodes.InvalidParams, "pick must be null or an AI with its model and effort");
+    if (pick) {
+      const ai = (await sessions.aiList()).ais.find((a) => a.id === pick!.cli);
+      if (!ai) throw new RpcFailure(ErrorCodes.InvalidParams, `unknown AI: ${pick.cli}`);
+      if (!ai.features.model) pick = { cli: pick.cli };
+    }
+    await sessions.roles.set(role, pick);
+    void audit.append({ session: "", kind: "role.set", detail: { role, pick } }).catch(() => undefined);
+    return sessions.roles.view();
+  });
   server.register("core.set_limit", (p) => sessions.setLimit(p));
   // Away jobs (T-280.3). Only the real Studio core may use the installed sandbox: a test or fake-AI core would stop and
   // empty the one of the user's running job. The phone looks at them and stops them (T-280.10), and in projects the

@@ -44,7 +44,7 @@ test("an AI the core lists is offered everywhere and answers; once removed, its 
 
     // Settings: the default of new chats.
     await win.getByRole("button", { name: "Settings", exact: true }).click();
-    await win.getByRole("dialog", { name: "Settings" }).getByRole("button", { name: "Chat", exact: true }).click();
+    await win.getByRole("dialog", { name: "Settings" }).getByRole("button", { name: "AI roles", exact: true }).click();
     await expect(win.getByRole("radiogroup", { name: "AI", exact: true }).getByRole("radio")).toHaveText(["Claude", "Codex", "Demo AI"]);
     await shot("settings");
     await win.waitForTimeout(7_000); // Chromium writes the page's storage down

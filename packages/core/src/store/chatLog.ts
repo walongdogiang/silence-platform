@@ -99,7 +99,7 @@ export type ChatBody =
   /** The session of `cli` was compacted by that CLI itself (T-344) after turn `turn`: its earlier `context` is void, all but `base`. */
   | { type: "compact"; turn: number; cli: string }
   /** `delegate` handed work to a new session of another AI (ADR 0007 Decision 5); `dispatch_end` closes it. */
-  | { type: "dispatch"; id: string; cli: string; permission: string; goal: string }
+  | { type: "dispatch"; id: string; cli: string; permission: string; goal: string; /** T-413; `model`: only one the user picked. */ role?: string; model?: string }
   | { type: "dispatch_end"; id: string; ok: boolean; ms: number; summary?: string; backfilled?: boolean; /** By the user, it alone or with its chat (T-372.7). */ stopped?: true }
   /**
    * Automatic review of turn `turn` (T-103.8, T-133): `writer` = the chat's CLI, `reviewers` = each AI +

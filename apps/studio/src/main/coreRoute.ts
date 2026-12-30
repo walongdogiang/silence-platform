@@ -34,6 +34,9 @@ const PASS = new Set([
   "remote.status",
   "phone.set",
   "phone.settings",
+  // Settings → AI roles (T-413): the core refuses them to remote clients.
+  "role.list",
+  "role.set",
   "fs.tree",
   "fs.list",
   "fs.git_status",

@@ -209,7 +209,8 @@ Như menu `/rewind` của Claude CLI ([checkpointing#rewind-and-summarize](https
 | Running | Ran | |
 | Testing | Tested | Heuristic lệnh test |
 | Exploring | Explored | `task` / codebase rộng |
-| Requesting review | Requested review | `delegate` (ADR 0007): "Claude (new session) · <mục tiêu>"; góp ý là output của tool |
+| Requesting review | Requested review | `delegate` (ADR 0007): "Claude (new session) · <mục tiêu>", có model khi AI đó do user đặt cho vai ("Codex · gpt-x (new session)", T-413); góp ý là output của tool |
+| Asking for research | Asked for research | `delegate` với vai `research` (T-413), cùng phần chi tiết |
 | Writing plan | Wrote plan | `submit_plan` |
 | Using tool | Used tool | MCP / tool khác |
 
@@ -292,7 +293,7 @@ Esc / bấm nền / Huỷ đóng hộp (trừ lúc đang đề xuất hoặc đa
 - Nút **Right** / **Wrong** (icon + chữ, nút phụ cỡ nhỏ) mỗi phát hiện chỉ khi pha `done` (RPC `review.feedback`).
 - Không còn câu hỏi đồng ý gửi code (T-133): chọn AI làm reviewer là đồng ý.
 
-Ai review: mỗi chat tự chọn trong menu AI · model · effort → **Review** (`docs/frontend/composer.md`). Settings → Chat: **Automatic review** (Large changes / Every edit, mặc định Large changes; không còn Off, `off` cũ đọc thành Large changes), **Reviewers for new chats** (`ReviewersEditor`, `prefs.newChatReviewers`, mặc định trống = chat mới không review), **Review stats** (`review.stats`: số lần, số phát hiện, sửa / bỏ, đúng / sai theo từng chiều).
+Ai review: mỗi chat tự chọn trong menu AI · model · effort → **Review** (`docs/frontend/composer.md`). Settings → AI roles: **When changes are reviewed** (When much changes / Every edit turn, mặc định When much changes; không còn Off, `off` cũ đọc thành When much changes), **Reviews changes by itself** (`ReviewersEditor`, `prefs.newChatReviewers`, mặc định trống = chat mới không review), **Review stats** (`review.stats`: số lần, số phát hiện, sửa / bỏ, đúng / sai theo từng chiều).
 
 ## Nút trong thẻ
 

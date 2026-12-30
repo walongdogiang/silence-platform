@@ -1,6 +1,6 @@
 // The reviewers of one chat (T-133): 0–3 AIs, each with one of its own models (never "Default") and an
 // optional effort. A chat keeps its list on its `ChatThread`; a new chat copies Settings →
-// "Reviewers for new chats" (empty by default: no review). Sent as `reviewers` on every `session.prompt`.
+// AI roles → "Reviews changes by itself" (empty by default: no review). Sent as `reviewers` on every `session.prompt`.
 import { isAiId } from "./ais";
 import { isEffort } from "./effort";
 import type { ReviewerPick } from "./types";

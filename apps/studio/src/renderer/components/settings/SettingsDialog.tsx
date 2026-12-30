@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Bell, Bot, Database, Info, Keyboard, KeyRound, MessageSquare, Palette, Search, Settings2, ShieldCheck, Smartphone, UserRound, Wrench, X } from "lucide-react";
+import { Bell, Bot, Database, Info, Keyboard, KeyRound, MessageSquare, Palette, Search, Settings2, ShieldCheck, Smartphone, UserRound, UsersRound, Wrench, X } from "lucide-react";
 import { withKeys } from "../../appMenu";
 import { useT } from "../../i18n";
 import type { Appearance } from "../../theme/appearance";
@@ -24,6 +24,7 @@ import { NotificationsSection } from "./NotificationsSection";
 import type { Remote } from "../RemotePanel";
 import { PhoneSection } from "./PhoneSection";
 import { ProfileSection } from "./ProfileSection";
+import { RolesSection } from "./RolesSection";
 import { GeneralSection } from "./GeneralSection";
 import { ShortcutsSection } from "./ShortcutsSection";
 import { ToolsSection, type InnerPages } from "./ToolsSection";
@@ -34,6 +35,7 @@ const ICONS: Record<SettingsSection, typeof Settings2> = {
   chat: MessageSquare,
   profile: UserRound,
   ais: Bot,
+  roles: UsersRound,
   accounts: KeyRound,
   tools: Wrench,
   notifications: Bell,
@@ -260,6 +262,7 @@ export function SettingsDialog(props: {
                 {section === "chat" ? <ChatSection prefs={props.prefs} onPrefs={props.onPrefs} /> : null}
                 {section === "profile" ? <ProfileSection workspace={props.workspace} /> : null}
                 {section === "ais" ? <AisSection inner={inner} coreOn={props.coreOn} open={ai} /> : null}
+                {section === "roles" ? <RolesSection prefs={props.prefs} onPrefs={props.onPrefs} /> : null}
                 {section === "accounts" ? <AccountsSection onSwitched={props.onAccountSwitched} /> : null}
                 {section === "tools" ? <ToolsSection inner={inner} /> : null}
                 {section === "notifications" ? (
