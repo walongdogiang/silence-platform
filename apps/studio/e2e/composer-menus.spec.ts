@@ -100,6 +100,54 @@ test("a new chat in another project takes two clicks, and what was typed and cho
   await expect.poll(async () => made ?? (await win.evaluate(() => (JSON.parse(localStorage.getItem("silence.chat.history") ?? "[]") as { title: string; workspace: string }[]).find((x) => /charlie/i.test(x.title))?.workspace))).toBe(repo);
 });
 
+test("images still being read go along to another project; a folder that is gone keeps the draft; many projects fit", async ({ studio }, info) => {
+  const { win, app, repo } = studio;
+  await size(app, 1366, 728);
+  await studio.send("alpha");
+  await expect(win.getByText("Fake reply: alpha", { exact: true })).toBeVisible();
+  const dirs = Array.from({ length: 9 }, (_, i) => path.join(path.dirname(repo), `project-${i}`));
+  for (const d of dirs.slice(1)) mkdirSync(d, { recursive: true });
+  // As the page starts: it saves its own list when it goes.
+  await win.addInitScript((all) => {
+    const chats = JSON.parse(localStorage.getItem("silence.chat.history") ?? "[]") as Record<string, unknown>[];
+    const one = chats.find((c) => /alpha/i.test(String(c.title)));
+    if (!one || chats.length > 5) return;
+    localStorage.setItem("silence.chat.history", JSON.stringify([...chats, ...all.map((workspace, i) => ({ ...one, id: `p${i}`, sessionId: "", title: `In ${i}`, workspace, updatedAt: 1000 + i }))]));
+  }, dirs);
+  await win.reload();
+  await expect(win.getByRole("button", { name: /^Project:/ }).or(newChatButton(win)).first()).toBeVisible({ timeout: 30_000 });
+  await newChatButton(win).click();
+  const project = win.getByRole("button", { name: /^Project:/ });
+  await expect(project).toBeVisible({ timeout: 30_000 });
+  const box = win.locator(".composer textarea");
+  await box.fill("keep me");
+
+  await project.click();
+  const menu = (await win.locator(".project-menu").boundingBox())!;
+  expect(menu.y + menu.height).toBeLessThanOrEqual(728);
+  await expect(win.getByRole("menuitem", { name: "Open another folder…" })).toBeInViewport({ ratio: 1 });
+  await look(win, info, "many-projects");
+  let said = "";
+  win.once("dialog", (d) => ((said = d.message()), void d.accept()));
+  await win.getByRole("menuitemradio", { name: /^project-0/ }).click();
+  await expect.poll(() => said).toContain("project-0");
+  await expect(box).toHaveValue("keep me");
+
+  // Reading takes a while.
+  await win.evaluate(() => {
+    const real = window.createImageBitmap.bind(window);
+    window.createImageBitmap = (async (...a: Parameters<typeof real>) => (await new Promise((r) => setTimeout(r, 1500)), real(...a))) as typeof window.createImageBitmap;
+  });
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==", "base64");
+  await win.locator('.composer input[type="file"]').setInputFiles({ name: "a.png", mimeType: "image/png", buffer: png });
+  await expect(win.getByText("Adding images…")).toBeVisible();
+  await project.click();
+  await win.getByRole("menuitemradio", { name: /^project-5/ }).click();
+  await expect(win.getByRole("button", { name: "Project: project-5" })).toBeVisible();
+  await expect(win.locator(".composer-images img")).toHaveCount(1, { timeout: 20_000 });
+  await expect(box).toHaveValue("keep me");
+});
+
 test("the row under the box keeps to its line in a narrow window", async ({ studio }, info) => {
   const { win, app } = studio;
   for (const w of [1366, 900]) {

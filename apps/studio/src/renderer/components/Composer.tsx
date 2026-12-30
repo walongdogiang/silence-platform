@@ -123,6 +123,8 @@ export function Composer(props: {
   compacting?: boolean;
   /** The open chat; the Context Usage panel closes when it changes. */
   chatId?: string | null;
+  /** Changes with each new draft; one that goes to another project stays the same. */
+  draftNo?: number;
   /** Spend of the current session split by Auto slot (shown in the context report). */
   spend?: SlotSpend;
 }) {
@@ -179,8 +181,8 @@ export function Composer(props: {
   // Ảnh mới nhất: các lần thêm ảnh bất đồng bộ chồng nhau vẫn cộng dồn đúng.
   const imagesRef = useRef<string[]>(props.images ?? []);
   imagesRef.current = props.images ?? [];
-  const chatRef = useRef(props.chatId);
-  chatRef.current = props.chatId;
+  const draftRef = useRef(props.draftNo);
+  draftRef.current = props.draftNo;
   /** Files being read, one batch after the other: each counts what the one before added. */
   const adding = useRef(Promise.resolve());
   const [reading, setReading] = useState(0);
@@ -278,12 +280,12 @@ export function Composer(props: {
   function addFiles(files: File[]) {
     if (!props.onImages || files.length === 0) return;
     if (!takesImages) return setPasteError(t("composer.noImages", { ai: aiName(cli) }));
-    const chat = props.chatId;
+    const draft = props.draftNo;
     setReading((n) => n + 1);
     adding.current = adding.current
       .then(async () => {
         const r = await imagesFromFiles(files, imagesRef.current, t);
-        if (chat && chatRef.current !== chat) return; // another chat was opened meanwhile
+        if (draftRef.current !== draft) return; // another chat was opened meanwhile, and what was written is gone
         setPasteError(r.error ?? null);
         if (r.images.length) props.onImages?.((imagesRef.current = [...imagesRef.current, ...r.images]));
       })

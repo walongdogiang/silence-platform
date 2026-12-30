@@ -3,7 +3,9 @@
 .mode-item.noted > svg, .mode-item.noted > .mode-check { margin-top: 3px; }
 .mode-item.noted small { display: block; color: var(--text-muted); font-size: var(--font-size-sm); line-height: 1.35; }
 .mode-item.noted small.path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.project-menu { max-height: min(420px, 60vh); overflow-y: auto; }
+.project-menu { display: flex; flex-direction: column; }
+.project-list { min-height: 0; max-height: 360px; overflow-y: auto; }
+.project-menu > .mode-item { flex: none; }
 /* The project gives way before the AI does; its whole name is in the menu. */
 .composer-bar > .mode-dd.project-dd { flex: 0 8 auto; min-width: 3.25rem; }
 .composer-bar .project-trigger { flex: 0 1 auto; max-width: min(100%, 200px); min-width: 0; color: var(--text-primary); }

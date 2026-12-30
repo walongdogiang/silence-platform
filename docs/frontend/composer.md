@@ -31,7 +31,7 @@ Bám Cursor chat input. File: `components/Composer.tsx`.
 
 - Menu mode, quyền, worktree: dưới tên mỗi mục có **một câu** nói mục đó làm gì (`mode.*Note`, `perm.mode.*Note`, `wt.mode.*Desc`); tooltip giữ câu đầy đủ. Mục quyền không chọn được thì câu đó nói vì sao (Bypass: "Turn it on in Settings → Permissions").
 - AI trong menu model xếp thành dòng, bên phải là phần đã dùng của hạn mức ("62% used · resets …", "Limit reached"), cùng nguồn với vòng hạn mức ở chân danh sách chat (`quotaUse.ts::ringOf`, `QuotaRing.tsx::limitText`). **Chưa biết thì để trống**, không ghi 0%.
-- **Dự án** (`components/ProjectMenu.tsx`): đầu hàng, chỉ khi chat chưa có tin. Danh sách: dự án đang mở, rồi các dự án của chat chưa lưu trữ, dùng gần nhất trước (`projects.ts::projectsOf`), cuối là **Open another folder…**. Chọn xong là chat mới ở dự án đó (2 lần bấm); chữ, ảnh đang soạn, AI · model · effort và người review đã chọn đi theo (`App.tsx::pickProject`). Worktree về mặc định.
+- **Dự án** (`components/ProjectMenu.tsx`): đầu hàng, chỉ khi chat chưa có tin. Danh sách: dự án đang mở, rồi các dự án của chat chưa lưu trữ, dùng gần nhất trước (`projects.ts::projectsOf`), cuối là **Open another folder…**. Chọn xong là chat mới ở dự án đó (2 lần bấm); chữ, ảnh đang soạn, AI · model · effort và người review đã chọn đi theo, kể cả ảnh còn đang đọc (`App.tsx::pickProject`, `draftNo`). Worktree về mặc định. Thư mục không còn trên máy → báo, chat và bản nháp ở nguyên chỗ cũ. Nhiều dự án thì danh sách cuộn, dòng cuối luôn thấy.
 - Màn chat mới: menu mở xuống dưới, danh sách AI và model tự co để cả menu nằm trong cửa sổ cao 728px. CSS: `composerMenus.css`.
 
 ## Mode
