@@ -7,7 +7,7 @@ import {
   Infinity as InfinityIcon,
   List,
   Minus,
-  Paperclip,
+  Plus,
   Search,
   Sparkles,
   Square,
@@ -50,9 +50,9 @@ export type { SessionMode };
 
 /** Work modes. */
 const MODES = [
-  { id: "Ask", title: "Ask", mode: "ask", desc: "mode.askDesc", Icon: MessageCircle },
-  { id: "Agent", title: "Agent", mode: "agent", desc: "mode.agentDesc", Icon: InfinityIcon },
-  { id: "Plan", title: "Plan", mode: "plan", desc: "mode.planDesc", Icon: List },
+  { id: "Ask", title: "Ask", mode: "ask", desc: "mode.askDesc", note: "mode.askNote", Icon: MessageCircle },
+  { id: "Agent", title: "Agent", mode: "agent", desc: "mode.agentDesc", note: "mode.agentNote", Icon: InfinityIcon },
+  { id: "Plan", title: "Plan", mode: "plan", desc: "mode.planDesc", note: "mode.planNote", Icon: List },
 ] as const;
 
 /** "Claude Opus 5.5" → "Opus 5.5" for the compact trigger; other names unchanged. */
@@ -93,6 +93,10 @@ export function Composer(props: {
   /** AI of the chat (T-103.5): picker right before the model button. `models` are that AI's (T-132). */
   cli?: CliId;
   onCli?: (cli: CliId) => void;
+  /** How much of its limit an AI has used, "" when that is not known (T-372.16). */
+  aiLimit?: (cli: CliId) => string;
+  /** Project picker of a new chat, first in the row. */
+  projectMenu?: ReactNode;
   model: string;
   models: ModelInfo[];
   /** The AI's model list is still being asked (T-140): a "Loading models…" row instead of nothing. */
@@ -119,6 +123,8 @@ export function Composer(props: {
   compacting?: boolean;
   /** The open chat; the Context Usage panel closes when it changes. */
   chatId?: string | null;
+  /** Changes with each new draft; one that goes to another project stays the same. */
+  draftNo?: number;
   /** Spend of the current session split by Auto slot (shown in the context report). */
   spend?: SlotSpend;
 }) {
@@ -175,8 +181,8 @@ export function Composer(props: {
   // Ảnh mới nhất: các lần thêm ảnh bất đồng bộ chồng nhau vẫn cộng dồn đúng.
   const imagesRef = useRef<string[]>(props.images ?? []);
   imagesRef.current = props.images ?? [];
-  const chatRef = useRef(props.chatId);
-  chatRef.current = props.chatId;
+  const draftRef = useRef(props.draftNo);
+  draftRef.current = props.draftNo;
   /** Files being read, one batch after the other: each counts what the one before added. */
   const adding = useRef(Promise.resolve());
   const [reading, setReading] = useState(0);
@@ -274,12 +280,12 @@ export function Composer(props: {
   function addFiles(files: File[]) {
     if (!props.onImages || files.length === 0) return;
     if (!takesImages) return setPasteError(t("composer.noImages", { ai: aiName(cli) }));
-    const chat = props.chatId;
+    const draft = props.draftNo;
     setReading((n) => n + 1);
     adding.current = adding.current
       .then(async () => {
         const r = await imagesFromFiles(files, imagesRef.current, t);
-        if (chat && chatRef.current !== chat) return; // another chat was opened meanwhile
+        if (draftRef.current !== draft) return; // another chat was opened meanwhile, and what was written is gone
         setPasteError(r.error ?? null);
         if (r.images.length) props.onImages?.((imagesRef.current = [...imagesRef.current, ...r.images]));
       })
@@ -442,13 +448,14 @@ export function Composer(props: {
         }}
       />
       <div className="composer-row">
-        <span className="composer-spacer" />
         <div className="composer-tools">
           {props.onImages ? (
             <button type="button" className="composer-tool" title={takesImages ? t("composer.files") : t("composer.noImages", { ai: aiName(cli) })} aria-label={t("composer.files")} disabled={!takesImages} onClick={() => pickRef.current?.click()}>
-              <Paperclip size={16} />
+              <Plus size={18} />
             </button>
           ) : null}
+        </div>
+        <div className="composer-tools">
           {props.busy && props.onStop ? (
             <button
               type="button"
@@ -469,6 +476,7 @@ export function Composer(props: {
     </form>
       {/* Settings row under the box (T-139): what to run with, not what to send. */}
       <div className="composer-bar">
+        {props.projectMenu}
         <div className="mode-dd" ref={modeRef}>
           <button
             type="button"
@@ -491,13 +499,16 @@ export function Composer(props: {
                   key={m.id}
                   type="button"
                   role="menuitem"
-                  className={`mode-item${picked === m.id ? " active" : ""}${m.mode ? "" : " disabled"}`}
+                  className={`mode-item noted${picked === m.id ? " active" : ""}${m.mode ? "" : " disabled"}`}
                   aria-disabled={!m.mode}
                   title={t(m.desc)}
                   onClick={() => m.mode && pick(m.id)}
                 >
                   <m.Icon size={14} />
-                  <span>{m.title}</span>
+                  <span>
+                    {m.title}
+                    <small>{t(m.note)}</small>
+                  </span>
                   {picked === m.id ? <Check size={13} className="mode-check" /> : <span />}
                 </button>
               ))}
@@ -537,13 +548,17 @@ export function Composer(props: {
               {props.cli && props.onCli ? (
                 <>
                   <div className="model-cli" role="group" aria-label={t("cli.pick")} title={t("cli.tip")}>
-                    {list.ais.map((c) => (
+                    {list.ais.map((c) => {
+                      const limit = props.aiLimit?.(c.id) ?? "";
+                      return (
                       <button
                         key={c.id}
                         type="button"
                         role="menuitemradio"
                         aria-checked={props.cli === c.id}
-                        title={c.name}
+                        title={limit ? `${c.name}: ${limit}` : c.name}
+                        aria-label={c.name}
+                        aria-description={limit || undefined}
                         className={`model-cli-item${props.cli === c.id ? " active" : ""}`}
                         onMouseEnter={() => setHoverModel(null)}
                         onClick={() => {
@@ -551,9 +566,12 @@ export function Composer(props: {
                           if (c.id !== props.cli) props.onCli?.(c.id);
                         }}
                       >
-                        {c.name}
+                        <span>{c.name}</span>
+                        <small>{limit}</small>
+                        {props.cli === c.id ? <Check size={14} className="mode-check" /> : <span />}
                       </button>
-                    ))}
+                      );
+                    })}
                   </div>
                   <div className="model-sep" />
                 </>

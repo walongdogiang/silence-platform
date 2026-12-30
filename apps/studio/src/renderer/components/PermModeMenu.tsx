@@ -78,7 +78,7 @@ export function PermModeMenu(props: {
         <div className="mode-menu perm-menu" role="menu" aria-label={t("permmenu.label")}>
           {PERM_MODES.map((m) => {
             const ok = permModeAvailable(m.id, props.coreOn, props.bypassEnabled);
-            const why = ok ? t(m.desc) : m.id === "bypass" && props.coreOn ? t("permmenu.bypassOff") : t("permmenu.needsCore");
+            const why = ok ? "" : m.id === "bypass" && props.coreOn ? t("permmenu.bypassOff") : t("permmenu.needsCore");
             const ItemIcon = ICON[m.id];
             return (
               <button
@@ -87,8 +87,8 @@ export function PermModeMenu(props: {
                 role="menuitemradio"
                 aria-checked={props.mode === m.id}
                 aria-disabled={!ok}
-                className={`mode-item${props.mode === m.id ? " active" : ""}${ok ? "" : " disabled"}${m.id === "bypass" ? " perm-item-bypass" : ""}`}
-                title={why}
+                className={`mode-item noted${props.mode === m.id ? " active" : ""}${ok ? "" : " disabled"}${m.id === "bypass" ? " perm-item-bypass" : ""}`}
+                title={why || t(m.desc)}
                 onClick={() => {
                   if (!ok) {
                     if (m.id === "bypass" && props.coreOn) props.onOpenSettings?.();
@@ -99,7 +99,10 @@ export function PermModeMenu(props: {
                 }}
               >
                 <ItemIcon size={14} />
-                <span>{t(m.label)}</span>
+                <span>
+                  {t(m.label)}
+                  <small>{why || t(m.note)}</small>
+                </span>
                 {props.mode === m.id ? <Check size={13} className="mode-check" /> : <span />}
               </button>
             );

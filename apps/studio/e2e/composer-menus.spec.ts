@@ -1,0 +1,166 @@
+import { mkdirSync } from "node:fs";
+import path from "node:path";
+import type { ElectronApplication, Page, TestInfo } from "@playwright/test";
+import { blankChat, chatName, expect, newChatButton, test } from "./fixtures";
+
+// T-372.16: each choice under the box says what it does, and a new chat picks its project there.
+const size = (app: ElectronApplication, w: number, h: number) => app.evaluate(({ BrowserWindow }, s) => BrowserWindow.getAllWindows()[0]!.setContentSize(s[0]!, s[1]!), [w, h]);
+
+async function look(win: Page, info: TestInfo, name: string): Promise<void> {
+  for (const theme of ["light", "dark"]) {
+    await win.evaluate((t) => void (document.documentElement.dataset.theme = t), theme);
+    await win.screenshot({ path: info.outputPath(`${name}-${theme}.png`), animations: "disabled" });
+  }
+}
+
+test("mode, permission and AI: each says in a line what it does; the AI how much of its limit is used, nothing when unknown", async ({ studio }, info) => {
+  const { win, app } = studio;
+  await size(app, 1366, 728);
+  await win.getByRole("button", { name: "Agent", exact: true }).click();
+  await expect(win.getByRole("menuitem", { name: "Plan" })).toContainText("Writes a plan first. Nothing changes until you approve it.");
+  await look(win, info, "mode");
+  await win.keyboard.press("Escape");
+  await win.getByRole("button", { name: "Agent", exact: true }).click();
+
+  const perm = win.getByRole("button", { name: /^Permission mode/ });
+  await perm.click();
+  await expect(win.getByRole("menuitemradio", { name: /^Auto/ })).toContainText("Safe steps run on their own. Risky ones ask you first.");
+  // One that cannot be picked says why instead.
+  await expect(win.getByRole("menuitemradio", { name: /^Bypass/ })).toContainText("Turn it on in Settings");
+  await look(win, info, "permission");
+  await win.getByRole("menuitemradio", { name: /^Manual/ }).click();
+  await expect(win.getByRole("button", { name: "Permission mode: Manual" })).toBeVisible();
+
+  await win.evaluate(() => localStorage.setItem("silence.quotaUse", JSON.stringify({ claude: { at: Date.now(), used: 0.62 } })));
+  await win.reload();
+  await expect(win.locator(".composer textarea")).toBeVisible({ timeout: 30_000 });
+  const model = win.getByRole("button", { name: "AI, model and effort" });
+  await expect(model).toContainText("Claude", { timeout: 30_000 });
+  await model.click();
+  const ais = win.getByRole("group", { name: "AI for this chat" });
+  await expect(ais.getByRole("menuitemradio", { name: "Claude", exact: true })).toHaveText("Claude62% used");
+  await expect(ais.getByRole("menuitemradio", { name: "Codex", exact: true })).toHaveText("Codex");
+  const menu = (await win.locator(".model-menu").boundingBox())!;
+  expect(menu.y + menu.height).toBeLessThanOrEqual(728);
+  await look(win, info, "ai");
+  await ais.getByRole("menuitemradio", { name: "Codex", exact: true }).click();
+  await expect(ais.getByRole("menuitemradio", { name: "Codex", exact: true })).toHaveAttribute("aria-checked", "true");
+  await win.keyboard.press("Escape");
+  await studio.send("hello");
+  await expect(win.getByRole("main").getByText("Fake Codex reply.").first()).toBeVisible({ timeout: 30_000 });
+  await expect(model).toContainText("Codex");
+});
+
+test("a new chat in another project takes two clicks, and what was typed and chosen goes along", async ({ studio }, info) => {
+  const { win, app, repo } = studio;
+  await size(app, 1366, 728);
+  await studio.send("alpha");
+  await expect(win.getByText("Fake reply: alpha", { exact: true })).toBeVisible();
+  // Its project is chosen once: a chat with messages does not offer it.
+  await expect(win.getByRole("button", { name: /^Project:/ })).toHaveCount(0);
+
+  const other = path.join(path.dirname(repo), "second-project");
+  mkdirSync(other, { recursive: true });
+  await app.evaluate(({ ipcMain }, dir) => {
+    ipcMain.removeHandler("silence-pick-folder");
+    ipcMain.handle("silence-pick-folder", () => dir);
+  }, other);
+  await newChatButton(win).click();
+  await expect(blankChat(win)).toBeVisible();
+  const box = win.locator(".composer textarea");
+  await box.fill("bravo");
+  await win.getByRole("button", { name: `Project: ${path.basename(repo)}` }).click();
+  await win.getByRole("menuitem", { name: "Open another folder…" }).click();
+  await expect(win.getByRole("button", { name: "Project: second-project" })).toBeVisible({ timeout: 20_000 });
+  await expect(win.getByText("What should the AI do in second-project?")).toBeVisible();
+  await expect(box).toHaveValue("bravo");
+  await win.getByRole("button", { name: "Send", exact: true }).click({ timeout: 20_000 });
+  await expect(win.getByText("Fake reply: bravo", { exact: true })).toBeVisible({ timeout: 30_000 });
+
+  // Now both are known: one click opens the list, one picks. The model goes along.
+  await newChatButton(win).click();
+  await expect(blankChat(win)).toBeVisible();
+  const model = win.getByRole("button", { name: "AI, model and effort" });
+  await model.click();
+  await win.getByRole("menuitemradio", { name: "Codex", exact: true }).click();
+  await win.keyboard.press("Escape");
+  await expect(model).toContainText("Codex");
+  await box.fill("charlie");
+  await win.getByRole("button", { name: "Project: second-project" }).click();
+  await look(win, info, "project");
+  await win.getByRole("menuitemradio", { name: new RegExp(`^${path.basename(repo)}`) }).click();
+  await expect(win.getByRole("button", { name: `Project: ${path.basename(repo)}` })).toBeVisible();
+  await expect(box).toHaveValue("charlie");
+  await expect(box).toBeFocused();
+  await expect(model).toContainText("Codex");
+  await win.getByRole("button", { name: "Send", exact: true }).click({ timeout: 20_000 });
+  await expect(chatName(win)).toHaveText("Charlie", { timeout: 30_000 });
+  await expect(win.locator(".history-item", { hasText: "Charlie" })).toBeVisible();
+  const made = await win.evaluate(() => (JSON.parse(localStorage.getItem("silence.chat.history") ?? "[]") as { title: string; workspace: string }[]).find((x) => /charlie/i.test(x.title))?.workspace);
+  await expect.poll(async () => made ?? (await win.evaluate(() => (JSON.parse(localStorage.getItem("silence.chat.history") ?? "[]") as { title: string; workspace: string }[]).find((x) => /charlie/i.test(x.title))?.workspace))).toBe(repo);
+});
+
+test("images still being read go along to another project; a folder that is gone keeps the draft; many projects fit", async ({ studio }, info) => {
+  const { win, app, repo } = studio;
+  await size(app, 1366, 728);
+  await studio.send("alpha");
+  await expect(win.getByText("Fake reply: alpha", { exact: true })).toBeVisible();
+  const dirs = Array.from({ length: 9 }, (_, i) => path.join(path.dirname(repo), `project-${i}`));
+  for (const d of dirs.slice(1)) mkdirSync(d, { recursive: true });
+  // As the page starts: it saves its own list when it goes.
+  await win.addInitScript((all) => {
+    const chats = JSON.parse(localStorage.getItem("silence.chat.history") ?? "[]") as Record<string, unknown>[];
+    const one = chats.find((c) => /alpha/i.test(String(c.title)));
+    if (!one || chats.length > 5) return;
+    localStorage.setItem("silence.chat.history", JSON.stringify([...chats, ...all.map((workspace, i) => ({ ...one, id: `p${i}`, sessionId: "", title: `In ${i}`, workspace, updatedAt: 1000 + i }))]));
+  }, dirs);
+  await win.reload();
+  await expect(win.getByRole("button", { name: /^Project:/ }).or(newChatButton(win)).first()).toBeVisible({ timeout: 30_000 });
+  await newChatButton(win).click();
+  const project = win.getByRole("button", { name: /^Project:/ });
+  await expect(project).toBeVisible({ timeout: 30_000 });
+  const box = win.locator(".composer textarea");
+  await box.fill("keep me");
+
+  await project.click();
+  const menu = (await win.locator(".project-menu").boundingBox())!;
+  expect(menu.y + menu.height).toBeLessThanOrEqual(728);
+  await expect(win.getByRole("menuitem", { name: "Open another folder…" })).toBeInViewport({ ratio: 1 });
+  await look(win, info, "many-projects");
+  let said = "";
+  win.once("dialog", (d) => ((said = d.message()), void d.accept()));
+  await win.getByRole("menuitemradio", { name: /^project-0/ }).click();
+  await expect.poll(() => said).toContain("project-0");
+  await expect(box).toHaveValue("keep me");
+
+  // Reading takes a while.
+  await win.evaluate(() => {
+    const real = window.createImageBitmap.bind(window);
+    window.createImageBitmap = (async (...a: Parameters<typeof real>) => (await new Promise((r) => setTimeout(r, 1500)), real(...a))) as typeof window.createImageBitmap;
+  });
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==", "base64");
+  await win.locator('.composer input[type="file"]').setInputFiles({ name: "a.png", mimeType: "image/png", buffer: png });
+  await expect(win.getByText("Adding images…")).toBeVisible();
+  await project.click();
+  await win.getByRole("menuitemradio", { name: /^project-5/ }).click();
+  await expect(win.getByRole("button", { name: "Project: project-5" })).toBeVisible();
+  await expect(win.locator(".composer-images img")).toHaveCount(1, { timeout: 20_000 });
+  await expect(box).toHaveValue("keep me");
+});
+
+test("the row under the box keeps to its line in a narrow window", async ({ studio }, info) => {
+  const { win, app } = studio;
+  for (const w of [1366, 900]) {
+    await size(app, w, 700);
+    await win.waitForTimeout(200);
+    const bar = (await win.locator(".composer-bar").boundingBox())!;
+    expect(bar.height).toBeLessThan(40);
+    const gauge = (await win.locator(".composer-bar > .composer-tool").boundingBox())!;
+    expect(gauge.x + gauge.width).toBeLessThanOrEqual(bar.x + bar.width + 1);
+    await win.screenshot({ path: info.outputPath(`bar-${w}.png`), animations: "disabled" });
+  }
+  // The + stands left of the send button, in the box.
+  const plus = (await win.getByRole("button", { name: "Add images" }).boundingBox())!;
+  const send = (await win.getByRole("button", { name: "Send", exact: true }).boundingBox())!;
+  expect(send.x - plus.x).toBeGreaterThan(200);
+});

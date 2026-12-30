@@ -5,6 +5,7 @@ import { applyAppearance, loadAppearance } from "./theme/appearance";
 import "./theme/tokens.css";
 import "./styles.css";
 import "./imageRow.css";
+import "./composerMenus.css";
 
 applyAppearance(loadAppearance());
 
