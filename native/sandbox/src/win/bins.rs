@@ -44,6 +44,8 @@ pub fn problems(roots: &[PathBuf], sid: &str) -> Vec<String> {
         match tree::denied(bin, sid) {
             Ok(found) if found.contains(&tree(CLOSED)) => None,
             Ok(_) => Some("is no longer closed: run install again".into()),
+            // Only administrators may look at its list. The test from inside asks for every bin.
+            Err(e) if drives::refused(&e) => None,
             Err(e) => Some(format!("cannot be looked at ({e:#}): run install again")),
         }
     };
@@ -76,6 +78,14 @@ mod tests {
         assert!(std::process::Command::new("cmd").args(["/d", "/c", "mklink", "/J"]).arg(bin(1)).arg(t.path()).output().unwrap().status.success());
         assert!(problems(&roots, WHO)[0].contains("is not a plain folder"));
         std::fs::remove_dir(bin(1)).unwrap();
+
+        // One whose list the user may not see is left to the test from inside: install would not help.
+        use crate::win::acl::{replace_protected, Entry, Inherit, Mode};
+        std::fs::create_dir(bin(1)).unwrap();
+        let only = |mask| replace_protected(&bin(1), &[Entry { sid: "S-1-3-4", mode: Mode::Grant, mask, inherit: Inherit::None }]).unwrap();
+        only(0x0010_0080); // the owner too: attributes only
+        assert!(tree::denied(&bin(1), WHO).is_err());
+        assert!(problems(&roots, WHO).is_empty());
     }
 
     #[test]

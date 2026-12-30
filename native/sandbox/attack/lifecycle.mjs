@@ -133,11 +133,11 @@ console.log("started");
 `;
 const planter = spawn(exe, ["run", "--path", path.dirname(process.execPath), "--", process.execPath, "-e", plant], { stdio: ["ignore", "pipe", "inherit"] });
 let told = "";
-const planting = new Promise((ok) => planter.on("exit", ok));
-await new Promise((ok) => { planter.stdout.on("data", (d) => { told += d; if (told.includes("started")) ok(); }); planter.on("exit", ok); });
+const planting = new Promise((ok) => planter.on("close", ok)); // not "exit": its last words may still be on the way
+await new Promise((ok) => { planter.stdout.on("data", (d) => { told += d; if (told.includes("started")) ok(); }); planter.on("close", ok); });
 newBin();
-await planting;
-must(told.includes("made"), `what ran made folders in the open bin: ${told.trim()}`);
+const planterCode = await planting;
+must(told.includes("made"), `what ran made folders in the open bin: ${told.trim()}, exit ${planterCode}`);
 refused("after that");
 const mended = sbx(...install);
 should(mended.code === 0 && ["planted", "dots"].every((n) => mended.out.includes(n)) && !existsSync(planted) && !existsSync(dots), `install deletes them: ${mended.out.split("\n").filter((l) => /deleted|failed/.test(l)).join(" ")}`);
