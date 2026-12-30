@@ -50,12 +50,13 @@ say("install, cut off in the middle");
 const cut = spawn(exe, install, { stdio: ["ignore", "pipe", "inherit"] });
 await new Promise((ok) => {
   let all = "";
-  cut.stdout.on("data", (d) => { all += d; if (/"step":"drives"/.test(all)) setTimeout(() => { cut.kill(); ok(); }, 150); });
-  cut.on("exit", ok);
+  cut.stdout.on("data", (d) => { all += d; if (/"step":"drives"/.test(all)) setTimeout(() => cut.kill(), 150); });
+  cut.on("exit", ok); // only then are its locks free
 });
 const half = status();
 must(half.state === "incomplete", `not called installed: ${JSON.stringify(half)}`);
-must(sbx("run", "--", "C:\\Windows\\System32\\hostname.exe").code === 23526, "nothing runs in a half-built wall");
+const early = sbx("run", "--", "C:\\Windows\\System32\\hostname.exe");
+must(early.code === 23526, `nothing runs in a half-built wall: ${early.code} ${early.out.split("\n")[0]}`);
 
 say("install again, with the rehearsal");
 const done = sbx(...install, "--rehearse");
