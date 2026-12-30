@@ -72,6 +72,7 @@ Quy tắc:
 - So model bằng lựa chọn của lượt trước (`pick`), không bằng id đầy đủ.
 - Đổi effort không báo (0/276 lần mất).
 - Dải chỉ cho Claude. Codex hiện phần đọc từ cache của lần gọi gần nhất trong bảng Context.
+- Đăng nhập lại đúng tài khoản đang dùng không tính là đổi (`accountSwitched(cli, another)`).
 - Lần đổi tài khoản nhớ trong bộ nhớ của lõi; mở lại app thì quên (chấp nhận: cache cùng lắm sống 1 giờ).
 
 Ra khỏi phạm vi đợt này:
@@ -99,7 +100,7 @@ Ra khỏi phạm vi đợt này:
 
 - [x] Claude: đúng số token, đúng thời hạn, không tính agent con; Codex: đúng phần đọc từ cache — kiểm: `claude.test.ts`, `codex.test.ts` → đạt (246 test lõi của 9 file liên quan)
 - [x] Số còn đúng sau khi mở lại app, bỏ khi nén hay tóm tắt, báo mất khi đổi tài khoản — kiểm: `cacheMeter.test.ts`, `context.test.ts` → đạt (tóm tắt: qua bản ghi `link` rỗng)
-- [x] Dải hiện đúng ba lý do kèm số token, không hiện dưới ngưỡng, mất khi chọn lại model cũ — kiểm: `cacheNotice.test.ts`, `CacheBar.test.tsx`, e2e `context.spec.ts` → đạt; e2e chỉ đi qua lý do đổi model
+- [x] Dải hiện đúng ba lý do kèm số token, không hiện dưới ngưỡng, mất khi chọn lại model cũ — kiểm: `cacheNotice.test.ts`, `CacheBar.test.tsx`, e2e `context.spec.ts` → đạt; e2e `core-sync.spec.ts` đi qua ca hết hạn và nút Summarize sau khi mở lại app; ca đổi tài khoản chỉ có test đơn vị
 - [x] Điện thoại hiện lời nhắc — kiểm: `vitest run src/remote`, e2e `phone.spec.ts` (T-387) → đạt
 - [x] Typecheck lõi và Studio, `check:docs`, `check:rules`, `check:long-files` xanh
 - [ ] Toàn bộ test lõi, Studio, e2e (CI)
@@ -121,3 +122,5 @@ Ra khỏi phạm vi đợt này:
 - Thử Summarize: trong 5ilence chưa có chat dài nào (dài nhất 34K token), nên thử trên 3 chat Claude cũ của repo này (ngữ cảnh 503–564K). Nhớ đúng 5/5, 5/5, 4/5 = 14/15 → giữ nút Summarize. Câu hỏi và bản chấm do Opus làm.
 - Phát hiện: `phoneHistory` chỉ cho qua các mục có tên; e2e điện thoại bắt được việc thiếu `cache`.
 - Nút Summarize tóm tắt các tin trước tin cuối (`upto`), để không ghi đè chữ đang soạn; chat một tin thì không có nút.
+- AI soát PR nêu 5 lỗi, đều có thật, đã sửa: hook giờ tự vẽ lại mãi khi không còn cache; Summarize báo lỗi ở chat chưa mở lại (`inCore` trong `App.tsx`); phiên AI mới vẫn lấy số cũ; đăng nhập lại cùng tài khoản bị coi là đổi; lần gọi model giữa hai lượt không được ghi.
+- E2e tìm thêm: tắt app ngay sau câu trả lời thì số cache mất, nên lõi ghi nó trước bước chụp git.

@@ -30,13 +30,16 @@ export function cacheNotice(c: CacheState | undefined, model: string | undefined
   return sameModel(c, plainModel(model), plainModel(usual)) ? null : say("model", CHANGED_FROM);
 }
 
+/** The time to show next, or the same one when nothing changes by it: past `until` a newer time would only draw again, for ever. */
+export const nextNow = (now: number, until: number, at: number): number => (now < until && until <= at ? at : now);
+
 /** The time, told again when the cache runs out, and each `every` ms until then. */
 export function useCacheNow(c: CacheState | undefined, every = Infinity): number {
   const [now, setNow] = useState(() => Date.now());
   const until = c?.ttl_ms ? c.at + c.ttl_ms : 0;
   useEffect(() => {
     const at = Date.now();
-    if (until <= at) return setNow(at);
+    if (until <= at) return setNow((was) => nextNow(was, until, at));
     const id = setTimeout(() => setNow(Date.now()), Math.min(until - at + 50, every));
     return () => clearTimeout(id);
   }, [until, every, now]);

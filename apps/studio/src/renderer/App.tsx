@@ -1985,6 +1985,17 @@ export function App() {
     if (last && !activeThreadRef.current && !startingRef.current) reopenRef.current = last.id;
   }
 
+  /** A chat of an earlier run is open in the core only after its first message: open it as `send` does, or the core would keep what goes from the screen (T-381). */
+  async function inCore<R>(run: () => Promise<R>): Promise<R> {
+    return run().catch(async (e: unknown) => {
+      if (!workspace || !/unknown session/i.test(e instanceof Error ? e.message : String(e))) throw e;
+      const opened = await createLiveSession(workspace, { reopen_session_id: sessionId }, pick);
+      if (opened === sessionId) return run();
+      void window.silence.rpc("session.delete", { session_ids: [opened] }).catch(() => undefined);
+      throw e;
+    });
+  }
+
   /**
    * Cut the chat's history before line `idx` of `src` (Rewind, Retry); `files` = also put back these
    * files (code rewind, T-103.14). Result = cut (`{}` when there is nothing to cut: the core has no such chat
@@ -1996,15 +2007,7 @@ export function App() {
     const code = files?.length ? { code: true, files } : {};
     const run = () => window.silence.rpc("session.rewind", { session_id: sessionId, ...cut, ...code }) as Promise<RewindResult>;
     try {
-      const done = await run().catch(async (e: unknown) => {
-        // A chat of an earlier run is open in the core only after its first message: open it as `send` does, or the core
-        // would keep what goes from the screen (T-381).
-        if (!workspace || !/unknown session/i.test(e instanceof Error ? e.message : String(e))) throw e;
-        const opened = await createLiveSession(workspace, { reopen_session_id: sessionId }, pick);
-        if (opened === sessionId) return run();
-        void window.silence.rpc("session.delete", { session_ids: [opened] }).catch(() => undefined);
-        throw e;
-      });
+      const done = await inCore(run);
       cutAtRef.current.set(sessionId, Date.now());
       setContextTick((n) => n + 1);
       return done;
@@ -2211,12 +2214,8 @@ export function App() {
     setSummarizing(sid);
     setLines([...before, { kind: "sys", text: t("summarize.running") }]);
     try {
-      const r = (await window.silence.rpc("session.summarize", {
-        session_id: sid,
-        ...cutParams(before, userLine),
-        range,
-        ...(choice.instructions ? { instructions: choice.instructions } : {}),
-      })) as { summary: string; from_turn: number; to_turn: number };
+      const asked = { session_id: sid, ...cutParams(before, userLine), range, ...(choice.instructions ? { instructions: choice.instructions } : {}) };
+      const r = await inCore(() => window.silence.rpc("session.summarize", asked) as Promise<{ summary: string; from_turn: number; to_turn: number }>);
       setLines(summarizeLines(before, userLine, range, r.summary, r.to_turn - r.from_turn + 1, Date.now()));
       setPlanFor(sid, null);
       setPermFor(sid, null);

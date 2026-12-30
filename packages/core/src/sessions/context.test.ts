@@ -30,12 +30,13 @@ interface Opened {
 }
 
 /** A core with fake Claude, Codex and agy; `dirs` = go on with the data of an earlier one. */
-function run(contextUsage: () => Promise<ContextSnapshot> = async () => SNAP, dirs = { data: tmp("ctx-data-"), home: tmp("ctx-home-") }) {
+function run(contextUsage: () => Promise<ContextSnapshot> = async () => SNAP, dirs = { data: tmp("ctx-data-"), home: tmp("ctx-home-") }, ai = { canResume: true }) {
   const opened: Opened[] = [];
   let n = 0;
   const fake = (cli: string): Backend => ({
     info: fakeInfo(cli, { decide: "callback" }),
     start: async (start, hooks) => {
+      if (start.resume && !ai.canResume) throw new Error("no such session");
       const o: Opened = { cli, start, hooks, sent: [] };
       opened.push(o);
       const id = start.resume?.backendSessionId ?? `${cli}-${++n}`;
@@ -104,13 +105,57 @@ describe("the cache of a chat (T-387)", () => {
     const t = run();
     await t.create();
     await said(t);
-    await t.core.sessions.closeCli("codex");
+    await t.core.sessions.closeCli("claude"); // signed in again to the same one
+    t.core.sessions.accountSwitched("claude", false);
+    t.core.sessions.accountSwitched("codex", true);
     expect(await cacheOf(t)).not.toHaveProperty("lost");
-    await t.core.sessions.closeCli("claude");
+    t.core.sessions.accountSwitched("claude", true);
     expect(await cacheOf(t)).toMatchObject({ lost: "account" });
     await new Promise((r) => setTimeout(r, 5));
     await said(t);
     expect(await cacheOf(t)).not.toHaveProperty("lost");
+  });
+
+  it("is that of the session now: nothing for a new one, though the chat still has the record of the last", async () => {
+    const t = run();
+    await t.create();
+    await said(t);
+    await t.client.call("session.prompt", { session_id: "c-1", text: "you?", cli: "codex" });
+    t.opened.at(-1)!.hooks.emit({ type: "turn.end", stop: "completed", durationMs: 1 });
+    await t.core.sessions.settle();
+    expect((await t.client.call<any>("session.history", { session_id: "c-1" })).cache).toBeUndefined();
+    expect(await cacheOf(t)).toMatchObject({ total: 120_000 }); // Claude's own session is still there
+  });
+
+  it("is nothing when the AI's session is gone and a new one took its place", async () => {
+    const ai = { canResume: true };
+    const t = run(undefined, undefined, ai);
+    await t.create();
+    await said(t);
+    ai.canResume = false;
+    await t.core.sessions.closeCli("claude");
+    await t.client.call("session.prompt", { session_id: "c-1", text: "on", cli: "claude" });
+    expect(t.opened).toHaveLength(2);
+    expect(await cacheOf(t)).toBeUndefined();
+    expect((await t.client.call<any>("session.history", { session_id: "c-1" })).cache).toBeUndefined();
+  });
+
+  it("is told also when nobody could say how full the chat is", async () => {
+    const t = run(async () => {
+      throw new Error("the app was closed first");
+    });
+    await t.create();
+    await said(t);
+    expect(await cacheOf(run(undefined, t.dirs))).toMatchObject({ total: 120_000 });
+  });
+
+  it("a call between turns (a background command ended) is kept over a restart as well", async () => {
+    const t = run();
+    await t.create();
+    await said(t);
+    t.opened.at(-1)!.hooks.emit({ type: "cache", read: 1, total: 130_000 });
+    await t.core.sessions.settle();
+    expect(await cacheOf(run(undefined, t.dirs))).toMatchObject({ total: 130_000, ttl_ms: 3_600_000 });
   });
 
   it("is not known any more once the AI compacted its session", async () => {

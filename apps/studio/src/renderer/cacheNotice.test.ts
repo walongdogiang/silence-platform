@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cacheLeft, cacheNotice, plainModel } from "./cacheNotice";
+import { cacheLeft, cacheNotice, nextNow, plainModel } from "./cacheNotice";
 import type { CacheState } from "./types";
 
 const HOUR = 3_600_000;
@@ -41,6 +41,12 @@ describe("cacheNotice (T-387)", () => {
     expect(cacheLeft(c({ ttl_ms: undefined }), 2000)).toBeUndefined();
     expect(cacheLeft(c(), 1000 + HOUR / 2)).toBe(HOUR / 2);
     expect(cacheLeft(c({ lost: "account" }), 2000)).toBe(0);
+  });
+
+  it("the clock stands still once the cache ran out, or when there is none", () => {
+    expect(nextNow(100, 200, 250)).toBe(250);
+    expect(nextNow(250, 200, 260)).toBe(250);
+    expect(nextNow(100, 0, 105)).toBe(100);
   });
 
   it("knows a model of the picker by the core's name", () => {

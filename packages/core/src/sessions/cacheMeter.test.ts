@@ -24,5 +24,6 @@ describe("the cache of an AI's session (T-387)", () => {
     expect(shownCache(m, 100)).toEqual({ cache: { at: 200, read: 1, total: 2, model: "opus" } });
     expect(shownCache(m, 300).cache).toMatchObject({ lost: "account" });
     expect(shownCache(undefined)).toEqual({});
+    expect(shownCache({ cli: "claude" })).toEqual({});
   });
 });
