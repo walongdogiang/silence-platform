@@ -107,6 +107,16 @@ describe("routeRpc (T-034: core only)", () => {
   });
 });
 
+describe("role.set (T-413)", () => {
+  const sent = (pick: unknown) => routeRpc("role.set", { role: "review", pick }, true);
+  it("sends the model as the AI takes it, and null as it is", () => {
+    expect(sent({ cli: "claude", model: "claude-opus@cli", effort: "high" })).toEqual({ to: "core", method: "role.set", params: { role: "review", pick: { cli: "claude", model: "opus", effort: "high" } } });
+    expect(sent({ cli: "codex", model: "gpt-x" })).toMatchObject({ params: { pick: { cli: "codex", model: "gpt-x" } } });
+    expect(sent({ cli: "claude" })).toEqual({ to: "core", method: "role.set", params: { role: "review", pick: { cli: "claude" } } });
+    expect(sent(null)).toEqual({ to: "core", method: "role.set", params: { role: "review", pick: null } });
+  });
+});
+
 describe("toCoreModel", () => {
   it("maps saved picker ids to Claude aliases and keeps Claude's own ids", () => {
     expect(toCoreModel("claude-sonnet@api")).toBe("sonnet");

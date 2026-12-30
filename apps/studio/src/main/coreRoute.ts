@@ -36,7 +36,6 @@ const PASS = new Set([
   "phone.settings",
   // Settings → AI roles (T-413): the core refuses them to remote clients.
   "role.list",
-  "role.set",
   "fs.tree",
   "fs.list",
   "fs.git_status",
@@ -216,6 +215,12 @@ export function routeRpc(method: string, params: unknown, coreOn: boolean): Rout
     const { model: picked, ...rest } = p;
     const model = toCoreModel(picked);
     return { to: "core", method, params: { ...rest, ...(model ? { model } : {}) } };
+  }
+  // Settings → AI roles (T-413): the core keeps the model as the AI takes it, not the id of the picker.
+  if (method === "role.set") {
+    const { model: picked, ...pick } = record(p.pick);
+    const model = coreModel(pick.cli, picked);
+    return { to: "core", method, params: { role: p.role, pick: p.pick === null ? null : { ...pick, ...(model ? { model } : {}) } } };
   }
   if (method === "lesson.propose") {
     const { model: picked, ...rest } = p;

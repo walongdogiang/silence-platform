@@ -78,16 +78,23 @@ function useRoles() {
   return { table, error, save };
 }
 
+/** The row of the picker for a model as the core keeps it: `opus` is `claude-opus@cli` there (core: `studioId`; back: main `toCoreModel`). */
+export function pickerId(model: string, list: ReadonlyArray<{ id: string }>): string {
+  const old = `claude-${model}@cli`;
+  return !list.some((m) => m.id === model) && list.some((m) => m.id === old) ? old : model;
+}
+
 /** AI, model and thinking level of one role. No pick: the chat's own AI, with the chat's model. */
 export function RolePicker(props: { role: RoleId; pick?: RolePick; ready: boolean; onChange: (pick: RolePick | null) => void }) {
   const t = useT();
   const { ais } = useAis();
-  const { pick } = props;
+  const saved = props.pick;
   const what = t(`roles.${props.role}`);
-  const gone = !!pick && isGone(pick.cli);
-  const able = !!pick && !!ais.find((a) => a.id === pick.cli)?.features.model;
-  const models = useModels(able ? [pick.cli] : [])[pick?.cli ?? ""];
+  const gone = !!saved && isGone(saved.cli);
+  const able = !!saved && !!ais.find((a) => a.id === saved.cli)?.features.model;
+  const models = useModels(able ? [saved.cli] : [])[saved?.cli ?? ""];
   const list = models ?? [];
+  const pick = saved?.model ? { ...saved, model: pickerId(saved.model, list) } : saved;
   // A saved model or level that is not offered (still loading, or dropped by the AI) stays shown.
   const rows = !pick?.model || list.some((m) => m.id === pick.model) ? list : [...list, { id: pick.model, label: pick.model } as ModelInfo];
   const offered = models ? effortOptions(pick?.model ?? "auto", list) : [];
@@ -99,7 +106,7 @@ export function RolePicker(props: { role: RoleId; pick?: RolePick; ready: boolea
       <span className="field new-pick">
         <select aria-label={`${what}: ${t("roles.ai")}`} value={pick?.cli ?? ""} onChange={(e) => (e.target.value ? change(e.target.value, "auto", "auto") : props.onChange(null))}>
           <option value="">{t("roles.same")}</option>
-          {gone ? <option value={pick.cli}>{aiName(pick.cli)}</option> : null}
+          {gone ? <option value={saved.cli}>{aiName(saved.cli)}</option> : null}
           {ais.map((a) => (
             <option key={a.id} value={a.id}>
               {a.name}
@@ -128,7 +135,7 @@ export function RolePicker(props: { role: RoleId; pick?: RolePick; ready: boolea
         ) : null}
       </span>
       {gone ? (
-        <p className="reviewer-stale" role="alert">{t("roles.gone", { ai: aiName(pick.cli) })}</p>
+        <p className="reviewer-stale" role="alert">{t("roles.gone", { ai: aiName(saved.cli) })}</p>
       ) : pick?.model && isStaleModel(models, pick.model) ? (
         <p className="reviewer-stale" role="alert">{t("roles.stale", { ai: aiName(pick.cli), model: pick.model })}</p>
       ) : null}

@@ -39,8 +39,9 @@ export class SideFailure extends Error {
   }
 }
 
-/** What the delegating AI, or the user (`forUser`), reads when an AI cannot take the task now (T-173). */
-export function notReadyText(name: string, why: Unready | "quota", quotaUntil?: number, forUser = false): string {
+const KEEP_PICK = "The user chose this AI in Settings → AI roles: tell the user, and do not hand the task to another AI unless the user says so.";
+/** What the delegating AI, or the user (`forUser`), reads when an AI cannot take the task now (T-173). `picked`: the user's own choice for the role (T-413). */
+export function notReadyText(name: string, why: Unready | "quota", quotaUntil?: number, forUser = false, picked = false): string {
   const what =
     why === "quota"
       ? `${name} is out of quota${quotaUntil ? ` until ${new Date(quotaUntil).toISOString()}` : ""}`
@@ -48,6 +49,7 @@ export function notReadyText(name: string, why: Unready | "quota", quotaUntil?: 
         ? `${name} is not logged in${forUser ? "" : " (the user must log in to it)"}`
         : `${name} is not installed${forUser ? "" : " (the user must install it)"}`;
   if (forUser) return `${what}. Pick another AI.`;
+  if (picked) return `${what}; it was not started. ${KEEP_PICK}`;
   return `${what}; it was not started. Use another AI or do the task yourself, and tell the user.`;
 }
 
@@ -225,7 +227,7 @@ export class SideRuns {
     if ("error" in a) return { text: a.error, isError: true };
     // An AI known not to run now is refused at once, with why (T-173); it does not use up a delegation.
     const why = ais.get(a.cli) ? this.notReady(a.cli) : undefined;
-    if (why) return { text: notReadyText(ais.name(a.cli), why, this.m.quotaUntil(a.cli)), isError: true };
+    if (why) return { text: notReadyText(ais.name(a.cli), why, this.m.quotaUntil(a.cli), false, a.picked), isError: true };
     if (s.delegates >= MAX_DELEGATES_PER_TURN) {
       return {
         text: `already ${MAX_DELEGATES_PER_TURN} delegated tasks for this user message (at most ${MAX_DELEGATES_PER_TURN} review rounds). Do not call delegate again; finish with what you have and tell the user.`,
@@ -277,7 +279,7 @@ export class SideRuns {
     this.m.track(this.m.audit.append({ session: s.id, kind: "dispatch_end", detail: { id, ok, ms, ...(stopped ? { stopped } : {}) } }));
     if (ok) return { text: wrapResult(a.cli, id, answer) };
     // An error, not an answer: 5ilence's own words must not taint the chat.
-    return { text: answer === STOPPED_BY_USER ? answer : `delegate ${id} failed: ${answer}`, isError: true };
+    return { text: answer === STOPPED_BY_USER ? answer : `delegate ${id} failed: ${answer}${a.picked ? `. ${KEEP_PICK}` : ""}`, isError: true };
   }
 
   // ---- the children, for the user --------------------------------------------------------------

@@ -43,7 +43,7 @@ Mức **Thường**: không đổi quyền hay luật chặn; `delegate/` và `m
 
 - [ADR 0007](../../../docs/adr/0007-multi-ai-orchestration.md) Decision 8 đã định ánh xạ vai → CLI·model, để trong `~/.silence/team.yaml`.
 - Hai vai đã có chỗ đặt, nằm ở prefs của Studio: AI của chat mới (`newChatPick`), AI review tự động (`newChatReviewers`).
-- `models.list` trả đúng mã model lõi nhận (`models/catalog.ts`), nên lưu thẳng được.
+- `models.list` trả mã model lõi nhận, trừ Claude (`claude-opus@cli` thay cho `opus`): main đổi khi gửi, trang đổi lại khi hiện.
 - Dữ liệu của lõi đã được chặn ghi (`risk/classify.ts` → `inCoreData`): AI không tự sửa bảng để gửi code sang hãng khác.
 
 ## Thiết kế
@@ -103,9 +103,10 @@ Dưới hàng 3 và 4 có một câu: chọn AI của hãng khác là cho gửi 
 ## Nhật ký
 
 ### 2026-12-31 · plan · Opus
-- Đã rà code: mã model của `models.list` dùng thẳng được; `inCoreData` chặn AI ghi `roles.json`; tên AI trên thẻ xin phép tính ở `withTarget`, tách khỏi chỗ chạy → phải dùng chung một hàm.
+- Đã rà code: `inCoreData` chặn AI ghi `roles.json`; tên AI trên thẻ xin phép tính ở `withTarget`, tách khỏi chỗ chạy → phải dùng chung một hàm.
 - User duyệt, giữ cả bốn vai ở trang mới.
 
 ### 2026-12-31 · build, verify · Opus
 - Quyết định: AI giả "Demo AI" nay khai `listModels`; trước đó không chọn được model của nó trong Settings.
 - Chưa kiểm: AI thật có tự bỏ trống `cli` để theo bảng, và có dùng đúng vai `research` không; mới chạy với AI giả.
+- Hai AI soát PR 681, vòng 1: 3 lỗi, đúng cả 3, đã sửa kèm test. Mã model Claude của ô chọn (`claude-opus@cli`) khác mã CLI nhận (`opus`); hai lần chọn liền nhau có thể lưu ngược thứ tự; AI của vai hết hạn mức thì lời báo lại xui AI chính chọn AI khác.

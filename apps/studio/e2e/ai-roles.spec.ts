@@ -1,5 +1,7 @@
 // T-413: Settings → AI roles. The AI and model picked for "Reviews when you ask" get the review; the step in the chat names them; the
 // choice is still there after the page and the core start again.
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { expect, killStudio, launchStudio, startAgain, test } from "./fixtures";
 import type { Locator, Page } from "@playwright/test";
 
@@ -23,6 +25,13 @@ test("a review goes to the AI and model of its role, and the choice stays", asyn
     await box(win, REVIEW, "AI").selectOption({ label: "Demo AI" });
     await box(win, REVIEW, "Model").selectOption({ label: "Demo One" });
     await expect(settings(win).getByText("What it needs of your code goes to Demo AI.")).toBeVisible();
+    // Claude's models have other ids in the picker than the core keeps (`opus`).
+    const LOOKUP = "Looks things up when you ask";
+    await box(win, LOOKUP, "AI").selectOption({ label: "Claude" });
+    await box(win, LOOKUP, "Model").selectOption({ label: "Claude Opus" });
+    const kept = () => (JSON.parse(readFileSync(path.join(studio.dataDir, "roles.json"), "utf8")) as { research?: unknown }).research;
+    await expect.poll(kept).toEqual({ cli: "claude", model: "opus" });
+    await expect(box(win, LOOKUP, "Model").locator("option:checked")).toHaveText("Claude Opus");
     for (const theme of ["dark", "light"]) {
       await win.evaluate((t) => (document.documentElement.dataset.theme = t), theme);
       for (const [name, id] of [["top", "chat-new-pick"], ["roles", "chat-review-stats"]] as const) {
@@ -51,6 +60,7 @@ test("a review goes to the AI and model of its role, and the choice stays", asyn
     await openRoles(again);
     await expect(box(again, REVIEW, "AI")).toHaveValue("acp-demo", { timeout: 30_000 });
     await expect(box(again, REVIEW, "Model")).toHaveValue("demo-1");
+    await expect(box(again, "Looks things up when you ask", "Model").locator("option:checked")).toHaveText("Claude Opus");
     await box(again, REVIEW, "AI").selectOption({ label: "Same AI as the chat" });
     await expect(box(again, REVIEW, "Model")).toHaveCount(0);
     await expect(settings(again).getByText("goes to Demo AI")).toHaveCount(0);

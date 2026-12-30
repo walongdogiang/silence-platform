@@ -4,7 +4,7 @@ import { setAis } from "../../ais";
 import { DEFAULT_CHAT_PICK } from "../../chatPick";
 import { DEFAULT_PREFS, normalizePrefs } from "../../prefs";
 import type { ModelInfo } from "../../types";
-import { NewChatPick, RolePicker } from "./RolesSection";
+import { NewChatPick, pickerId, RolePicker } from "./RolesSection";
 
 const m = (id: string, label: string, efforts: string[], def = ""): ModelInfo =>
   ({ id, label, tier: "", context_window: 0, tools: true, vision: true, efforts, default_effort: def }) as ModelInfo;
@@ -62,6 +62,12 @@ describe("Settings → AI roles → a role of handed-over work (T-413)", () => {
     expect(h).toMatch(/: Thinking level"[\s\S]*selected="">High</);
     expect(h).toContain("goes to Codex");
     expect(html({ cli: "acp-nova" })).not.toContain(": Model");
+  });
+
+  it("finds the row of a model the core keeps by another name", () => {
+    const list = [{ id: "claude-opus@cli" }, { id: "sonnet[1m]" }];
+    expect(["opus", "claude-opus@cli", "sonnet[1m]", "gone"].map((m) => pickerId(m, list))).toEqual(["claude-opus@cli", "claude-opus@cli", "sonnet[1m]", "gone"]);
+    expect(pickerId("gpt-x", [])).toBe("gpt-x");
   });
 
   it("an AI that is gone stays shown, with what that means", () => {

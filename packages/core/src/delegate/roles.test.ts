@@ -96,6 +96,21 @@ describe("role.list, role.set", () => {
     expect(await c.call("role.set", { role: "review", pick: null })).toEqual({ roles: { research: { cli: "plain" } } });
   });
 
+  it("of two choices made in a row the later one stays, also when looking up the first AI takes longer", async () => {
+    const dataDir = tmp();
+    const slow: Backend = { ...fake("claude", true), installed: () => new Promise((r) => setTimeout(() => r(true), 100)) };
+    const core = createCoreWithSessions({ host: "test", dataDir, home: tmp(), sessions: { backends: { claude: slow }, listExternal: async () => [], snapshot: async () => null, claudeDir: tmp() } });
+    const [a, b] = memoryPair();
+    core.server.attach(a);
+    const c = new RpcClient(b);
+    await Promise.all([c.call("role.set", { role: "review", pick: { cli: "claude" } }), c.call("role.set", { role: "review", pick: null })]);
+    expect(new Roles(dataDir).view()).toEqual({ roles: {} });
+    // One that is refused does not hold up the next.
+    const bad = c.call("role.set", { role: "review", pick: { cli: "gone" } });
+    await Promise.all([expect(bad).rejects.toThrow("unknown AI"), c.call("role.set", { role: "review", pick: { cli: "claude" } })]);
+    expect(new Roles(dataDir).view()).toEqual({ roles: { review: { cli: "claude" } } });
+  });
+
   it("the phone neither reads nor changes the table", async () => {
     const t = setup();
     const c = t.client("remote");

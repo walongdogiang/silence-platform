@@ -37,7 +37,7 @@ import { phoneCheck, phoneDiff, phoneError, phoneJob, phonePlan, phonePush, phon
 import { isJobCli, JOB_CLIS, type JobCli } from "./jobs/ai.js";
 import type { JobRecord, JobState } from "./jobs/types.js";
 import { phoneChat, phoneFailure, phoneHistory, phoneStates } from "./sessions/phone.js";
-import { isRole, parsePick, ROLES } from "./delegate/roles.js";
+import { isRole, parsePick, type RolePick, ROLES } from "./delegate/roles.js";
 import { inCheckoutOf, inProject, PhoneSettings, type PhoneProject } from "./phone/settings.js";
 import { Push, type PushOptions } from "./push/push.js";
 import { stopAll } from "./stopAll.js";
@@ -523,14 +523,14 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     localOnly(ctx);
     const { role, pick: raw } = params(p);
     if (!isRole(role)) throw new RpcFailure(ErrorCodes.InvalidParams, `role must be one of: ${ROLES.join(", ")}`);
-    let pick = raw === null ? null : parsePick(raw);
+    const pick = raw === null ? null : parsePick(raw);
     if (!pick && raw !== null) throw new RpcFailure(ErrorCodes.InvalidParams, "pick must be null or an AI with its model and effort");
-    if (pick) {
-      const ai = (await sessions.aiList()).ais.find((a) => a.id === pick!.cli);
-      if (!ai) throw new RpcFailure(ErrorCodes.InvalidParams, `unknown AI: ${pick.cli}`);
-      if (!ai.features.model) pick = { cli: pick.cli };
-    }
-    await sessions.roles.set(role, pick);
+    const known = async (p: RolePick) => {
+      const ai = (await sessions.aiList()).ais.find((a) => a.id === p.cli);
+      if (!ai) throw new RpcFailure(ErrorCodes.InvalidParams, `unknown AI: ${p.cli}`);
+      return ai.features.model ? p : { cli: p.cli };
+    };
+    await sessions.roles.set(role, pick && (() => known(pick)));
     void audit.append({ session: "", kind: "role.set", detail: { role, pick } }).catch(() => undefined);
     return sessions.roles.view();
   });

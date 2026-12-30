@@ -390,6 +390,16 @@ describe("delegate in a chat", () => {
     expect(t.started[2]!.sent[0]).toContain("export const a = 2");
   });
 
+  it("the AI of a role that is out of quota: the chat's AI is told to ask the user, not to pick another (T-413)", async () => {
+    const codex: Backend = { info: fakeInfo("codex"), start: async () => { throw new OutOfQuota("limit", Date.now() + 60_000); } };
+    const t = await setup("auto", async (hooks) => answer(hooks, "x"), { codex });
+    await t.client.call("role.set", { role: "review", pick: { cli: "codex" } });
+    expect((await t.tool.run({ goal: "r" })).text).toContain("do not hand the task to another AI");
+    const again = await t.tool.run({ goal: "r" });
+    expect(again).toMatchObject({ isError: true, text: expect.stringContaining("do not hand the task to another AI") });
+    expect(again.text).not.toContain("Use another AI");
+  });
+
   it("the AI of a role that is gone is an error for the user to solve; no other AI gets the code (T-413)", async () => {
     const t = await setup("auto", async (hooks) => answer(hooks, "claude"));
     writeFileSync(path.join(t.dataDir, "roles.json"), JSON.stringify({ review: { cli: "gone" } }));

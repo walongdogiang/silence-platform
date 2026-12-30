@@ -82,9 +82,13 @@ export class Roles {
     return t ? { roles: { ...t } } : { roles: {}, broken: true };
   }
 
-  /** `pick` null: the chat's own AI again. A table that cannot be read starts anew. */
-  set(role: RoleId, pick: RolePick | null): Promise<void> {
+  /**
+   * `null`: the chat's own AI again. A table that cannot be read starts anew. What takes time to find out about the pick is done in `find`, in line
+   * with the other calls: of two choices the later one stays, or the code would go to an AI the user no longer sees picked.
+   */
+  set(role: RoleId, find: RolePick | null | (() => Promise<RolePick>)): Promise<void> {
     const run = this.chain.then(async () => {
+      const pick = typeof find === "function" ? await find() : find;
       const { [role]: _old, ...rest } = this.read() ?? {};
       const next: RoleTable = pick ? { ...rest, [role]: pick } : rest;
       await mkdir(path.dirname(this.file), { recursive: true });
