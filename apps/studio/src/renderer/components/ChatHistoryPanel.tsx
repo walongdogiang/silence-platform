@@ -48,10 +48,11 @@ import type { ChatListState } from "../chatListState";
 import { activityAt } from "../threadActivity";
 import { DeleteChatDialog } from "./DeleteChatDialog";
 import { SoftScroll } from "./SoftScroll";
-import type { PrInfo } from "../types";
+import type { ChildAi, PrInfo } from "../types";
 import { ColumnGrip } from "./ColumnGrip";
 import { ChatCard } from "./ChatCard";
 import { ChatRow } from "./ChatRow";
+import { ChildAiRows } from "./ChildAiRows";
 import { chatActions, ChatMenu, copyText, type ChatDoes, type MenuItem } from "./chatMenu";
 
 export const HISTORY_KEY = "silence.chat.history";
@@ -248,6 +249,7 @@ export function ExternalList(props: { external?: { items: ExternalItem[]; openId
 }
 
 const NO_DOTS: Record<string, Dot> = {};
+const NO_AIS: ChildAi[] = [];
 
 /** How long the pointer or the focus rests on a row before its card shows. */
 const CARD_DELAY_MS = 350;
@@ -344,6 +346,8 @@ export function ChatHistoryPanel(props: ChatDoes & {
   ring?: ReactNode;
   /** Sessions made in Claude desktop / terminal (TS core, roadmap 1.10); opened read-only. */
   external?: { items: ExternalItem[]; openId?: string; onOpen: (item: ExternalItem) => void };
+  /** AIs that work for a chat's AI (T-372.7), by session id: under its row, `ChildAiRows.tsx`. */
+  childAis?: { all: Record<string, ChildAi[]>; openId?: string; onOpen: (chat: string, session: string, ai: ChildAi) => void };
   /** The Search box (Ctrl+K, `QuickOpen.tsx`). */
   onSearch: () => void;
   /** PRs each chat opened, by thread id, most important first (`prBadge.ts::prsByThread`, T-101). */
@@ -485,7 +489,7 @@ export function ChatHistoryPanel(props: ChatDoes & {
       <ChatRow
         key={id}
         row={r}
-        active={id === activeId}
+        active={id === activeId && !props.childAis?.openId}
         menuOpen={menu?.id === id}
         onRenamed={
           editingId === id
@@ -512,6 +516,25 @@ export function ChatHistoryPanel(props: ChatDoes & {
           else setMenu({ id, anchor: trigger.getBoundingClientRect(), trigger });
         }}
         onPoint={(el) => point(id, menu || filter || more ? null : el)}
+      />
+    );
+  }
+
+  function childRows({ thread, child }: ChatRowData) {
+    const { childAis } = props;
+    if (!childAis || !thread.sessionId) return null;
+    return (
+      <ChildAiRows
+        key={`ai-${thread.id}`}
+        session={thread.sessionId}
+        ais={childAis.all[thread.sessionId] ?? NO_AIS}
+        deep={child}
+        openId={childAis.openId}
+        onOpen={(ai) => {
+          hide();
+          childAis.onOpen(thread.id, thread.sessionId, ai);
+        }}
+        onFocusLost={() => rowOf(thread.id)?.querySelector<HTMLElement>(".history-open")?.focus({ preventScroll: true })}
       />
     );
   }
@@ -551,7 +574,7 @@ export function ChatHistoryPanel(props: ChatDoes & {
             </button>
           ) : null}
         </div>
-        {g.rows.map(row)}
+        {g.rows.map((r) => [row(r), r.folded ? null : childRows(r)])}
         {!g.folded && !g.rows.length ? <p className="hint">{tr("history.empty")}</p> : null}
         {g.more || g.long ? (
           <button type="button" className="history-long" onClick={() => list.toggleLong(g.key)}>
@@ -583,7 +606,7 @@ export function ChatHistoryPanel(props: ChatDoes & {
           <PanelLeft size={18} />
         </button>
       </div>
-      <SoftScroll className="history-list" deps={[groups.map((g) => `${g.key} ${g.rows.length} ${g.more}`).join(), show, threads.length, props.external?.items.length]}>
+      <SoftScroll className="history-list" deps={[groups.map((g) => `${g.key} ${g.rows.length} ${g.more}`).join(), show, threads.length, props.external?.items.length, Object.values(props.childAis?.all ?? {}).flat().length]}>
         <div className="history-scroll">
           <button type="button" className="history-action" disabled={!workspace} onClick={() => props.onNewChat()}>
             <Sparkles size={20} aria-hidden />

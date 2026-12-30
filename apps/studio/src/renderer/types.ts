@@ -110,6 +110,9 @@ export type SessionEvent =
   /** The core writes the edit before it sends this, so `applied` is always true (T-034). */
   /** What the AI runs in the background changed (T-351.3), always all of it; also between turns. */
   | { type: "background"; background: ChatBackground }
+  /** The AIs that work for the chat's AI changed (T-372.7), always all of them; `ended`: the one that just went. */
+  | { type: "children"; children: ChildAi[]; ended?: ChildAiEnd }
+  | { type: "child_event"; id: string; event: ChildAiEvent }
   | { type: "diff"; path: string; before: string; after: string; applied?: boolean }
   | { type: "trace"; event: string; detail: unknown }
   /** `slot` on Auto (`frontier|strong|small`); `escalated` when Auto moved up on trouble. */
@@ -292,6 +295,10 @@ export type SessionOverview = { environment: ChatEnvironment | null; outputs: { 
 /** 0.1.51 (T-351.3): also the event `background`. */
 export type ChatBackground = { running: BackgroundTask[]; finished: number; failed: number; stopped: number };
 export type BackgroundTask = { id: string; kind: "command" | "agent" | "other"; title: string; command?: string; since: number };
+/** Copy of `ChildAi` and its parts (`packages/protocol`, 0.1.68, T-372.7): an AI that works for the chat's AI. */
+export type ChildAi = { id: string; cli: string; goal: string; since: number; waiting?: true };
+export type ChildAiEnd = { id: string; how: "finished" | "stopped" | "failed"; why?: string };
+export type ChildAiEvent = Extract<SessionEvent, { type: "token" | "thinking" | "tool_start" | "tool_end" }>;
 /** Copy of `PrAttachResult` (`packages/protocol`, 0.1.27, T-194): answer of `pr.attach`. */
 export type PrAttachReason = "invalid_url" | "no_folder" | "no_repo" | "other_repo" | "not_found" | "gh_missing" | "gh_failed";
 export type PrAttachResult = { ok: true; pr: PrInfo; already?: true } | { ok: false; reason: PrAttachReason; repos?: string[] };

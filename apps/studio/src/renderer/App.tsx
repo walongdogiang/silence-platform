@@ -75,7 +75,7 @@ import { LangContext, translator, type MsgKey } from "./i18n";
 import { addSpend, EMPTY_SPEND, loadSpend, saveSpend, type SlotSpend } from "./autoConfig";
 import { imagesFromFiles, threadsForStorage } from "./pastedImages";
 import { hydrateImages, needsHydrate, pruneImages, putImages, referencedImageIds } from "./imageStore";
-import { addCost, markStopping, setRetry, startRun, type RunMeter } from "./runStatus";
+import { addCost, markStopping, runWait, setRetry, startRun, type RunMeter } from "./runStatus";
 import { answerExpired, blockedStep, effectivePermMode, expiredPermText, withExpiredNotes, loadBypassEnabled, loadPermMode, permTarget, ruleSaveFailedText, saveBypassEnabled, savePermMode, takeLegacyAskMode, type UiPermMode } from "./permissionUi";
 import type { PermAnswer, WaitingMessage } from "./types";
 import { PermModeMenu } from "./components/PermModeMenu";
@@ -84,6 +84,9 @@ import { JobsPage } from "./components/jobs/JobsPage";
 import { useJobs } from "./components/jobs/useJobs";
 import { MetricsPage } from "./components/MetricsPage";
 import { filesText, fixPrompt, keptMark, WorktreeMenu, type MergeOutcome, type WorktreeChangesProps, type WorktreeFile, type WorktreeMode, type WorktreeView } from "./components/Worktree";
+import { ChildAiView } from "./components/ChildAiView";
+import { type OpenChildAi, useChildAis } from "./childAis";
+import { liveLine } from "./liveLines";
 import { ExternalSessionView, type ExternalItem, type ExternalLine } from "./components/ExternalSessionView";
 import { SettingsDialog } from "./components/settings/SettingsDialog";
 import { loadSettingsSection, type SettingsSection } from "./settingsIndex";
@@ -94,13 +97,13 @@ import { aiName, isGone, OLD_CHAT_AI, getAis, setAis, useAis, whyNotSend } from 
 import { forkPick, needsModelList, promptPick, threadPick, usualPick, withCli, type ChatPick } from "./chatPick";
 import { diffFor, type ChatDiff } from "./chatDiff";
 import { RemotePopover, useRemote } from "./components/RemotePanel";
-import { isReplyOver, withoutClick, withoutOffer } from "./replies";
+import { isReplyOver, withoutClick } from "./replies";
 import { putSteps } from "./steps";
 import { ShowChats, WindowCorner } from "./components/WindowCorner";
 import { askText, needsUser, panelState } from "./remote";
-import { isPlanningVerb, narrateFromLine, narrateToPast, narrateToolLive, parseNarrateLegacy, planningStep } from "./chatMeta";
+import { planningStep } from "./chatMeta";
 import { attachToPrompt, cutParams, summarizedCount, summarizeLines } from "./messageMenu";
-import { appendThinkingText, appendTurnMeta, sealThoughtMs, upsertThinkingNarrate } from "./turnMeta";
+import { appendTurnMeta, sealThoughtMs, upsertThinkingNarrate } from "./turnMeta";
 import { againOf, backInBox, mentionImage, namesOwn, nextImage, renumber, NO_DRAFT, numbered, unnumbered, useDraftNumbers } from "./imageNumbers";
 import { isLocalUrl } from "./procs";
 import { applyBrowser, type BrowserView } from "./browserView";
@@ -315,15 +318,17 @@ export function App() {
     });
   /** Pending permission card per session (several chats can run at once, roadmap 1.11). */
   const [perms, setPerms] = useState<Record<string, PendingPerm>>({});
-  const setPermFor = (sid: string, p: PendingPerm | null) =>
-    setPerms((all) => {
-      if (!p) {
-        if (!(sid in all)) return all;
-        const { [sid]: _gone, ...rest } = all;
-        return rest;
-      }
-      return { ...all, [sid]: p };
-    });
+  const setPermFor = (sid: string, p: PendingPerm | null) => {
+    const put = (all: Record<string, PendingPerm>) => {
+      if (p) return { ...all, [sid]: p };
+      if (!(sid in all)) return all;
+      const { [sid]: _gone, ...rest } = all;
+      return rest;
+    };
+    // At once: `resync` may be answered before the page is drawn again, and would take a closed card for one still shown (T-372.7).
+    permsRef.current = put(permsRef.current);
+    setPerms(put);
+  };
   /** Pending question card per session (`AskUserQuestion`, TS core). */
   const [questions, setQuestions] = useState<Record<string, QuestionReq>>({});
   const setQuestionFor = (sid: string, q: QuestionReq | null) =>
@@ -431,6 +436,9 @@ export function App() {
   /** Claude desktop / terminal sessions for the history panel, and the one open read-only. */
   const [externalItems, setExternalItems] = useState<ExternalItem[]>([]);
   const [externalView, setExternalView] = useState<ExternalItem | null>(null);
+  /** An AI that works for the open chat's AI, read in place of the conversation (T-372.7). */
+  const [childOpen, setChildOpen] = useState<OpenChildAi | null>(null);
+  const childAis = useChildAis(coreOn);
   /** "Record a lesson" dialog for one turn (roadmap 1.9); null = closed. */
   const [lessonFor, setLessonFor] = useState<{ user: string; answer: string } | null>(null);
   /** What sessions actually get: an unavailable pick (Ask/Bypass without the core) runs as Auto. */
@@ -1172,59 +1180,13 @@ export function App() {
         const id = bgThread?.id ?? unseen;
         if (id) setThreads((xs) => xs.map((x) => (x.id === id ? { ...x, unread: true } : x)));
       };
-      if (ev.type === "token") {
-        setLines((xs) => {
-          let base = withoutOffer(xs);
-          if (tr.thoughtAt) {
-            base = sealThoughtMs(base, tr.thoughtAt);
-            tr.thoughtAt = 0;
-          }
-          const last = base[base.length - 1];
-          if (last?.kind === "token") return [...base.slice(0, -1), { kind: "token", text: last.text + ev.text }];
-          return [...base, { kind: "token", text: ev.text }];
-        });
-      } else if (ev.type === "thinking") {
-        if (!tr.thoughtAt) tr.thoughtAt = Date.now();
-        const started = tr.thoughtAt;
-        setLines((xs) => appendThinkingText(xs, ev.text, started));
-      } else if (ev.type === "tool_start") {
-        const step = { ...narrateToolLive(ev.name, ev.input), at: Date.now() };
-        setLines((xs) => {
-          let next = xs;
-          if (tr.thoughtAt) {
-            next = sealThoughtMs(xs, tr.thoughtAt);
-            tr.thoughtAt = 0;
-          } else {
-            next = [...xs];
-          }
-          const last = next[next.length - 1];
-          if (
-            last?.kind === "narrate" &&
-            (isPlanningVerb(last.verb ?? last.text) || /^Thinking$/i.test(last.verb ?? ""))
-          ) {
-            next[next.length - 1] = { kind: "narrate", ...step };
-            return next;
-          }
-          if (last?.kind === "narrate") {
-            const prev = last.verb ? narrateFromLine(last) : parseNarrateLegacy(last.text ?? "");
-            if (
-              !isPlanningVerb(prev.verb) &&
-              !/^Thought$/i.test(prev.verb) &&
-              !/^Thinking$/i.test(prev.verb)
-            ) {
-              next[next.length - 1] = { kind: "narrate", ...narrateToPast(prev) };
-            }
-          }
-          next.push({ kind: "narrate", ...step });
-          return next;
-        });
+      if (ev.type === "token" || ev.type === "thinking" || ev.type === "tool_start" || ev.type === "tool_end") {
+        setLines(liveLine(ev, tr));
+        if (ev.type === "tool_end" && here) overview.soon(sid || sessionIdRef.current); // it may have made a file, or changed the branch
       } else if (ev.type === "steps") {
         const thoughtStart = ev.clock ? 0 : tr.thoughtAt; // new times only: the AI may still be thinking
         if (!ev.clock) tr.thoughtAt = 0;
         setLines((xs) => putSteps(thoughtStart ? sealThoughtMs(xs, thoughtStart) : xs, ev));
-      } else if (ev.type === "tool_end") {
-        setLines((xs) => [...xs, { kind: "tool", name: ev.name, output: ev.output }]);
-        if (here) overview.soon(sid || sessionIdRef.current); // it may have made a file, or changed the branch
       } else if (ev.type === "file_blocked") {
         setLines((xs) => [...xs, { kind: "blocked_file", path: ev.path, reason: ev.reason, by: ev.by }]);
       } else if (ev.type === "route") {
@@ -1264,6 +1226,7 @@ export function App() {
       } else if (ev.type === "permission_expired") {
         // The core ended the card itself (countdown ran out, Stop): close it, with no "expired" note (T-193).
         if (permsRef.current[sid]?.request_id === ev.request_id) setPermFor(sid, null);
+        resyncRef.current(); // it may have covered the card of another AI of this chat (T-372.7)
       } else if (ev.type === "worktree_split") {
         // The chat moved into its own worktree mid-turn, when the AI first changed something (T-228):
         // the chat details, file tree and diffs follow it.
@@ -1816,6 +1779,7 @@ export function App() {
   /** The open folder is always that of the open chat: both change here, together. A file or outside session on screen was of the old one. */
   function goTo(dir: string) {
     setExternalView(null);
+    setChildOpen(null);
     if (!dir || dir === workspaceRef.current) return;
     setWorkspace(dir);
     setFile(null);
@@ -3820,6 +3784,14 @@ export function App() {
           onReset={() => setChatsWidth(CHATS.start)}
           cuts={cuts}
           external={external}
+          childAis={{
+            all: childAis,
+            openId: childOpen?.chat === activeThreadId ? childOpen.ai.id : undefined,
+            onOpen: (chat, session, ai) => {
+              openChat(chat, true);
+              setChildOpen({ chat, session, ai });
+            },
+          }}
           workspace={workspace}
           threads={threads}
           activeId={activeThreadId}
@@ -3877,6 +3849,17 @@ export function App() {
                 onClose={() => setExternalView(null)}
                 canContinue={Boolean(workspace) && samePath(externalView.workspace, workspace)}
                 onContinue={(item, lines) => void continueExternal(item, lines)}
+              />
+            ) : childOpen?.chat === activeThreadId && activeThread ? (
+              <ChildAiView
+                key={childOpen.ai.id}
+                open={childOpen}
+                chatName={shownTitle(activeThread.title, t)}
+                waits={runWait(permHere, question) ?? undefined}
+                workspace={chatDir || undefined}
+                wsName={wsName}
+                onBack={() => openChat(activeThreadId, true)}
+                onOpenFile={(p, line) => void openFile(p, line)}
               />
             ) : (
               chatMain

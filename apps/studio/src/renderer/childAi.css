@@ -1,0 +1,14 @@
+/* AIs that work for a chat's AI (T-372.7): rows under the chat in the list, and the page of one. Loaded after `styles.css`. */
+.ai-row > svg { flex: none; margin: 0 7px 0 -2px; color: var(--text-muted); }
+.ai-row.deep { padding-left: 46px; }
+.ai-row .history-open strong { color: var(--text-secondary); }
+.ai-row.active .history-open strong, .ai-row:hover .history-open strong { color: var(--text-primary); }
+.ai-row.over .history-open strong { color: var(--text-muted); }
+.ai-row button[aria-disabled="true"], .child-view button[aria-disabled="true"] { opacity: 0.45; cursor: default; }
+.child-view .external-title { flex: 1; min-width: 0; }
+.child-work { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.child-work > .chat-pane { flex: 1; min-height: 0; }
+.child-waits { display: flex; align-items: center; gap: 10px; margin: 8px 16px 0; padding: 8px 12px; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: var(--surface-1); }
+.child-waits > span:not(:first-child) { flex: 1; min-width: 0; }
+/* No PR on these: the name has that room, and the dot still stands under the chats' dots. */
+.ai-row .history-slot { grid-template-columns: 6px; width: 12px; }

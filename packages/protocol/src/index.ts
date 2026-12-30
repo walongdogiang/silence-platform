@@ -856,7 +856,7 @@ export type BackgroundTask = { id: string; kind: "command" | "agent" | "other"; 
 export type ChildAi = { id: string; cli: string; goal: string; since: number; waiting?: true };
 /** `stopped`: by the user, it alone or with its chat. `why`: of one that failed. */
 export type ChildAiEnd = { id: string; how: "finished" | "stopped" | "failed"; why?: string };
-/** Texts and tool outputs are cut at 4000 characters. */
+/** A tool's output is cut at 4000 characters, the arguments of a call at about 12,000 in all, one piece of text at 100,000. */
 export type ChildAiEvent = Extract<SessionEvent, { type: "token" | "thinking" | "tool_start" | "tool_end" }>;
 /** `events`: what it did so far (`cut`: the oldest are gone); a `child_event` with a `seq` after this one is newer. `child: null`: it is over. */
 export type ChildAiResult = { child: ChildAi | null; events: ChildAiEvent[]; cut?: true; seq: number };
