@@ -61,6 +61,8 @@ Thử thật trên agy 1.6.7, thư mục tạm, `hieuvule1113` đang bị đòi 
 
 **Đã tự quyết:** Studio main mở trang (lõi đưa link cho main, renderer không thấy). Hỏi thử bằng bản chép đăng nhập trong thư mục tạm `accounts/tmp-<id>`, không qua cổng và không đụng dấu "Needs verification" của tài khoản đang dùng. Link quá 10 phút thì bỏ, bước vẫn mở, còn Continue. Chọn nhầm tài khoản (đi từ thẻ chat) thì không lưu gì.
 
+**Đổi sau khi soát (user chọn 2027-01-01: "Làm ở Settings"):** Verify trên thẻ chat mở Settings → Accounts và làm các bước ở đó. Đã bỏ cách hiện các bước ngay trên thẻ: thẻ giữ bản sao trạng thái đăng nhập riêng nên hai vòng AI soát liên tiếp ra lỗi nặng (huỷ nhầm lần đăng nhập ở Settings, trạng thái dính sang chat khác, kẹt ở "Checking").
+
 ## Kế hoạch
 
 1. [x] Test đỏ: `runLogin` gặp đúng lời trên (cả khi bị cắt khúc) → kết quả `verify`, link không nằm trong `detail` · `accounts/login.ts`, dùng `demands` của agy qua slot, không viết tên AI vào `login.ts`.

@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { LangContext, translator } from "../../i18n";
 import type { CliAccounts } from "../../types";
-import { addedText, failedText, loginAfter, OwnEvents } from "../SignInSteps";
+import { addedText, failedText, loginAfter } from "../SignInSteps";
 import { AccountsPage, AccountsView } from "./AccountsSection";
 
 const noop = () => {};
@@ -148,6 +148,7 @@ describe("AccountsView (T-227.2)", () => {
     expect(tooOld).toContain("can no longer be opened");
     expect(tooOld).not.toContain("Open page again");
     expect(main(tooOld)).toEqual(["Continue"]);
+    expect(step({ expect: "a@x.invalid" })).toContain("Sign in with a@x.invalid in your browser");
     const checking = step({ checking: true });
     expect(checking).toContain("Checking if Antigravity answers");
     expect(checking).not.toContain("Cancel");
@@ -164,20 +165,7 @@ describe("AccountsView (T-227.2)", () => {
     expect(addedText(A, { state: "ok" }, "Antigravity", t)).toContain("You can chat now");
     expect(addedText(B, { state: "ok" }, "Antigravity", t)).toContain("choose Use");
     expect(addedText(B, { state: "refused", why: "quota" }, "Antigravity", t)).toBe("Home is saved. Antigravity did not answer: this account is out of quota for now.");
-    expect(failedText("other_account", "Antigravity", t, undefined, "a@x.invalid")).toContain("choose a@x.invalid");
-  });
-
-  it("a card follows the sign-in it began, not one of Settings that is under way (T-421)", () => {
-    const ev = (login_id: string) => ({ cli: "agy", login_id, status: "verify", link: true, opened: false }) as const;
-    const own = new OwnEvents();
-    own.starting();
-    expect(own.take(ev("settings"))).toBe(false);
-    expect(own.started(), "the core refused: one is open").toEqual([]);
-    expect(own.take(ev("settings"))).toBe(false);
-    own.starting();
-    expect([own.take(ev("settings")), own.take(ev("mine"))]).toEqual([false, false]);
-    expect(own.started("mine")).toEqual([ev("mine")]);
-    expect([own.take(ev("mine")), own.take(ev("settings"))]).toEqual([true, false]);
+    expect(failedText("other_account", "Antigravity", t, "a@x.invalid")).toContain("choose a@x.invalid");
   });
 
   it("rename sits right after the name", () => {

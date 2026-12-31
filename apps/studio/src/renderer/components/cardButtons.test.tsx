@@ -18,7 +18,7 @@ const count = (html: string, cls: string) => html.split(cls).length - 1;
 
 const verifyCard = (runs: CommandRuns, account: object = { email: "a@x.invalid" }, info: object = {}) =>
   en(
-    <CommandContext.Provider value={{ runs, onShow: noop, onFix: noop }}>
+    <CommandContext.Provider value={{ runs, onShow: noop, onFix: noop, onSignIn: noop }}>
       <ErrorCard chat="s" message="x" info={{ code: "verify_required", retryable: false, detail: "", cli: "agy", account, ...info }} onRetry={noop} />
     </CommandContext.Provider>,
   );
@@ -54,7 +54,7 @@ describe("card buttons", () => {
     expect(verifyCard(idle())).toContain("a@x.invalid");
     const saved = verifyCard(idle(), { email: "a@x.invalid", saved: true });
     expect(main(saved)).toBe("Verify");
-    expect(saved).toContain("Sign in there with a@x.invalid");
+    expect(saved).toContain("sign in with a@x.invalid");
     expect(saved).not.toContain("terminal");
     const rpc: Array<[string, unknown]> = [];
     let said: object = { state: "refused", why: "login" };

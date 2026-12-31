@@ -420,7 +420,7 @@ export class Accounts {
         }
         const who: Identity = this.who(slot, out.data) ?? { key: `${cli}:unknown:${Date.now()}` };
         // Another account, or nobody can say which: the one it is about is not verified by that, and nothing is saved.
-        if (login.expect && who.email?.toLowerCase() !== login.expect.toLowerCase()) return { status: "failed", reason: "other_account" };
+        if (login.expect && who.email?.toLowerCase() !== login.expect.toLowerCase()) return { status: "failed", reason: "other_account", detail: login.expect };
         const { e, inUse } = await this.locked(cli, async () => {
           const now = await slot.read().catch(() => null);
           const inUse = (now ? this.who(slot, now)?.key : await slot.chosen?.()) === who.key;
@@ -485,9 +485,10 @@ export class Accounts {
     return { ok: true };
   }
 
-  addCancel(cli: string): { ok: true } {
+  /** `id`: that sign-in only, not one opened since. */
+  addCancel(cli: string, id?: string): { ok: true } {
     const login = this.logins.get(cli);
-    if (!login) return { ok: true };
+    if (!login || (id !== undefined && login.id !== id)) return { ok: true };
     login.cancelled = true;
     login.run?.cancel();
     if (!login.verify) return { ok: true };

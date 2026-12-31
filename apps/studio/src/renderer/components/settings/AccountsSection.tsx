@@ -278,10 +278,10 @@ export function AccountsView(props: {
       {props.notice}
       {s.login && (s.login.verify || s.login.checking) ? (
         <SettingRow id={`accounts-add-${s.cli}`} wide label={t("accounts.login.title", { cli })}>
-          <SignInSteps login={s.login} ai={cli} look={{ main: "btn-strong", other: "btn-light" }} busy={props.working} onOpen={props.onVerify} onContinue={props.onContinue} onCancel={props.onCancelAdd} />
+          <SignInSteps login={s.login} ai={cli} busy={props.working} onOpen={props.onVerify} onContinue={props.onContinue} onCancel={props.onCancelAdd} />
         </SettingRow>
       ) : s.login ? (
-        <SettingRow id={`accounts-add-${s.cli}`} wide label={t("accounts.login.title", { cli })} desc={[t("accounts.login.desc"), claude ? t("accounts.login.desc.claude") : ""].filter(Boolean).join(" ")}>
+        <SettingRow id={`accounts-add-${s.cli}`} wide label={t("accounts.login.title", { cli })} desc={[s.login.expect ? t("signIn.browser", { account: s.login.expect }) : t("accounts.login.desc"), claude ? t("accounts.login.desc.claude") : ""].filter(Boolean).join(" ")}>
           <div className="phone-code">
             {s.login.url ? <code className="phone-link">{s.login.url}</code> : <p className="set-row-desc">{t("accounts.login.starting")}</p>}
             <div className="acct-actions">
@@ -334,7 +334,7 @@ export function AccountsPage(props: {
           act(cli, "accounts.remove", { id }, () => leaves && props.onSwitched(cli));
         }}
         onAdd={() => act(cli, "accounts.add", {})}
-        onCancelAdd={() => act(cli, "accounts.add_cancel", {})}
+        onCancelAdd={() => act(cli, "accounts.add_cancel", { login_id: state.login?.login_id })}
         onCopy={(url) => props.onCopy(cli, url)}
         onVerify={() => act(cli, "accounts.verify_open", { login_id: state.login?.login_id })}
         onContinue={() => act(cli, "accounts.verify_continue", { login_id: state.login?.login_id })}

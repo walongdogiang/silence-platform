@@ -91,6 +91,7 @@ import { type OpenChildAi, useChildAis } from "./childAis";
 import { liveLine } from "./liveLines";
 import { ExternalSessionView, type ExternalItem, type ExternalLine } from "./components/ExternalSessionView";
 import { SettingsDialog } from "./components/settings/SettingsDialog";
+import { signInInSettings } from "./components/SignInSteps";
 import { loadSettingsSection, type SettingsSection } from "./settingsIndex";
 import { normalizeEffort, type Effort } from "./effort";
 import { knowsAll, linesOfRecords, openedThread } from "./openedChat";
@@ -1688,6 +1689,7 @@ export function App() {
               // After the pane is there, so the text is laid out at its width.
               requestAnimationFrame(() => latestShowRun.current(run_id));
             },
+            onSignIn: (cli, email) => void signInInSettings(cli, email, () => openSettings("accounts")),
             onFix: (run) => {
               const sid = sessionId;
               void window.silence

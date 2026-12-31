@@ -979,7 +979,7 @@ export type AccountsRemoveParams = { cli: BuiltInCli; id: string };
 /** Starts the CLI's login in an empty temp folder; progress comes as `accounts.login` events. */
 export type AccountsAddParams = { cli: BuiltInCli; /** Email of the account to sign in to again (0.1.76, agy only): another one is refused (`other_account`), and not saved. */ expect?: string };
 export type AccountsAddResult = { login_id: string };
-export type AccountsAddCancelParams = { cli: BuiltInCli };
+export type AccountsAddCancelParams = { cli: BuiltInCli; /** Only this sign-in, not one opened since (0.1.76). */ login_id?: string };
 /** `accounts.verify_link` (0.1.76, T-421): the page of the `verify` step. Studio main asks, opens it (`https://accounts.google.com/` only) and tells the renderer `{ opened: true }`. Error `no_link`: there is none any more. */
 export type AccountsVerifyLinkParams = { cli: BuiltInCli; login_id: string };
 export type AccountsVerifyLinkResult = { url: string };

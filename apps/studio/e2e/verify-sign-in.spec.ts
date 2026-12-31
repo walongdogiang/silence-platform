@@ -1,4 +1,4 @@
-// Google wants an Antigravity account verified while it is added in Settings, and on the card of a chat that runs on it (T-421): Verify,
+// Google wants an Antigravity account verified while it is added in Settings, and the card of a chat that leads there (T-421): Verify,
 // Continue, Ready, with no terminal. `agy login` and the AI are fakes; the page "opened in the browser" is only noted, nothing opens.
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
@@ -9,7 +9,7 @@ const LINK = "e2e-made-up-link";
 
 test.skip(process.platform !== "win32", "accounts are Windows only for now");
 
-test("an account to verify is added with the buttons of Settings, and verified again from the chat's card", async ({}, info) => {
+test("an account to verify is added with the buttons of Settings, and again from the chat's card", async ({}, info) => {
   test.setTimeout(180_000);
   const root = mkdtempSync(path.join(os.tmpdir(), "silence-e2e-signin-"));
   const verified = path.join(root, "verified");
@@ -68,40 +68,28 @@ test("an account to verify is added with the buttons of Settings, and verified a
     await win.keyboard.press("Escape");
     await studio.send("hello");
     const card = win.getByRole("alert").filter({ hasText: "Verify your Antigravity account" }).last();
-    await expect(card).toContainText("Sign in there with you@example.invalid");
-    await shot("card-1");
-    const press = (name: string) => card.getByRole("button", { name, exact: true }).click();
-    await press("Verify");
-    await expect(card).toContainText("Sign in with you@example.invalid in your browser");
-    await shot("card-2-browser");
-    await expect(card).toContainText("before you can use it");
-    await press("Verify");
-    await expect(card).toContainText("Finished verifying?");
-    await shot("card-3-continue");
-    // The core started anew knows nothing of it: the card says so, and Verify begins again.
-    await app.evaluate(({ app: electronApp }) => {
-      const core = electronApp.getAppMetrics().find((m) => m.type === "Utility" && (m.serviceName === "5ilence core" || m.name === "5ilence core"));
-      process.kill(core!.pid);
-    });
-    await expect(win.getByText(/The core stopped unexpectedly/)).toBeVisible();
-    await expect(win.locator(".core-banner")).toHaveCount(0, { timeout: 30_000 });
-    await press("Continue");
-    await expect(card).toContainText("That sign-in is no longer open. Try again.");
-    await press("Verify");
-    await expect(card).toContainText("before you can use it");
-    await press("Verify");
-    await expect(card).toContainText("Finished verifying?");
+    await expect(card).toContainText("your browser opens to sign in with you@example.invalid");
+    await shot("card");
+    const fromCard = () => card.getByRole("button", { name: "Verify", exact: true }).click();
+    await fromCard();
+    await expect(agy).toContainText("Sign in with you@example.invalid in your browser");
+    await shot("card-settings-browser");
+    await button("Verify").click();
     // The wrong account in the browser verifies nothing.
     writeFileSync(verified, "other@example.invalid");
-    await press("Continue");
-    await expect(card).toContainText("You signed in with another Google account");
-    await shot("card-4-other-account");
+    await button("Continue").click();
+    await expect(agy).toContainText("You signed in with another Google account");
+    await expect(agy).toContainText("choose you@example.invalid");
+    await expect(agy.getByText("other@example.invalid")).toHaveCount(0);
+    await shot("card-settings-other-account");
+    await win.keyboard.press("Escape");
     writeFileSync(verified, "ok");
-    await press("Verify");
-    await expect(card).toContainText("Antigravity answered. You can retry now.");
-    await shot("card-5-ready");
+    await fromCard();
+    await expect(agy).toContainText("You can chat now");
+    await shot("card-settings-ready");
     expect(await win.content()).not.toContain(LINK);
-    await press("Retry");
+    await win.keyboard.press("Escape");
+    await card.getByRole("button", { name: "Retry" }).click();
     await expect(win.getByText("Fake Antigravity reply.")).toBeVisible();
   } finally {
     await studio.dispose();

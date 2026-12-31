@@ -1,11 +1,10 @@
 import { CheckCircle2, ExternalLink, ShieldCheck } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { aiName } from "../ais";
+import type { ReactNode } from "react";
 import { useT, type T } from "../i18n";
-import type { AccountsListResult, AccountsLogin, AccountsLoginEvent, AccountView, AccountAnswer } from "../types";
+import type { AccountsLogin, AccountsLoginEvent, AccountView, AccountAnswer } from "../types";
 
-// Signing in to an account that the provider wants verified first (T-421): the same steps in Settings → Accounts and on the card of a
-// turn that failed over it. The core keeps the page's link; `accounts.verify_open` has Studio's main process open it.
+// Signing in to an account that the provider wants verified first (T-421): the steps in Settings → Accounts, where the card of a turn
+// that failed over it leads too. The core keeps the page's link; `accounts.verify_open` has Studio's main process open it.
 
 /** What the core says of the sign-in now, after `ev`. */
 export function loginAfter(was: AccountsLogin | undefined, ev: AccountsLoginEvent): AccountsLogin | undefined {
@@ -30,10 +29,10 @@ export function Ready(props: { children: ReactNode }) {
   );
 }
 
-/** The steps from "verify the account" on. `look`: the buttons of where it stands. */
-export function SignInSteps(props: { login: AccountsLogin; ai: string; look: { main: string; other: string }; busy?: boolean; onOpen: () => void; onContinue: () => void; onCancel: () => void }) {
+/** The steps from "verify the account" on. */
+export function SignInSteps(props: { login: AccountsLogin; ai: string; busy?: boolean; onOpen: () => void; onContinue: () => void; onCancel: () => void }) {
   const t = useT();
-  const { login: l, look, ai } = props;
+  const { login: l, ai } = props;
   if (l.checking) return <p className="sign-in-text" role="status">{t("signIn.checking", { ai })}</p>;
   if (!l.verify) return null;
   const { link, opened } = l.verify;
@@ -43,142 +42,33 @@ export function SignInSteps(props: { login: AccountsLogin; ai: string; look: { m
       <span className="acct-verify">{t("verify.needed")}</span>
       <p className="sign-in-text" role="status">{t(text)}</p>
       <div className="sign-in-actions">
-        <button type="button" className={look.other} onClick={props.onCancel}>{t("common.cancel")}</button>
+        <button type="button" className="btn-light" onClick={props.onCancel}>{t("common.cancel")}</button>
         {link ? (
-          <button type="button" className={opened ? look.other : look.main} disabled={props.busy} onClick={props.onOpen}>
+          <button type="button" className={opened ? "btn-light" : "btn-strong"} disabled={props.busy} onClick={props.onOpen}>
             {opened ? <ExternalLink size={13} aria-hidden="true" /> : <ShieldCheck size={13} aria-hidden="true" />} {t(opened ? "signIn.openAgain" : "err.VERIFY.button")}
           </button>
         ) : null}
-        {opened || !link ? <button type="button" className={look.main} disabled={props.busy} onClick={props.onContinue}>{t("signIn.continue")}</button> : null}
+        {opened || !link ? <button type="button" className="btn-strong" disabled={props.busy} onClick={props.onContinue}>{t("signIn.continue")}</button> : null}
       </div>
     </div>
   );
 }
 
-const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
-
 /**
- * The events of the one sign-in a card is about. Between the click and the core's answer nobody knows which that is, and one of Settings may
- * be under way: what comes then waits for the answer.
+ * Verify on the card of a chat: begins the sign-in to that account and only then shows Settings → Accounts, the one place that has the
+ * steps. When one is open already, that is what it shows.
  */
-export class OwnEvents {
-  id: string | undefined;
-  private waiting: AccountsLoginEvent[] | undefined;
-
-  starting(): void {
-    this.waiting = [];
-  }
-
-  /** The core's answer, or nothing when it refused; gives what is of this sign-in already. */
-  started(id?: string): AccountsLoginEvent[] {
-    const held = this.waiting ?? [];
-    this.waiting = undefined;
-    if (id === undefined) return [];
-    this.id = id;
-    return held.filter((ev) => ev.login_id === id);
-  }
-
-  /** Whether `ev` is to be shown now. */
-  take(ev: AccountsLoginEvent): boolean {
-    if (this.waiting) this.waiting.push(ev);
-    return !this.waiting && ev.login_id === this.id;
-  }
+export async function signInInSettings(cli: string, email: string | undefined, show: () => void): Promise<void> {
+  await window.silence.rpc("accounts.add", { cli, ...(email ? { expect: email } : {}) }).catch(() => undefined);
+  show();
 }
-
-type End = { ok: true } | { ok: false; text: string };
-
-/** The sign-in to `account` that this card began, or one to it that still goes on. */
-export function useSignIn(cli: string, account: { email?: string }) {
-  const t = useT();
-  const tRef = useRef(t);
-  tRef.current = t;
-  const { email } = account;
-  const [login, setLogin] = useState<AccountsLogin>();
-  const [end, setEnd] = useState<End>();
-  const [busy, setBusy] = useState(false);
-  const [mine] = useState(() => new OwnEvents());
-  const ended = useRef<string | undefined>(undefined);
-
-  const show = useCallback((ev: AccountsLoginEvent) => {
-    if (ev.status === "done" || ev.status === "failed") ended.current = ev.login_id;
-    setLogin((l) => loginAfter(l, ev));
-    if (ev.status === "failed") setEnd({ ok: false, text: failedText(ev.reason, aiName(cli), tRef.current, ev.detail, email) });
-    if (ev.status === "done") setEnd(!ev.check || ev.check.state === "ok" ? { ok: true } : { ok: false, text: noAnswer(ev.check, aiName(cli), tRef.current) });
-  }, [cli, email]);
-
-  useEffect(() => {
-    let live = true;
-    const same = (l: AccountsLogin | undefined) => l !== undefined && (l.login_id === mine.id || (email !== undefined && l.expect?.toLowerCase() === email.toLowerCase()));
-    const off = window.silence?.onEvent((payload) => {
-      const ev = (payload as { accounts_login?: AccountsLoginEvent }).accounts_login;
-      if (ev && mine.take(ev)) show(ev);
-    });
-    // The chat was left and opened again meanwhile.
-    void current(cli).then((l) => {
-      if (!live || mine.id || !same(l)) return;
-      mine.id = l!.login_id;
-      setLogin(l);
-    }, () => undefined);
-    return () => {
-      live = false;
-      off?.();
-    };
-  }, [cli, email, mine, show]);
-
-  const call = useCallback(async (method: string) => {
-    setBusy(true);
-    setEnd(undefined);
-    try {
-      await window.silence.rpc(method, { cli, login_id: mine.id });
-    } catch (e) {
-      setEnd({ ok: false, text: errText(e) });
-    }
-    // The core may have been started anew since: it knows of no sign-in then, and no event will come.
-    const now = await current(cli).catch(() => undefined);
-    if (now?.login_id !== mine.id && ended.current !== mine.id) {
-      setLogin(undefined);
-      setEnd({ ok: false, text: tRef.current("signIn.gone") });
-    }
-    setBusy(false);
-  }, [cli, mine]);
-
-  const start = useCallback(async () => {
-    setEnd(undefined);
-    setBusy(true);
-    mine.starting();
-    try {
-      const { login_id } = (await window.silence.rpc("accounts.add", { cli, ...(email ? { expect: email } : {}) })) as { login_id: string };
-      const held = mine.started(login_id);
-      setLogin({ login_id });
-      held.forEach(show);
-    } catch (e) {
-      mine.started();
-      const other = await current(cli).catch(() => undefined);
-      setEnd({ ok: false, text: other ? tRef.current("signIn.otherOpen") : errText(e) });
-    } finally {
-      setBusy(false);
-    }
-  }, [cli, email, mine, show]);
-
-  return {
-    login, end, busy, start,
-    open: () => void call("accounts.verify_open"),
-    goOn: () => {
-      setLogin((l) => l && { login_id: l.login_id, ...(l.expect ? { expect: l.expect } : {}) });
-      void call("accounts.verify_continue");
-    },
-    cancel: () => void call("accounts.add_cancel"),
-  };
-}
-
-const current = async (cli: string): Promise<AccountsLogin | undefined> => ((await window.silence.rpc("accounts.list")) as AccountsListResult).clis.find((c) => c.cli === cli)?.login;
 
 /** What the user reads when adding an account ended without one. */
-export function failedText(reason: string, cli: string, t: T, detail?: string, email?: string): string {
+export function failedText(reason: string, cli: string, t: T, detail?: string): string {
   if (reason === "cancelled") return t("accounts.login.cancelled");
   if (reason === "timeout") return t("accounts.login.timeout");
   if (reason === "same_account") return t("accounts.login.same", { cli });
-  if (reason === "other_account") return t("signIn.otherAccount", { account: email ?? t("err.VERIFY.account") });
+  if (reason === "other_account") return t("signIn.otherAccount", { account: detail ?? t("err.VERIFY.account") });
   if (reason === "not_found") return t("accounts.login.notFound", { cli });
   return detail ? t("accounts.login.failedWhy", { cli, detail }) : t("accounts.login.failed", { cli });
 }

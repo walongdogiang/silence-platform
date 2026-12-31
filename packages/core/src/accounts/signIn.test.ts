@@ -155,6 +155,8 @@ describe("an account to verify, while signing in", () => {
     await t.goOn(id);
     expect(t.logins()).toBe(1);
     const again = await t.add();
+    await t.studio.call("accounts.add_cancel", { cli: "agy", login_id: id });
+    expect((await t.state()).login, "Cancel of the one before").toMatchObject({ login_id: again });
     await t.until("verify", 2);
     t.next({ hang: true });
     await t.goOn(again);
@@ -203,7 +205,7 @@ describe("an account to verify, while signing in", () => {
     t.next({ who: "b" });
     await t.add({ expect: "A@x.invalid" });
     expect((await t.state()).login).toMatchObject({ expect: "A@x.invalid" });
-    expect(await t.until("failed")).toMatchObject({ reason: "other_account" });
+    expect(await t.until("failed")).toMatchObject({ reason: "other_account", detail: "A@x.invalid" });
     expect(await t.state()).toMatchObject({ accounts: [] });
     expect(t.starts()).toBe(0);
     t.next({ who: "a" });

@@ -241,6 +241,8 @@ export interface CommandActions {
   onShow: (run_id: string) => void;
   /** Puts the failed command into the input box, for the user to send. */
   onFix: (run: CommandRun) => void;
+  /** Opens Settings → Accounts on a sign-in to this account of `cli` (T-421). */
+  onSignIn: (cli: string, email?: string) => void;
 }
 export const CommandContext = createContext<CommandActions | null>(null);
 

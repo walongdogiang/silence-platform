@@ -1017,7 +1017,7 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   // For Studio main, which opens the page and keeps the link from Studio's own page (`verifyPage.ts`).
   server.register("accounts.verify_link", (p, ctx) => accountCall(ctx, () => accounts.verifyLink(text(params(p).cli, "cli"), text(params(p).login_id, "login_id"))));
   server.register("accounts.verify_continue", (p, ctx) => accountCall(ctx, () => accounts.goOn(text(params(p).cli, "cli"), text(params(p).login_id, "login_id"))));
-  server.register("accounts.add_cancel", (p, ctx) => accountCall(ctx, () => accounts.addCancel(text(params(p).cli, "cli"))));
+  server.register("accounts.add_cancel", (p, ctx) => accountCall(ctx, () => accounts.addCancel(text(params(p).cli, "cli"), typeof params(p).login_id === "string" ? text(params(p).login_id, "login_id") : undefined)));
 
   // Shared MCP servers (T-379.1): local clients only; nothing here returns a secret.
   const mcpCall = async <T>(ctx: { origin?: string }, fn: () => Promise<T>): Promise<T> => {

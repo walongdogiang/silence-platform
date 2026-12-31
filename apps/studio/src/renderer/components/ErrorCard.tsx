@@ -1,11 +1,9 @@
 import { AlertCircle, CheckCircle2, RotateCcw, ShieldCheck, Terminal } from "lucide-react";
 import { useContext, useSyncExternalStore } from "react";
-import { aiName } from "../ais";
 import { errorCopy, errorDetail, ofSettings, ofTerminal } from "../errorCopy";
 import { useT } from "../i18n";
 import { CommandContext, type CommandActions, verifyCard } from "../runs";
 import type { ErrorInfo } from "../types";
-import { SignInSteps, useSignIn } from "./SignInSteps";
 
 /** Thẻ lỗi inline trong lượt chat. Không toast/dialog; chi tiết kỹ thuật thu gọn. */
 export function ErrorCard(props: {
@@ -24,7 +22,8 @@ export function ErrorCard(props: {
   // While Google waits, agy says elsewhere only that nobody is signed in: the same way out.
   const login = info?.code === "auth_required";
   const verify = info?.cli && ofTerminal(info) && chat && actions ? { chat, cli: info.cli, login, account: info.account ?? {}, actions } : null;
-  const signIn = info?.cli && ofSettings(info) && chat ? { cli: info.cli, account: info.account ?? {} } : null;
+  // Of an account added in Settings: the steps are there (T-421).
+  const signIn = info?.cli && ofSettings(info) && chat && actions ? { cli: info.cli, email: info.account?.email, open: actions.onSignIn } : null;
   const c = errorCopy(props.info, t, props.message);
   return (
     <div className="msg-error" role="alert">
@@ -34,11 +33,16 @@ export function ErrorCard(props: {
       </div>
       <p className="msg-error-body">{c.body}</p>
       {props.note ? <p className="msg-error-body">{props.note}</p> : null}
-      {signIn ? null : <p className="msg-error-hint">{coded(verify ? t(login ? "err.VERIFY.hint.login" : "err.VERIFY.hint.button") : c.hint)}</p>}
+      <p className="msg-error-hint">{coded(verify ? t(login ? "err.VERIFY.hint.login" : "err.VERIFY.hint.button") : signIn ? t("err.VERIFY.hint.signIn", { account: signIn.email ?? t("err.VERIFY.account") }) : c.hint)}</p>
       {verify ? (
         <Verify {...verify} retryDisabled={props.retryDisabled} onRetry={props.onRetry} />
       ) : signIn ? (
-        <SignIn {...signIn} retryDisabled={props.retryDisabled} onRetry={props.onRetry} />
+        <div className="row">
+          <button type="button" className="perm-btn perm-allow sm" onClick={() => signIn.open(signIn.cli, signIn.email)}>
+            <ShieldCheck size={12} /> {t("err.VERIFY.button")}
+          </button>
+          {props.onRetry ? <Retry main={false} disabled={props.retryDisabled} onRetry={props.onRetry} /> : null}
+        </div>
       ) : c.canRetry && props.onRetry ? (
         <div className="row">
           <Retry main disabled={props.retryDisabled} onRetry={props.onRetry} />
@@ -102,48 +106,6 @@ function Verify(props: { chat: string; cli: string; login: boolean; account: Non
           </button>
         ) : null}
         {props.onRetry && !checking ? <Retry main={ok} disabled={props.retryDisabled} onRetry={props.onRetry} /> : null}
-      </div>
-    </>
-  );
-}
-
-/** An account added in Settings (T-421): Verify signs in to it again, with the steps of Settings → Accounts, and no terminal. */
-function SignIn(props: { cli: string; account: NonNullable<ErrorInfo["account"]>; retryDisabled?: boolean; onRetry?: () => void }) {
-  const t = useT();
-  const ai = aiName(props.cli);
-  const s = useSignIn(props.cli, props.account);
-  const ok = s.end?.ok === true;
-  if (s.login?.verify || s.login?.checking)
-    return (
-      <>
-        {s.end && !s.end.ok ? <p className="msg-error-body" role="status">{s.end.text}</p> : null}
-        <SignInSteps login={s.login} ai={ai} look={{ main: "perm-btn perm-allow sm", other: "perm-btn perm-ghost sm" }} busy={s.busy} onOpen={s.open} onContinue={s.goOn} onCancel={s.cancel} />
-      </>
-    );
-  if (s.login)
-    return (
-      <>
-        <p className="msg-error-body" role="status">{t("signIn.browser", { account: props.account.email ?? t("err.VERIFY.account") })}</p>
-        <div className="row"><button type="button" className="perm-btn perm-ghost sm" onClick={s.cancel}>{t("common.cancel")}</button></div>
-      </>
-    );
-  return (
-    <>
-      {s.end?.ok ? (
-        <p className="msg-error-ok" role="status"><CheckCircle2 size={13} /> {t("signIn.answers", { ai })}</p>
-      ) : (
-        <>
-          <p className="msg-error-hint">{t("err.VERIFY.hint.signIn", { account: props.account.email ?? t("err.VERIFY.account") })}</p>
-          {s.end ? <p className="msg-error-body" role="status">{s.end.text}</p> : null}
-        </>
-      )}
-      <div className="row">
-        {ok ? null : (
-          <button type="button" className="perm-btn perm-allow sm" disabled={s.busy} onClick={() => void s.start()}>
-            <ShieldCheck size={12} /> {t("err.VERIFY.button")}
-          </button>
-        )}
-        {props.onRetry ? <Retry main={ok} disabled={props.retryDisabled} onRetry={props.onRetry} /> : null}
       </div>
     </>
   );

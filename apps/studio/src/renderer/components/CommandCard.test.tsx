@@ -6,7 +6,7 @@ import { MarkdownMessage } from "./MarkdownMessage";
 const text = "Run:\n\n```powershell\ngit pull\n```\n\n```powershell\ngit switch -c <name>\n```\n\n```powershell\na\nb\n```\n";
 const html = (runs: CommandRuns, on = true) =>
   renderToStaticMarkup(
-    <CommandContext.Provider value={{ runs, folder: "D:/w", onShow: () => {}, onFix: () => {} }}>
+    <CommandContext.Provider value={{ runs, folder: "D:/w", onShow: () => {}, onFix: () => {}, onSignIn: () => {} }}>
       <MarkdownMessage text={text} commands={on ? { chat: "s", turn: "9" } : undefined} />
     </CommandContext.Provider>,
   );
