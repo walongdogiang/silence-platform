@@ -394,7 +394,7 @@ export function AccountsSection(props: { /** A chat asked for a sign-in that did
       const t = tRef.current;
       seq.current++;
       setCopied((c) => (c === ev.cli ? null : c));
-      if (ev.status === "done") note(ev.cli, { text: addedText(ev.account, ev.check, aiName(ev.cli), t), bad: ev.check?.state === "refused", ready: ev.check?.state === "ok" });
+      if (ev.status === "done") note(ev.cli, { text: addedText(ev.account, ev.check, aiName(ev.cli), t, ev.missed), bad: ev.check?.state === "refused", ready: ev.check?.state === "ok" });
       if (ev.status === "failed") note(ev.cli, { text: failedText(ev.reason, aiName(ev.cli), t, ev.detail), bad: ev.reason !== "cancelled" });
       // The event is the truth about this login: the core may still list it for a moment after it ended.
       setList((l) =>
