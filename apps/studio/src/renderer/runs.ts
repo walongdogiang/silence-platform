@@ -100,9 +100,8 @@ export class CommandRuns {
     return this.checks.get(chat);
   }
 
-  /** Asks the AI itself (T-417): on Check, and by itself once the terminal of Verify closes. */
+  /** Asks the AI itself (T-417): on Check, and by itself once the terminal of Verify closes. The last one asked counts: an earlier one may be from before the user was done. */
   async check(chat: string): Promise<void> {
-    if (this.checks.get(chat)?.kind === "checking") return;
     const mine: VerifyState = { kind: "checking" };
     const tell = (s: VerifyState) => {
       this.checks.set(chat, s);

@@ -83,6 +83,17 @@ describe("card buttons", () => {
     expect(verifyCard(other)).toContain("another account now");
   });
 
+  it("a check from before the terminal closed does not have the last word (T-417)", async () => {
+    const answers: Array<(a: object) => void> = [];
+    const runs = new CommandRuns((m) => (m === "accounts.verify_check" ? new Promise((r) => answers.push(r)) : Promise.resolve({})));
+    const [first] = [runs.check("s"), runs.exit("s", "verify~1", { code: 0, ms: 1 })];
+    answers[0]!({ state: "refused", why: "login" });
+    await first;
+    expect(runs.checked("s")).toEqual({ kind: "checking" });
+    answers[1]!({ state: "ok" });
+    await vi.waitFor(() => expect(runs.checked("s")).toEqual({ kind: "ok" }));
+  });
+
   it("agy signed out has the same way out, unless its account is one of Settings; other AIs do not (T-417)", () => {
     const out = (more: object = {}) => verifyCard(idle(), {}, { code: "auth_required", detail: "agy login required", ...more });
     expect(out()).toContain("</svg> Open agy</button>");

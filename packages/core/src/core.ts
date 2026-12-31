@@ -27,7 +27,7 @@ import { AccountStore, Vault } from "./accounts/vault.js";
 import { CliGate, gatedBackend, type GateTimings } from "./accounts/gate.js";
 import { ClaudeSlot, defaultSlots, type CredentialSlot } from "./accounts/slots.js";
 import { AccountError, Accounts } from "./accounts/accounts.js";
-import { CHECK, checkAnswers, type VerifyCheck, VerifyMarks, verifyTerminal } from "./accounts/verify.js";
+import { CHECK, checkAnswers, oneCheck, VerifyMarks, verifyTerminal } from "./accounts/verify.js";
 import { McpServers } from "./mcp/servers.js";
 import { McpError, type McpServerInput } from "./mcp/types.js";
 import { killTree } from "./browser/electron.js";
@@ -965,36 +965,39 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
       const there = runs.own(sid);
       if (there) return { state: "started", run: there };
       const { cwd, run, env, done } = verifyTerminal();
+      const left = marks.attend("agy");
+      const over = () => {
+        left();
+        void done();
+      };
       let started: Run | null = null;
       try {
-        started = runs.start(sid, runId, "agy", { cwd, cols: termSize(q.cols, 120), rows: termSize(q.rows, 24) }, (event) => ctx.notify("session.event", { session_id: sid, event }), { run, env, onEnd: () => void done() });
+        started = runs.start(sid, runId, "agy", { cwd, cols: termSize(q.cols, 120), rows: termSize(q.rows, 24) }, (event) => ctx.notify("session.event", { session_id: sid, event }), { run, env, onEnd: over });
       } finally {
-        if (!started) void done();
+        if (!started) over();
       }
       if (!started) return { state: "too_many" };
-      marks.tried("agy");
       void audit.append({ session: sid, kind: "accounts.verify", detail: { cli: "agy" } }).catch(() => undefined);
       return { state: "started", run: started };
     }),
   );
-  // Whether the account answers now: one short question, in an empty folder. One at a time, however many cards ask.
-  let checking: Promise<VerifyCheck> | undefined;
+  // Whether the account answers now: one short question, in an empty folder.
+  const check = oneCheck(async () => {
+    const was = marks.get("agy");
+    const left = marks.attend("agy");
+    const r = await checkAnswers(() => sessions.askOnce("agy", CHECK)).finally(left);
+    // Chats opened while it was refused hold the login of then. With no mark, those that are open may be fine and at work.
+    if (r.state === "ok" && was) {
+      marks.clear("agy");
+      sessions.outdate("agy");
+    }
+    void audit.append({ session: "", kind: "accounts.verify_check", detail: { cli: "agy", ...r, detail: undefined } }).catch(() => undefined);
+    return r;
+  });
   server.register("accounts.verify_check", (p, ctx) =>
     accountCall(ctx, () => {
       if (params(p).cli !== "agy") throw new RpcFailure(ErrorCodes.InvalidParams, "only for agy");
-      marks.tried("agy");
-      checking ??= checkAnswers(() => sessions.askOnce("agy", CHECK))
-        .then((r) => {
-          if (r.state === "ok") {
-            marks.clear("agy");
-            // Chats opened while it was refused hold the login of then.
-            sessions.outdate("agy");
-          }
-          void audit.append({ session: "", kind: "accounts.verify_check", detail: { cli: "agy", ...r, detail: undefined } }).catch(() => undefined);
-          return r;
-        })
-        .finally(() => (checking = undefined));
-      return checking;
+      return check();
     }),
   );
   server.register("accounts.switch", (p, ctx) => accountCall(ctx, () => accounts.switch(text(params(p).cli, "cli"), text(params(p).id, "id"))));

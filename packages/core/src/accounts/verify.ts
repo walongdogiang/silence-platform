@@ -32,6 +32,7 @@ export class VerifyMarks {
   /** Counts starts and changes: what a process says is of the login it read when it started. */
   private n = 0;
   private readonly cleared = new Map<string, number>();
+  private readonly attended = new Map<string, Set<object>>();
 
   constructor(private readonly o: VerifyHost) {}
 
@@ -39,15 +40,22 @@ export class VerifyMarks {
     return this.marks.get(cli)?.account;
   }
 
-  /** The user opened the terminal, or asked for a check. */
-  tried(cli: string): void {
+  /** The user has the terminal open, or waits for a check, until the answer is called: they need not be told of a mark that is there or comes meanwhile. */
+  attend(cli: string): () => void {
     const m = this.marks.get(cli);
     if (m) m.tried = true;
+    const me = {};
+    const here = this.attended.get(cli) ?? new Set<object>();
+    this.attended.set(cli, here.add(me));
+    return () => void here.delete(me);
   }
 
-  /** The account answers, or another one is in use: processes from before say nothing about it any more. */
-  clear(cli: string): void {
-    this.cleared.set(cli, ++this.n);
+  /**
+   * The account answers, or another one is in use: processes from before `since` say nothing about it any more. The one whose turn worked
+   * stays open and may be refused later, so it is not among them.
+   */
+  clear(cli: string, since = ++this.n): void {
+    this.cleared.set(cli, since);
     if (this.marks.delete(cli)) this.o.changed(cli);
   }
 
@@ -60,7 +68,7 @@ export class VerifyMarks {
         emit: (ev) => {
           hooks.emit(ev);
           if (ev.type === "error" && ev.code === "verify_required") this.mark(cli, n, ev.account ?? {});
-          else if (ev.type === "turn.end" && ev.stop === "completed" && n > (this.marks.get(cli)?.n ?? Infinity)) this.clear(cli);
+          else if (ev.type === "turn.end" && ev.stop === "completed" && n > (this.marks.get(cli)?.n ?? Infinity)) this.clear(cli, n);
         },
       }),
     );
@@ -90,11 +98,25 @@ export class VerifyMarks {
       was.from = from;
       return;
     }
-    const m: Mark = { account, from, n: ++this.n };
+    const m: Mark = { account, from, n: ++this.n, ...(this.attended.get(cli)?.size ? { tried: true as const } : {}) };
     this.marks.set(cli, m);
     this.o.changed(cli);
     this.o.marked(cli, () => this.marks.get(cli) === m && !m.tried);
   }
+}
+
+/** One at a time. Who asks while one runs gets its answer if that is `ok`; if not, one more is asked: things may have changed since the first began. */
+export function oneCheck(run: () => Promise<VerifyCheck>): () => Promise<VerifyCheck> {
+  let now: Promise<VerifyCheck> | undefined;
+  let next: Promise<VerifyCheck> | undefined;
+  const check = (): Promise<VerifyCheck> => {
+    if (!now) return (now = run().finally(() => (now = undefined)));
+    return (next ??= now.then((r) => {
+      next = undefined;
+      return r.state === "ok" ? r : check();
+    }));
+  };
+  return check;
 }
 
 /** What `accounts.verify_check` says; `why` of a failure as `SessionManager.askOnce` names it. */

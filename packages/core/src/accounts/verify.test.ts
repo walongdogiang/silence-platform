@@ -15,7 +15,7 @@ import { newKeys } from "../push/webPush.js";
 import type { PtyOptions } from "../terminal/terminals.js";
 import { fakeInfo } from "../testing/fakeInfo.js";
 import { AgySlot } from "./slots.js";
-import { VerifyMarks, verifyTerminal } from "./verify.js";
+import { oneCheck, type VerifyCheck, VerifyMarks, verifyTerminal } from "./verify.js";
 
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
 const A: AiAccount = { email: "a@x.invalid" };
@@ -107,11 +107,55 @@ describe("VerifyMarks", () => {
     const waits = (i: number) => (t.marked.mock.calls[i]![1] as () => boolean)();
     (await t.open()).say(demand());
     expect(waits(0)).toBe(true);
-    t.m.tried("agy");
+    const left = t.m.attend("agy");
+    left();
     expect(waits(0)).toBe(false);
     t.m.clear("agy");
     (await t.open()).say(demand());
     expect([waits(0), waits(1)]).toEqual([false, true]);
+  });
+});
+
+describe("told and asked", () => {
+  const refused = (m: VerifyMarks) => m.call("agy", async () => Promise.reject(new VerifyNeeded("v", A))).catch(() => undefined);
+  it("the process whose turn worked can be refused again later", async () => {
+    const m = new VerifyMarks({ changed: () => {}, marked: () => {} });
+    await refused(m);
+    let say!: (e: BackendEvent) => void;
+    await m.start("agy", { start: async (_o: StartOptions, h: BackendHooks) => ((say = h.emit), {}) } as unknown as Backend, {} as StartOptions, { decide: async () => ({ action: "allow" }) as never, emit: () => {} });
+    say(end("completed"));
+    expect(m.get("agy")).toBeUndefined();
+    say(demand());
+    expect(m.get("agy")).toEqual(A);
+  });
+  it("a mark that comes while the user is at it does not wait for them", async () => {
+    const waits: Array<() => boolean> = [];
+    const m = new VerifyMarks({ changed: () => {}, marked: (_c, w) => void waits.push(w) });
+    const [terminal, check] = [m.attend("agy"), m.attend("agy")];
+    check();
+    await refused(m);
+    terminal();
+    m.clear("agy");
+    await refused(m);
+    expect([waits.length, waits[1]!()]).toEqual([2, true]);
+    m.clear("agy");
+    m.attend("agy");
+    await refused(m);
+    expect(waits[2]!()).toBe(false);
+  });
+  it("who asks while a check runs that fails gets a new one, shared", async () => {
+    const done: Array<(r: VerifyCheck) => void> = [];
+    const check = oneCheck(() => new Promise((r) => done.push(r)));
+    const [a, b, c] = [check(), check(), check()];
+    done[0]!({ state: "refused", why: "login" });
+    expect(await a).toEqual({ state: "refused", why: "login" });
+    await vi.waitFor(() => expect(done).toHaveLength(2));
+    done[1]!({ state: "ok" });
+    expect(await Promise.all([b, c])).toEqual([{ state: "ok" }, { state: "ok" }]);
+    const [d, e] = [check(), check()];
+    done[2]!({ state: "ok" });
+    expect(await Promise.all([d, e])).toEqual([{ state: "ok" }, { state: "ok" }]);
+    expect(done).toHaveLength(3);
   });
 });
 
@@ -234,15 +278,20 @@ describe("in the core", () => {
     await expect(t.studio.call("accounts.verify_check", { cli: "codex" })).rejects.toThrow(/only for agy/);
   });
 
-  it("once the check passed, a chat of agy opens it anew, also when no account was marked", async () => {
+  it("once the check passed, a chat opened while the account was refused opens agy anew; with no mark it stays as it is", async () => {
     const t = setup();
+    const [c, other] = [await t.chat(), await t.chat()];
+    await c.prompt();
+    await other.prompt();
     t.verified();
-    const c = await t.chat();
-    await c.prompt();
     await t.check();
-    const before = t.starts();
-    await c.prompt();
+    let before = t.starts();
+    await other.prompt();
     expect(t.starts()).toBe(before + 1);
+    await t.check();
+    before = t.starts();
+    await other.prompt();
+    expect(t.starts()).toBe(before);
   });
 
   it("Verify runs agy in an empty folder, once per chat; that it closes proves nothing", async () => {
