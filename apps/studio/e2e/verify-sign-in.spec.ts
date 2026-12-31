@@ -71,6 +71,17 @@ test("an account to verify is added with the buttons of Settings, and again from
     await expect(card).toContainText("your browser opens to sign in with you@example.invalid");
     await shot("card");
     const fromCard = () => card.getByRole("button", { name: "Verify", exact: true }).click();
+    // One of Settings is open already: it is said not to be this one.
+    await openAccounts();
+    await agy.getByRole("button", { name: "Add a Antigravity account" }).click();
+    await expect(button("Verify")).toBeVisible();
+    await win.keyboard.press("Escape");
+    await fromCard();
+    await expect(agy).toContainText("is not the one to verify you@example.invalid");
+    await shot("card-settings-busy");
+    await button("Cancel").click();
+    await expect(agy).toContainText("Sign-in cancelled.");
+    await win.keyboard.press("Escape");
     await fromCard();
     await expect(agy).toContainText("Sign in with you@example.invalid in your browser");
     await shot("card-settings-browser");

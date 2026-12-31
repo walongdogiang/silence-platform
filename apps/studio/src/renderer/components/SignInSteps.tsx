@@ -1,7 +1,7 @@
 import { CheckCircle2, ExternalLink, ShieldCheck } from "lucide-react";
 import type { ReactNode } from "react";
 import { useT, type T } from "../i18n";
-import type { AccountsLogin, AccountsLoginEvent, AccountView, AccountAnswer } from "../types";
+import type { AccountsListResult, AccountsLogin, AccountsLoginEvent, AccountView, AccountAnswer } from "../types";
 
 // Signing in to an account that the provider wants verified first (T-421): the steps in Settings → Accounts, where the card of a turn
 // that failed over it leads too. The core keeps the page's link; `accounts.verify_open` has Studio's main process open it.
@@ -54,13 +54,31 @@ export function SignInSteps(props: { login: AccountsLogin; ai: string; busy?: bo
   );
 }
 
+/** The sign-in a card asked for did not begin: `other` = the one that was open already, else why. */
+export type SignInBlocked = { cli: string; email?: string; other?: string; error: string };
+
 /**
  * Verify on the card of a chat: begins the sign-in to that account and only then shows Settings → Accounts, the one place that has the
- * steps. When one is open already, that is what it shows.
+ * steps. When another one is open already, Settings says that it is not this one.
  */
-export async function signInInSettings(cli: string, email: string | undefined, show: () => void): Promise<void> {
-  await window.silence.rpc("accounts.add", { cli, ...(email ? { expect: email } : {}) }).catch(() => undefined);
+export async function signInInSettings(cli: string, email: string | undefined, show: (blocked?: SignInBlocked) => void): Promise<void> {
+  try {
+    await window.silence.rpc("accounts.add", { cli, ...(email ? { expect: email } : {}) });
+  } catch (e) {
+    const list = (await window.silence.rpc("accounts.list").catch(() => undefined)) as AccountsListResult | undefined;
+    const open = list?.clis.find((c) => c.cli === cli)?.login;
+    // Asked twice, or left half-way: it is the one to that account.
+    if (open && email && open.expect?.toLowerCase() === email.toLowerCase()) return show();
+    return show({ cli, ...(email ? { email } : {}), ...(open ? { other: open.login_id } : {}), error: e instanceof Error ? e.message : String(e) });
+  }
   show();
+}
+
+/** What Settings says of it: only as long as that other sign-in is open, or until something else is told of this AI. */
+export function blockedText(b: SignInBlocked | undefined, login: AccountsLogin | undefined, t: T): string {
+  if (!b) return "";
+  if (b.other) return login?.login_id === b.other ? t("signIn.otherOpen", { account: b.email ?? t("err.VERIFY.account") }) : "";
+  return login ? "" : b.error;
 }
 
 /** What the user reads when adding an account ended without one. */

@@ -1,8 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { LangContext, translator } from "../../i18n";
 import type { CliAccounts } from "../../types";
-import { addedText, failedText, loginAfter } from "../SignInSteps";
+import { addedText, blockedText, failedText, loginAfter, type SignInBlocked, signInInSettings } from "../SignInSteps";
 import { AccountsPage, AccountsView } from "./AccountsSection";
 
 const noop = () => {};
@@ -166,6 +166,34 @@ describe("AccountsView (T-227.2)", () => {
     expect(addedText(B, { state: "ok" }, "Antigravity", t)).toContain("choose Use");
     expect(addedText(B, { state: "refused", why: "quota" }, "Antigravity", t)).toBe("Home is saved. Antigravity did not answer: this account is out of quota for now.");
     expect(failedText("other_account", "Antigravity", t, "a@x.invalid")).toContain("choose a@x.invalid");
+  });
+
+  it("Verify in a chat while another sign-in is open: Settings says it is not that one (T-421)", async () => {
+    const t = translator("en");
+    let open: object | undefined;
+    vi.stubGlobal("window", { silence: { rpc: async (m: string) => {
+      if (m === "accounts.list") return { available: true, clis: [{ cli: "agy", login: open }] };
+      throw new Error("a login for agy is already open");
+    } } });
+    const ask = async () => {
+      const shown: Array<SignInBlocked | undefined> = [];
+      await signInInSettings("agy", "A@x.invalid", (b) => shown.push(b));
+      expect(shown).toHaveLength(1);
+      return shown[0];
+    };
+    try {
+      open = { login_id: "b" };
+      const other = await ask();
+      expect(blockedText(other, { login_id: "b" }, t)).toContain("not the one to verify A@x.invalid");
+      expect(blockedText(other, { login_id: "later" }, t)).toBe("");
+      expect(blockedText(other, undefined, t)).toBe("");
+      open = { login_id: "a", expect: "a@x.invalid" };
+      expect(await ask(), "it is that one").toBeUndefined();
+      open = undefined;
+      expect(blockedText(await ask(), undefined, t)).toContain("already open");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("rename sits right after the name", () => {

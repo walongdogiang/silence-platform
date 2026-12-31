@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { aiName, BUILT_IN_AIS } from "../../ais";
 import { useT, type T } from "../../i18n";
 import type { AccountsListResult, AccountsLoginEvent, AccountView, CliAccounts, CliId } from "../../types";
-import { addedText, failedText, loginAfter, Ready, SignInSteps } from "../SignInSteps";
+import { addedText, blockedText, failedText, loginAfter, Ready, type SignInBlocked, SignInSteps } from "../SignInSteps";
 import { SettingRow } from "./SettingRow";
 
 /** While chats use the CLI, look again this often so Use comes back by itself. */
@@ -308,6 +308,7 @@ export function AccountsPage(props: {
   switchingTo: { cli: CliId; id: string } | null;
   copied: CliId | null;
   notices: Partial<Record<CliId, Notice>>;
+  blocked?: SignInBlocked;
   onSwitched: (cli: CliId) => void;
   onCopy: (cli: CliId, url: string) => void;
   act: (cli: CliId, method: string, params: Record<string, unknown>, after?: () => void) => void;
@@ -318,7 +319,8 @@ export function AccountsPage(props: {
   return BUILT_IN_AIS.map((cli) => {
     const state = list.clis.find((c) => c.cli === cli);
     if (!state) return null;
-    const notice = props.notices[cli];
+    const why = props.blocked?.cli === cli ? blockedText(props.blocked, state.login, t) : "";
+    const notice = props.notices[cli] ?? (why ? { text: why, bad: true } : undefined);
     return (
       <AccountsView
         key={cli}
@@ -344,7 +346,7 @@ export function AccountsPage(props: {
 }
 
 /** Settings → Accounts (T-227.2, T-378): every AI on one page, and the account it runs on. Tokens never reach here. */
-export function AccountsSection(props: { onSwitched: (cli: CliId) => void }) {
+export function AccountsSection(props: { /** A chat asked for a sign-in that did not begin. */ blocked?: SignInBlocked; onSwitched: (cli: CliId) => void }) {
   const t = useT();
   const [switchingTo, setSwitchingTo] = useState<{ cli: CliId; id: string } | null>(null);
   const [list, setList] = useState<AccountsListResult | null>(null);
@@ -452,6 +454,7 @@ export function AccountsSection(props: { onSwitched: (cli: CliId) => void }) {
           switchingTo={switchingTo}
           copied={copied}
           notices={notices}
+          blocked={props.blocked}
           onSwitched={props.onSwitched}
           onCopy={(cli, url) => void navigator.clipboard.writeText(url).then(() => setCopied(cli)).catch(() => setCopied(null))}
           act={(...a) => void act(...a)}

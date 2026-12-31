@@ -37,5 +37,6 @@ export const VERIFY_TEXT = {
   "signIn.bad.login": "{ai} did not answer: it says nobody is signed in.",
   "signIn.bad.quota": "{ai} did not answer: this account is out of quota for now.",
   "signIn.bad.failed": "{ai} did not answer: {detail}",
+  "signIn.otherOpen": "This sign-in was open already and is not the one to verify {account}. Finish or cancel it, then click Verify in the chat again.",
   "signIn.otherAccount": "You signed in with another Google account, so nothing was changed. Try again and choose {account}.",
 } as const;
