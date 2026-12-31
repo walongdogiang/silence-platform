@@ -93,12 +93,26 @@ describe("card buttons", () => {
   it("a check from before the terminal closed does not have the last word (T-417)", async () => {
     const answers: Array<(a: object) => void> = [];
     const runs = new CommandRuns((m) => (m === "accounts.verify_check" ? new Promise((r) => answers.push(r)) : Promise.resolve({})));
-    const [first] = [runs.check("s", "agy"), runs.exit("s", "verify~1", { code: 0, ms: 1 })];
+    const first = runs.check("s", "agy");
+    void runs.check("s", "agy"); // as when the terminal closes
     answers[0]!({ state: "refused", why: "login" });
     await first;
     expect(runs.checked("s")).toEqual({ kind: "checking" });
     answers[1]!({ state: "ok" });
     await vi.waitFor(() => expect(runs.checked("s")).toEqual({ kind: "ok" }));
+  });
+
+  it("the terminal closes: asked also when the page was reloaded since, not when the chat goes away (T-417)", async () => {
+    const asked: unknown[] = [];
+    const run = { run_id: "verify~1", command: "agy", cwd: "C:/t", started_at: 1, output: "", tail: [] };
+    const runs = new CommandRuns(async (m, p) => (m === "terminal.runs" ? { runs: [run] } : (asked.push([m, p]), { state: "ok" })));
+    runs.exit("s", "verify~1", { code: -1, ms: 1, stopped: true });
+    await runs.load("s");
+    expect(runs.checked("s")).toBeUndefined();
+    const again = new CommandRuns(async (m, p) => (m === "terminal.runs" ? { runs: [run] } : (asked.push([m, p]), { state: "ok" })));
+    again.exit("s", "verify~1", { code: 0, ms: 1 });
+    await vi.waitFor(() => expect(again.checked("s")).toEqual({ kind: "ok" }));
+    expect(asked).toEqual([["accounts.verify_check", { cli: "agy" }]]);
   });
 
   it("agy signed out has the same way out, unless its account is one of Settings; other AIs do not (T-417)", () => {

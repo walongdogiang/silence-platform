@@ -123,6 +123,13 @@ export class CommandRuns {
     if (this.checks.get(chat) === mine) tell(said);
   }
 
+  private async checkAfter(chat: string, run_id: string): Promise<void> {
+    // From before the page reloaded: the core knows what it ran, which is the AI's own command.
+    if (!this.verifying.has(chat)) await this.load(chat);
+    const cli = this.verifying.get(chat) ?? this.byChat.get(chat)?.get(run_id)?.command;
+    if (cli) await this.check(chat, cli);
+  }
+
   /** A turn failed: what an earlier check found is not about that. */
   failed(chat: string): void {
     const id = verifyCard(chat);
@@ -166,7 +173,8 @@ export class CommandRuns {
   exit(chat: string, run_id: string, ended: RunEnd): void {
     const was = this.byChat.get(chat)?.get(run_id) ?? { run_id, command: "", cwd: "", started_at: this.now(), output: "", tail: [] };
     this.put(chat, { ...was, ended });
-    if (run_id.startsWith(`${verifyCard(chat).block}${AT}`)) void this.check(chat, this.verifying.get(chat) ?? was.command);
+    // Stopped: the chat is going away, as the card itself has no Stop.
+    if (run_id.startsWith(`${verifyCard(chat).block}${AT}`) && !ended.stopped) void this.checkAfter(chat, run_id);
   }
 
   /** What the core has for a chat that is opened: runs from before the page loaded. */

@@ -309,6 +309,20 @@ describe("in the core", () => {
     expect(t.starts()).toBe(before);
   });
 
+  it("a chat whose agy holds the refused login still: its turn fails once, then it opens agy anew", async () => {
+    const t = setup();
+    const [a, b] = [await t.chat(), await t.chat()];
+    await a.prompt();
+    await b.prompt(); // refused, on an agy opened while the mark was there
+    t.verified();
+    await a.prompt(); // takes the mark off, without a check
+    expect(await t.marked()).toBe(false);
+    const before = t.starts();
+    await b.prompt();
+    expect(t.starts()).toBe(before + 1);
+    expect(await t.marked()).toBe(false);
+  });
+
   it("Verify runs agy in an empty folder, once per chat; that it closes proves nothing", async () => {
     const t = setup();
     const c = await t.chat();
