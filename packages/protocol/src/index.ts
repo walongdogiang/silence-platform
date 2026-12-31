@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = "0.1.79";
+export const PROTOCOL_VERSION = "0.1.80";
 
 /** Schema version of one line in a session `events.jsonl`. */
 export const EVENT_LOG_VERSION = 1;
@@ -996,7 +996,7 @@ export type AccountsVerifyResult = { state: "started"; run: TerminalRun } | { st
 export type AccountsVerifyCheckParams = { cli: "agy" };
 export type AccountsVerifyCheckResult = { state: "ok" } | { state: "refused"; /** `verify`: still to be verified. `login`: signed out, as agy also says while its own screen waits for "Retry". */ why: "verify" | "login" | "quota" | "failed"; detail?: string };
 /** `accounts.login` notification (Studio main forwards it to the renderer as `{ accounts_login }`). */
-export type AccountsLoginEvent = { cli: BuiltInCli; login_id: string } & ({ status: "url"; url: string } | /** 0.1.76, as in `AccountsLogin`. */ { status: "verify"; link: boolean; opened: boolean; saved?: true } | /** The browser opened once more, for the page to verify at (0.1.77). */ { status: "browser"; expect?: string } | /** 0.1.76 */ { status: "checking"; account: AccountView } | { status: "done"; account: AccountView; /** Whether the AI answers on it (0.1.76, agy only); saved either way. */ check?: AccountsVerifyCheckResult; /** Why the browser that opened once more (`browser`) led to nothing (0.1.78): says more than `check`. */ missed?: "other_account" | "timeout" | "not_found" } | { status: "failed"; reason: string; /** The CLI's own words, secrets masked. */ detail?: string });
+export type AccountsLoginEvent = { cli: BuiltInCli; login_id: string } & ({ status: "url"; url: string } | /** 0.1.76, as in `AccountsLogin`. */ { status: "verify"; link: boolean; opened: boolean; saved?: true } | /** The browser opened once more, for the page to verify at (0.1.77). */ { status: "browser"; expect?: string; /** As in `AccountsLogin` (0.1.80); without it no account was chosen yet. */ again?: true } | /** 0.1.76 */ { status: "checking"; account: AccountView } | { status: "done"; account: AccountView; /** Whether the AI answers on it (0.1.76, agy only); saved either way. */ check?: AccountsVerifyCheckResult; /** Why the browser that opened once more (`browser`) led to nothing (0.1.78): says more than `check`. */ missed?: "other_account" | "timeout" | "not_found" } | { status: "failed"; reason: string; /** The CLI's own words, secrets masked. */ detail?: string });
 /** Error `data.code` of a refused `accounts.*` call. */
 export type AccountsErrorCode = "unavailable" | "unsupported" | "busy" | "switching" | "login_running" | "no_link" | "not_found" | "not_logged_in";
 

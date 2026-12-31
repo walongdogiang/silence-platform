@@ -336,7 +336,7 @@ export type AccountsListResult = { available: boolean; clis: CliAccounts[] };
 export type AccountsLoginEvent = { cli: BuiltInCli; login_id: string } & (
   | { status: "url"; url: string }
   | { status: "verify"; link: boolean; opened: boolean; saved?: true }
-  | { status: "browser"; expect?: string }
+  | { status: "browser"; expect?: string; again?: true }
   | { status: "checking"; account: AccountView }
   | { status: "done"; account: AccountView; check?: AccountAnswer; missed?: "other_account" | "timeout" | "not_found" }
   | { status: "failed"; reason: string; detail?: string }

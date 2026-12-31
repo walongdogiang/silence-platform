@@ -165,7 +165,8 @@ describe("AccountsView (T-227.2)", () => {
     const was = { login_id: "l", expect: "a@x.invalid", url: "https://x.invalid" };
     expect(loginAfter(was, { ...at, status: "verify", link: true, opened: false })).toEqual({ login_id: "l", expect: "a@x.invalid", verify: { link: true, opened: false } });
     expect(loginAfter(was, { ...at, status: "verify", link: true, opened: true, saved: true })?.verify).toEqual({ link: true, opened: true, saved: true });
-    expect(loginAfter({ login_id: "l", checking: true }, { ...at, status: "browser", expect: "a@x.invalid" })).toEqual({ login_id: "l", expect: "a@x.invalid", again: true });
+    expect(loginAfter({ login_id: "l", checking: true }, { ...at, status: "browser", expect: "a@x.invalid", again: true })).toEqual({ login_id: "l", expect: "a@x.invalid", again: true });
+    expect(loginAfter({ login_id: "l" }, { ...at, status: "browser" }), "it opens for the first time").toEqual({ login_id: "l" });
     expect(loginAfter({ login_id: "l", again: true }, { ...at, status: "url", url: "https://x.invalid" })).toEqual({ login_id: "l", url: "https://x.invalid", again: true });
     expect(loginAfter(was, { ...at, status: "checking", account: A })).toEqual({ login_id: "l", expect: "a@x.invalid", checking: true });
     expect(loginAfter(was, { ...at, status: "done", account: A })).toBeUndefined();

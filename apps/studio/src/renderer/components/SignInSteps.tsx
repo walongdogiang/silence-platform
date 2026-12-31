@@ -11,7 +11,7 @@ export function loginAfter(was: AccountsLogin | undefined, ev: AccountsLoginEven
   const base: AccountsLogin = { login_id: ev.login_id, ...(was?.expect ? { expect: was.expect } : {}) };
   if (ev.status === "url") return { ...base, url: ev.url, ...(was?.again ? { again: true as const } : {}) };
   if (ev.status === "verify") return { ...base, verify: { link: ev.link, opened: ev.opened, ...(ev.saved ? { saved: true as const } : {}) } };
-  if (ev.status === "browser") return { ...base, ...(ev.expect ? { expect: ev.expect } : {}), again: true };
+  if (ev.status === "browser") return { ...base, ...(ev.expect ? { expect: ev.expect } : {}), ...(ev.again ? { again: true as const } : {}) };
   if (ev.status === "checking") return { ...base, checking: true };
   return undefined;
 }

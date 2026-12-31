@@ -6,13 +6,13 @@ import { EventEmitter } from "node:events";
 import os from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { RpcClient } from "../api/jsonrpc.js";
 import { memoryPair } from "../api/transport.js";
 import { AGY_ACCOUNT_FILE, AGY_FILE_LOGIN, AGY_SESSION_FILE, AGY_TOKEN_FILE, agyAccountEnv, agyLoginHint } from "../backends/agy/account.js";
 import type { Backend } from "../backends/types.js";
 import { createCoreWithSessions } from "../core.js";
-import type { LoginSpawn } from "./login.js";
+import { TMP_PREFIX, type LoginSpawn } from "./login.js";
 import { AgySlot, agyEmail } from "./slots.js";
 import { Vault } from "./vault.js";
 import { fakeInfo } from "../testing/fakeInfo.js";
@@ -78,6 +78,8 @@ describe("agy accounts (T-227.4)", () => {
     expect(l.accounts.map((a) => [a.email, a.active])).toEqual([["a@x.invalid", false], ["b@x.invalid", false]]);
     expect(l.shared).toMatchObject({ active: true, email: "b@x.invalid" });
     expect(agyAccountEnv(t.dir, {})[AGY_FILE_LOGIN]).toBeUndefined();
+    // The folder the AI was asked in goes just after the answer.
+    await vi.waitFor(async () => expect((await readdir(path.join(t.dataDir, "accounts"))).filter((f) => f.startsWith(TMP_PREFIX))).toEqual([]), 5_000);
     const files = (await readdir(t.dataDir, { recursive: true, withFileTypes: true })).filter((f) => f.isFile());
     for (const f of files) expect((await readFile(path.join(f.parentPath, f.name))).includes("RT-"), f.name).toBe(false);
   });

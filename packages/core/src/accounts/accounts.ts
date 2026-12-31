@@ -54,7 +54,7 @@ export interface LoginView {
   verify?: { link: boolean; opened: boolean; /** The login is saved already: going on asks the AI again, the browser is not needed. */ saved?: true };
   /** Signed in and saved; the AI is asked whether it answers. */
   checking?: true;
-  /** The browser opened once more, with the login command from before: the account has to be chosen there again. */
+  /** The browser opened once more: the account has to be chosen there again. */
   again?: true;
 }
 
@@ -70,6 +70,8 @@ interface Login {
   saved?: { account: AccountView; secret: Buffer; /** What came of the last question. */ check: VerifyCheck };
   /** With the login command from before, which gives the link to verify the account. */
   old?: true;
+  /** That one asks for an account the user chose in the browser already. */
+  reopened?: true;
   /** The user went on after the page to verify at. */
   again?: true;
   /** Cancel, also when the login command is over and only its folder still goes. */
@@ -111,7 +113,7 @@ export interface AccountsOptions {
 const MISSED = ["other_account", "timeout", "not_found"] as const;
 type Missed = (typeof MISSED)[number];
 
-type LoginStep ={ status: "url"; url: string } | { status: "browser"; expect?: string } | { status: "verify"; link: boolean; opened: boolean; saved?: true } | { status: "checking"; account: AccountView } | { status: "done"; account: AccountView; check?: VerifyCheck; missed?: Missed } | { status: "failed"; reason: string; detail?: string };
+type LoginStep ={ status: "url"; url: string } | { status: "browser"; expect?: string; again?: true } | { status: "verify"; link: boolean; opened: boolean; saved?: true } | { status: "checking"; account: AccountView } | { status: "done"; account: AccountView; check?: VerifyCheck; missed?: Missed } | { status: "failed"; reason: string; detail?: string };
 export type LoginEvent = { cli: string; login_id: string } & LoginStep;
 
 /** The account was signed in to again, in another folder than the one in use. */
@@ -125,7 +127,7 @@ const loginView = (l: Login): LoginView => ({
   ...(l.expect ? { expect: l.expect } : {}),
   ...(l.verify ? { verify: { link: l.verify.link !== undefined, opened: l.verify.opened, ...(l.saved ? { saved: true as const } : {}) } } : {}),
   ...(l.checking ? { checking: true as const } : {}),
-  ...(l.old && !l.again && !l.verify && !l.checking ? { again: true as const } : {}),
+  ...(l.reopened && !l.verify && !l.checking ? { again: true as const } : {}),
 });
 
 export class Accounts {
@@ -481,8 +483,9 @@ export class Accounts {
   /** The login command from before, once: what the new one left open, it says for certain, and it has the page to verify at. */
   private askOld(cli: string, slot: CredentialSlot, login: Login, tell: (ev: LoginStep) => void): void {
     login.old = true;
+    if (login.saved || login.url) login.reopened = true;
     delete login.url;
-    tell({ status: "browser", ...(login.expect ? { expect: login.expect } : {}) });
+    tell({ status: "browser", ...(login.expect ? { expect: login.expect } : {}), ...(login.reopened ? { again: true } : {}) });
     this.signIn(cli, slot, login);
   }
 
@@ -541,6 +544,7 @@ export class Accounts {
     clearTimeout(login.verify.expires);
     delete login.verify;
     login.again = true;
+    delete login.reopened;
     const slot = this.slot(cli);
     if (!login.saved) this.signIn(cli, slot, login);
     else {

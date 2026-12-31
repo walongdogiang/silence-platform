@@ -14,7 +14,7 @@ import { AGY_ACCOUNT_FILE, AGY_PLAIN_TOKEN_FILE, AGY_TOKEN_FILE } from "../backe
 import { LoginNeeded, OutOfQuota, VerifyNeeded, type Backend } from "../backends/types.js";
 import { createCoreWithSessions } from "../core.js";
 import { fakeInfo } from "../testing/fakeInfo.js";
-import type { LoginSpawn } from "./login.js";
+import { TMP_PREFIX, type LoginSpawn } from "./login.js";
 import * as slots from "./slots.js";
 import { Heard, tryAgy } from "./tryAccount.js";
 import { Vault } from "./vault.js";
@@ -33,7 +33,7 @@ function setup() {
   const vault = new Vault();
   vault.setKey(randomBytes(32));
   /** What each `agy login` does next: refuses, hangs, or signs `who` in. */
-  let next: { refuse?: string; hang?: true; who?: string; words?: string } = {};
+  let next: { refuse?: string; hang?: true; who?: string; words?: string; /** The browser opened first. */ page?: true } = {};
   /** As above, for the login command from before. */
   let nextOld: typeof next | undefined;
   const ran: string[] = [];
@@ -45,6 +45,7 @@ function setup() {
     const now = (old && nextOld) || next;
     const p = Object.assign(new EventEmitter(), { stdout: new PassThrough(), stderr: new PassThrough(), kill: () => p.emit("exit", null) });
     setTimeout(async () => {
+      if (now.page) p.stdout.write("http://127.0.0.1:1/a\n");
       if (now.hang) return;
       if (now.words) {
         p.stderr.end(`Error: ${now.words}\n`);
@@ -110,6 +111,8 @@ function setup() {
   };
 }
 const GOOGLE = "accounts.google.com";
+/** The folder an AI was asked in goes just after the answer. */
+const swept = (dataDir: string) => vi.waitFor(async () => expect((await readdir(path.join(dataDir, "accounts"))).filter((f) => f.startsWith(TMP_PREFIX))).toEqual([]), 5_000);
 
 describe("an account to verify, while signing in", () => {
   it("Verify, Continue, Ready: under one sign-in, which Settings finds again when opened anew", async () => {
@@ -252,6 +255,7 @@ describe("an account to verify, while signing in", () => {
     await new Promise((r) => setTimeout(r, 50));
     expect(JSON.stringify([t.evs, listed, t.phoneSaw, log.map((l) => l.mock.calls)])).not.toContain(SECRET);
     expect(JSON.stringify(t.phoneSaw)).not.toContain("accounts.login");
+    await swept(t.dataDir);
     const files = (await readdir(t.dataDir, { recursive: true, withFileTypes: true })).filter((f) => f.isFile()).map((f) => path.join(f.parentPath, f.name));
     const texts = files.map((f) => readFileSync(f, "utf8"));
     expect(texts.join("\n"), "it was noted that the page was opened").toContain("account_verify_page");
@@ -280,6 +284,7 @@ describe("an account to verify, whose login was saved at once (T-422)", () => {
     expect(t.starts(), "two clicks ask once").toBe(3);
     expect((await t.state()).accounts).toHaveLength(1);
     expect(JSON.stringify(t.evs)).not.toContain(SECRET);
+    await swept(t.dataDir);
     for (const f of (await readdir(t.dataDir, { recursive: true, withFileTypes: true })).filter((x) => x.isFile())) expect(readFileSync(path.join(f.parentPath, f.name), "utf8")).not.toContain(SECRET);
   });
 
@@ -326,6 +331,30 @@ describe("an account to verify, whose login was saved at once (T-422)", () => {
     await t.add();
     expect(await t.until("failed")).toMatchObject({ reason: "failed" });
     expect(t.ran).toEqual(["new"]);
+  });
+
+  it("says that the account has to be chosen again each time the browser opens once more, and only then", async () => {
+    const t = setup();
+    const login = async () => (await t.state()).login;
+    t.next({ who: "a" }, { refuse: GOOGLE });
+    t.trouble(demand);
+    const id = await t.add();
+    await t.until("verify");
+    // Not verified yet, and again no page: the browser opens a third time.
+    t.next({ who: "a" }, { hang: true });
+    await t.goOn(id);
+    expect(await t.until("browser", 2)).toMatchObject({ again: true });
+    expect(await login()).toEqual({ login_id: id, expect: "a@x.invalid", again: true });
+    await t.studio.call("accounts.add_cancel", { cli: "agy" });
+    // Nothing saved: it counts whether the browser had opened at all.
+    for (const page of [true, undefined] as const) {
+      const u = setup();
+      u.next({ words: "unknown auth method: oauth-personal", ...(page ? { page } : {}) }, { hang: true });
+      await u.add();
+      expect((await u.until("browser") as { again?: true }).again).toBe(page);
+      expect(((await u.state()).login as { again?: true }).again).toBe(page);
+      await u.studio.call("accounts.add_cancel", { cli: "agy" });
+    }
   });
 
   it("no page anywhere ends with the reason, and never opens the browser again and again", async () => {
