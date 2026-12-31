@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { coreDataDir } from "../../sessions/personal.js";
 import { AGY_FILES } from "../../repoConfig/agy.js";
-import type { Backend, BackendHooks, BackendModel, Capabilities, Effort, HistoryItem, Mode, SessionHandle, StartOptions, UserMessage } from "../types.js";
+import type { Backend, BackendEvent, BackendHooks, BackendModel, Capabilities, Effort, HistoryItem, Mode, SessionHandle, StartOptions, UserMessage } from "../types.js";
 import { CannotResume, CliNotFoundError, LoginNeeded, OutOfQuota, VerifyNeeded } from "../types.js";
 import { onPath } from "../shared/onPath.js";
 import { BRIDGE } from "../shared/pipe.js";
@@ -27,7 +27,7 @@ import { type AgyFailure, failureOf, shownLength, splitFailure } from "./failure
 import { beganLimited, ensureTaskGuard, fired, isTaskLook, isTaskTyping, limitedAgent, limitedCommands, markLimited, plant, saveLimitedCommands, toolsNote } from "./limited.js";
 import { toAgyHistory } from "./history.js";
 import { isOwnFile } from "./ownFiles.js";
-import { agyAccount, demandAt, noLinks, refusedAccount } from "./verify.js";
+import { agyAccount, noLinks, refusedAccount, safeAnswer, safeError } from "./verify.js";
 import { lastRetry, noCapacity, RetryWatch } from "./retryLog.js";
 import { AgySharedServers } from "./sharedMcp.js";
 import { badSharedCall, breaksStrict, callFiles, coreToolOf, hasReservedName, isUntrusted, permissionCall, shown, type AgyCoreTools } from "./toolMap.js";
@@ -352,7 +352,7 @@ export class AgyBackend implements Backend {
         if (gaveUp?.code === "quota_exhausted") return failed(new OutOfQuota(gaveUp.message, gaveUp.resetsAt));
         // Words nobody knows, and no sign that it read the file: neither passed nor broken.
         const unclear = gaveUp ? gaveUp.message : called || answer.includes(STRICT_LINE) ? undefined : "it did not do the test. Send the message again to have it checked again";
-        if (unclear !== undefined) return failed(verifyNeeded(dir, pid, new Error(`agy strict check: ${unclear}`), gaveUp?.code === "verify_required") ?? new Error(`agy strict check: ${unclear}`));
+        if (unclear !== undefined) return failed(verifyNeeded(dir, pid, new RpcError(0, `agy strict check: ${unclear}`), gaveUp?.code === "verify_required") ?? new Error(`agy strict check: ${unclear}`));
         settle(false, "agy finished the test prompt without asking permission to read a file");
       })();
       run.catch((e: unknown) => failed(verifyNeeded(dir, pid, e) ?? (e instanceof Error ? e : new Error(String(e)))));
@@ -390,7 +390,7 @@ const pidOf = (proc: unknown): number | undefined => (proc as { pid?: number }).
 function verifyNeeded(dir: string, pid: number | undefined, e: unknown, sure = false): VerifyNeeded | undefined {
   if (!(e instanceof Error) || (e as { code?: unknown }).code === "verify_required" || e instanceof OutOfQuota) return undefined;
   const f = failureOf(e.message);
-  const said = sure || f.code === "verify_required" ? noLinks(e.message) : f.code === "api_error" ? refusedAccount(dir, pid) : undefined;
+  const said = sure || f.code === "verify_required" ? noLinks(e.message) : f.code === "api_error" && e instanceof RpcError ? refusedAccount(dir, pid) : undefined;
   return said === undefined ? undefined : new VerifyNeeded(said, agyAccount(dir, pid));
 }
 
@@ -450,7 +450,7 @@ class AgySession extends AcpSession {
   private refused(e: unknown): Error | undefined {
     if (this.backend.away) return undefined;
     const msg = errMsg(e);
-    return /\bauthentication required\b/i.test(msg) ? new LoginNeeded(msg, agyLoginHint(this.dir)) : e instanceof RpcError ? verifyNeeded(this.dir, this.pid, e) : undefined;
+    return /\bauthentication required\b/i.test(msg) ? new LoginNeeded(msg, agyLoginHint(this.dir)) : verifyNeeded(this.dir, this.pid, e);
   }
 
   /** initialize → strict check (once per agy version) → session/new or session/load; emits `ready`. */
@@ -562,7 +562,7 @@ class AgySession extends AcpSession {
     } catch (e) {
       // The message goes out with the servers agy has; the core refuses those that are gone.
       this.reopen = true;
-      console.warn(`[core] agy did not take the changed MCP servers: ${errMsg(e)}`);
+      console.warn(`[core] agy did not take the changed MCP servers: ${safeError(errMsg(e))}`);
       return;
     }
     this.shared!.taken();
@@ -680,9 +680,13 @@ class AgySession extends AcpSession {
 
   /** A turn stopped while agy asks to have the account verified shows what was held back, never the link. */
   protected override flushMessage(): void {
-    const at = demandAt(this.text, true);
-    if (at >= 0) this.text = this.text.slice(0, at) + noLinks(this.text.slice(at));
+    this.text = safeAnswer(this.text, true);
     super.flushMessage();
+  }
+
+  /** Whatever ends a turn, a crash with its last output too. */
+  protected override emit(e: BackendEvent): void {
+    super.emit(e.type === "error" ? { ...e, message: safeError(e.message) } : e);
   }
 
   /** agy ends its turn as soon as it is refused something, without a word to the model. */

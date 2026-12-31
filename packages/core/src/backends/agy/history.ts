@@ -7,6 +7,7 @@ import type { HistoryItem } from "../types.js";
 import type { AcpToolCall } from "../shared/acp/protocol.js";
 import { DENIED_PROMPT_HEAD } from "../shared/acp/session.js";
 import { shown } from "./toolMap.js";
+import { safeAnswer } from "./verify.js";
 
 export { DENIED_PROMPT_HEAD };
 
@@ -20,7 +21,7 @@ export function toAgyHistory(updates: Array<Record<string, unknown>>): HistoryIt
   let prompt: string | null = null;
   const calls = new Map<string, HistoryItem & { kind: "tool" }>();
   const flushAnswer = () => {
-    if (answer.trim()) out.push({ kind: "assistant", text: answer, ref: `history:${++n}` });
+    if (answer.trim()) out.push({ kind: "assistant", text: safeAnswer(answer), ref: `history:${++n}` });
     answer = "";
   };
   const flushPrompt = () => {

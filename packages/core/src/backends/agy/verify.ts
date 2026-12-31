@@ -6,9 +6,8 @@ import type { AiAccount } from "../types.js";
 import { AGY_ACCOUNT_FILE } from "./account.js";
 import { agyLog } from "./retryLog.js";
 
-/** In an error of agy's API or of a request. Not "Eligibility check failed" alone: agy says that of a passing outage too. */
-export const DEMAND = /VALIDATION_REQUIRED|verification (?:is )?required|verify your account/i;
-
+// Only sentences known word for word count (the user's choice, 2026-12-31): "verification is required" is said of much else, by APIs and in
+// answers. Other words of agy are shown as they are. Not "Eligibility check failed" alone either: agy says that of a passing outage too.
 const LEADS = ["error:", "eligibility check failed:", "account ineligible:"];
 const LEAD = new RegExp(`^(?:⚠\\s*)?(?:(?:${LEADS.join("|")})\\s*)*`, "i");
 /** All that a demand says, its link taken off: an answer with any other word in it is an answer. The first four begin one. */
@@ -42,6 +41,24 @@ function isDemand(words: string, growing: boolean): boolean {
   return !rest || (growing && [...SENTENCES, "https://"].some((s) => s.startsWith(rest)));
 }
 
+/** Inside the words of an error; "verification required" alone says too little there. */
+const IN_ERROR = [...SENTENCES.slice(1, BEGIN), `${SENTENCES[0]}. ${SENTENCES[BEGIN]}`];
+
+/** An error of agy, of a request or in its log is that demand: it has one of the sentences, or Google's own reason for it from the service agy talks to. */
+export function demands(error: string): boolean {
+  const words = error.toLowerCase().replace(/\s+/g, " ");
+  return isDemand(error, false) || IN_ERROR.some((s) => words.includes(s)) || (/\bVALIDATION_REQUIRED\b/.test(error) && error.includes("cloudcode-pa.googleapis.com"));
+}
+
+/** What an error may say of itself: without the link when it is the demand. */
+export const safeError = (words: string): string => (demands(words) ? noLinks(words) : words);
+
+/** An answer as it may be shown or kept. `growing`: it may have been stopped on its way in. */
+export function safeAnswer(answer: string, growing = false): string {
+  const at = demandAt(answer, growing);
+  return at < 0 ? answer : answer.slice(0, at) + noLinks(answer.slice(at));
+}
+
 /** Where agy's demand begins in an answer: at its top, or at a last `⚠` line. -1: there is none. */
 export function demandAt(answer: string, growing = false): number {
   if (!answer.trim()) return -1;
@@ -65,7 +82,7 @@ export function refusedAccount(dir: string, pid: number | undefined): string | u
   const at = words.lastIndexOf("Account ineligible: ");
   if (at < 0 || at < words.lastIndexOf("OAuth: authenticated successfully")) return undefined;
   const said = words.slice(at).split(/\r?\n/, 1)[0]!;
-  return DEMAND.test(said) ? noLinks(said) : undefined;
+  return demands(said) ? noLinks(said) : undefined;
 }
 
 /** Whose login agy process `pid` runs on: the account chosen in Settings, else the terminal's, by the name agy logged for it. */

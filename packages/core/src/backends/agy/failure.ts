@@ -2,7 +2,7 @@
 // turn that failed like any other, `end_turn`, and says so only in its answer: `⚠ agent executor error: … Error 429, Message: …`.
 // While it still tries again it says nothing; its log has the same words (`retryLog.ts`).
 import type { BackendErrorCode } from "../types.js";
-import { DEMAND, demandAt, noLinks } from "./verify.js";
+import { demandAt, demands, noLinks } from "./verify.js";
 
 export interface AgyFailure {
   code: BackendErrorCode;
@@ -15,7 +15,6 @@ export interface AgyFailure {
 const KINDS: Array<[RegExp, Pick<AgyFailure, "code" | "outage">]> = [
   // First: a request that never arrived names no status of its own. The last words: offline agy opens a conversation, but has no models to set.
   [/dial tcp|proxyconnect|connectex|wsarecv|wsasend|no such host|connection (?:was |re)|\bEOF\b|TLS handshake|i\/o timeout|Client\.Timeout|network is unreachable|connection lost|context deadline exceeded|GOAWAY|without an active model/i, { code: "network", outage: "network" }],
-  [DEMAND, { code: "verify_required" }],
   [/RESOURCE_EXHAUSTED|QUOTA_EXHAUSTED|\b429\b|exhausted your|quota (?:reached|exceeded)|credits balance/i, { code: "quota_exhausted" }],
   [/UNAUTHENTICATED|\b401\b|Authentication required|not (?:logged|signed) in|not logged into|invalid_grant/i, { code: "auth_required" }],
   [/\b50[0-4]\b|\b529\b|UNAVAILABLE|DEADLINE_EXCEEDED|overloaded|capacity|Status: INTERNAL/i, { code: "overloaded", outage: "overloaded" }],
@@ -30,7 +29,7 @@ function resetIn(words: string): number | undefined {
 }
 
 export function failureOf(words: string, now = Date.now()): AgyFailure {
-  const kind = KINDS.find(([re]) => re.test(words))?.[1] ?? { code: "api_error" as const };
+  const kind = (demands(words) ? { code: "verify_required" as const } : KINDS.find(([re]) => re.test(words))?.[1]) ?? { code: "api_error" as const };
   const wait = kind.code === "quota_exhausted" ? resetIn(words) : undefined;
   return { ...kind, message: (kind.code === "verify_required" ? noLinks(words) : words.trim()).slice(0, 1000), ...(wait !== undefined ? { resetsAt: now + wait } : {}) };
 }

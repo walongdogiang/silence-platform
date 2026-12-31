@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { toAgyHistory } from "./history.js";
 import { failureOf, shownLength, splitFailure } from "./failure.js";
 
 // Words of the real agy 1.6.0 (2026-12-25).
@@ -76,7 +77,17 @@ describe("the account has to be verified (T-417)", () => {
       for (let n = 1; n <= answer.length; n++) expect(shownLength(answer.slice(0, n)), answer.slice(0, n)).toBe(0);
     }
     expect(splitFailure(`I read it.\n⚠ ${DEMANDS[1]}`)).toMatchObject({ text: "I read it.", failure: { code: "verify_required" } });
-    expect(failureOf("Error 403, Status: PERMISSION_DENIED, Details: [map[reason:VALIDATION_REQUIRED]]").code).toBe("verify_required");
+    expect(failureOf("Error 403, Status: PERMISSION_DENIED, Details: [map[domain:cloudcode-pa.googleapis.com reason:VALIDATION_REQUIRED]]").code).toBe("verify_required");
+    expect(failureOf(`exited with code 1: ${DEMANDS[2]}`)).toMatchObject({ code: "verify_required", message: expect.not.stringMatching(/https|SECRET/) });
+  });
+
+  it("comes back from agy's own history without the link", () => {
+    const [item] = toAgyHistory([{ sessionUpdate: "agent_message_chunk", content: { type: "text", text: DEMANDS[2] } }]);
+    expect(item).toMatchObject({ kind: "assistant", text: "⚠ Please verify your account in your browser to continue:" });
+  });
+
+  it("is not read from an error about something else that has to be verified", () => {
+    for (const words of ["Error 400: Verification is required to use this API endpoint", "Error 400, Details: [map[domain:maps.googleapis.com reason:VALIDATION_REQUIRED]]", "Verification required for this phone number", "Eligibility check failed: service error"]) expect(failureOf(words).code, words).toBe("api_error");
   });
 
   it("is not read from an answer about it, or from a check that failed for a while", () => {
