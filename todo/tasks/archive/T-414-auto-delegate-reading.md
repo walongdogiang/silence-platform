@@ -132,3 +132,9 @@ AI chính Sonnet, AI con Haiku, cùng câu hỏi trên repo này, một lần m�
 - Lần chạy thật đầu quá 300 giây không xong, chưa rõ chắc vì sao; nghi do thẻ xin quyền không ai trả lời (đã thấy đúng ca đó với Codex). Từ khi phép thử tự từ chối thẻ thì không gặp lại.
 - Đổi so với kế hoạch: AI user tự thêm nhận ra bằng `tellsOutside` mà adapter khai (thiếu = taint), không dò tên. Lệnh lõi đã duyệt cho con thì tin; chỉ xét lệnh chạy không qua lõi.
 - `asked` bắt buộc nên lời gọi thiếu nó bị SDK của Claude trả lỗi để AI gọi lại; AI giả của test phải điền.
+
+### 2026-12-31 · sau hai vòng AI soát PR 687 · Opus
+- Quyết định (user chọn): bỏ hai chỗ lõi đoán, vì chúng gây hầu hết lỗi mà chỉ phục vụ ca hiếm. Thiếu `asked` = user nhờ (Thiết kế ghi `self` là bản cũ); không xét lệnh shell của con nữa, thay vào đó Codex ngoài Windows không khai `tellsOutside` nên luôn taint như trước.
+- User chấp nhận rủi ro còn lại của phần nới taint: chữ trong file dự án (AI của chat tự đọc cũng không taint) và chữ do hook hay plugin cá nhân của CLI con chèn vào.
+- Sửa thêm: AI không khai `tellsOutside` khi review chỉ taint chat nếu chính nó có nhận xét, không làm vướng AI review bên cạnh.
+- Quyền của AI con (báo về AI của chat thay vì hỏi user): việc riêng, T-416.

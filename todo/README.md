@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-416
+Mã tiếp theo: T-417
 
 ## Now
 
@@ -27,7 +27,8 @@ Mã tiếp theo: T-416
 <!-- Có thứ tự, 3–7 việc. Việc tiếp theo = việc đầu tiên không bị blocked-by. -->
 
 - T-415 Hết hạn mức thì chat tự chạy tiếp bằng tài khoản hoặc AI dự phòng · [chi tiết](tasks/T-415-quota-auto-switch.md)
-- T-136 Giao AI khác viết code: xin user một lần trước khi bắt đầu, **luôn** sửa trong thư mục riêng, xem thay đổi trước khi gộp; chạy nền, xong thì đưa kết quả vào lượt đang chạy hoặc tự mở lượt mới (học từ ShanFlow; user chọn đưa lên từ Ideas 2026-12-31; khi thiết kế phải sửa ADR 0007 Decision 4: AI chính tự viết code) · model: opus · [thiết kế sẵn](tasks/archive/T-103-multi-ai/T-103.6-delegate-edit.md)
+- T-416 AI phụ cần quyền vượt phạm vi thì bị từ chối và báo về AI của chat, không hiện thẻ cho user; AI của chat tự bỏ qua, tìm cách khác, hoặc tự làm và tự xin user. Không để AI của chat duyệt thay (nó sẽ nhờ AI phụ làm điều chính nó phải hỏi). Sửa ADR 0007 Decision 6 và `docs/security/permissions.md` (user chọn 2026-12-31) · model: opus
+- T-136 Giao AI khác viết code: xin user một lần trước khi bắt đầu, **luôn** sửa trong thư mục riêng, xem thay đổi trước khi gộp; chạy nền, xong thì đưa kết quả vào lượt đang chạy hoặc tự mở lượt mới (học từ ShanFlow; user chọn đưa lên từ Ideas 2026-12-31; khi thiết kế phải sửa ADR 0007 Decision 4: AI chính tự viết code) · blocked-by: T-416 · model: opus · [thiết kế sẵn](tasks/archive/T-103-multi-ai/T-103.6-delegate-edit.md)
 
 
 

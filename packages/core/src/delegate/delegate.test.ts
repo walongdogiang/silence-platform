@@ -523,20 +523,10 @@ describe("reading the chat's AI hands over on its own (T-414)", () => {
     expect([t.codex.started.length, manual.codex.started.length]).toEqual([1, 0]);
   });
 
-  it("a call without `asked` (a chat opened before) counts as its own idea only while that is allowed, and is not refused", async () => {
+  it("a call without `asked` (a chat of Codex opened before) is one the user asked for, whatever the switch says", async () => {
     const t = await start();
-    expect((await t.call({ goal: "g", role: "research" })).isError).toBeUndefined();
-    await t.client.call("role.set", { role: "research", pick: { cli: "codex", auto: false } });
-    expect((await t.call({ goal: "h", role: "research" })).isError).toBeUndefined();
-    const log = (await new ChatLog(t.dataDir).read(t.sid)).filter((r) => r.type === "dispatch");
-    expect(log.map((r) => (r as { asked?: string }).asked)).toEqual(["self", undefined]);
-    // Manual: the card as always, and then a call the user asked for.
-    const manual = await start({ permission: "manual" });
-    const run = manual.call({ goal: "g", role: "research" });
-    const card = (await manual.waitFor((e) => e.type === "permission")) as Extract<ClientEvent, { type: "permission" }>;
-    await manual.client.call("session.permission", { session_id: manual.sid, request_id: card.request_id, allow: true });
-    expect((await run).text).toContain("in a.ts");
-    expect((await new ChatLog(manual.dataDir).read(manual.sid)).find((r) => r.type === "dispatch")).not.toHaveProperty("asked");
+    expect((await t.call({ goal: "g", role: "research", cli: "claude" })).text).toContain("claude");
+    expect((await new ChatLog(t.dataDir).read(t.sid)).find((r) => r.type === "dispatch")).not.toHaveProperty("asked");
   });
 
   it(`runs ${MAX_RESEARCH_AT_ONCE} at once and ${MAX_DELEGATES_PER_TURN.research} for a message; each gets its own answer, and stopping one leaves the others`, async () => {
@@ -664,8 +654,6 @@ describe("core tool permissions (T-152.1)", () => {
   it.each<[string, (hooks: BackendHooks) => Promise<void> | void, boolean]>([
     ["a refused page that was opened all the same", async (h) => (await h.decide(web), end(h, "w1", { untrusted: true })), true],
     ["a page that failed to load", (h) => end(h, "w1", { ok: false, untrusted: true }), true],
-    ["a download that ran without asking (Codex outside Windows)", (h) => (h.emit({ type: "tool.start", callId: "x", name: "shell", args: { command: "curl https://example.com" } }), end(h, "x")), true],
-    ["reading that ran without asking", (h) => (h.emit({ type: "tool.start", callId: "x", name: "shell", args: { command: "git status" } }), end(h, "x")), false],
   ])("%s: tainted %#", async (_what, does, tainted) => {
     const t = await setup("auto", async (hooks) => {
       await does(hooks);

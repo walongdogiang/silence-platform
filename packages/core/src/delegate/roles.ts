@@ -128,13 +128,12 @@ export interface Target extends Omit<RolePick, "auto"> {
  * The AI that gets a `delegate` call: the one it names, else the one of its role, else the one that asks (`own`). One that is named and is also
  * the one of the role runs as the user set it. Asked once for each call (`Targets`).
  */
-export function resolveTarget(args: Record<string, unknown>, own: string, roles: Pick<Roles, "get">, manual = false): Target {
+export function resolveTarget(args: Record<string, unknown>, own: string, roles: Pick<Roles, "get">): Target {
   const role = isRole(args.role) ? args.role : "review";
-  const { auto, ...pick }: Partial<RolePick> = roles.get(role) ?? {};
+  const { auto: _auto, ...pick }: Partial<RolePick> = roles.get(role) ?? {};
   const named = args.cli ?? undefined;
-  // A chat of Codex opened before T-414 has no `asked` to fill in, though it was told of `auto`. In Manual the user gets the card of such a
-  // call as always, so there it counts as asked for: they may have asked.
-  const self = args.asked === "self" || (args.asked == null && role === "research" && auto === true && !manual) ? { self: true as const } : {};
+  // Nothing said (a chat of Codex opened before T-414 has no `asked`): the user asked, as before.
+  const self = args.asked === "self" ? { self: true as const } : {};
   if (pick.cli !== undefined && (named === undefined || named === pick.cli)) return { role, ...(pick as RolePick), picked: true, ...self };
   return { role, cli: named === undefined ? own : String(named), ...self };
 }
@@ -191,9 +190,9 @@ export class Targets {
   }
 
   /** The call is at the gate. */
-  settle(chat: string, callId: string, args: Record<string, unknown>, own: string, manual = false): void {
+  settle(chat: string, callId: string, args: Record<string, unknown>, own: string): void {
     const key = keyOf(args);
-    if (!this.find(chat, callId, key)) this.calls.set(chat, [...(this.calls.get(chat) ?? []), { callId, key, to: resolveTarget(args, own, this.roles, manual) }]);
+    if (!this.find(chat, callId, key)) this.calls.set(chat, [...(this.calls.get(chat) ?? []), { callId, key, to: resolveTarget(args, own, this.roles) }]);
   }
 
   allow(chat: string, callId: string, args: Record<string, unknown>): void {
