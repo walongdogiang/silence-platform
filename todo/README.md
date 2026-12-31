@@ -42,6 +42,7 @@ Mã tiếp theo: T-424
 
 
 
+- T-423 [kit] Bài e2e "Background tasks" (`chat-overview.spec.ts:112`) đỏ thất thường trên CI: mục không mất sau `background([])` (PR #695, ở máy 3/3 đạt)
 - T-208 `gh issue view`, `gh pr view`, `gh api` đưa chữ người lạ viết (issue, PR, bình luận) vào model mà không taint chat (tầng `logged`, tự chạy). Cần quyết định sản phẩm: taint hết thì gần như mọi chat có PR bị hỏi lại; cân nhắc chỉ taint issue/bình luận của người ngoài repo. Phát sinh T-203 · model: opus
 <!-- Không xếp thứ tự. Việc mới mặc định vào đây. Lên Next chỉ khi giải chỗ đau đã gặp khi dùng Studio trong 2 tuần gần nhất. -->
 - T-404 Ảnh trên app điện thoại chưa hiện số (tin đã gửi chỉ ghi "2 pictures"), dù lõi đã đánh số và AI đã được báo: hiện số và bấm để chèn `[Image #n]` như ở Studio (`apps/studio/src/renderer/imageNumbers.ts`, `apps/studio/src/remote/Add.tsx` → `Thumbs`). Phát sinh T-372.16, user chọn 2026-12-30 · model: opus

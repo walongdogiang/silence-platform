@@ -68,6 +68,8 @@ interface Login {
   saved?: { account: AccountView; secret: Buffer; /** What came of the last question. */ check: VerifyCheck };
   /** With the login command from before, which gives the link to verify the account. */
   old?: true;
+  /** The user went on after the page to verify at. */
+  again?: true;
   /** Cancel, also when the login command is over and only its folder still goes. */
   cancelled?: true;
 }
@@ -483,6 +485,11 @@ export class Accounts {
     const { check, link } = await this.o.answers!(cli, secret);
     delete login.checking;
     saved.check = check;
+    // Verified by now: what was refused on this account while the user was at it is over, so all of it starts anew.
+    if (check.state === "ok" && login.again && (await slot.chosen?.()) === this.who(slot, secret)?.key) {
+      this.fresh.set(cli, account.id);
+      await this.switch(cli, account.id).catch(() => undefined);
+    }
     if (check.state === "ok" || (check.why !== "verify" && check.why !== "login") || login.cancelled || (!link && login.old)) return { status: "done", account, check };
     if (link) return void this.hold(login, tell, link);
     if (account.email) login.expect = account.email;
@@ -522,6 +529,7 @@ export class Accounts {
     if (login?.id !== id || !login.verify) return { ok: true };
     clearTimeout(login.verify.expires);
     delete login.verify;
+    login.again = true;
     const slot = this.slot(cli);
     if (!login.saved) this.signIn(cli, slot, login);
     else {

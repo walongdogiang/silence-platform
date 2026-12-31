@@ -358,6 +358,25 @@ describe("an account to verify, whose login was saved at once (T-422)", () => {
     expect((await t.state()).login).toBeUndefined();
   });
 
+  it("once it is verified, the account in use is no longer marked, whatever was refused meanwhile", async () => {
+    const t = setup();
+    const marked = async () => (await t.studio.call<{ clis: Array<{ needsVerify?: true }> }>("accounts.list")).clis[0]!.needsVerify;
+    t.next({ who: "a" });
+    await t.add();
+    await t.studio.call("accounts.switch", { cli: "agy", id: (await t.until("done")).account!.id });
+    t.trouble(demand);
+    t.says(GOOGLE);
+    const id = await t.add();
+    await t.until("verify");
+    await t.studio.call("accounts.verify_check", { cli: "agy" });
+    expect(await marked()).toBe(true);
+    t.trouble();
+    await t.goOn(id);
+    expect(await t.until("done", 2)).toMatchObject({ check: { state: "ok" }, account: { active: true } });
+    expect(await marked()).toBeUndefined();
+    expect(await t.state()).toMatchObject({ accounts: [{ email: "a@x.invalid", active: true }] });
+  });
+
   it("no account is removed while a sign-in is open, and none signed in to while one is removed", async () => {
     const t = setup();
     t.next({ who: "a" });
