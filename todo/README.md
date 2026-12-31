@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-420
+Mã tiếp theo: T-421
 
 ## Now
 
@@ -89,6 +89,7 @@ Mã tiếp theo: T-420
 
 <!-- Chưa chắc có làm. Gồm cả Icebox (gọt 2026-12-04): việc cho sau khi Studio dùng được hằng ngày, và kit trùng với việc 5ilence tự làm (điều phối chat, worktree) nên ưu tiên làm trong sản phẩm. -->
 
+- T-420 **Nên làm ngay khi có thể:** chạy 5ilence trên máy chủ Linux luôn bật, để làm việc từ điện thoại cả khi laptop tắt, cúp điện hay mất mạng; bước đầu là nghiên cứu và chạy thử · [chi tiết](tasks/T-420-always-on-server.md)
 - Hook Stop chặn khi tin cuối thiếu dòng 🏁/⏳/⛔ hoặc báo 🏁 mà tiêu chí chưa tick / PR chưa merge (bỏ khỏi T-072 vì tốn usage; đọc `last_assistant_message`, chống lặp bằng `stop_hook_active`)
 - T-186 Cho user thấy và bỏ trạng thái "chat đã đọc nội dung ngoài" (giờ chỉ rewind/fork); phần chỉ taint khi AI con thật sự đọc nội dung ngoài đã làm ở T-414. Sửa `docs/security/` cần user đồng ý; mở lại khi thấy phiền thật (phát sinh T-162)
 - T-012 3.4 Quy trình khai báo (plan → làm → kiểm → PR), mỗi bước giao được cho một vai trò/CLI ([ADR 0007](../docs/adr/0007-multi-ai-orchestration.md)); Claude CLI có workflows, tra trước
