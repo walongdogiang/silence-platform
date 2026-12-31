@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { LoginNeeded, OutOfQuota, type Backend, type BackendEvent, type BackendHooks, type OneShotResult, type SessionHandle, type StopReason } from "../backends/types.js";
+import { LoginNeeded, OutOfQuota, VerifyNeeded, type AiAccount, type Backend, type BackendEvent, type BackendHooks, type OneShotResult, type SessionHandle, type StopReason } from "../backends/types.js";
 
 export interface OneCallRequest {
   system: string;
@@ -68,6 +68,7 @@ export function oneCall(backend: Backend, o: OneCallRequest, hooks: OneCallHooks
     const usage = { inputTokens: 0, outputTokens: 0, usd: 0 };
     let failure = "";
     let login = false;
+    let verify: AiAccount | undefined;
     let spent: { resetsAt?: number } | undefined;
     let unasked = false;
     /** Calls the AI told of, and those it was refused: Codex tells of a call before it asks. One id may stand for several calls (`id#1`). */
@@ -79,7 +80,7 @@ export function oneCall(backend: Backend, o: OneCallRequest, hooks: OneCallHooks
     const outcome = (reason: StopReason): OneShotResult | Error => {
       // Also when the turn "completed": its text is the notice then.
       if (spent || reason === "quota") return new OutOfQuota(`${name} is out of quota`, spent?.resetsAt);
-      if (reason !== "completed") return login ? new LoginNeeded(failure, failure) : new Error(failure || `${name} stopped (${reason})`);
+      if (reason !== "completed") return verify ? new VerifyNeeded(failure, verify) : login ? new LoginNeeded(failure, failure) : new Error(failure || `${name} stopped (${reason})`);
       // The text it was given may have told it to fetch something from this PC.
       if (unasked || [...told].some((id) => !refused.has(id))) return new Error(`${name} used a tool, so its answer was not taken`);
       return text.trim() ? { text, usage, model: model || name } : new Error(`${name} gave no answer`);
@@ -107,6 +108,7 @@ export function oneCall(backend: Backend, o: OneCallRequest, hooks: OneCallHooks
           } else if (ev.type === "error") {
             failure = ev.message;
             if (ev.code === "auth_required") login = true;
+            if (ev.code === "verify_required") verify = ev.account ?? {};
             if (ev.code === "quota_exhausted") spent ??= {};
           } else if (ev.type === "quota") {
             hooks.quota(ev);

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { toAgyHistory } from "./history.js";
 import { failureOf, shownLength, splitFailure } from "./failure.js";
 
 // Words of the real agy 1.6.0 (2026-12-25).
@@ -54,5 +55,45 @@ describe("shownLength", () => {
 
   it("shows a line that turns out to be something else", () => {
     for (const answer of ["⚠ Individual quotas differ", "⚠ agent beware", `${ACCOUNT}\nThat is what agy says.`]) expect(shownLength(answer), answer).toBe(answer.length);
+  });
+});
+
+describe("the account has to be verified (T-417)", () => {
+  const LINK = "https://accounts.example/verify?t=SECRET";
+  // In agy.exe 1.6.7 and its log; the last one with the words of the log around it.
+  const DEMANDS = [
+    "Verification required",
+    `Verification required. Please complete verification in your browser to continue.\n${LINK}`,
+    `⚠ Please verify your account in your browser to continue:\n${LINK}\n`,
+    `Eligibility check failed: Verify your account to continue. ${LINK}`,
+    "Account verification is required for your personal Antigravity plan. Verify your account to continue.\n\nAlternatively, select another available plan, or try signing in with a different personal Google account.",
+  ];
+
+  it("is read from an answer that is nothing else, without the link", () => {
+    for (const answer of DEMANDS) {
+      const { text, failure } = splitFailure(answer);
+      expect([text, failure?.code], answer).toEqual(["", "verify_required"]);
+      expect(failure!.message).not.toMatch(/https|SECRET/);
+      for (let n = 1; n <= answer.length; n++) expect(shownLength(answer.slice(0, n)), answer.slice(0, n)).toBe(0);
+    }
+    expect(splitFailure(`I read it.\n⚠ ${DEMANDS[1]}`)).toMatchObject({ text: "I read it.", failure: { code: "verify_required" } });
+    expect(failureOf("Error 403, Status: PERMISSION_DENIED, Details: [map[domain:cloudcode-pa.googleapis.com reason:VALIDATION_REQUIRED]]").code).toBe("verify_required");
+    expect(failureOf(`exited with code 1: ${DEMANDS[2]}`)).toMatchObject({ code: "verify_required", message: expect.not.stringMatching(/https|SECRET/) });
+  });
+
+  it("comes back from agy's own history without the link", () => {
+    const [item] = toAgyHistory([{ sessionUpdate: "agent_message_chunk", content: { type: "text", text: DEMANDS[2] } }]);
+    expect(item).toMatchObject({ kind: "assistant", text: "⚠ Please verify your account in your browser to continue:" });
+  });
+
+  it("is not read from an error about something else that has to be verified", () => {
+    for (const words of ["Error 400: Verification is required to use this API endpoint", "Error 400, Details: [map[domain:maps.googleapis.com reason:VALIDATION_REQUIRED]]", "Verification required for this phone number", "Eligibility check failed: service error"]) expect(failureOf(words).code, words).toBe("api_error");
+  });
+
+  it("is not read from an answer about it, or from a check that failed for a while", () => {
+    for (const answer of ["Verification required: run `pnpm test` before you merge.\nDone.", "Google says: Verification required", "https://github.com/a/b/pull/1", "Please https://github.com/a/b/pull/1", "Account verification is required for withdrawals above $100.\nSee limits.ts:42.", "Verification required.\n\nRun the tests before you merge.", "I changed it.\n⚠ Account verification is required for admin routes now.", `Verification required\n${"It is a long text. ".repeat(40)}`, "Eligibility check failed: service unavailable", "Please check the file."]) {
+      expect(splitFailure(answer), answer).toEqual({ text: answer });
+      expect(shownLength(`${answer}\n`), answer).toBe(answer.length + 1);
+    }
   });
 });

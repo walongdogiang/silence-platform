@@ -16,7 +16,7 @@ export interface AgyRetry {
 }
 
 /** The log of agy process `pid` (the newest one: a pid may have been used before). */
-function logFile(dir: string, pid: number | undefined): string | undefined {
+export function agyLog(dir: string, pid: number | undefined): string | undefined {
   if (!pid) return undefined;
   try {
     const logs = path.join(dir, "antigravity-cli", "log");
@@ -42,7 +42,7 @@ export class RetryWatch {
   ) {}
 
   private read(): Buffer | undefined {
-    const file = logFile(this.dir, this.pid);
+    const file = agyLog(this.dir, this.pid);
     try {
       return file ? readFileSync(file) : undefined;
     } catch {

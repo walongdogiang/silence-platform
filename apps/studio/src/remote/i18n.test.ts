@@ -53,7 +53,7 @@ describe("Studio's code on the phone", () => {
     for (const ago of [0, 1, 50, 300]) formatAgo(NOW - ago * 3_600_000, NOW, "vi", spy);
     // What the phone shows of an error is its title and body.
     const shown = new Set<string>();
-    for (const code of ["quota_exhausted", "auth_required", "rate_limited", "overloaded", "network", "api_error", "backend_not_found", "internal"] as const)
+    for (const code of ["quota_exhausted", "auth_required", "verify_required", "rate_limited", "overloaded", "network", "api_error", "backend_not_found", "internal"] as const)
       for (const retryable of [true, false])
         for (const detail of ["", "resets 12pm", 'credential source "x"', 'credential source ""', "Settings → Accounts"])
           for (const cli of ["claude", undefined]) {

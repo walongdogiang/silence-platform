@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = "0.1.73";
+export const PROTOCOL_VERSION = "0.1.74";
 
 /** Schema version of one line in a session `events.jsonl`. */
 export const EVENT_LOG_VERSION = 1;
@@ -896,6 +896,8 @@ export type SessionResumeResult = {
 /** Codes the core sends: the adapter's `BackendErrorCode` (`backends/types.ts`) plus the session's own. */
 export type ErrorCode =
   | "auth_required"
+  /** The provider wants the account verified before the AI may answer (0.1.74, T-417). */
+  | "verify_required"
   | "quota_exhausted"
   | "rate_limited"
   | "overloaded"
@@ -912,8 +914,10 @@ export type ErrorInfo = {
   code: ErrorCode | string;
   retryable: boolean;
   detail: string;
-  /** The AI it is about: set on `quota_exhausted` (T-103.7), `auth_required`, `rate_limited`, `overloaded`, `backend_not_found` (T-253), `network` (0.1.32), `api_error` (0.1.33: the API refused the request). */
+  /** The AI it is about: set on `quota_exhausted` (T-103.7), `auth_required`, `rate_limited`, `overloaded`, `backend_not_found` (T-253), `network` (0.1.32), `api_error` (0.1.33: the API refused the request), `verify_required`. */
   cli?: string;
+  /** Of `verify_required`: whose login the AI ran on. `saved`: an account added in Settings, not the one of the terminal. */
+  account?: { email?: string; saved?: true };
 };
 
 

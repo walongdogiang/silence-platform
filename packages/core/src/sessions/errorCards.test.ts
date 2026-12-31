@@ -6,7 +6,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { RpcClient } from "../api/jsonrpc.js";
 import { memoryPair } from "../api/transport.js";
-import { CliNotFoundError, LoginNeeded, OutOfQuota, type Backend, type BackendErrorCode, type StartOptions } from "../backends/types.js";
+import { CliNotFoundError, LoginNeeded, OutOfQuota, VerifyNeeded, type Backend, type BackendErrorCode, type StartOptions } from "../backends/types.js";
 import { createCoreWithSessions } from "../core.js";
 import type { ClientEvent } from "./manager.js";
 import { fakeInfo } from "../testing/fakeInfo.js";
@@ -161,6 +161,23 @@ describe("retry after signing in (T-253)", () => {
       expect(starts).toHaveLength(2);
     });
   }
+
+  it("an account to verify, in a turn or at the start: named, the session is kept, and the next turn runs in a new process (T-417)", async () => {
+    const t = setup(["agy"]);
+    const { ctl, starts } = t.ai.agy!;
+    const sid = await t.create({ backend: "agy" });
+    ctl.turnError = { code: "verify_required", retryable: false };
+    expect((await t.turn(sid, "agy")).errors).toMatchObject([{ code: "verify_required", cli: "agy" }]);
+    ctl.turnError = undefined;
+    ctl.startError = () => new VerifyNeeded("Verification required", { email: "a@x.invalid" });
+    const before = starts.length;
+    expect((await t.turn(sid, "agy")).errors).toEqual([{ code: "verify_required", retryable: false, detail: "Verification required", cli: "agy", account: { email: "a@x.invalid" } }]);
+    // Only the resume was tried: a new session would have lost the conversation.
+    expect(starts.length - before).toBeLessThanOrEqual(1);
+    ctl.startError = undefined;
+    expect(await t.turn(sid, "agy")).toEqual({ errors: [], stops: ["completed"] });
+    expect(starts.at(-1)!.resume?.backendSessionId).toBe("agy-s0");
+  });
 
   it("a signed-out AI that refuses to open a session: auth_required with its hint (which one agy gives: `agy.test.ts`)", async () => {
     const t = setup(["claude", "agy"]);

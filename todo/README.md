@@ -22,11 +22,12 @@ Mã tiếp theo: T-421
 
 <!-- Mỗi việc đang làm do đúng một chat giữ (scripts/todo-claims.mjs). -->
 
+- T-417 Antigravity bắt xác minh tài khoản thì chat báo rõ, có nút Xác minh và Try again · [chi tiết](tasks/T-417-agy-verify-account.md)
+
 ## Next
 
 <!-- Có thứ tự, 3–7 việc. Việc tiếp theo = việc đầu tiên không bị blocked-by. -->
 
-- T-417 Antigravity bắt xác minh tài khoản thì chat báo rõ, có nút Xác minh và Try again · [chi tiết](tasks/T-417-agy-verify-account.md)
 - T-415 Hết hạn mức thì chat tự chạy tiếp khi hạn mức mở lại; có nút Try again và nút đổi AI xếp theo hạn mức còn lại · [chi tiết](tasks/T-415-quota-auto-switch.md)
 - T-418 Mỗi chat dùng tài khoản riêng, chat mới lấy tài khoản mặc định đặt trong Settings; Codex tách khỏi đăng nhập của terminal · [chi tiết](tasks/T-418-account-per-chat.md)
 - T-419 AI dự phòng tự làm tiếp khi AI của chat hết hạn mức: chọn AI, model, effort, tài khoản trong Settings, mặc định tắt · blocked-by: T-415, T-418 · [chi tiết](tasks/T-419-auto-backup-ai.md)

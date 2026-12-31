@@ -2,6 +2,7 @@
 // turn that failed like any other, `end_turn`, and says so only in its answer: `⚠ agent executor error: … Error 429, Message: …`.
 // While it still tries again it says nothing; its log has the same words (`retryLog.ts`).
 import type { BackendErrorCode } from "../types.js";
+import { demandAt, demands, noLinks } from "./verify.js";
 
 export interface AgyFailure {
   code: BackendErrorCode;
@@ -28,9 +29,9 @@ function resetIn(words: string): number | undefined {
 }
 
 export function failureOf(words: string, now = Date.now()): AgyFailure {
-  const kind = KINDS.find(([re]) => re.test(words))?.[1] ?? { code: "api_error" as const };
+  const kind = (demands(words) ? { code: "verify_required" as const } : KINDS.find(([re]) => re.test(words))?.[1]) ?? { code: "api_error" as const };
   const wait = kind.code === "quota_exhausted" ? resetIn(words) : undefined;
-  return { ...kind, message: words.trim().slice(0, 1000), ...(wait !== undefined ? { resetsAt: now + wait } : {}) };
+  return { ...kind, message: (kind.code === "verify_required" ? noLinks(words) : words.trim()).slice(0, 1000), ...(wait !== undefined ? { resetsAt: now + wait } : {}) };
 }
 
 /**
@@ -43,13 +44,17 @@ const REPORT = /(?:^|\n)[ \t]*⚠ (?:agent executor error: ([\s\S]+)|(Individual
 /** The end of an answer that is agy's own report of a failure, and the text before it. */
 export function splitFailure(answer: string): { text: string; failure?: AgyFailure } {
   const m = REPORT.exec(answer);
-  return m ? { text: answer.slice(0, m.index), failure: failureOf((m[1] ?? m[2])!) } : { text: answer };
+  if (m) return { text: answer.slice(0, m.index), failure: failureOf((m[1] ?? m[2])!) };
+  const at = demandAt(answer);
+  return at >= 0 ? { text: answer.slice(0, at), failure: { code: "verify_required", message: noLinks(answer.slice(at)) } } : { text: answer };
 }
 
 /** How much of a growing answer can be shown: a last line that is, or can still become, agy's report of a failure waits. */
 export function shownLength(answer: string): number {
   const at = answer.search(REPORT);
   if (at >= 0) return at;
+  const demand = demandAt(answer, true);
+  if (demand >= 0) return demand;
   const line = answer.lastIndexOf("\n") + 1;
   const last = answer.slice(line).trimStart();
   return last && REPORTS.some((r) => r.startsWith(last)) ? line : answer.length;

@@ -212,6 +212,15 @@ describe.concurrent("a job with agy", () => {
     expect(await over(out.jobs, second.id)).toMatchObject({ state: "needs_you", reason: "auth", paused: true });
   });
 
+  it("fails with Google's words, not its link, when the account has to be verified (T-417)", async () => {
+    const w = signIn(world());
+    const { jobs } = w.makeAgy([(t) => (t.write("a.txt", "one\n"), AGY_END.verify)]);
+    const { id } = await jobs.start(agyOrder(w.root));
+    const job = await over(jobs, id);
+    expect(job).toMatchObject({ state: "failed", detail: expect.stringContaining("Please verify your account") as string });
+    expect(JSON.stringify(job)).not.toMatch(/https:\/\/accounts|SECRET/);
+  });
+
   it("says before a job that agy is not there", async () => {
     const w = world();
     const { jobs } = w.makeAgy([() => done()], { tools: { claude: null, codex: null, agy: null, pnpm: null } });

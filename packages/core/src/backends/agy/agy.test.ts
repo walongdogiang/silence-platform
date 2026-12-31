@@ -3,7 +3,7 @@ import { appendFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync, m
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { CannotResume, LoginNeeded, OutOfQuota, type BackendEvent, type Decision, type StartOptions, type ToolCall } from "../types.js";
+import { CannotResume, LoginNeeded, OutOfQuota, VerifyNeeded, type BackendEvent, type Decision, type StartOptions, type ToolCall } from "../types.js";
 import { FakeServer } from "../shared/fakeServer.testkit.js";
 import { MCP_CALL, OPTIONS, READ, READ_DONE, SEARCH_WEB, SEARCH_WEB_DONE, SHELL, SHELL_DONE, WRITE } from "./fixtures.testkit.js";
 import { DENIED_PROMPT_HEAD } from "./history.js";
@@ -171,6 +171,109 @@ describe("AgyBackend start", () => {
     const backend = new AgyBackend({ spawnFn: f.spawnFn, dataDir: dataDir() });
     await expect(open(f, {}, undefined, backend)).rejects.toThrow(/INVALID_ARGUMENT/);
     expect(backend.blocked).toBeUndefined();
+  });
+
+  /** Words in agy 1.6.7 itself (2026-12-31); where the link stands is a guess. */
+  const VERIFY = "Verification required. Please complete verification in your browser to continue.\nhttps://accounts.example/verify?token=SECRET";
+
+  it("asked to verify the account: the check says so without the link, does not pass and does not block agy (T-417)", async () => {
+    const dir = dataDir();
+    writeFileSync(path.join(dir, AGY_ACCOUNT_FILE), JSON.stringify({ key: "agy:x", email: "a@x.invalid" }));
+    const f = saying(VERIFY);
+    const backend = new AgyBackend({ spawnFn: f.spawnFn, dataDir: dir });
+    const e = await open(f, {}, undefined, backend).then(() => undefined, (x: unknown) => x);
+    expect(e).toBeInstanceOf(VerifyNeeded);
+    expect(e).toMatchObject({ code: "verify_required", account: { email: "a@x.invalid", saved: true } });
+    expect((e as Error).message).not.toMatch(/http|SECRET/);
+    expect(backend.blocked).toBeUndefined();
+    expect(existsSync(path.join(dir, STRICT_CHECK_FILE))).toBe(false);
+  });
+
+  it("words nobody knows, or none: the check did not show anything, so agy is not blocked and is checked again (T-417)", async () => {
+    for (const words of ["Something about your account.", ""]) {
+      const dir = dataDir();
+      const f = saying(words);
+      const backend = new AgyBackend({ spawnFn: f.spawnFn, dataDir: dir });
+      await expect(open(f, {}, undefined, backend), words).rejects.toThrow(/did not do the test/);
+      expect(backend.blocked).toBeUndefined();
+      expect(existsSync(path.join(dir, STRICT_CHECK_FILE))).toBe(false);
+    }
+  });
+
+  it("an answer with the text of the file it never asked to read blocks agy", async () => {
+    const f = saying("The first line is: 5ilence strict check");
+    const backend = new AgyBackend({ spawnFn: f.spawnFn, dataDir: dataDir() });
+    await expect(open(f, {}, undefined, backend)).rejects.toThrow(/without asking/);
+    expect(backend.blocked).toMatch(/strict/);
+  });
+
+  it("a session refused until the account is verified: told as that, without the link (T-417)", async () => {
+    const f = fakeAgy();
+    f.srv.handlers.set("session/new", () => {
+      throw new Error(`Eligibility check failed: Verify your account to continue. https://accounts.example/v?t=SECRET`);
+    });
+    const e = await open(f).then(() => undefined, (x: unknown) => x);
+    expect(e).toMatchObject({ code: "verify_required" });
+    expect((e as Error).message).not.toMatch(/http|SECRET/);
+  });
+
+  /** A turn whose process has `lines` in its log and ends with `answer`. */
+  async function turnWithLog(lines: string[], answer: string, tool = false) {
+    const dir = dataDir();
+    writeFileSync(path.join(dir, STRICT_CHECK_FILE), JSON.stringify({ version: VERSION, ok: true }));
+    const logs = path.join(dir, "antigravity-cli", "log");
+    mkdirSync(logs, { recursive: true });
+    writeFileSync(path.join(logs, "acp-server-20261231_174631-77.log"), lines.join("\n"));
+    const f = fakeAgy();
+    const t = await open(f, {}, undefined, new AgyBackend({ spawnFn: (a, e, c) => Object.assign(f.spawnFn(a, e, c), { pid: 77 }), dataDir: dir }));
+    await t.h.send({ text: "go" });
+    if (tool) {
+      t.update("s1", { sessionUpdate: "tool_call", ...SEARCH_WEB });
+      t.update("s1", { sessionUpdate: "tool_call_update", ...SEARCH_WEB_DONE });
+    }
+    for (const c of answer) t.update("s1", { sessionUpdate: "agent_message_chunk", content: { type: "text", text: c } });
+    t.finish("s1", { stopReason: "end_turn" });
+    await tick();
+    return t.events;
+  }
+  const SIGNED_IN = "I1231 17:46:32.981123     395 server_oauth.go:408] OAuth: authenticated successfully as me@x.invalid";
+  const INELIGIBLE = "W1231 17:46:35.661708     659 server_oauth.go:259] Account ineligible: Account verification is required for your personal Antigravity plan. Verify your account to continue.";
+  const NO_LICENSE = "⚠ agent executor error: Error 403, Message: You do not have a valid license of this product., Status: PERMISSION_DENIED, Details: []";
+
+  it("a turn that only asks to verify ends as that error; neither its words nor the link are shown (T-417)", async () => {
+    for (const tool of [false, true]) {
+      const events = await turnWithLog([SIGNED_IN], VERIFY, tool);
+      expect(events).toContainEqual(expect.objectContaining({ type: "error", code: "verify_required", retryable: false, account: { email: "me@x.invalid" } }));
+      expect(events.at(-1)).toMatchObject({ type: "turn.end", stop: "error" });
+      expect(events.some((e) => e.type === "message" || e.type === "text.delta")).toBe(false);
+      expect(JSON.stringify(events)).not.toMatch(/https|SECRET/);
+    }
+  });
+
+  it("an answer that is only a link keeps it", async () => {
+    expect(await turnWithLog([SIGNED_IN], "https://github.com/a/b/pull/1")).toContainEqual(expect.objectContaining({ type: "message", content: [{ type: "text", text: "https://github.com/a/b/pull/1" }] }));
+  });
+
+  it("stopped while agy asks to verify, the turn does not show the link (T-417)", async () => {
+    const t = await open();
+    await t.h.send({ text: "go" });
+    t.update("s1", { sessionUpdate: "agent_message_chunk", content: { type: "text", text: VERIFY } });
+    await tick();
+    await t.h.interrupt();
+    t.finish("s1", { stopReason: "cancelled" });
+    await tick();
+    expect(t.events.at(-1)).toMatchObject({ type: "turn.end", stop: "interrupted" });
+    expect(JSON.stringify(t.events)).not.toMatch(/https|SECRET/);
+  });
+
+  it("a refusal without a reason is told from agy's log, by its newest sign-in only (T-417)", async () => {
+    const code = async (lines: string[], answer: string) => ((await turnWithLog(lines, answer)).find((e) => e.type === "error") as { code: string } | undefined)?.code;
+    expect(await code([SIGNED_IN, INELIGIBLE], NO_LICENSE)).toBe("verify_required");
+    expect(await code([SIGNED_IN, INELIGIBLE], "")).toBe("verify_required");
+    expect(await code([SIGNED_IN, INELIGIBLE, SIGNED_IN], NO_LICENSE)).toBe("api_error");
+    expect(await code([SIGNED_IN], NO_LICENSE)).toBe("api_error");
+    expect(await code([SIGNED_IN, INELIGIBLE], NO_QUOTA)).toBe("quota_exhausted");
+    expect(await code([SIGNED_IN, INELIGIBLE], "All done.")).toBeUndefined();
   });
 
   it("a read without asking blocks agy, whatever it says after it", async () => {

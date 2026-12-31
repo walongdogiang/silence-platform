@@ -207,7 +207,7 @@ async function connect(o: AwayAgyOptions, agent: string, start: StartOptions, ho
     if (other) throw new OtherAgent(words);
     if (start.resume && /Session not found|looking up conversation/i.test(words)) throw new NoConversation("agy does not have this conversation any more");
     const why = failureOf(words);
-    if (why.code === "auth_required" || why.outage) throw new GaveUp(why);
+    if (why.code === "auth_required" || why.code === "verify_required" || why.outage) throw new GaveUp(why);
     throw e;
   } finally {
     clearTimeout(timer);
@@ -419,7 +419,7 @@ async function verify(o: AwayAgyOptions, agent: string): Promise<string[]> {
   kill();
   if (cause) throw cause;
   if (error?.code === "unsupported") throw new Error(`this version of agy cannot be used for away jobs: ${error.message}`);
-  if (error && (error.outage || error.code === "quota_exhausted" || error.code === "auth_required")) throw new GaveUp(error);
+  if (error && (error.outage || error.code === "quota_exhausted" || error.code === "auth_required" || error.code === "verify_required")) throw new GaveUp(error);
   const fired = await sh('/usr/bin/find "$1" -name fired.txt; rm -rf -- "$1" 2>/dev/null; true');
   if (fired) throw new Error("this version of agy cannot be used for away jobs: it runs what a repository tells it to, without asking");
   if (stop !== "completed" || error || asked.size < 2) throw new NotDone(`5ilence could not check this version of agy: ${error?.message ?? `it did not do the test (${did.join("; ") || "it called nothing"})`}. Give the job again.`);

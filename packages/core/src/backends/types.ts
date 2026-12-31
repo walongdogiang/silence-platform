@@ -227,6 +227,23 @@ export class LoginNeeded extends Error {
   }
 }
 
+/** Whose login a CLI runs on, no secret. `saved`: an account added in Settings, not the one signed in in the terminal. */
+export interface AiAccount {
+  email?: string;
+  saved?: true;
+}
+
+/** Thrown by `Backend.start` when the provider wants `account` verified first (T-417); no link in `message`. */
+export class VerifyNeeded extends Error {
+  readonly code = "verify_required";
+  constructor(
+    message: string,
+    readonly account: AiAccount,
+  ) {
+    super(message);
+  }
+}
+
 /** Thrown by `Backend.start` when the AI's account is out of quota (T-347); `resetsAt` in ms, when the CLI says. */
 export class OutOfQuota extends Error {
   readonly code = "quota_exhausted";
@@ -240,6 +257,8 @@ export class OutOfQuota extends Error {
 
 export type BackendErrorCode =
   | "auth_required"
+  /** The provider wants the account verified first (T-417). */
+  | "verify_required"
   | "quota_exhausted"
   | "rate_limited"
   | "overloaded"
@@ -284,7 +303,7 @@ export type BackendEvent =
   | { type: "mode"; mode: Mode }
   /** `ref` = the CLI's own id of the turn (Codex), kept in `chat.jsonl` to cut its thread on rewind. */
   | { type: "turn.end"; stop: StopReason; backendStop?: string; durationMs: number; ref?: string; /** The CLI gave up on its API: no connection, or an API that is overloaded or does not answer (Claude T-280.11, Codex T-280.5). `stop` is `error` then, after an `error` with this code, unless the user stopped the turn or the quota ran out (T-305). */ outage?: "network" | "overloaded" }
-  | { type: "error"; code: BackendErrorCode; message: string; retryable: boolean; retryAfterMs?: number };
+  | { type: "error"; code: BackendErrorCode; message: string; retryable: boolean; retryAfterMs?: number; /** Of `verify_required`. */ account?: AiAccount };
 
 export interface BackendHooks {
   /** Called before the backend runs a tool; the call is held until this resolves. Rejection means deny. */

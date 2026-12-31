@@ -228,11 +228,12 @@ Trong lúc lượt còn live, dòng summary là run pulse `Working · 1m 12s · 
 
 ## Lỗi trong lượt
 
-- Lõi gửi `error` event có `error: { code, retryable, detail, cli? }`, `code` theo `BackendErrorCode` của adapter (`docs/adapters/protocol.md` → Mã lỗi). Bảy mã có lời riêng, kèm tên AI (`cli`; chat cũ không có thì "This AI"):
+- Lõi gửi `error` event có `error: { code, retryable, detail, cli? }`, `code` theo `BackendErrorCode` của adapter (`docs/adapters/protocol.md` → Mã lỗi). Tám mã có lời riêng, kèm tên AI (`cli`; chat cũ không có thì "This AI"):
   | Mã | Tiêu đề | Hướng xử lý | Retry |
   | --- | --- | --- | --- |
   | `quota_exhausted` | <AI> usage limit reached | giờ reset nếu `detail` có (`resetTime`); đổi AI ở dải trên ô nhập (`composer.md` → Hết quota, T-103.7) | không |
   | `auth_required` | <AI> is not signed in | lệnh đăng nhập: `claude` rồi `/login`, `codex login`, `agy login` | có, dù lõi báo `retryable: false` |
+  | `verify_required` | Verify your <AI> account | tên tài khoản; chạy `agy` trong terminal rồi mở link nó hiện. Tài khoản thêm trong Settings (`account.saved`) thì phải đăng nhập nó trong terminal trước (T-417) | có |
   | `rate_limited`, `overloaded` | <AI> is getting too many requests / is overloaded | Wait a minute, then retry | có |
   | `network` | No connection to <AI> | Check your connection, then retry | có |
   | `api_error` | <AI> returned an error | lý do AI đưa ra (bỏ tiền tố `API Error: 400`; chỉ là JSON thì một câu chung), rồi câu chung "If it looks temporary, try again…" | có |

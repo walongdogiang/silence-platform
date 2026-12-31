@@ -20,7 +20,7 @@ import { assistantText } from "./oneCall.js";
 export const SIDE_TIMEOUT = "the other AI took too long";
 export const SIDE_QUOTA = "the other AI is out of quota";
 /** Why a CLI cannot run a side task (T-173): remembered for UNREADY_HOLD_MS so the next one is skipped. */
-export type Unready = "not_installed" | "login";
+export type Unready = "not_installed" | "login" | "verify";
 const UNREADY_HOLD_MS = 5 * 60_000;
 /** How long the AI of a chat waits for what it started on its own, a card of the child included (T-414): nobody may be there to stop it. */
 const SELF_MS = 10 * 60_000;
@@ -47,6 +47,8 @@ export function notReadyText(name: string, why: Unready | "quota", quotaUntil?: 
   const what =
     why === "quota"
       ? `${name} is out of quota${quotaUntil ? ` until ${new Date(quotaUntil).toISOString()}` : ""}`
+      : why === "verify"
+        ? `${name} needs its account verified first${forUser ? "" : " (the user must do that)"}`
       : why === "login"
         ? `${name} is not logged in${forUser ? "" : " (the user must log in to it)"}`
         : `${name} is not installed${forUser ? "" : " (the user must install it)"}`;
@@ -437,7 +439,7 @@ export class SideRuns {
       let last = "";
       let failure = "";
       let quota = false;
-      let login = false;
+      let unready: Unready | undefined;
       let handle: SessionHandle | undefined;
       let settled = false;
       let stopped = false;
@@ -533,7 +535,8 @@ export class SideRuns {
                 if (t) last = t;
               } else if (ev.type === "error") {
                 failure = ev.message;
-                if (ev.code === "auth_required") login = true;
+                if (ev.code === "auth_required") unready = "login";
+                if (ev.code === "verify_required") unready = "verify";
               }
               // Outside content read by the side AI tightens its own later shell calls (T-162), and goes to its chat with its answer (T-414).
               else if (ev.type === "tool.end" && ev.untrusted && (ev.ok || !refused.has(ev.callId))) o.taint();
@@ -549,8 +552,8 @@ export class SideRuns {
                 end(
                   quota
                     ? new Error(SIDE_QUOTA)
-                    : login && ev.stop !== "completed"
-                      ? new SideFailure("login", failure)
+                    : unready && ev.stop !== "completed"
+                      ? new SideFailure(unready, failure)
                       : ev.stop === "completed"
                         ? undefined
                         : new Error(failure || `the other AI stopped (${ev.stop})`),
@@ -579,7 +582,7 @@ export class SideRuns {
             return end(new Error(SIDE_QUOTA));
           }
           const known = m.startError(s, o.cli, err);
-          end(known?.code === "auth_required" ? new SideFailure("login", known.detail) : (err as { code?: unknown }).code === "backend_not_found" ? new SideFailure("not_installed", err.message) : err);
+          end(known?.code === "auth_required" ? new SideFailure("login", known.detail) : known?.code === "verify_required" ? new SideFailure("verify", known.detail) : (err as { code?: unknown }).code === "backend_not_found" ? new SideFailure("not_installed", err.message) : err);
         });
     });
   }

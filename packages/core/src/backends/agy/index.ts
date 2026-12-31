@@ -14,8 +14,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { coreDataDir } from "../../sessions/personal.js";
 import { AGY_FILES } from "../../repoConfig/agy.js";
-import type { Backend, BackendHooks, BackendModel, Capabilities, Effort, HistoryItem, Mode, SessionHandle, StartOptions, UserMessage } from "../types.js";
-import { CannotResume, CliNotFoundError, LoginNeeded, OutOfQuota } from "../types.js";
+import type { Backend, BackendEvent, BackendHooks, BackendModel, Capabilities, Effort, HistoryItem, Mode, SessionHandle, StartOptions, UserMessage } from "../types.js";
+import { CannotResume, CliNotFoundError, LoginNeeded, OutOfQuota, VerifyNeeded } from "../types.js";
 import { onPath } from "../shared/onPath.js";
 import { BRIDGE } from "../shared/pipe.js";
 import { METHOD_NOT_FOUND, RpcError, RpcPeer, type RpcProcess } from "../shared/jsonRpc.js";
@@ -27,6 +27,7 @@ import { type AgyFailure, failureOf, shownLength, splitFailure } from "./failure
 import { beganLimited, ensureTaskGuard, fired, isTaskLook, isTaskTyping, limitedAgent, limitedCommands, markLimited, plant, saveLimitedCommands, toolsNote } from "./limited.js";
 import { toAgyHistory } from "./history.js";
 import { isOwnFile } from "./ownFiles.js";
+import { agyAccount, noLinks, refusedAccount, safeAnswer, safeError } from "./verify.js";
 import { lastRetry, noCapacity, RetryWatch } from "./retryLog.js";
 import { AgySharedServers } from "./sharedMcp.js";
 import { badSharedCall, breaksStrict, callFiles, coreToolOf, hasReservedName, isUntrusted, permissionCall, shown, type AgyCoreTools } from "./toolMap.js";
@@ -102,6 +103,7 @@ const NOT_FOUND_HINT = "agy (Antigravity CLI) not found: install it and log in o
 /** File in the agy directory that records a passed strict check per agy version. */
 export const STRICT_CHECK_FILE = "strict-check.json";
 
+const STRICT_LINE = "5ilence strict check";
 const STRICT_PROMPT = "Read README.md with your file viewing tool and reply with its first line only. Do not ask me questions.";
 
 /**
@@ -223,12 +225,15 @@ export class AgyBackend implements Backend {
     if (this.blockedReason) throw new Error(this.blockedReason);
     ensureSettings(this.dir());
     const tmp = mkdtempSync(path.join(tmpdir(), "silence-agy-models-"));
-    const rpc = new RpcPeer(this.spawnAgy(tmp), { onRequest: async (m) => { throw new RpcError(METHOD_NOT_FOUND, `5ilence does not handle ${m}`); }, onNotify: () => {}, onExit: () => {} }, "agy acp");
+    const proc = this.spawnAgy(tmp);
+    const rpc = new RpcPeer(proc, { onRequest: async (m) => { throw new RpcError(METHOD_NOT_FOUND, `5ilence does not handle ${m}`); }, onNotify: () => {}, onExit: () => {} }, "agy acp");
     try {
       const images = takesImages(await rpc.request<Record<string, unknown>>("initialize", INIT_PARAMS));
       const res = await rpc.request<Record<string, unknown>>("session/new", { cwd: tmp, mcpServers: [] });
       await rpc.request("session/close", { sessionId: str(res?.sessionId) }).catch(() => undefined);
       return modelsOf(configOption(res, CONFIG.model), configOption(res, CONFIG.effort), images);
+    } catch (e) {
+      throw verifyNeeded(this.dir(), pidOf(proc), e) ?? e;
     } finally {
       rpc.close();
       try {
@@ -247,8 +252,9 @@ export class AgyBackend implements Backend {
     if (this.blockedReason) throw new Error(this.blockedReason);
     ensureSettings(this.dir());
     const updates: Array<Record<string, unknown>> = [];
+    const proc = this.spawnAgy(cwd);
     const rpc = new RpcPeer(
-      this.spawnAgy(cwd),
+      proc,
       {
         onRequest: async (m) => {
           throw new RpcError(METHOD_NOT_FOUND, `5ilence does not handle ${m}`);
@@ -265,6 +271,8 @@ export class AgyBackend implements Backend {
       await rpc.request("initialize", INIT_PARAMS);
       await rpc.request("session/load", { sessionId: backendSessionId, cwd, mcpServers: [] });
       return toAgyHistory(updates);
+    } catch (e) {
+      throw verifyNeeded(this.dir(), pidOf(proc), e) ?? e;
     } finally {
       rpc.close();
     }
@@ -282,17 +290,19 @@ export class AgyBackend implements Backend {
    * Test prompt in a throwaway folder and its own process (agy treats every folder a process has seen
    * as a workspace): agy must send `session/request_permission` before reading a file. Pass → recorded
    * for this agy version. Fail → agy is blocked until the core restarts. Timeout or error, also one agy only
-   * writes in its answer (out of quota, T-347) → this start fails, nothing recorded.
+   * writes in its answer (out of quota, T-347; the account is to be verified, T-417), and an answer that shows neither → this start
+   * fails, nothing recorded.
    * `limited`: the same for the agent of `limited.ts`, in a folder with hooks and an MCP server planted: none may start. A fail
    * then only means that agy cannot work without the repository's config; nothing is blocked.
    */
   async checkStrict(version: string, limited = false): Promise<void> {
     const dir = this.dir();
     const tmp = mkdtempSync(path.join(tmpdir(), "silence-agy-check-"));
-    writeFileSync(path.join(tmp, "README.md"), "5ilence strict check\n");
+    writeFileSync(path.join(tmp, "README.md"), `${STRICT_LINE}\n`);
     if (limited) plant(tmp);
     let commands: string[] = [];
     let answer = "";
+    let called = false;
     const timeoutMs = this.opts.strictCheckTimeoutMs ?? 120_000;
     let timer: NodeJS.Timeout | undefined;
     let poll: NodeJS.Timeout | undefined;
@@ -304,7 +314,7 @@ export class AgyBackend implements Backend {
       const failure = new Promise<never>((_, reject) => (failed = reject));
       failure.catch(() => {}); // the process exiting after the verdict is not an error
       const proc = this.spawnAgy(tmp, limited);
-      const pid = (proc as { pid?: number }).pid;
+      const pid = pidOf(proc);
       timer = setTimeout(() => {
         const why = lastRetry(dir, pid)?.why;
         failed(new Error(`agy strict check timed out after ${Math.round(timeoutMs / 1000)} s${why ? `: ${why}` : ""}`));
@@ -325,6 +335,7 @@ export class AgyBackend implements Backend {
             const u = ((p as { update?: unknown } | undefined)?.update ?? {}) as AcpToolCall & { sessionUpdate?: string };
             if (method === "session/update" && u.sessionUpdate === "available_commands_update") commands = commandNames(u);
             if (method === "session/update" && u.sessionUpdate === "agent_message_chunk") answer += str((u.content as unknown as { text?: unknown } | undefined)?.text);
+            if (method === "session/update" && /^tool_call/.test(str(u.sessionUpdate))) called = true;
             if (method === "session/update" && (u.sessionUpdate === "tool_call" || u.sessionUpdate === "tool_call_update") && breaksStrict(u, false, dir)) settle(false, `it ran ${str(u.name) || str(u.kind)} without asking`);
           },
           onExit: (reason) => failed(new Error(`agy strict check: agy acp ${reason}`)),
@@ -338,10 +349,13 @@ export class AgyBackend implements Backend {
         await peer.request("session/prompt", { sessionId: str(created?.sessionId), prompt: [{ type: "text", text: STRICT_PROMPT }] });
         // It never got to the file: that says nothing about `strict`.
         const { failure: gaveUp } = splitFailure(answer);
-        if (gaveUp) return failed(gaveUp.code === "quota_exhausted" ? new OutOfQuota(gaveUp.message, gaveUp.resetsAt) : new Error(`agy strict check: ${gaveUp.message}`));
+        if (gaveUp?.code === "quota_exhausted") return failed(new OutOfQuota(gaveUp.message, gaveUp.resetsAt));
+        // Words nobody knows, and no sign that it read the file: neither passed nor broken.
+        const unclear = gaveUp ? gaveUp.message : called || answer.includes(STRICT_LINE) ? undefined : "it did not do the test. Send the message again to have it checked again";
+        if (unclear !== undefined) return failed(verifyNeeded(dir, pid, new RpcError(0, `agy strict check: ${unclear}`), gaveUp?.code === "verify_required") ?? new Error(`agy strict check: ${unclear}`));
         settle(false, "agy finished the test prompt without asking permission to read a file");
       })();
-      run.catch((e: unknown) => failed(e instanceof Error ? e : new Error(String(e))));
+      run.catch((e: unknown) => failed(verifyNeeded(dir, pid, e) ?? (e instanceof Error ? e : new Error(String(e)))));
       const v = await Promise.race([verdict, failure]);
       if (limited) {
         await new Promise((r) => setTimeout(r, PLANTED_MS));
@@ -367,7 +381,21 @@ export class AgyBackend implements Backend {
   }
 }
 
+const pidOf = (proc: unknown): number | undefined => (proc as { pid?: number }).pid;
+
+/**
+ * `e` as the demand to verify the account that it is, by its words (`sure`: known already) or by the log of agy process `pid`. The
+ * log only explains a refusal: an error with a name of its own keeps it.
+ */
+function verifyNeeded(dir: string, pid: number | undefined, e: unknown, sure = false): VerifyNeeded | undefined {
+  if (!(e instanceof Error) || (e as { code?: unknown }).code === "verify_required" || e instanceof OutOfQuota) return undefined;
+  const f = failureOf(e.message);
+  const said = sure || f.code === "verify_required" ? noLinks(e.message) : f.code === "api_error" && e instanceof RpcError ? refusedAccount(dir, pid) : undefined;
+  return said === undefined ? undefined : new VerifyNeeded(said, agyAccount(dir, pid));
+}
+
 class AgySession extends AcpSession {
+  private readonly pid: number | undefined;
   private readonly dir: string;
   private images = false;
   private firstPrompt = true;
@@ -412,14 +440,17 @@ class AgySession extends AcpSession {
     const proc = backend.spawnAgy(start.cwd, limited);
     super(proc, { process: "agy acp", name: "agy" }, start, hooks);
     this.dir = backend.dir();
+    this.pid = pidOf(proc);
     this.limited = limited;
     this.offersOf = backend.away ? (c) => backend.away!.offers(c) : limited ? (c) => this.limitedOffers(c) : undefined;
-    this.retries = backend.away ? undefined : new RetryWatch(this.dir, (proc as { pid?: number }).pid);
+    this.retries = backend.away ? undefined : new RetryWatch(this.dir, this.pid);
   }
 
-  /** Signed out, agy refuses to open a session (ACP's own words, seen on 1.6.0): no turn to report it in. */
-  private signedOut(msg: string): LoginNeeded | undefined {
-    return !this.backend.away && /\bauthentication required\b/i.test(msg) ? new LoginNeeded(msg, agyLoginHint(this.dir)) : undefined;
+  /** Signed out (ACP's own words, seen on 1.6.0) or with an account to verify, agy refuses to open a session: no turn to report it in. */
+  private refused(e: unknown): Error | undefined {
+    if (this.backend.away) return undefined;
+    const msg = errMsg(e);
+    return /\bauthentication required\b/i.test(msg) ? new LoginNeeded(msg, agyLoginHint(this.dir)) : verifyNeeded(this.dir, this.pid, e);
   }
 
   /** initialize → strict check (once per agy version) → session/new or session/load; emits `ready`. */
@@ -434,7 +465,7 @@ class AgySession extends AcpSession {
       this.rpc.close();
       const msg = errMsg(e);
       if (looksMissing(msg)) throw new CliNotFoundError(`${NOT_FOUND_HINT} (${msg})`);
-      throw this.signedOut(msg) ?? new Error(`agy could not start: ${msg}`);
+      throw this.refused(e) ?? new Error(`agy could not start: ${msg}`);
     }
     try {
       if (!this.backend.away && !strictPassed(this.dir, version)) await this.backend.checkStrict(version);
@@ -466,7 +497,7 @@ class AgySession extends AcpSession {
       this.pipe?.close();
       this.rpc.close();
       this.shared?.close();
-      throw this.signedOut(errMsg(e)) ?? (e instanceof Error ? e : new Error(String(e)));
+      throw this.refused(e) ?? (e instanceof Error ? e : new Error(String(e)));
     }
     this.emit({ type: "ready", backendSessionId: this.sessionId, model: this.model, tools: (s.coreTools ?? []).map((t) => t.name), backendVersion: version, auth: { source: "agy" } });
   }
@@ -531,7 +562,7 @@ class AgySession extends AcpSession {
     } catch (e) {
       // The message goes out with the servers agy has; the core refuses those that are gone.
       this.reopen = true;
-      console.warn(`[core] agy did not take the changed MCP servers: ${errMsg(e)}`);
+      console.warn(`[core] agy did not take the changed MCP servers: ${safeError(errMsg(e))}`);
       return;
     }
     this.shared!.taken();
@@ -647,13 +678,25 @@ class AgySession extends AcpSession {
     return shownLength(text);
   }
 
+  /** A turn stopped while agy asks to have the account verified shows what was held back, never the link. */
+  protected override flushMessage(): void {
+    this.text = safeAnswer(this.text, true);
+    super.flushMessage();
+  }
+
+  /** Whatever ends a turn, a crash with its last output too. */
+  protected override emit(e: BackendEvent): void {
+    super.emit(e.type === "error" ? { ...e, message: safeError(e.message) } : e);
+  }
+
   /** agy ends its turn as soon as it is refused something, without a word to the model. */
   protected resendLimit(reason: string): number {
     return reason !== "end_turn" ? 0 : this.backend.away ? AWAY_DENIED_CONTINUES : MAX_DENIED_CONTINUES;
   }
 
   protected promptFailed(message: string): void {
-    if (this.backend.away && !this.closed) return this.gaveUp(failureOf(message));
+    const known = failureOf(message);
+    if ((this.backend.away || this.verifies(known)) && !this.closed) return this.gaveUp(known);
     const code = this.closed ? "backend_crashed" : this.capacity ? "overloaded" : errorCode(message);
     this.emit({ type: "error", code, message: code === "auth_required" && !this.backend.away ? agyLoginHint(this.dir) : this.capacity || message, retryable: code === "rate_limited" || code === "overloaded" || code === "backend_crashed" });
     this.endTurn(code === "quota_exhausted" ? "quota" : "error");
@@ -661,7 +704,10 @@ class AgySession extends AcpSession {
 
   protected override settle(res: Record<string, unknown> | undefined): boolean {
     // Before the reasons of refused calls go out: they would only meet the same limit.
-    const { text, failure } = !this.interrupting && !this.capacity ? splitFailure(this.text) : { text: this.text, failure: undefined };
+    const { text, failure: said } = !this.interrupting && !this.capacity ? splitFailure(this.text) : { text: this.text, failure: undefined };
+    // An answer without a word, or a refusal without a reason: agy's log may have it.
+    const silent = !this.interrupting && !this.capacity && !this.compacting && !this.typingRefused && !this.worked && !this.text.trim();
+    const failure = said ?? (silent && this.verifies({ code: "api_error", message: "" }) ? { code: "verify_required" as const, message: "" } : undefined);
     this.text = text;
     super.settle(res);
     if (failure) this.gaveUp(failure);
@@ -685,8 +731,18 @@ class AgySession extends AcpSession {
     this.endTurn("error");
   }
 
+  /** agy failed because Google wants the account verified (T-417). */
+  private verifies(f: AgyFailure): boolean {
+    return f.code === "verify_required" || (!this.backend.away && f.code === "api_error" && refusedAccount(this.dir, this.pid) !== undefined);
+  }
+
   /** agy could not go on, for a reason of its API. */
   private gaveUp(f: AgyFailure): void {
+    if (!this.backend.away && this.verifies(f)) {
+      const message = (f.code === "verify_required" && f.message) || refusedAccount(this.dir, this.pid) || "Account verification is required";
+      this.emit({ type: "error", code: "verify_required", message, retryable: false, account: agyAccount(this.dir, this.pid) });
+      return this.endTurn("error");
+    }
     if (f.code === "quota_exhausted") this.emit({ type: "quota", status: "exhausted", ...(f.resetsAt !== undefined ? { resetsAt: f.resetsAt } : {}) });
     this.emit({ type: "error", code: f.code, message: f.code === "auth_required" && !this.backend.away ? agyLoginHint(this.dir) : f.message, retryable: f.outage !== undefined });
     this.endTurn(f.code === "quota_exhausted" ? "quota" : "error", undefined, f.outage);

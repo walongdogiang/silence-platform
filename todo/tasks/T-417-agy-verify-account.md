@@ -2,14 +2,14 @@
 id: T-417
 title: Nhắc xác minh tài khoản khi Antigravity bắt xác minh
 type: feature
-status: todo
-phase:
+status: in-progress
+phase: build
 area: [core, studio]
-size: S
+size: M
 model:
-effort:
+effort: high
 depends: []
-branch:
+branch: feat/T-417-agy-verify
 created: 2026-12-31
 updated: 2026-12-31
 ---
@@ -24,27 +24,106 @@ updated: 2026-12-31
 
 ## Mục tiêu
 
-Google bắt xác minh tài khoản thì user biết ngay là tài khoản nào, cần làm gì, và chạy tiếp được sau khi xác minh, thay vì tưởng agy đã trả lời xong.
+Google bắt xác minh tài khoản thì user biết ngay là tài khoản nào, cần làm gì, và chạy tiếp được sau khi xác minh, thay vì tưởng agy đã trả lời xong. Mức Rủi ro: đụng bước kiểm `strict` của agy và trạng thái tài khoản.
 
 ## Phạm vi
 
-**Làm (sơ bộ):**
-- Nhận ra agy đòi xác minh; lượt đó kết thúc bằng lỗi, không phải "xong".
-- Thẻ trong chat (Studio, điện thoại): lý do, email của tài khoản, nút **Xác minh** (Studio mở agy ở terminal để user lấy link của Google), nút **Try again** gửi lại tin vừa hỏng.
-- Settings → Accounts và danh sách AI ghi "Cần xác minh"; AI đó không được đề xuất khi AI khác hết hạn mức (T-415).
-- Thông báo về điện thoại khi việc dừng vì lý do này.
+**Làm:**
+- Nhận ra agy đòi xác minh, cả trong lượt, lúc mở phiên và trong bước kiểm `strict`; lượt đó kết thúc bằng lỗi mã `verify_required`.
+- Bước kiểm `strict` gặp đòi xác minh thì lần mở đó hỏng, **không khoá agy** và không ghi là đã qua.
+- Thẻ lỗi ở Studio: lý do, email, nút **Verify**, nút gửi lại sẵn có. Điện thoại: lý do, "làm trên máy tính", nút **Try again**.
+- Dấu "Needs verification" ở Settings → Accounts và danh sách AI; lõi có hàm để T-415 bỏ AI đó khỏi đề xuất.
+- Thông báo đẩy tới điện thoại.
 
-**Không làm:** tự mở hay tự bấm trong trang xác minh; ghi link xác minh vào nhật ký (link gắn với tài khoản).
+**Không làm:**
+- Tự mở, tự bấm trang xác minh; đưa link xác minh vào nhật ký, thẻ hay tin nhắn của 5ilence.
+- Nút Verify cho tài khoản lưu trong Settings (chỉ có hướng dẫn, xem Thiết kế).
+- Biết sớm bằng `agy usage --json`; việc vắng mặt trong sandbox (chỉ dừng với lời của Google).
 
 ## Đọc trước
 
-- `packages/core/src/backends/agy/failure.ts` → `KINDS`, `splitFailure`: chưa có mẫu nào cho xác minh; `backends/agy/index.ts` → chỗ dùng `agyLoginHint`.
-- `apps/studio/src/renderer/errorCopy.ts` → `authCopy`; `docs/frontend/chat.md` (bảng mã lỗi), `docs/adapters/agy-acp.md` → **Lượt hỏng**.
-- Chữ đã thấy: màn Models & Quota của agy "Eligibility check failed: Account verification is required for your personal Antigravity plan…"; nhật ký `cli-*.log` của agy 1.6.7 "Account ineligible: Account verification is required…".
-- ShanFlow 2.9.3 (chỉ lấy ý tưởng, giấy phép cấm chép): coi câu trả lời chỉ có "verification required" là lỗi xác minh, có nút mở agy để hiện link. Tra bằng skill `tham-khao`.
+- `packages/core/src/backends/agy/failure.ts` → `KINDS`, `splitFailure`, `shownLength`; `agy/index.ts` → `checkStrict`, `open`, `signedOut`, `promptFailed`, `settle`, `gaveUp`; `agy/retryLog.ts` → `RetryWatch`.
+- `sessions/manager.ts` → `NAMED_ERRORS`, `startError`, hai chỗ `auth_required` → `reopen`; `sideRuns.ts`, `oneCall.ts` → `login`.
+- `terminal/runs.ts` → `Runs.start`; `push/webPush.ts` → `Notice`; `apps/studio/src/remote/public/sw.js`.
+- T-347 (hết hạn mức nằm trong câu trả lời; cùng cách làm), T-253 (thẻ lỗi có lời riêng), T-394 (chạy lệnh từ thẻ), T-326 (cấu hình repo của agy).
+- Giới hạn +10 dòng: `manager.ts`, `App.tsx`, `i18n.ts`.
+
+## Bối cảnh
+
+Thấy trên máy user, 2026-12-31:
+
+- Nhật ký `cli-*.log` của agy lúc bị đòi: "Account ineligible: Account verification is required for your personal Antigravity plan. Verify your account to continue." Cùng lúc API trả 403 `SUBSCRIPTION_REQUIRED`, "You do not have a valid license of this product…".
+- Chuỗi có trong `agy.exe` 1.6.7: "Verification required. Please complete verification in your browser to continue.", "Please verify your account in your browser to continue:" (sau đó là link), `VALIDATION_REQUIRED`, `validation_url`.
+- "Eligibility check failed" đứng một mình **không** phải đòi xác minh: agy cũng dùng nó khi dịch vụ lỗi tạm (changelog trong `agy.exe`).
+- `--gemini-dir` chỉ dùng được với `agy acp`; `agy --gemini-dir …` báo "flags provided but not defined".
+- `strict-check.json` của Studio còn ghi 1.6.0, agy đang là 1.6.7: lần chat kế với agy sẽ chạy lại bước kiểm `strict`. Nếu tài khoản đang bị đòi xác minh, câu trả lời không có `⚠` nên `checkStrict` kết luận "không hỏi quyền" và khoá agy tới khi lõi khởi động lại (đọc code; bước 1 tái hiện bằng test).
+
+## Thiết kế
+
+**Nhận ra**
+
+- **Bằng câu chữ:** tin cuối của lượt chỉ là lời báo của agy: dưới ~600 ký tự, bắt đầu (sau `⚠` nếu có) bằng một câu ở Bối cảnh, phần còn lại chỉ là câu của lời báo và link. Lượt đã chạy công cụ vẫn nhận. Cũng nhận trong `⚠ agent executor error:` và lỗi của `session/new`, `session/load`, `session/prompt`. `shownLength` giữ chữ lại khi câu đang tới còn có thể là lời báo này.
+- **Bằng nhật ký:** lượt hoặc lần mở hỏng vì lý do không rõ, hay vì 403 "valid license", thì đọc `acp-server-*-<pid>.log` của đúng tiến trình đó, từ lúc nó mở. Dòng kết quả đăng nhập **mới nhất** là "Account ineligible: … verification is required" thì là `verify_required`; tiến trình mở trước lần xác minh gần nhất thì không dùng. File này có các dòng `server_oauth.go` (55/56 file trên máy user), nhưng chưa thấy đúng dòng "Account ineligible" trong nó.
+- **Bước kiểm `strict`:** agy không gọi công cụ nào và câu trả lời không có nội dung `README.md` thử thì **chưa kết luận được**: lần mở đó hỏng, không khoá, không ghi đã qua, lần sau kiểm lại. Không dựa vào câu chữ. Câu trả lời có nội dung file, hay một công cụ chạy mà không hỏi, thì vẫn khoá như cũ.
+- **Link:** bỏ mọi URL khỏi `message` trước khi phát hay ném lỗi, kể cả lỗi mở phiên của việc vắng mặt (`jobs/agy.ts`).
+
+**Tài khoản và dấu**
+
+- Lỗi mang định danh tài khoản không bí mật (email, hoặc id của tài khoản lưu) lấy lúc mở phiên. Thẻ hiện email này, không hỏi lại sau.
+- Dấu theo AI **và** tài khoản, trong bộ nhớ. Đặt dấu thì `outdate("agy")` để mọi chat mở lại tiến trình agy. Xoá khi: lượt của tiến trình mở **sau** lúc đặt dấu chạy xong; đổi tài khoản; email của terminal (`sharedWho`) khác lúc đặt; terminal Verify đóng (lượt kế hỏng thì đặt lại). AI vẫn chọn được. Lõi khởi động lại thì mất dấu.
+- `reopenStale` coi `verify_required` như `auth_required`: ném lỗi, không mở phiên mới, để chat không mất hội thoại agy.
+- AI phụ: thêm lý do `verify` vào `Unready` với lời riêng; hết dấu thì thôi giữ 5 phút.
+
+**Nút Verify** (tài khoản của terminal)
+
+- RPC `accounts.verify { cli, account, session_id, run_id }`, chỉ máy này gọi được; từ chối khi tài khoản đang dùng khác tài khoản trên thẻ, hay là tài khoản đã lưu. Bấm hai lần thì trả về lần đang chạy; quá 4 lệnh cùng chạy thì báo `too_many`.
+- Lõi tự chọn lệnh cố định `agy`, chạy trong terminal của chat: PowerShell `-NoProfile`, bỏ biến `AGY_CLI_FORCE_FILE_TOKEN_STORAGE`, thư mục tạm trống mới, xoá khi xong. Không mở ở repo vì agy sẽ chạy hook của repo (T-326). Có dòng audit. Không có nút "Ask the AI to fix it" cho lần chạy này, vì màn hình có link.
+- **Tài khoản lưu trong Settings:** không có nút; thẻ ghi chạy `agy` trong terminal, đăng nhập đúng email đó, theo link. **Đã bỏ:** chép token đã lưu ra thư mục tạm để mở agy bằng tài khoản đó.
+
+**Điện thoại**
+
+- **Try again** gửi lại chữ của tin cuối. Không có nút khi tin có ảnh hoặc có chữ bị che (`[REDACTED]`), vì điện thoại không giữ bản gốc.
+- Thông báo loại mới `acct`, sau 60 giây nếu dấu còn và chưa ai bấm Verify, mỗi lần đặt dấu một lần, không kèm email. Bấm vào mở danh sách chat, không phải trang việc vắng mặt; không tính là `JobNotice`.
 
 ## Câu hỏi mở
 
-- [ ] Qua ACP, lúc bị chặn agy trả đúng câu nào? Tài khoản đã xác minh lại nên chưa thử được; nhận cả hai câu ở trên và ghi rõ phần chưa kiểm thật.
-- [ ] `agy usage --json` trả gì khi chưa xác minh: có dùng để biết sớm, trước khi user gửi tin, được không?
-- [ ] Trên điện thoại, nút Xác minh làm gì khi agy phải mở ở máy tính?
+- [x] Câu agy trả qua ACP: chưa thử được. Nhận các câu có trong `agy.exe` và nhật ký; phần chưa kiểm thật ghi vào `agy-acp.md`.
+- [x] `agy usage --json` lúc chưa xác minh: chưa rõ, không dùng.
+- [x] Nút Xác minh trên điện thoại: không có; thẻ nói làm trên máy tính.
+
+## Kế hoạch
+
+Hai PR, vì cả việc quá 600 dòng: PR 1 = bước 1–3 (hết khoá nhầm, chat báo đúng), PR 2 = bước 4–7, đóng việc.
+
+1. [x] Test đỏ: `checkStrict` gặp lời đòi xác minh, gặp câu lạ, gặp câu trống thì agy không bị khoá; agy trả nội dung file mà không hỏi thì vẫn khoá; lượt chỉ có lời đòi thì kết thúc `error` · `agy.test.ts`, `failure.test.ts`.
+2. [x] Nhận ra: `failure.ts`, `retryLog.ts`, `agy/index.ts`, `jobs/agy.ts`; mã `verify_required` và `VerifyNeeded` ở `backends/types.ts` · thêm ca câu trả lời thường nhắc "verification required", "Eligibility check failed" tạm thời, 403 không có dòng nhật ký, dòng nhật ký cũ, link sau khi đã chạy công cụ.
+3. [x] Lõi và thẻ: `manager.ts` (`NAMED_ERRORS`, `startError`, `reopen`, `reopenStale`), `sideRuns.ts`, `oneCall.ts`, protocol; `errorCopy.ts`, chữ điện thoại; docs `agy-acp.md`, `protocol.md`, `chat.md` · test resume giữ hội thoại.
+4. [ ] Dấu: file mới `accounts/verify.ts`; `accounts.list`, `ai.list` có `needsVerify`, phát `ai.changed` · test hai chat, kết quả tới trễ, đổi tài khoản, terminal đổi người.
+5. [ ] `accounts.verify` ở `core.ts`, `runs.ts` · test từ chối điện thoại, sai tài khoản, tài khoản đã lưu; bấm hai lần; lệnh, thư mục, biến môi trường, audit.
+6. [ ] Studio: `ErrorCard.tsx` (Verify), `runs.ts`, `AccountsSection.tsx`, chỗ chọn AI · `vitest related`, e2e agy giả, ảnh chụp các trạng thái.
+7. [ ] Điện thoại: Try again, `acct` ở `webPush.ts`, `push.ts`, `sw.js`; docs `phone.md`, codemap.
+
+## Tiêu chí xong
+
+- [x] Bước kiểm `strict`: lời đòi xác minh hay câu lạ thì không khoá và không ghi đã qua (đỏ trước, xanh sau); đọc file không hỏi thì vẫn khoá — kiểm: `pnpm --filter @silence/core exec vitest run src/backends/agy` → xanh (6 test mới đỏ trước khi sửa)
+- [x] Lượt bị đòi xác minh kết thúc bằng `verify_required`, không có link trong sự kiện hay hồ sơ việc vắng mặt; câu trả lời thường không bị nhận nhầm; chat giữ hội thoại agy — kiểm: lệnh trên, cùng `src/sessions/errorCards.test.ts`, `src/jobs/agy.test.ts` → xanh
+- [ ] Dấu đúng theo tài khoản, cả khi hai chat cùng chạy; hết sau khi xác minh hay đổi tài khoản; T-415 đọc được từ `ai.list` — kiểm: test của `accounts/verify.ts`
+- [ ] `accounts.verify` chỉ chạy `agy` trong thư mục trống, từ chối điện thoại, sai tài khoản và tài khoản đã lưu — kiểm: test của `core`
+- [ ] Studio: thẻ có email, Verify, gửi lại; Settings và danh sách AI ghi "Needs verification" — kiểm: `vitest related` cho file đã sửa, một e2e với agy giả
+- [ ] Điện thoại: thẻ, Try again (ẩn khi có ảnh hoặc chữ bị che), thông báo `acct` — kiểm: `pnpm --filter @silence/studio exec vitest run src/remote` và test `push`
+- [ ] typecheck lõi và Studio, `check:docs`, `check:long-files` xanh
+- [ ] Toàn bộ test lõi, Studio, e2e (CI)
+- [ ] (user) Lần sau Google đòi xác minh: thẻ hiện, bấm Verify thấy link, gửi lại chạy được
+
+## Nhật ký
+
+### 2026-12-31 · plan · Opus
+- Quyết định: không mở agy bằng tài khoản đã lưu (xem Thiết kế); điện thoại chỉ báo, không xác minh.
+- Phát hiện: `checkStrict` có thể khoá nhầm agy khi bị đòi xác minh; lần chat agy kế tiếp sẽ chạy bước kiểm đó.
+- AI riêng rà kế hoạch: 13 điểm (2 nặng, 8 vừa, 3 nhỏ), đều có căn cứ, đã sửa vào Thiết kế. Hai điểm nặng: `strict` vẫn khoá khi agy nói câu khác; đọc nhật ký có thể trúng dòng cũ.
+- User duyệt ở cổng, gồm tự merge hai PR.
+- Xong bước 1–3 (PR 1). Lỗi khoá nhầm có thật: test ra "agy does not apply toolPermission strict".
+- Khác kế hoạch: email lấy từ nhật ký của đúng tiến trình agy (hoặc file tài khoản lưu), không hỏi `agy login --status`; lượt trống trơn cũng xem nhật ký.
+- AI soát PR 1: nhận nhầm câu trả lời ngắn chỉ có dòng đầu giống lời đòi → nay cả câu trả lời phải là lời đòi; bấm Stop lúc agy đang đòi làm lộ link → bỏ link ở `flushMessage`.
+- AI soát vòng 2: vẫn nhận nhầm lỗi API khác. **User chọn 2026-12-31:** chỉ nhận đúng câu đã biết nguyên văn (hoặc mã `VALIDATION_REQUIRED` của dịch vụ agy), thà sót còn hơn báo nhầm. Bỏ link ở một chỗ (`safeAnswer`, `safeError`), cả lịch sử và nhật ký nạp lại MCP.
+- Bước kế: bước 4, nhánh mới từ `main` sau khi PR 1 merge.

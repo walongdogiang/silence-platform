@@ -95,8 +95,8 @@ export function phoneEvent(ev: ClientEvent): PhoneEvent | null {
     case "waiting":
       return { type: ev.type, messages: ev.messages.map((m) => ({ ...m, text: phoneText(m.text) })) };
     case "error": {
-      const { code, retryable, detail, cli } = ev.error ?? {};
-      return { type: ev.type, message: phoneText(ev.message), ...(ev.error ? { error: { code, retryable, detail: phoneText(detail ?? ""), ...(cli ? { cli } : {}) } } : {}) };
+      const { code, retryable, detail, cli, account } = ev.error ?? {};
+      return { type: ev.type, message: phoneText(ev.message), ...(ev.error ? { error: { code, retryable, detail: phoneText(detail ?? ""), ...(cli ? { cli } : {}), ...(account ? { account } : {}) } } : {}) };
     }
     case "steps":
       return { type: ev.type, ...phoneSteps(ev) };
