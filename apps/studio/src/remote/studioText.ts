@@ -11,7 +11,7 @@ type Kind =
   | `run.retry.${string}`
   | `effort.${string}`
   | `err.${string}.${"title" | "body" | "bodyReset" | "bodyUnknown"}`
-  | `limit.${"at" | "open" | "failed" | "again" | "cancel" | "auto"}`
+  | `limit.${"at" | "open" | "account" | "failed" | "again" | "cancel" | "auto"}`
   | `limit.off.${string}`
   | `quota.${"out" | "outReset"}`
   | "err.thisAi"
@@ -48,6 +48,7 @@ export const STUDIO_VI: Record<StudioKey, string> = {
   "quota.outReset": "{cli} đã hết hạn mức · có lại lúc {time}",
   "limit.at": "{cli} đã hết hạn mức · tự chạy tiếp lúc {time}",
   "limit.open": "Chat đã dừng vì {cli} hết hạn mức, nay đã có lại",
+  "limit.account": "Chat đã dừng vì {cli} hết hạn mức, nay {cli} dùng tài khoản khác",
   "limit.failed": "{cli} không tự chạy tiếp được: {why}",
   "limit.off.bypass": "không tự chạy tiếp ở chế độ Bypass",
   "limit.off.far": "không tự chạy tiếp sau hơn một ngày",

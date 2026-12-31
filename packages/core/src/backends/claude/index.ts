@@ -470,8 +470,8 @@ class ClaudeSession implements SessionHandle {
       if (typeof w?.utilization === "number" && (!worst || w.utilization > worst.utilization)) worst = { name, utilization: w.utilization, ...(w.resetsAt ? { resetsAt: w.resetsAt } : {}), ...(w.status ? { status: w.status } : {}) };
     }
     const status = String(info.status ?? worst?.status ?? "allowed");
-    // Several limits reached at once: the one that resets last keeps the account out.
-    const spent = Object.values(windows).flatMap((w) => (w?.resetsAt && (w.status === "rejected" || (w.utilization ?? 0) >= 1) ? [w.resetsAt] : []));
+    // Several limits reached at once: the one that resets last keeps the account out. Not the week of one model, which this chat may not use.
+    const spent = Object.entries(windows).flatMap(([name, w]) => ((name === "five_hour" || name === "seven_day" || name === info.rateLimitType) && w?.resetsAt && (w.status === "rejected" || (w.utilization ?? 0) >= 1) ? [w.resetsAt] : []));
     const resetsAt = status === "rejected" && spent.length ? Math.max(...spent) : (worst?.resetsAt ?? (info.resetsAt as number | undefined));
     const utilization = worst?.utilization ?? (info.utilization as number | undefined);
     // Paid extra usage keeps the turn going after the plan's limit: a warning, not out of quota (T-103.7).

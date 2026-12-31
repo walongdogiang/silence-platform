@@ -131,7 +131,7 @@ describe("a chat that waits for a limit", () => {
     await t.go(T0 + 2 * HOUR);
     expect(t.sent).toEqual([]);
     expect(t.limits.shown("cancel")).toMatchObject({ off: "cancelled" });
-    expect(t.limits.shown("account")).toMatchObject({ off: "account" });
+    expect(t.limits.shown("account"), "nothing of the old account").toEqual({ cli: "codex", off: "account" });
 
     const off = setup();
     off.limits.start();
@@ -226,6 +226,14 @@ describe("several chats of one AI", () => {
     t.over("a", { turn: 2, auto: true });
     for (const c of ["a", "b", "c"]) expect(t.limits.shown(c), c).toEqual({ cli: "claude", resets_at: T0 + 6 * HOUR, at: T0 + 6 * HOUR + MARGIN });
     expect(t.sent).toEqual(["a"]);
+  });
+
+  it("the first is closed and never says that its turn ended: the next one goes", async () => {
+    const t = three();
+    await t.go(T0 + 2 * HOUR);
+    t.limits.closed("a");
+    await t.settle();
+    expect(t.sent).toEqual(["a", "b"]);
   });
 
   it("the first ends without an answer: the next one goes", async () => {

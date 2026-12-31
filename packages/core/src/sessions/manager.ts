@@ -437,6 +437,8 @@ export interface Session {
   /** 5ilence started this turn itself, after a usage limit (T-415.1). `lostImages`: no AI got its message, and that had some. */
   auto?: boolean;
   lostImages?: boolean;
+  /** Model and effort the turn asked for; its AI may not have started. */
+  askedPick?: TurnPick | null;
   /**
    * A `prompt` passed the "already running?" check and is preparing the turn (awaits before `running`):
    * a second prompt (Studio and the phone at once, T-015) must be refused, not start a second turn.
@@ -1975,6 +1977,7 @@ export class SessionManager {
         if (s.defaults?.reviewers) s.reviewers = s.defaults.reviewers;
       }
       pick = turnPick(p) ?? next.pick;
+      s.askedPick = pick;
       images = parseImages(p.images);
       s.userImageFrom = undefined;
       if (images.length) {
@@ -2202,6 +2205,7 @@ export class SessionManager {
         this.chatUser(s, { type: "user", turn: s.turn, text, cli, ...sentImages(s), ...(context ? { context_chars: context.length } : {}), ...(s.auto ? { auto: true as const } : {}), undelivered: true });
         this.chat(s, { type: "turn_end", turn: s.turn, stop: e instanceof OutOfQuota ? "quota" : "error" });
         s.lostImages = images.length > 0;
+        this.limits.moved(s.id);
       }
       s.running = false;
       s.turnAt = undefined;
@@ -4196,7 +4200,7 @@ export class SessionManager {
     s.verifyFiles = [];
     s.userImages = undefined;
     const closed = this.cancelPending(s);
-    this.limits.ended(s.id, { quota: stop === "quota" && !s.aborted && !s.unattended, turn: s.turn, cli: turnCli, pick: this.nextTurn(s, turnCli).pick, bypass: s.permMode === "bypass", pictures: s.lostImages === true, auto: s.auto === true });
+    this.limits.ended(s.id, { quota: stop === "quota" && !s.aborted && !s.unattended, turn: s.turn, cli: turnCli, ...this.limitPick(s, turnCli), bypass: s.permMode === "bypass", pictures: s.lostImages === true, auto: s.auto === true });
     if (steps) this.emit(s, { type: "steps", ...steps, clock: true });
     this.emit(s, { type: "done", stop, ...(offer ? { replies: offer } : {}) });
     this.announceClosed(s, closed);
@@ -5211,6 +5215,13 @@ export class SessionManager {
     }
   }
 
+  /** What a chat that stopped at its limit goes on with; `next`: the user picked another AI while the turn ran. */
+  private limitPick(s: Session, cli: string): { pick: TurnPick; next?: string } {
+    const picked = s.defaults?.cli;
+    if (picked === cli && s.defaults?.pick) return { pick: s.defaults.pick };
+    return { pick: s.askedPick ?? (cli === s.backend ? s.pick : {}), ...(picked && picked !== cli ? { next: picked } : {}) };
+  }
+
   private limitOf = (id: string, mask = (text: string) => text): { limit_wait?: ShownLimitWait } => {
     const wait = this.limits.shown(id);
     return wait ? { limit_wait: { ...wait, ...(wait.why ? { why: mask(wait.why) } : {}) } } : {};
@@ -5239,6 +5250,7 @@ export class SessionManager {
         return "sent";
       } finally {
         s.draining = false;
+        queueMicrotask(() => this.pump()); // a turn that did not start gave its slot back while this chat still held it
       }
     });
   }
@@ -5378,6 +5390,7 @@ export class SessionManager {
     if (this.waiting.hold(s.id, "closed")) this.tellWaiting(s.id);
     s.compacting?.end(new Error("the chat was closed"));
     this.side.closed(s);
+    this.limits.closed(s.id);
     void this.browser.close(s.id).catch(() => undefined);
     try {
       await s.handle?.close();

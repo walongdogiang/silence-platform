@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { translator } from "./i18n";
-import { waitText } from "./limitText";
+import { waitText, worthTrying } from "./limitText";
 import { restoreLimits } from "./pendingRestore";
 
 const now = new Date(2026, 11, 7, 10, 0).getTime();
@@ -14,6 +14,8 @@ describe("a chat at its usage limit (T-415.1)", () => {
     expect(waitText({ cli: "claude", resets_at: at, off: "bypass" }, now, t)).toBe("Claude usage limit reached · resets 3:00 PM · does not continue by itself in Bypass");
     expect(waitText({ cli: "agy", off: "unknown" }, now, t)).toBe("Antigravity usage limit reached");
     expect(waitText({ cli: "claude", resets_at: now - 1, off: "cancelled" }, now, t)).toBe("Claude stopped at its usage limit, which has reset since");
+    expect(waitText({ cli: "claude", off: "account" }, now, t)).toBe("Claude stopped at its usage limit and runs on another account now");
+    expect(worthTrying({ cli: "claude", off: "account" }, now)).toBe(true);
     expect(waitText({ cli: "claude", off: "failed", why: "the folder is gone" }, now, t)).toBe("Claude could not continue by itself: the folder is gone");
   });
 

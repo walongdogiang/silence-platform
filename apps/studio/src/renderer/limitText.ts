@@ -17,6 +17,7 @@ export const worthTrying = (w: LimitWait, now: number): boolean => w.resets_at =
 export function waitText(w: LimitWait, now: number, t: T, locale?: string): string {
   const cli = aiName(w.cli);
   if (w.off === "failed") return t("limit.failed", { cli, why: w.why ?? "" });
+  if (w.off === "account") return t("limit.account", { cli });
   if (w.at !== undefined) return t("limit.at", { cli, time: resetLabel(w.at, now, locale) });
   const why = w.off && WHY_NOT[w.off];
   const text = w.resets_at !== undefined && w.resets_at <= now ? t("limit.open", { cli }) : outText(w.cli, w.resets_at, now, t, locale);

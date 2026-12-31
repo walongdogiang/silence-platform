@@ -2,6 +2,7 @@
 export const LIMIT_TEXT = {
   "limit.at": "{cli} usage limit reached · continues by itself at {time}",
   "limit.open": "{cli} stopped at its usage limit, which has reset since",
+  "limit.account": "{cli} stopped at its usage limit and runs on another account now",
   "limit.failed": "{cli} could not continue by itself: {why}",
   "limit.off.bypass": "does not continue by itself in Bypass",
   "limit.off.far": "does not continue by itself after more than a day",

@@ -17,7 +17,7 @@ const HOUR = 3600_000;
 type Event = { type: string; [k: string]: unknown };
 /** `limit`: the turn stops at the limit, after a command when `work`. `open`: it runs on. */
 type Turn = "limit" | "work-limit" | "done" | "open";
-type World = { turns: Turn[]; resets: number; failStart?: (cli: string) => Error | undefined };
+type World = { turns: Turn[]; resets: number; failStart?: (cli: string) => Error | undefined | Promise<Error> };
 
 function run(world: World, o: { dataDir?: string; now?: number; max?: number } = {}) {
   const dataDir = o.dataDir ?? tmp("limit-data-");
@@ -29,7 +29,7 @@ function run(world: World, o: { dataDir?: string; now?: number; max?: number } =
   const backend = (cli: string): Backend => ({
     info: fakeInfo(cli),
     start: async (opts: StartOptions, hooks) => {
-      const bad = world.failStart?.(cli);
+      const bad = await world.failStart?.(cli);
       if (bad) throw bad;
       started.push({ cli, ...(opts.model ? { model: opts.model } : {}) });
       hooksOf.push(hooks);
@@ -258,6 +258,49 @@ describe("a chat at its limit", () => {
     await t.studio.call("session.abort", { session_id: other });
     await t.go(world.resets + HOUR + 60_000);
     expect(t.sent).toHaveLength(3);
+  });
+
+  it("another AI picked while the turn runs: it does not go on with the old one", async () => {
+    const world: World = { turns: ["limit"], resets: Date.now() + HOUR };
+    const t = run(world);
+    const id = await t.create();
+    const turn = t.say(id, "x", { cli: "claude", model: "opus" });
+    await t.studio.call("session.turn_defaults", { session_id: id, cli: "codex", model: "gpt-x" });
+    await turn;
+    expect(await t.waitOf(id)).toEqual({ cli: "claude", resets_at: world.resets });
+    await t.go(world.resets + HOUR);
+    expect(t.sent).toHaveLength(1);
+    // Back to the first: with the model it had there.
+    await t.studio.call("session.turn_defaults", { session_id: id, cli: "claude", model: "opus" });
+    await t.go(world.resets + HOUR);
+    expect(t.sent.at(-1)).toMatchObject({ cli: "claude" });
+    expect(t.sent).toHaveLength(2);
+  });
+
+  it("a start that fails gives its slot to the turn that waits in line", async () => {
+    const world: World = { turns: ["done", "done"], resets: Date.now() + HOUR, failStart: (cli) => (cli === "codex" ? new OutOfQuota("out", world.resets) : undefined) };
+    const t = run(world, { max: 1 });
+    const id = await t.create();
+    await t.say(id, "hello");
+    await t.say(id, "now with codex", { cli: "codex" });
+    const other = await t.create();
+    let fail!: (e: Error) => void;
+    world.failStart = (cli) => (cli === "codex" ? new Promise((r) => (fail = r)) : undefined);
+    const going = t.go(world.resets + HOUR);
+    await vi.waitFor(() => expect(fail).toBeDefined());
+    expect(await t.studio.call("session.prompt", { session_id: other, text: "in line" })).toMatchObject({ queued: true });
+    fail(new Error("no"));
+    await going;
+    await vi.waitFor(() => expect(t.sent.at(-1)).toMatchObject({ text: "in line" }));
+  });
+
+  it("a message whose AI could not start ends the wait: the chat has a newer turn", async () => {
+    const world: World = { turns: ["limit"], resets: Date.now() + HOUR, failStart: (cli) => (cli === "codex" ? new Error("hangs") : undefined) };
+    const t = run(world);
+    const id = await t.create();
+    await t.say(id, "x");
+    await expect(t.studio.call("session.prompt", { session_id: id, text: "y", cli: "codex" })).rejects.toThrow("hangs");
+    expect(await t.waitOf(id)).toBeUndefined();
   });
 
   it("the phone sees it and may cancel it, but not turn the switch or forge the mark", async () => {

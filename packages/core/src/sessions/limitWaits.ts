@@ -85,6 +85,8 @@ export interface TurnOver {
   turn: number;
   cli: string;
   pick?: Pick;
+  /** Another AI, picked while the turn ran. */
+  next?: string;
   bypass: boolean;
   /** Its message never reached the AI, and had pictures. */
   pictures: boolean;
@@ -226,12 +228,12 @@ export class LimitWaits {
 
   ended(chat: string, t: TurnOver): void {
     const worked = this.worked.delete(chat);
-    for (const [cli, c] of this.first) if (c === chat) this.first.delete(cli);
+    this.leave(chat);
     const before = t.auto ? this.streak.get(chat) : undefined;
     this.streak.delete(chat);
     if (t.quota) {
       const [tries, empty] = [t.auto ? (before?.tries ?? 0) + 1 : 0, t.auto && !worked ? (before?.empty ?? 0) + 1 : 0];
-      const w: LimitWait = { turn: t.turn, cli: t.cli, ...(t.pick ? { pick: t.pick } : {}), since: this.clock.now(), tries, empty };
+      const w: LimitWait = { turn: t.turn, cli: t.cli, ...(t.pick ? { pick: t.pick } : {}), ...(t.next ? { next: t.next } : {}), since: this.clock.now(), tries, empty };
       this.waits.set(chat, w);
       const resets = this.resets.get(t.cli);
       if (t.bypass) w.off = "bypass";
@@ -241,6 +243,17 @@ export class LimitWaits {
       // The limit is not open after all, for none of them.
       for (const [id, x] of this.waits) if (id !== chat && x.cli === t.cli && !x.off && !x.sending && (x.at ?? 0) <= (w.resets_at ?? this.clock.now()) + this.margin) this.plan(id, x, resets);
     } else if (this.waits.get(chat)?.turn !== t.turn) this.drop(chat);
+    this.look();
+  }
+
+  private leave(chat: string): void {
+    for (const [cli, c] of this.first) if (c === chat) this.first.delete(cli);
+  }
+
+  /** The chat was closed, and its turn may never say that it ended: nobody waits for it any more. */
+  closed(chat: string): void {
+    this.worked.delete(chat);
+    this.leave(chat);
     this.look();
   }
 
@@ -341,6 +354,7 @@ export class LimitWaits {
   private setOff(chat: string, w: LimitWait, off: LimitOff, why?: string): void {
     w.off = off;
     delete w.at;
+    if (off === "account") delete w.resets_at; // the old one's
     if (why) w.why = why;
     else delete w.why;
     this.changed(chat);
@@ -396,7 +410,7 @@ export class LimitWaits {
     if (r !== "sent" && this.first.get(w.cli) === chat) this.first.delete(w.cli);
     if (this.stopped) return;
     if (this.waits.get(chat) === w) {
-      if (r === "sent" || r === "over") this.sentOut(chat);
+      if (r === "sent" || r === "over") this.moved(chat);
       else if (r === "bypass") this.setOff(chat, w, "bypass");
       else void this.save().catch(() => undefined);
     }
@@ -407,9 +421,8 @@ export class LimitWaits {
     } else this.look();
   }
 
-  /** As `drop`, but how often it went on by itself still counts. */
-  private sentOut(chat: string): void {
-    this.waits.delete(chat);
-    this.changed(chat);
+  /** The chat has a newer turn. As `drop`, but how often it went on by itself still counts. */
+  moved(chat: string): void {
+    if (this.waits.delete(chat)) this.changed(chat);
   }
 }
