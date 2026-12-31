@@ -248,6 +248,12 @@ export function verifyAgain(lines: Line[]): string | undefined {
   return asked?.kind === "user" && asked.text.trim() && !asked.images && !asked.text.includes("[REDACTED]") ? asked.text : undefined;
 }
 
+/** The input box without `sent`, which stands at its top when it came back (`back` in `Chat.tsx`). */
+export function withoutSent(box: string, sent: string): string {
+  if (box.trim() === sent.trim()) return "";
+  return box.startsWith(`${sent}\n`) ? box.slice(sent.length + 1) : box;
+}
+
 const MAX_SUMMARY = 120;
 
 /** One line for a tool call: its command or path when it has one. */

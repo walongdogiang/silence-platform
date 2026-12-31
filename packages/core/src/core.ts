@@ -140,7 +140,7 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
       sessions.outdate(cli);
       void tellAis().catch(() => undefined);
     },
-    marked: (cli) => tellOfAccount(cli),
+    marked: (cli, waits) => tellOfAccount(cli, waits),
     who: async (cli) => (askWho ? ((await slots[cli]?.sharedWho?.()) ?? {}) : {}),
   });
   const backends: Record<string, Backend> = { ...rawBackends, ...(rawBackends.claude ? { claude: gatedBackend(rawBackends.claude, claudeGate) } : {}), ...(rawBackends.codex ? { codex: gatedBackend(rawBackends.codex, codexGate) } : {}), ...(rawBackends.agy ? { agy: gatedBackend(rawBackends.agy, agyGate, marks) } : {}) };
@@ -580,11 +580,11 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     timer.unref?.();
   };
   // An account is to be verified (T-417): once per mark, unless the user is at it already.
-  const tellOfAccount = (cli: string): void => {
+  const tellOfAccount = (cli: string, waits: () => boolean): void => {
     const timer = setTimeout(() => {
       marks
         .look(cli)
-        .then(() => push.chat(() => marks.waits(cli), "acct"))
+        .then(() => push.chat(waits, "acct"))
         .catch((e: unknown) => console.error(`[core] push: ${e instanceof Error ? e.message : String(e)}`));
     }, opts.tellPhoneMs ?? 60_000);
     timer.unref?.();

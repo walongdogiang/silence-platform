@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyEvent, chatName, EMPTY_VIEW, fromHistory, nextLabel, runLine, stepText, toolNow, toolSummary, updatedAgo, verifyAgain, type ChatItem, type ChatView } from "./chatState";
+import { applyEvent, chatName, EMPTY_VIEW, fromHistory, nextLabel, runLine, stepText, toolNow, toolSummary, updatedAgo, verifyAgain, withoutSent, type ChatItem, type ChatView } from "./chatState";
 import { wholePatch } from "./Changes";
 import { stopAllText } from "./Computer";
 import { waitingLine } from "./WaitingList";
@@ -330,5 +330,10 @@ describe("verifyAgain (T-417)", () => {
     expect(verifyAgain([{ kind: "user", text: "key [REDACTED]" }, error])).toBeUndefined();
     expect(verifyAgain([{ kind: "user", text: "hi" }, { ...error, info: { ...error.info, code: "overloaded" } }])).toBeUndefined();
     expect(verifyAgain([])).toBeUndefined();
+  });
+  it("sent again it leaves the box, a draft stays", () => {
+    expect(withoutSent("hi", "hi")).toBe("");
+    expect(withoutSent("hi\nmy draft", "hi")).toBe("my draft");
+    expect(withoutSent("high", "hi")).toBe("high");
   });
 });

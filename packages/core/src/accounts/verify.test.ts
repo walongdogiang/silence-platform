@@ -99,13 +99,16 @@ describe("VerifyMarks", () => {
     expect(t.m.get("agy")).toBeDefined();
   });
 
-  it("waits for the user until they opened the terminal", async () => {
+  it("a mark waits for the user until they opened the terminal; one that is gone does not speak for the next", async () => {
     const t = setup();
-    expect(t.m.waits("agy")).toBe(false);
+    const waits = (i: number) => (t.marked.mock.calls[i]![1] as () => boolean)();
     (await t.open()).say(demand());
-    expect(t.m.waits("agy")).toBe(true);
+    expect(waits(0)).toBe(true);
     t.m.opened("agy");
-    expect(t.m.waits("agy")).toBe(false);
+    expect(waits(0)).toBe(false);
+    t.m.clear("agy");
+    (await t.open()).say(demand());
+    expect([waits(0), waits(1)]).toEqual([false, true]);
   });
 });
 

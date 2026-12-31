@@ -21,8 +21,8 @@ interface Mark {
 export interface VerifyHost {
   /** A mark came or went. */
   changed(cli: string): void;
-  /** A new mark: the user may have to be told. */
-  marked(cli: string): void;
+  /** A new mark: the user may have to be told. `waits`: this very mark is still there, and they did nothing about it yet. */
+  marked(cli: string, waits: () => boolean): void;
   /** Who the terminal is signed in as; missing: nobody can say. */
   who?(cli: string): Promise<{ email?: string }>;
   now?(): number;
@@ -41,12 +41,6 @@ export class VerifyMarks {
 
   get(cli: string): AiAccount | undefined {
     return this.marks.get(cli)?.account;
-  }
-
-  /** The mark is there and the user did nothing about it yet. */
-  waits(cli: string): boolean {
-    const m = this.marks.get(cli);
-    return m !== undefined && !m.opened;
   }
 
   opened(cli: string): void {
@@ -99,9 +93,10 @@ export class VerifyMarks {
 
   private mark(cli: string, n: number, account: AiAccount): void {
     if (n < (this.cleared.get(cli) ?? 0) || this.marks.has(cli)) return;
-    this.marks.set(cli, { account, n: ++this.n, at: this.now() });
+    const m: Mark = { account, n: ++this.n, at: this.now() };
+    this.marks.set(cli, m);
     this.o.changed(cli);
-    this.o.marked(cli);
+    this.o.marked(cli, () => this.marks.get(cli) === m && !m.opened);
   }
 }
 

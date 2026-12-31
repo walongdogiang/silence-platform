@@ -1681,6 +1681,7 @@ export function App() {
             runs: commandRuns,
             ...(folders[sessionId] ? { folder: folders[sessionId] } : {}),
             onShow: (run_id) => {
+              if (sessionIdRef.current !== sessionId) return; // another chat was opened while the core answered
               // Drawn at once, also when no click is under way (Verify waits for the core first): a pane that is not there yet takes no focus.
               flushSync(() => showPane("terminal"));
               // After the pane is there, so the text is laid out at its width.
