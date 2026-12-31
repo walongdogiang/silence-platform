@@ -9,7 +9,7 @@ import { AccountStore, AccountsUnavailable, type AccountEntry } from "./vault.js
 import type { CliGate } from "./gate.js";
 import { removeTemp, type CredentialSlot, type Identity } from "./slots.js";
 import type { VerifyCheck } from "./verify.js";
-import { LOGIN_TIMEOUT_MS, runLogin, unclear, sweepTempLogins, type LoginRun, type LoginSpawn } from "./login.js";
+import { LOGIN_TIMEOUT_MS, runLogin, unclear, sweepTempLogins, aboutAccount, type LoginRun, type LoginSpawn } from "./login.js";
 
 /** What the session manager does for a switch. */
 export interface AccountHost {
@@ -54,7 +54,7 @@ export interface LoginView {
   verify?: { link: boolean; opened: boolean; /** The login is saved already: going on asks the AI again, the browser is not needed. */ saved?: true };
   /** Signed in and saved; the AI is asked whether it answers. */
   checking?: true;
-  /** The browser opened once more, with the login command from before: the account has to be chosen there again. */
+  /** The browser opened once more: the account has to be chosen there again. */
   again?: true;
 }
 
@@ -70,6 +70,8 @@ interface Login {
   saved?: { account: AccountView; secret: Buffer; /** What came of the last question. */ check: VerifyCheck };
   /** With the login command from before, which gives the link to verify the account. */
   old?: true;
+  /** That one asks for an account the user chose in the browser already. */
+  reopened?: true;
   /** The user went on after the page to verify at. */
   again?: true;
   /** Cancel, also when the login command is over and only its folder still goes. */
@@ -111,7 +113,7 @@ export interface AccountsOptions {
 const MISSED = ["other_account", "timeout", "not_found"] as const;
 type Missed = (typeof MISSED)[number];
 
-type LoginStep ={ status: "url"; url: string } | { status: "browser"; expect?: string } | { status: "verify"; link: boolean; opened: boolean; saved?: true } | { status: "checking"; account: AccountView } | { status: "done"; account: AccountView; check?: VerifyCheck; missed?: Missed } | { status: "failed"; reason: string; detail?: string };
+type LoginStep ={ status: "url"; url: string } | { status: "browser"; expect?: string; again?: true } | { status: "verify"; link: boolean; opened: boolean; saved?: true } | { status: "checking"; account: AccountView } | { status: "done"; account: AccountView; check?: VerifyCheck; missed?: Missed } | { status: "failed"; reason: string; detail?: string };
 export type LoginEvent = { cli: string; login_id: string } & LoginStep;
 
 /** The account was signed in to again, in another folder than the one in use. */
@@ -125,7 +127,7 @@ const loginView = (l: Login): LoginView => ({
   ...(l.expect ? { expect: l.expect } : {}),
   ...(l.verify ? { verify: { link: l.verify.link !== undefined, opened: l.verify.opened, ...(l.saved ? { saved: true as const } : {}) } } : {}),
   ...(l.checking ? { checking: true as const } : {}),
-  ...(l.old && !l.again && !l.verify && !l.checking ? { again: true as const } : {}),
+  ...(l.reopened && !l.verify && !l.checking ? { again: true as const } : {}),
 });
 
 export class Accounts {
@@ -440,7 +442,7 @@ export class Accounts {
       .then(async (out): Promise<LoginStep | undefined> => {
         if (!out.ok) {
           if (out.reason === "verify" && login.cancelled) return { status: "failed", reason: "cancelled" };
-          if (slot.demand && !login.old && !login.cancelled && unclear(out)) return void this.askOld(cli, slot, login, tell);
+          if (slot.demand && !login.old && !login.cancelled && unclear(out)) return void this.askOld(cli, slot, login, tell, aboutAccount(out));
           if (out.reason === "verify") return void this.hold(login, tell, out.link);
           if (out.reason !== "cancelled") console.warn(`[core] ${cli} login ${out.reason}: ${out.detail ?? ""}`);
           return { status: "failed", reason: out.reason, ...(out.detail ? { detail: out.detail } : {}) };
@@ -479,10 +481,11 @@ export class Accounts {
   }
 
   /** The login command from before, once: what the new one left open, it says for certain, and it has the page to verify at. */
-  private askOld(cli: string, slot: CredentialSlot, login: Login, tell: (ev: LoginStep) => void): void {
+  private askOld(cli: string, slot: CredentialSlot, login: Login, tell: (ev: LoginStep) => void, chosen: boolean): void {
     login.old = true;
+    if (chosen) login.reopened = true;
     delete login.url;
-    tell({ status: "browser", ...(login.expect ? { expect: login.expect } : {}) });
+    tell({ status: "browser", ...(login.expect ? { expect: login.expect } : {}), ...(login.reopened ? { again: true } : {}) });
     this.signIn(cli, slot, login);
   }
 
@@ -504,7 +507,7 @@ export class Accounts {
     if (check.state === "ok" || (check.why !== "verify" && check.why !== "login") || login.cancelled || (!link && login.old)) return { status: "done", account: saved.account, check };
     if (link) return void this.hold(login, tell, link);
     if (account.email) login.expect = account.email;
-    return void this.askOld(cli, slot, login, tell);
+    return void this.askOld(cli, slot, login, tell, true);
   }
 
   /** The account has to be verified first: the link waits here, in memory only, until the user goes on, cancels, or it is too old. */
@@ -541,6 +544,7 @@ export class Accounts {
     clearTimeout(login.verify.expires);
     delete login.verify;
     login.again = true;
+    delete login.reopened;
     const slot = this.slot(cli);
     if (!login.saved) this.signIn(cli, slot, login);
     else {
