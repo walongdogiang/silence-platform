@@ -27,7 +27,7 @@ const idle = () => new CommandRuns(async () => ({}));
 const cards: { name: string; html: string; main: number; ghost: number }[] = [
   { name: "error with retry", html: en(<ErrorCard message="x" info={{ code: "rate_limited", retryable: true, detail: "rate limited" }} onRetry={noop} />), main: 1, ghost: 0 },
   { name: "account to verify", html: verifyCard(idle()), main: 1, ghost: 1 },
-  { name: "account of Settings to verify", html: verifyCard(idle(), { email: "a@x.invalid", saved: true }), main: 1, ghost: 0 },
+  { name: "account of Settings to verify", html: verifyCard(idle(), { email: "a@x.invalid", saved: true }), main: 1, ghost: 1 },
   { name: "diff card (already written: no buttons)", html: en(<DiffCard diff={diff} onShow={noop} />), main: 0, ghost: 0 },
   { name: "review finding", html: en(<ReviewCard line={review} sessionId="s1" />), main: 0, ghost: 2 },
 ];
@@ -53,8 +53,9 @@ describe("card buttons", () => {
     expect(main(verifyCard(idle()))).toBe("Verify");
     expect(verifyCard(idle())).toContain("a@x.invalid");
     const saved = verifyCard(idle(), { email: "a@x.invalid", saved: true });
-    expect(main(saved)).toBe("Retry");
-    expect(saved).toContain("sign in there with a@x.invalid");
+    expect(main(saved)).toBe("Verify");
+    expect(saved).toContain("Sign in there with a@x.invalid");
+    expect(saved).not.toContain("terminal");
     const rpc: Array<[string, unknown]> = [];
     let said: object = { state: "refused", why: "login" };
     const runs = new CommandRuns(async (m, p) => {

@@ -27,6 +27,7 @@ import { AccountStore, Vault } from "./accounts/vault.js";
 import { CliGate, gatedBackend, type GateTimings } from "./accounts/gate.js";
 import { ClaudeSlot, defaultSlots, type CredentialSlot } from "./accounts/slots.js";
 import { AccountError, Accounts } from "./accounts/accounts.js";
+import { tryAgy } from "./accounts/tryAccount.js";
 import { CHECK, checkAnswers, oneCheck, VerifyMarks, verifyTerminal } from "./accounts/verify.js";
 import { McpServers } from "./mcp/servers.js";
 import { McpError, type McpServerInput } from "./mcp/types.js";
@@ -924,6 +925,18 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
       }
     },
     ...(opts.accounts?.loginSpawn ? { loginSpawn: opts.accounts.loginSpawn } : {}),
+    // A sign-in that worked proves nothing yet: only an answer does (T-421). Not on the login in use, so no gate and no mark of it.
+    answers: async (cli, login) => {
+      const r = await tryAgy({
+        accountsDir: store.dir,
+        coreAgyDir: join(dataDir, "agy"),
+        login,
+        backend: (dir) => opts.sessions?.backends?.agy ?? new AgyBackend({ dataDir: dir }),
+        ask: (backend, over) => sessions.askOnce(cli, { ...CHECK, on: { backend, over } }),
+      });
+      void audit.append({ session: "", kind: "accounts.verify_check", detail: { cli, ...r, detail: undefined } }).catch(() => undefined);
+      return r;
+    },
     // `codex login` runs under `cmd.exe` on Windows: stopping it means the whole tree.
     killTree: opts.accounts?.killTree ?? killTree,
   });
@@ -1000,7 +1013,10 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   server.register("accounts.switch", (p, ctx) => accountCall(ctx, () => accounts.switch(text(params(p).cli, "cli"), text(params(p).id, "id"))));
   server.register("accounts.rename", (p, ctx) => accountCall(ctx, () => accounts.rename(text(params(p).cli, "cli"), text(params(p).id, "id"), text(params(p).label, "label"))));
   server.register("accounts.remove", (p, ctx) => accountCall(ctx, () => accounts.remove(text(params(p).cli, "cli"), text(params(p).id, "id"))));
-  server.register("accounts.add", (p, ctx) => accountCall(ctx, () => accounts.add(text(params(p).cli, "cli"), (ev) => ctx.notify("accounts.login", ev))));
+  server.register("accounts.add", (p, ctx) => accountCall(ctx, () => accounts.add(text(params(p).cli, "cli"), (ev) => ctx.notify("accounts.login", ev), typeof params(p).expect === "string" ? text(params(p).expect, "expect") : undefined)));
+  // For Studio main, which opens the page and keeps the link from Studio's own page (`verifyPage.ts`).
+  server.register("accounts.verify_link", (p, ctx) => accountCall(ctx, () => accounts.verifyLink(text(params(p).cli, "cli"), text(params(p).login_id, "login_id"))));
+  server.register("accounts.verify_continue", (p, ctx) => accountCall(ctx, () => accounts.goOn(text(params(p).cli, "cli"), text(params(p).login_id, "login_id"))));
   server.register("accounts.add_cancel", (p, ctx) => accountCall(ctx, () => accounts.addCancel(text(params(p).cli, "cli"))));
 
   // Shared MCP servers (T-379.1): local clients only; nothing here returns a secret.

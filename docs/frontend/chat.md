@@ -233,7 +233,7 @@ Trong lúc lượt còn live, dòng summary là run pulse `Working · 1m 12s · 
   | --- | --- | --- | --- |
   | `quota_exhausted` | <AI> usage limit reached | giờ reset nếu `detail` có (`resetTime`); đổi AI ở dải trên ô nhập (`composer.md` → Hết quota, T-103.7) | không |
   | `auth_required` | <AI> is not signed in | lệnh đăng nhập: `claude` rồi `/login`, `codex login`, `agy login` | có, dù lõi báo `retryable: false` |
-  | `verify_required` | Verify your <AI> account | tên tài khoản; nút **Verify** mở `agy` trong terminal của chat để user mở link nó hiện. Tài khoản thêm trong Settings (`account.saved`) không có nút: chữ bảo đăng nhập nó trong terminal trước (T-417) | có |
+  | `verify_required` | Verify your <AI> account | tên tài khoản; nút **Verify** mở `agy` trong terminal của chat để user mở link nó hiện. Tài khoản thêm trong Settings (`account.saved`): **Verify** đăng nhập lại nó trong trình duyệt, các bước hiện ngay trên thẻ như ở Settings → Accounts, không cần terminal; chọn nhầm tài khoản thì nói rõ (T-421) | có |
   | `rate_limited`, `overloaded` | <AI> is getting too many requests / is overloaded | Wait a minute, then retry | có |
   | `network` | No connection to <AI> | Check your connection, then retry | có |
   | `api_error` | <AI> returned an error | lý do AI đưa ra (bỏ tiền tố `API Error: 400`; chỉ là JSON thì một câu chung), rồi câu chung "If it looks temporary, try again…" | có |

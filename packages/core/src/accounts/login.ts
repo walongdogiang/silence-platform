@@ -39,7 +39,9 @@ export const defaultLoginSpawn: LoginSpawn = (cli, env) => {
 };
 
 export const LOGIN_TIMEOUT_MS = 10 * 60_000;
-const TMP_PREFIX = "tmp-";
+/** Longest a failed login's last words may take to arrive after its exit. */
+const LAST_WORDS_MS = 300;
+export const TMP_PREFIX = "tmp-";
 
 const LINK_VAR = "SILENCE_SIGN_IN_LINK";
 const LINK_PREFIX = "link-";
@@ -77,7 +79,8 @@ export function lastWords(output: string): string | undefined {
     .slice(0, 400);
 }
 
-export type LoginOutcome = { ok: true; data: Buffer } | { ok: false; reason: "cancelled" | "timeout" | "failed" | "not_found" | "same_account"; detail?: string };
+/** `verify`: the provider wants the account verified first; `link` = the page for it. It is the account's own: never logged or sent on. */
+export type LoginOutcome = { ok: true; data: Buffer } | { ok: false; reason: "verify"; link?: string } | { ok: false; reason: "cancelled" | "timeout" | "failed" | "not_found" | "same_account"; detail?: string };
 
 /** `adopt` turned down a login that went through. */
 export class LoginRefused extends Error {
@@ -111,6 +114,8 @@ export function runLogin(o: {
   loginEnv?: (dir: string) => Record<string, string>;
   /** What to keep of the login file, while its folder still exists. */
   adopt?: (dir: string, data: Buffer) => Promise<Buffer>;
+  /** `CredentialSlot.demand` */
+  demand?: (said: string) => { link?: string } | undefined;
   env?: NodeJS.ProcessEnv;
   spawnFn?: LoginSpawn;
   kill?: (pid: number) => Promise<void>;
@@ -149,9 +154,11 @@ export function runLogin(o: {
         let settled = false;
         let tail = "";
         const read = (chunk: Buffer | string) => {
-          said = (said + chunk.toString()).slice(-4000);
+          said = (said + chunk.toString()).slice(-16_000);
           if (seen || settled || linkFile) return;
           tail = (tail + chunk.toString()).slice(-4000);
+          // From here on a link is the one to verify the account.
+          if (o.demand?.(tail)) return;
           const url = loginUrl(tail);
           // A URL cut at the chunk end would be wrong: wait for the whitespace after it.
           if (url && /\s/.test(tail.slice(tail.indexOf(url) + url.length, tail.indexOf(url) + url.length + 1))) {
@@ -187,7 +194,12 @@ export function runLogin(o: {
           if (pid && o.kill) killing = o.kill(pid).catch(() => undefined);
           else proc?.kill();
         };
-        proc.on("exit", (code) => end({ code }));
+        const { stdout, stderr } = proc;
+        proc.on("exit", (code) => {
+          if (code === 0 || !o.demand) return end({ code });
+          const closed = [stdout, stderr].map((s) => new Promise<void>((r) => (s && !(s as { readableEnded?: boolean }).readableEnded ? s.once("end", r) : r())));
+          void Promise.race([Promise.all(closed), new Promise((r) => setTimeout(r, LAST_WORDS_MS))]).then(() => end({ code }));
+        });
         proc.on("error", (error) => end({ code: null, error }));
       });
       if (outcome.stopped === "no_link") return { ok: false, reason: "failed", detail: "it gave no sign-in link" };
@@ -197,6 +209,8 @@ export function runLogin(o: {
         return { ok: false, reason: nf ? "not_found" : "failed", detail: outcome.error.message };
       }
       if (outcome.code !== 0) {
+        const demand = o.demand?.(said);
+        if (demand) return { ok: false, reason: "verify", ...demand };
         const words = lastWords(said);
         // agy gives up by itself after 5 minutes.
         return { ok: false, reason: /timed out/i.test(words ?? "") ? "timeout" : "failed", detail: words ?? `exit code ${outcome.code}` };

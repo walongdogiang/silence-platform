@@ -81,7 +81,12 @@ export function ofTerminal(info: ErrorInfo): boolean {
   return (info.code === "verify_required" && !info.account?.saved) || (info.code === "auth_required" && !OF_SETTINGS.test(info.detail));
 }
 
-/** `verify_required` (T-417). A terminal runs on its own login, so an account of Settings has to be signed in there first. */
+/** The same of an account added in Settings: signing in to it again leads there (T-421). */
+export function ofSettings(info: ErrorInfo): boolean {
+  return info.code === "verify_required" && info.account?.saved === true && VERIFY_IN_TERMINAL.includes(info.cli ?? "");
+}
+
+/** `verify_required` (T-417). */
 function verifyCopy(info: ErrorInfo, t: T): ErrorCopy {
   const cli = info.cli ? aiName(info.cli) : t("err.thisAi");
   const account = info.account?.email ?? t("err.VERIFY.account");

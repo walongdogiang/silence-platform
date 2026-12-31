@@ -2,12 +2,14 @@
 // switch, rename, remove. A switch swaps the CLI's login file only once every process of that CLI has
 // stopped (`CliGate`), and saves the login in use back first, into the entry of the same identity, so
 // a login is never lost. Nothing here returns or logs a token.
+import { randomUUID } from "node:crypto";
 import { readdir } from "node:fs/promises";
 import path from "node:path";
 import { AccountStore, AccountsUnavailable, type AccountEntry } from "./vault.js";
 import type { CliGate } from "./gate.js";
 import { removeTemp, type CredentialSlot, type Identity } from "./slots.js";
-import { runLogin, sweepTempLogins, type LoginRun, type LoginSpawn } from "./login.js";
+import type { VerifyCheck } from "./verify.js";
+import { LOGIN_TIMEOUT_MS, runLogin, sweepTempLogins, type LoginRun, type LoginSpawn } from "./login.js";
 
 /** What the session manager does for a switch. */
 export interface AccountHost {
@@ -39,7 +41,29 @@ export interface CliAccounts {
   busy: number;
   /** The account in use has to be verified with the provider first (T-417). */
   needsVerify?: true;
-  login?: { login_id: string; url?: string };
+  login?: LoginView;
+}
+
+/** A sign-in under way. */
+export interface LoginView {
+  login_id: string;
+  url?: string;
+  /** The account it has to be, by email (T-421). */
+  expect?: string;
+  /** The provider wants the account verified first. `link`: there is a page to open; it was `opened` once. The link itself is never told. */
+  verify?: { link: boolean; opened: boolean };
+  /** Signed in and saved; the AI is asked whether it answers. */
+  checking?: true;
+}
+
+interface Login {
+  id: string;
+  emit: (ev: LoginEvent) => void;
+  expect?: string;
+  run?: LoginRun;
+  url?: string;
+  verify?: { link?: string; opened: boolean; expires: ReturnType<typeof setTimeout> };
+  checking?: true;
 }
 
 /** Id `switch` takes for the login the CLI shares with the terminal (only where `CliAccounts.shared` is given). */
@@ -49,7 +73,7 @@ const SHARED_KEY_MS = 5_000;
 
 export class AccountError extends Error {
   constructor(
-    readonly code: "unavailable" | "unsupported" | "busy" | "switching" | "login_running" | "not_found" | "not_logged_in",
+    readonly code: "unavailable" | "unsupported" | "busy" | "switching" | "login_running" | "no_link" | "not_found" | "not_logged_in",
     message: string,
   ) {
     super(message);
@@ -67,19 +91,31 @@ export interface AccountsOptions {
   loginSpawn?: LoginSpawn;
   killTree?: (pid: number) => Promise<void>;
   env?: NodeJS.ProcessEnv;
+  /** How long a sign-in may take, and how long the link to verify an account is kept. */
   loginTimeoutMs?: number;
+  /** Asks the AI on a login just made, beside the one in use. */
+  answers?: (cli: string, login: Buffer) => Promise<VerifyCheck>;
 }
 
-export type LoginEvent = { cli: string; login_id: string } & ({ status: "url"; url: string } | { status: "done"; account: AccountView } | { status: "failed"; reason: string; detail?: string });
+type LoginStep ={ status: "url"; url: string } | { status: "verify"; link: boolean; opened: boolean } | { status: "checking"; account: AccountView } | { status: "done"; account: AccountView; check?: VerifyCheck } | { status: "failed"; reason: string; detail?: string };
+export type LoginEvent = { cli: string; login_id: string } & LoginStep;
 
 /** The account was signed in to again, in another folder than the one in use. */
 const movedOn = (known: AccountEntry, inUse: Identity): boolean => known.folder !== undefined && known.folder !== inUse.folder;
+
+const loginView = (l: Login): LoginView => ({
+  login_id: l.id,
+  ...(l.url ? { url: l.url } : {}),
+  ...(l.expect ? { expect: l.expect } : {}),
+  ...(l.verify ? { verify: { link: l.verify.link !== undefined, opened: l.verify.opened } } : {}),
+  ...(l.checking ? { checking: true as const } : {}),
+});
 
 export class Accounts {
   private readonly switching = new Set<string>();
   /** Per-CLI queue: a switch and the save-back after a turn never interleave. */
   private readonly locks = new Map<string, Promise<unknown>>();
-  private readonly logins = new Map<string, { run: LoginRun; url?: string }>();
+  private readonly logins = new Map<string, Login>();
   /** Last account switched in, per CLI: who the login is when it carries no readable identity. */
   private readonly lastIn = new Map<string, string>();
 
@@ -191,7 +227,7 @@ export class Accounts {
     const clis: CliAccounts[] = [];
     for (const [cli, slot] of Object.entries(this.o.slots)) {
       const login = this.logins.get(cli);
-      const base = { cli, busy: this.o.host.cliBusy(cli), accounts: [] as AccountView[], ...(login ? { login: { login_id: login.run.id, ...(login.url ? { url: login.url } : {}) } } : {}) };
+      const base = { cli, busy: this.o.host.cliBusy(cli), accounts: [] as AccountView[], ...(login ? { login: loginView(login) } : {}) };
       const reason = slot.unsupported ?? (await this.blocked(slot));
       if (reason) {
         clis.push({ ...base, supported: false, reason });
@@ -332,9 +368,10 @@ export class Accounts {
 
   /**
    * Log in to a new account of `cli` in an empty temp folder (never touches the login in use).
-   * `emit` gets the sign-in URL, then done / failed. Returns at once with the login id.
+   * `emit` gets the sign-in URL, then done / failed. Returns at once with the login id. When the provider wants the account verified
+   * first (T-421), the sign-in stays open: `verifyLink`, then `goOn` signs in once more. `expect`: only the account with this email will do.
    */
-  async add(cli: string, emit: (ev: LoginEvent) => void): Promise<{ login_id: string }> {
+  async add(cli: string, emit: (ev: LoginEvent) => void, expect?: string): Promise<{ login_id: string }> {
     this.need();
     const slot = this.slot(cli);
     if (!slot.homeVar || !(slot.fileName || slot.newFolder)) throw new AccountError("unsupported", `${cli} has no login command here`);
@@ -344,32 +381,43 @@ export class Accounts {
       await folder?.drop().catch(() => undefined);
       throw new AccountError("login_running", `a login for ${cli} is already open`);
     }
-    const run = runLogin({
+    const login: Login = { id: randomUUID(), emit, ...(expect && slot.demand ? { expect } : {}) };
+    this.logins.set(cli, login);
+    this.signIn(cli, slot, login, folder);
+    return { login_id: login.id };
+  }
+
+  /** Runs the login command for `login`: the first time, and again once the user verified the account. */
+  private signIn(cli: string, slot: CredentialSlot, login: Login, folder?: { dir: string; drop: () => Promise<void> }): void {
+    const tell = (ev: LoginStep) => login.emit({ cli, login_id: login.id, ...ev });
+    const run = (login.run = runLogin({
       cli,
       accountsDir: this.o.store.dir,
-      homeVar: slot.homeVar,
+      homeVar: slot.homeVar!,
       ...(slot.fileName ? { fileName: slot.fileName } : {}),
       ...(folder ? { folder } : {}),
       ...(slot.loginEnv ? { loginEnv: (dir: string) => slot.loginEnv!(dir) } : {}),
       ...(slot.adopt ? { adopt: (dir: string, data: Buffer) => slot.adopt!(dir, data) } : {}),
+      ...(slot.demand ? { demand: (said: string) => slot.demand!(said) } : {}),
       ...(this.o.env ? { env: this.o.env } : {}),
       ...(this.o.loginSpawn ? { spawnFn: this.o.loginSpawn } : {}),
       ...(this.o.killTree ? { kill: this.o.killTree } : {}),
       ...(this.o.loginTimeoutMs ? { timeoutMs: this.o.loginTimeoutMs } : {}),
       onUrl: (url) => {
-        const l = this.logins.get(cli);
-        if (l) l.url = url;
-        emit({ cli, login_id: run.id, status: "url", url });
+        login.url = url;
+        tell({ status: "url", url });
       },
-    });
-    this.logins.set(cli, { run });
+    }));
     void run.done
-      .then(async (out) => {
+      .then(async (out): Promise<LoginStep | undefined> => {
         if (!out.ok) {
+          if (out.reason === "verify") return void this.hold(login, tell, out.link);
           if (out.reason !== "cancelled") console.warn(`[core] ${cli} login ${out.reason}: ${out.detail ?? ""}`);
-          return emit({ cli, login_id: run.id, status: "failed", reason: out.reason, ...(out.detail ? { detail: out.detail } : {}) });
+          return { status: "failed", reason: out.reason, ...(out.detail ? { detail: out.detail } : {}) };
         }
         const who: Identity = this.who(slot, out.data) ?? { key: `${cli}:unknown:${Date.now()}` };
+        // Another account, or nobody can say which: the one it is about is not verified by that, and nothing is saved.
+        if (login.expect && who.email?.toLowerCase() !== login.expect.toLowerCase()) return { status: "failed", reason: "other_account" };
         const { e, inUse } = await this.locked(cli, async () => {
           const now = await slot.read().catch(() => null);
           const inUse = now !== null && this.who(slot, now)?.key === who.key;
@@ -384,15 +432,63 @@ export class Accounts {
         // The account in use was logged in to again: put the new login in place now, or after the running turn.
         if (inUse) await this.switch(cli, e.id).catch(() => undefined);
         this.o.audit?.("account_add", { cli, label: e.label });
-        emit({ cli, login_id: run.id, status: "done", account: { id: e.id, label: e.label, ...(e.email ? { email: e.email } : {}), active: inUse } });
+        const account: AccountView = { id: e.id, label: e.label, ...(e.email ? { email: e.email } : {}), active: inUse };
+        if (!slot.demand || !this.o.answers) return { status: "done", account };
+        login.checking = true;
+        tell({ status: "checking", account });
+        return { status: "done", account, check: await this.o.answers(cli, out.data) };
       })
-      .catch((e: unknown) => emit({ cli, login_id: run.id, status: "failed", reason: e instanceof Error ? e.message : String(e) }))
-      .finally(() => this.logins.delete(cli));
-    return { login_id: run.id };
+      .catch((e: unknown): LoginStep => ({ status: "failed", reason: e instanceof Error ? e.message : String(e) }))
+      .then((last) => {
+        if (!last) return;
+        this.logins.delete(cli);
+        tell(last);
+      });
+  }
+
+  /** The account has to be verified first: the link waits here, in memory only, until the user goes on, cancels, or it is too old. */
+  private hold(login: Login, tell: (ev: LoginStep) => void, link?: string): void {
+    delete login.run;
+    delete login.url;
+    const step = (login.verify = {
+      ...(link ? { link } : {}),
+      opened: false,
+      expires: setTimeout(() => {
+        if (login.verify !== step || !step.link) return;
+        delete step.link;
+        tell({ status: "verify", link: false, opened: step.opened });
+      }, this.o.loginTimeoutMs ?? LOGIN_TIMEOUT_MS).unref(),
+    } as NonNullable<Login["verify"]>);
+    tell({ status: "verify", link: link !== undefined, opened: false });
+  }
+
+  /** The page to verify the account at, for the one who opens it in the browser now; the user asked for it. */
+  verifyLink(cli: string, id: string): { url: string } {
+    const login = this.logins.get(cli);
+    if (login?.id !== id || !login.verify?.link) throw new AccountError("no_link", "that page can no longer be opened: sign in once more");
+    login.verify.opened = true;
+    this.o.audit?.("account_verify_page", { cli });
+    login.emit({ cli, login_id: id, status: "verify", link: true, opened: true });
+    return { url: login.verify.link };
+  }
+
+  /** The user is done on that page, or has none: sign in once more. Asked twice, the first counts. */
+  goOn(cli: string, id: string): { ok: true } {
+    const login = this.logins.get(cli);
+    if (login?.id !== id || !login.verify) return { ok: true };
+    clearTimeout(login.verify.expires);
+    delete login.verify;
+    this.signIn(cli, this.slot(cli), login);
+    return { ok: true };
   }
 
   addCancel(cli: string): { ok: true } {
-    this.logins.get(cli)?.run.cancel();
+    const login = this.logins.get(cli);
+    login?.run?.cancel();
+    if (!login?.verify) return { ok: true };
+    clearTimeout(login.verify.expires);
+    this.logins.delete(cli);
+    login.emit({ cli, login_id: login.id, status: "failed", reason: "cancelled" });
     return { ok: true };
   }
 

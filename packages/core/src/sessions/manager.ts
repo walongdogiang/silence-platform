@@ -2853,23 +2853,26 @@ export class SessionManager {
   }
 
   /** One question to `cli` outside any chat, or for `s` (T-367.10). Its process may outlive the answer: until then `cli` counts as busy. */
-  async askOnce(cli: string, o: { system: string; prompt: string; model?: string; timeoutMs: number }, s?: Session): Promise<OneShotResult> {
-    if (this.quitting) throw new Error("Studio is quitting");
-    const backend = this.known(cli);
+  async askOnce(cli: string, o: { system: string; prompt: string; model?: string; timeoutMs: number; /** On this one instead, whose login is not the one in use: what it says is not noted of `cli` (T-421). */ on?: { backend: Backend; over: () => void } }, s?: Session): Promise<OneShotResult> {
+    if (this.quitting) {
+      o.on?.over();
+      throw new Error("Studio is quitting");
+    }
+    const backend = o.on?.backend ?? this.known(cli);
     // A merge goes on without it. Who asks by hand may just have signed in, so that is tried.
     const why = s && this.side.notReady(cli);
     if (why) throw new RpcFailure(ErrorCodes.InvalidRequest, notReadyText(this.ais.name(cli), why, this.quotaUntil.get(cli), true));
     let noted = false;
     const note = (ev: Extract<BackendEvent, { type: "quota" }>) => {
       if (ev.status === "exhausted") noted = true;
-      this.noteQuota(cli, ev);
+      if (!o.on) this.noteQuota(cli, ev);
       if (s) this.emit(s, quotaEvent(cli, ev));
     };
     const call = oneCall(backend, o, {
       unasked: (cwd, calls, how, off) => this.unaskedAt({ id: s?.id ?? "", cwd, rules: { rules: [], errors: [] }, mode: "manual" }, calls, cli, how, off),
       quota: note,
     });
-    const release = this.side.hold(cli);
+    const release = o.on?.over ?? this.side.hold(cli);
     this.oneCalls.add(call);
     void call.ended.then(() => {
       this.oneCalls.delete(call);
@@ -2877,7 +2880,7 @@ export class SessionManager {
     });
     try {
       const res = await call.answer;
-      this.side.ready(cli);
+      if (!o.on) this.side.ready(cli);
       return res;
     } catch (e) {
       if (e instanceof OutOfQuota) {
@@ -2885,7 +2888,7 @@ export class SessionManager {
         throw new RpcFailure(ErrorCodes.InvalidRequest, notReadyText(this.ais.name(cli), "quota", this.quotaUntil.get(cli), true), { code: "quota" });
       }
       const reason: Unready | undefined = e instanceof LoginNeeded ? "login" : e instanceof VerifyNeeded ? "verify" : (e as { code?: unknown }).code === "backend_not_found" ? "not_installed" : undefined;
-      if (reason) this.side.notNow(cli, reason);
+      if (reason && !o.on) this.side.notNow(cli, reason);
       throw new RpcFailure(ErrorCodes.Internal, e instanceof LoginNeeded ? e.hint : e instanceof Error ? e.message : String(e), reason && { code: reason });
     }
   }

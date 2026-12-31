@@ -6,6 +6,7 @@ import { mkdir, readFile, rm, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { AGY_ACCOUNT_FILE, AGY_FILE_LOGIN, AGY_SESSION_FILE, AGY_TOKEN_FILE } from "../backends/agy/account.js";
+import { loginDemand } from "../backends/agy/verify.js";
 import { claudeEnv } from "../backends/claude/env.js";
 import { LoginNeeded } from "../backends/types.js";
 import { findTools } from "../jobs/tools.js";
@@ -42,6 +43,8 @@ export interface CredentialSlot {
   loginEnv?(dir: string): Record<string, string>;
   /** Turns the login file a login wrote in `dir` into what the store keeps (runs before `dir` is removed). */
   adopt?(dir: string, data: Buffer): Promise<Buffer>;
+  /** What a login that failed printed says that the provider wants the account verified first; `link` = the page for it, a secret of the account. */
+  demand?(said: string): { link?: string } | undefined;
   /** The CLI keeps each login in a folder of its own (Claude): a new one to sign in to. */
   newFolder?(): Promise<{ dir: string; drop: () => Promise<void> }>;
   /** Studio let go of this folder: no saved account names it any more. */
@@ -196,6 +199,10 @@ export class AgySlot implements CredentialSlot {
     // agy may have refreshed the token to answer: keep the newest one.
     const token = await readFile(path.join(dir, this.fileName)).catch(() => data);
     return this.pack({ key: email ? `agy:${email}` : `agy:id:${randomUUID()}`, ...(email ? { email } : {}), token: token.toString("base64") });
+  }
+
+  demand(said: string): { link?: string } | undefined {
+    return loginDemand(said);
   }
 
   private pack(l: AgyLogin): Buffer {

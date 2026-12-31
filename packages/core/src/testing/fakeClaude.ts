@@ -43,10 +43,14 @@
 // T-228: a call soft-stopped because an Auto chat moves to a worktree first ends the turn ("Moving to its
 // own worktree first."); the core's "go on" message (`<silence-continue>`) then runs the same script again.
 import { execFileSync } from "node:child_process";
+import { EventEmitter } from "node:events";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
+import { PassThrough } from "node:stream";
 import type { Options, Query, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
+import { defaultLoginSpawn, type LoginSpawn } from "../accounts/login.js";
+import { AGY_ACCOUNT_FILE, AGY_TOKEN_FILE } from "../backends/agy/account.js";
 import { ClaudeBackend, type QueryFn } from "../backends/claude/index.js";
 import { type Backend, VerifyNeeded } from "../backends/types.js";
 import { AGY_FILES } from "../repoConfig/agy.js";
@@ -549,7 +553,8 @@ const fakeAgy = (verified: string): Backend => ({
   info: { ...fakeCodex.info, id: "agy", name: "Antigravity", repoConfig: AGY_FILES },
   start: async (start, hooks) => {
     const ok = existsSync(verified);
-    const account = { email: "you@example.invalid" };
+    const chosen = path.join(process.env.SILENCE_CORE_DATA ?? "", "agy", AGY_ACCOUNT_FILE);
+    const account = { email: "you@example.invalid", ...(process.env.SILENCE_CORE_DATA && existsSync(chosen) ? { saved: true as const } : {}) };
     const why = "Account verification is required for your personal Antigravity plan.";
     // As agy may: a turn fails the first time, then it does not even open the conversation.
     if (!ok && start.resume) throw new VerifyNeeded(why, account);
@@ -571,6 +576,25 @@ const fakeAgy = (verified: string): Backend => ({
     };
   },
 });
+
+/** `agy login` of that account (T-421): refused like the real one until the file is there; an email in the file = the one the user chose. */
+export const fakeAgyLogin = (verified: string): LoginSpawn => (cli, env) => {
+  if (cli !== "agy") return defaultLoginSpawn(cli, env);
+  const p = Object.assign(new EventEmitter(), { stdout: new PassThrough(), stderr: new PassThrough(), kill: () => (clearTimeout(answer), p.emit("exit", null)) });
+  const answer = setTimeout(() => {
+    if (!existsSync(verified)) {
+      p.stderr.end("Error: Account verification is required for your personal Antigravity plan. Verify your account to continue. (https://accounts.google.com/v3/signin/continue?plt=e2e-made-up-link)\n");
+      p.stdout.end();
+      return p.emit("exit", 1);
+    }
+    const who = readFileSync(verified, "utf8").trim();
+    const file = path.join(env.USERPROFILE!, ".gemini", AGY_TOKEN_FILE);
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, JSON.stringify({ token: { access_token: "e2e", refresh_token: "e2e" }, id_token_email: who.includes("@") ? who : "you@example.invalid" }));
+    p.emit("exit", 0);
+  }, 800);
+  return p as never;
+};
 
 /** Core overrides for SILENCE_E2E_FAKE_AI=1 (SILENCE_E2E_NO_DEMO=1: the third AI was removed): fake AIs, and no reads or writes of real Claude sessions. */
 class FakeClaude extends ClaudeBackend {
