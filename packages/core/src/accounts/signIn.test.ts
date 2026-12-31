@@ -384,6 +384,58 @@ describe("an account to verify, whose login was saved at once (T-422)", () => {
     }
   });
 
+  it("removing it in the very moment it is saved ends its sign-in too", async () => {
+    const t = setup();
+    t.next({ who: "a" });
+    await t.add();
+    const { id } = (await t.until("done")).account!;
+    await t.studio.call("accounts.switch", { cli: "agy", id });
+    // Signed in to again while in use: saved, then put in place. The user removes it in between.
+    let removed: Promise<unknown> | undefined;
+    vi.spyOn(t.core.accounts, "switch").mockImplementationOnce(async () => {
+      await (removed = t.studio.call("accounts.remove", { cli: "agy", id }));
+      return { ok: true } as never;
+    });
+    const starts = t.starts();
+    await t.add();
+    expect(await t.until("failed")).toMatchObject({ reason: "cancelled" });
+    await removed;
+    const n = t.evs.length;
+    await new Promise((r) => setTimeout(r, 100));
+    expect(t.evs).toHaveLength(n);
+    expect(t.starts()).toBe(starts);
+    expect(await t.state()).toMatchObject({ accounts: [] });
+  });
+
+  it("a removal that comes while it is being saved waits, and wins", async () => {
+    const t = setup();
+    t.next({ who: "a" }, { who: "a" });
+    t.trouble(demand);
+    // Saved, then the command from before runs for the page and signs in again: the second save is held up.
+    const put = t.core.accounts["o"].store.put.bind(t.core.accounts["o"].store);
+    let hold!: () => void;
+    let removed: Promise<unknown> | undefined;
+    let n = 0;
+    vi.spyOn(t.core.accounts["o"].store, "put").mockImplementation(async (...a) => {
+      if (++n === 2) {
+        const id = (await t.core.accounts["o"].store.list("agy"))[0]!.id;
+        removed = t.studio.call("accounts.remove", { cli: "agy", id });
+        await new Promise<void>((r) => (hold = r));
+      }
+      return put(...a);
+    });
+    await t.add();
+    await vi.waitFor(() => expect(hold).toBeDefined());
+    await new Promise((r) => setTimeout(r, 50));
+    hold();
+    await removed;
+    expect(await t.until("failed")).toMatchObject({ reason: "cancelled" });
+    const seen = t.evs.length;
+    await new Promise((r) => setTimeout(r, 100));
+    expect(t.evs).toHaveLength(seen);
+    expect(await t.state()).toMatchObject({ accounts: [] });
+  });
+
   it("an agy that does not know the new command, or writes no login with it, is asked with the one from before", async () => {
     const t = setup();
     t.next({ words: "unknown auth method: oauth-personal" }, { who: "a" });

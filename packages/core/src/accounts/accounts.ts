@@ -397,7 +397,7 @@ export class Accounts {
 
   /** Runs the login command for `login`: the first time, and again once the user verified the account. */
   private signIn(cli: string, slot: CredentialSlot, login: Login, folder?: { dir: string; drop: () => Promise<void> }): void {
-    const tell = (ev: LoginStep) => login.emit({ cli, login_id: login.id, ...ev });
+    const tell = (ev: LoginStep) => this.tell(cli, login, ev);
     const run = (login.run = runLogin({
       cli,
       accountsDir: this.o.store.dir,
@@ -440,26 +440,35 @@ export class Accounts {
           // Signed in to again in a new folder: the old one goes, unless Claude still runs in it (the next start's sweep takes it then).
           if (old && old !== who.folder && !inUse) await slot.dropFolder?.(old).catch(() => undefined);
           if (inUse) this.fresh.set(cli, e.id);
-          return { e, inUse };
+          const account: AccountView = { id: e.id, label: e.label, ...(e.email ? { email: e.email } : {}), active: inUse };
+          // Known from the moment it is in the store: who removes it from now on ends this sign-in with it.
+          if (slot.demand && this.o.answers) login.saved = { account, secret: out.data, check: UNVERIFIED };
+          return account;
         });
         if (!put) return { status: "failed", reason: "cancelled" };
-        const { e, inUse } = put;
+        const account = put;
         // The account in use was logged in to again: put the new login in place now, or after the running turn.
-        if (inUse) await this.switch(cli, e.id).catch(() => undefined);
-        this.o.audit?.("account_add", { cli, label: e.label });
-        const account: AccountView = { id: e.id, label: e.label, ...(e.email ? { email: e.email } : {}), active: inUse };
+        if (account.active) await this.switch(cli, account.id).catch(() => undefined);
+        this.o.audit?.("account_add", { cli, label: account.label });
         if (!slot.demand || !this.o.answers) return { status: "done", account };
-        login.saved = { account, secret: out.data, check: UNVERIFIED };
         return this.ask(cli, slot, login, tell);
       })
       .catch((e: unknown): LoginStep => ({ status: "failed", reason: e instanceof Error ? e.message : String(e) }))
       .then((last) => last && this.finish(cli, login, last));
   }
 
+  /** It had its last word: what of it still runs, as when its account was removed meanwhile, says and starts nothing more. */
+  private over(cli: string, login: Login): boolean {
+    return this.logins.get(cli) !== login;
+  }
+
+  private tell(cli: string, login: Login, ev: LoginStep): void {
+    if (!this.over(cli, login)) login.emit({ cli, login_id: login.id, ...ev });
+  }
+
   /** The last word on `login`. An account that is saved stays: what did not come about is that it is verified. */
   private finish(cli: string, login: Login, last: LoginStep): void {
-    // Its account was removed meanwhile: that was the last word.
-    if (this.logins.get(cli) !== login) return;
+    if (this.over(cli, login)) return;
     this.logins.delete(cli);
     const said: LoginStep = last.status === "failed" && login.saved ? { status: "done", account: login.saved.account, check: login.saved.check } : last;
     login.emit({ cli, login_id: login.id, ...said });
@@ -475,13 +484,14 @@ export class Accounts {
 
   /** Whether the AI answers on the login just saved. "Nobody is signed in" of a login that new is no answer either: agy also says that of an account to verify. */
   private async ask(cli: string, slot: CredentialSlot, login: Login, tell: (ev: LoginStep) => void): Promise<LoginStep | undefined> {
-    const { account, secret } = login.saved!;
+    if (!login.saved || this.over(cli, login)) return undefined;
+    const { account, secret } = login.saved;
     login.checking = true;
     delete login.url;
     tell({ status: "checking", account });
     const { check, link } = await this.o.answers!(cli, secret);
     delete login.checking;
-    if (!login.saved) return undefined;
+    if (!login.saved || this.over(cli, login)) return undefined;
     login.saved.check = check;
     if (check.state === "ok" || (check.why !== "verify" && check.why !== "login") || login.cancelled || (!link && login.old)) return { status: "done", account, check };
     if (link) return void this.hold(login, tell, link);
@@ -526,7 +536,7 @@ export class Accounts {
     if (!login.saved) this.signIn(cli, slot, login);
     else {
       delete login.old;
-      void this.ask(cli, slot, login, (ev) => login.emit({ cli, login_id: id, ...ev }))
+      void this.ask(cli, slot, login, (ev) => this.tell(cli, login, ev))
         .catch((e: unknown): LoginStep => ({ status: "failed", reason: e instanceof Error ? e.message : String(e) }))
         .then((last) => last && this.finish(cli, login, last));
     }
@@ -561,18 +571,21 @@ export class Accounts {
     const slot = this.o.slots[cli];
     // Where the login in use is Studio's own copy too, forgetting it means leaving it first.
     if (slot?.useShared && !slot.unsupported && (await this.list()).clis.find((c) => c.cli === cli)?.accounts.some((a) => a.id === id && a.active)) await this.switch(cli, SHARED);
-    // The sign-in that saved it is still open: it ends here, or it would tell of an account that is gone, or bring it back.
-    const login = this.logins.get(cli);
-    if (login?.saved?.account.id === id) {
-      delete login.saved;
-      login.cancelled = true;
-      login.run?.cancel();
-      clearTimeout(login.verify?.expires);
-      this.finish(cli, login, { status: "failed", reason: "cancelled" });
-    }
-    const folder = (await this.o.store.list(cli)).find((e) => e.id === id)?.folder;
-    await this.o.store.remove(cli, id).catch(() => {
-      throw new AccountError("not_found", "no such account");
+    const folder = await this.locked(cli, async () => {
+      // The sign-in that saved it is still open: it ends here, or it would tell of an account that is gone, or bring it back.
+      const login = this.logins.get(cli);
+      if (login?.saved?.account.id === id) {
+        delete login.saved;
+        login.cancelled = true;
+        login.run?.cancel();
+        clearTimeout(login.verify?.expires);
+        this.finish(cli, login, { status: "failed", reason: "cancelled" });
+      }
+      const was = (await this.o.store.list(cli)).find((e) => e.id === id)?.folder;
+      await this.o.store.remove(cli, id).catch(() => {
+        throw new AccountError("not_found", "no such account");
+      });
+      return was;
     });
     // One that cannot go now (a file still open) goes at the next start.
     if (folder) await slot?.dropFolder?.(folder).catch(() => undefined);
