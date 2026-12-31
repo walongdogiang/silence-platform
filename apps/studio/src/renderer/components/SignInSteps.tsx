@@ -9,9 +9,9 @@ import type { AccountsListResult, AccountsLogin, AccountsLoginEvent, AccountView
 /** What the core says of the sign-in now, after `ev`. */
 export function loginAfter(was: AccountsLogin | undefined, ev: AccountsLoginEvent): AccountsLogin | undefined {
   const base: AccountsLogin = { login_id: ev.login_id, ...(was?.expect ? { expect: was.expect } : {}) };
-  if (ev.status === "url") return { ...base, url: ev.url };
+  if (ev.status === "url") return { ...base, url: ev.url, ...(was?.again ? { again: true as const } : {}) };
   if (ev.status === "verify") return { ...base, verify: { link: ev.link, opened: ev.opened, ...(ev.saved ? { saved: true as const } : {}) } };
-  if (ev.status === "browser") return { ...base, ...(ev.expect ? { expect: ev.expect } : {}) };
+  if (ev.status === "browser") return { ...base, ...(ev.expect ? { expect: ev.expect } : {}), again: true };
   if (ev.status === "checking") return { ...base, checking: true };
   return undefined;
 }
@@ -28,6 +28,12 @@ export function Ready(props: { children: ReactNode }) {
       <span className="acct-ready"><CheckCircle2 size={12} aria-hidden="true" /> {t("signIn.ready")}</span> {props.children}
     </>
   );
+}
+
+/** What to do in the browser that is open for a sign-in; "" when there is nothing special about it. */
+export function browserText(l: AccountsLogin, ai: string, t: T): string {
+  if (l.again) return t("signIn.again", { ai, account: l.expect ?? t("signIn.sameAccount") });
+  return l.expect ? t("signIn.browser", { account: l.expect }) : "";
 }
 
 /** The steps from "verify the account" on. */
