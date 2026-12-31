@@ -67,6 +67,9 @@ export function findModels(q: string, cli: CliId | undefined, lists: { cli: CliI
     );
 }
 
+/** Is a list that could hold more rows on its way? The chat's own AI (`own`) counts in a search too, or it would say "No matching models". */
+export const stillLoading = (searching: boolean, own: boolean, others: (boolean | undefined)[]) => own || (searching && others.some(Boolean));
+
 export type ModelMenuProps = {
   cli?: CliId;
   onCli?: (cli: CliId) => void;
@@ -190,7 +193,7 @@ export function ModelMenu(props: ModelMenuProps & { onClose: () => void }) {
   const modelsOf = (id: CliId | undefined) => (!id || id === cli ? props.models : (props.aiModels?.[id] ?? []));
   const lists = withAis && props.onAiModel ? list.ais.filter((a) => a.installed || a.id === cli).map((a) => ({ cli: a.id as CliId | undefined, name: a.name, models: modelsOf(a.id) })) : [{ cli, name: "", models: props.models }];
   const rows = searching ? findModels(q, cli, lists, props.model, t) : rowsOf(cli, props.models, props.model, t);
-  const waiting = searching ? [...asked.current].some((id) => props.aiModelsLoading?.[id]) : Boolean(props.modelsLoading) && props.models.length === 0;
+  const waiting = stillLoading(searching, Boolean(props.modelsLoading) && props.models.length === 0, [...asked.current].map((id) => props.aiModelsLoading?.[id]));
 
   const effort = props.effort ?? "auto";
   const levels = effortOptions(props.model, props.models);

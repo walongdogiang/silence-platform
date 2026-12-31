@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { translator } from "../i18n";
 import type { ModelInfo } from "../types";
-import { findModels, ModelMenu } from "./ModelMenu";
+import { findModels, ModelMenu, stillLoading } from "./ModelMenu";
 
 const m = (id: string, label: string): ModelInfo => ({ id, label, efforts: ["low", "medium", "high"], default_effort: "medium", context_window: 200_000 }) as unknown as ModelInfo;
 const claude = [m("opus", "Claude Opus"), m("sonnet", "Claude Sonnet")];
@@ -28,6 +28,13 @@ describe("model menu", () => {
     expect(html.match(/<small class="usage/g)).toHaveLength(1);
     expect(html).toContain("Claude · 82% used");
     expect(html).toMatch(/aria-checked="true" class="active" title="Recommended">Medium/);
+  });
+
+  it("says that models are loading, in a search also for the chat's own AI", () => {
+    expect(stillLoading(true, true, [])).toBe(true);
+    expect(stillLoading(true, false, [undefined, true])).toBe(true);
+    expect(stillLoading(false, false, [true])).toBe(false);
+    expect(stillLoading(true, false, [false])).toBe(false);
   });
 
   it("one column without an AI to switch", () => {
