@@ -430,7 +430,8 @@ export class Accounts {
         const who: Identity = this.who(slot, out.data) ?? { key: `${cli}:unknown:${Date.now()}` };
         // Another account, or nobody can say which: the one it is about is not verified by that, and nothing is saved.
         if (login.expect && who.email?.toLowerCase() !== login.expect.toLowerCase()) return { status: "failed", reason: "other_account", detail: login.expect };
-        const { e, inUse } = await this.locked(cli, async () => {
+        const put = await this.locked(cli, async () => {
+          if (login.cancelled) return undefined;
           const now = await slot.read().catch(() => null);
           const inUse = (now ? this.who(slot, now)?.key : await slot.chosen?.()) === who.key;
           const old = (await this.o.store.byKey(cli, who.key))?.folder;
@@ -441,6 +442,8 @@ export class Accounts {
           if (inUse) this.fresh.set(cli, e.id);
           return { e, inUse };
         });
+        if (!put) return { status: "failed", reason: "cancelled" };
+        const { e, inUse } = put;
         // The account in use was logged in to again: put the new login in place now, or after the running turn.
         if (inUse) await this.switch(cli, e.id).catch(() => undefined);
         this.o.audit?.("account_add", { cli, label: e.label });
@@ -455,7 +458,9 @@ export class Accounts {
 
   /** The last word on `login`. An account that is saved stays: what did not come about is that it is verified. */
   private finish(cli: string, login: Login, last: LoginStep): void {
-    if (this.logins.get(cli) === login) this.logins.delete(cli);
+    // Its account was removed meanwhile: that was the last word.
+    if (this.logins.get(cli) !== login) return;
+    this.logins.delete(cli);
     const said: LoginStep = last.status === "failed" && login.saved ? { status: "done", account: login.saved.account, check: login.saved.check } : last;
     login.emit({ cli, login_id: login.id, ...said });
   }
@@ -476,7 +481,8 @@ export class Accounts {
     tell({ status: "checking", account });
     const { check, link } = await this.o.answers!(cli, secret);
     delete login.checking;
-    login.saved!.check = check;
+    if (!login.saved) return undefined;
+    login.saved.check = check;
     if (check.state === "ok" || (check.why !== "verify" && check.why !== "login") || login.cancelled || (!link && login.old)) return { status: "done", account, check };
     if (link) return void this.hold(login, tell, link);
     if (account.email) login.expect = account.email;
@@ -555,6 +561,15 @@ export class Accounts {
     const slot = this.o.slots[cli];
     // Where the login in use is Studio's own copy too, forgetting it means leaving it first.
     if (slot?.useShared && !slot.unsupported && (await this.list()).clis.find((c) => c.cli === cli)?.accounts.some((a) => a.id === id && a.active)) await this.switch(cli, SHARED);
+    // The sign-in that saved it is still open: it ends here, or it would tell of an account that is gone, or bring it back.
+    const login = this.logins.get(cli);
+    if (login?.saved?.account.id === id) {
+      delete login.saved;
+      login.cancelled = true;
+      login.run?.cancel();
+      clearTimeout(login.verify?.expires);
+      this.finish(cli, login, { status: "failed", reason: "cancelled" });
+    }
     const folder = (await this.o.store.list(cli)).find((e) => e.id === id)?.folder;
     await this.o.store.remove(cli, id).catch(() => {
       throw new AccountError("not_found", "no such account");

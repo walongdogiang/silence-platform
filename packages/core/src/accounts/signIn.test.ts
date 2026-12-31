@@ -102,7 +102,7 @@ function setup() {
   const add = async (more: object = {}) => (await studio.call<{ login_id: string }>("accounts.add", { cli: "agy", ...more })).login_id;
   const open = (login_id: string) => studio.call<{ url: string }>("accounts.verify_link", { cli: "agy", login_id });
   const goOn = (login_id: string) => studio.call("accounts.verify_continue", { cli: "agy", login_id });
-  const state = async () => (await studio.call<{ clis: Array<{ login?: object; accounts: Array<{ email?: string; active: boolean }> }> }>("accounts.list")).clis[0]!;
+  const state = async () => (await studio.call<{ clis: Array<{ login?: object; accounts: Array<{ id: string; email?: string; active: boolean }> }> }>("accounts.list")).clis[0]!;
   return {
     core, dataDir, studio, phone, phoneSaw, evs, until, add, open, goOn, state,
     next: (n: typeof next, before?: typeof next) => ((next = n), (nextOld = before)), ran, says: (host = "") => (says = host && DEMAND(host)), logins: () => logins, starts: () => starts,
@@ -358,6 +358,32 @@ describe("an account to verify, whose login was saved at once (T-422)", () => {
     expect((await t.state()).login).toBeUndefined();
   });
 
+  it("removing the account ends its sign-in, in each step: nothing says later that it is saved, or brings it back", async () => {
+    const steps: Array<(t: ReturnType<typeof setup>) => Promise<unknown>> = [
+      async (t) => (t.says(GOOGLE), await t.add(), t.until("verify")),
+      async (t) => (t.slow(new Promise((r) => setTimeout(r, 300))), await t.add(), t.until("checking")),
+      async (t) => (await t.add(), await t.until("browser"), vi.waitFor(() => expect(t.ran).toEqual(["new", "old"]))),
+    ];
+    for (const step of steps) {
+      const t = setup();
+      t.next({ who: "a" }, { hang: true });
+      t.trouble(demand);
+      await step(t);
+      const [a] = (await t.state()).accounts;
+      await t.studio.call("accounts.remove", { cli: "agy", id: a!.id });
+      expect(t.evs.at(-1)).toMatchObject({ status: "failed", reason: "cancelled" });
+      const n = t.evs.length;
+      await new Promise((r) => setTimeout(r, 400));
+      expect(t.evs).toHaveLength(n);
+      const now = await t.state();
+      expect(now.accounts).toEqual([]);
+      expect(now.login).toBeUndefined();
+      t.trouble();
+      await t.add();
+      expect(await t.until("done")).toMatchObject({ check: { state: "ok" } });
+    }
+  });
+
   it("an agy that does not know the new command, or writes no login with it, is asked with the one from before", async () => {
     const t = setup();
     t.next({ words: "unknown auth method: oauth-personal" }, { who: "a" });
@@ -398,18 +424,29 @@ describe("Heard", () => {
   };
 
   it("takes other words about verifying in an error for what they are, not in an answer", async () => {
-    const said = async (line: object) => {
+    const dir = tmp("heard-verify-");
+    const said = async (line: object, pid?: number) => {
       const h = new Heard();
-      const { p, say } = proc([line]);
+      const { p, say } = proc([line], pid);
       h.listen(p as never);
       say();
       await new Promise((r) => setTimeout(r, 5));
-      return h.verify;
+      return h.verify(dir);
     };
+    const answer = (text: string) => ({ jsonrpc: "2.0", method: "session/update", params: { update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text } } } });
     const error = (message: string) => ({ jsonrpc: "2.0", id: 1, error: { code: -1, message } });
     expect(await said(error("This account needs to be verified first"))).toBe(true);
     expect(await said(error("No capacity available. Your account is fine."))).toBe(false);
-    expect(await said({ jsonrpc: "2.0", method: "session/update", params: { update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "verify your account" } } } })).toBe(false);
+    expect(await said(answer("verify your account"))).toBe(false);
+    expect(await said(answer("\n⚠ agent executor error: this account has to be verified"))).toBe(true);
+    expect(await said(answer("\n⚠ agent executor error: no capacity"))).toBe(false);
+    // It kept silent; its log knows.
+    await mkdir(path.join(dir, "antigravity-cli", "log"), { recursive: true });
+    const log = (text: string) => writeFile(path.join(dir, "antigravity-cli", "log", "acp-server-20270101_000000-9.log"), text);
+    await log("I0101 OAuth: account verified by keyring\n");
+    expect(await said({}, 9)).toBe(false);
+    await log("E0101 Account ineligible: verification of this account is pending\n");
+    expect(await said({}, 9)).toBe(true);
   });
 
   it("finds the page in an error, in an answer that comes in pieces, and in agy's log; nothing in other words", async () => {

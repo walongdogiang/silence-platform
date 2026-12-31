@@ -5,7 +5,7 @@ import { copyFile, mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { STRICT_CHECK_FILE } from "../backends/agy/index.js";
 import { agyLog } from "../backends/agy/retryLog.js";
-import { loginDemand } from "../backends/agy/verify.js";
+import { demands, loginDemand } from "../backends/agy/verify.js";
 import type { RpcProcess } from "../backends/shared/jsonRpc.js";
 import type { Backend } from "../backends/types.js";
 import { TMP_PREFIX } from "./login.js";
@@ -13,6 +13,7 @@ import { AgySlot, removeTemp } from "./slots.js";
 import { checkAnswers, type VerifyCheck } from "./verify.js";
 
 const HEARD = 16_000;
+const ABOUT_VERIFYING = /\bverif(?:y|ication)\b[^.]*\baccount\b|\baccount\b[^.]*\bverif(?:y|ied|ication)\b|\bVALIDATION_REQUIRED\b/i;
 
 /**
  * What agy itself said, for the one thing the adapter takes out of every error and answer (`noLinks`): the page to verify the account at
@@ -57,21 +58,31 @@ export class Heard {
     }
   }
 
-  /** It speaks of verifying the account, in whatever words: that counts here, where the account was just signed in to. */
-  get verify(): boolean {
-    return /\bverif(?:y|ication)\b[^.]*\baccount\b|\baccount\b[^.]*\bverif(?:y|ied|ication)\b|\bVALIDATION_REQUIRED\b/i.test(this.errors);
+  /**
+   * It speaks of verifying the account, in whatever words: that counts here, where the account was just signed in to. In an error, in a
+   * `⚠` line of an answer, or in what its log says of the account; an answer that merely talks of it does not.
+   */
+  async verify(dir: string): Promise<boolean> {
+    const warned = this.words.split("\n").filter((l) => l.trimStart().startsWith("⚠"));
+    const refused = (await this.logs(dir)).filter((l) => l.includes("Account ineligible:") || demands(l));
+    return [this.errors, ...warned, ...refused].some((l) => ABOUT_VERIFYING.test(l));
+  }
+
+  /** The lines of agy's own logs, the newest process and line first. */
+  private async logs(dir: string): Promise<string[]> {
+    const texts = await Promise.all([...this.pids].reverse().map(async (pid) => {
+      const file = agyLog(dir, pid);
+      return file ? readFile(file, "utf8").catch(() => "") : "";
+    }));
+    return texts.flatMap((t) => t.split("\n").reverse());
   }
 
   async link(dir: string): Promise<string | undefined> {
     const said = loginDemand(this.words)?.link;
     if (said) return said;
-    for (const pid of this.pids.reverse()) {
-      const file = agyLog(dir, pid);
-      const log = file ? await readFile(file, "utf8").catch(() => "") : "";
-      for (const l of log.split("\n").reverse()) {
-        const link = loginDemand(l)?.link;
-        if (link) return link;
-      }
+    for (const l of await this.logs(dir)) {
+      const link = loginDemand(l)?.link;
+      if (link) return link;
     }
     return undefined;
   }
@@ -95,7 +106,7 @@ export async function tryAgy(o: { accountsDir: string; coreAgyDir: string; login
   }
   const heard = new Heard();
   const asked = checkAnswers(() => o.ask(o.backend(dir, heard), over)).then(async (said) => {
-    const check: VerifyCheck = said.state === "refused" && said.why === "failed" && heard.verify ? { state: "refused", why: "verify" } : said;
+    const check: VerifyCheck = said.state === "refused" && said.why === "failed" && (await heard.verify(dir).catch(() => false)) ? { state: "refused", why: "verify" } : said;
     const link = check.state === "refused" && (check.why === "verify" || check.why === "login") ? await heard.link(dir).catch(() => undefined) : undefined;
     return { check, ...(link ? { link } : {}) };
   });
