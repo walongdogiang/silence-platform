@@ -981,7 +981,7 @@ export type CliAccounts = { cli: BuiltInCli; supported: boolean; reason?: string
  * open for it, `opened` = the user did; the link itself is in no call or event of the renderer. `checking`: signed in and saved, the AI is asked whether it
  * answers. `expect`: the account it has to be.
  */
-export type AccountsLogin = { login_id: string; url?: string; expect?: string; verify?: { link: boolean; opened: boolean; /** The login is saved already: going on asks the AI again, without the browser (0.1.77, T-422). */ saved?: true }; checking?: true };
+export type AccountsLogin = { login_id: string; url?: string; expect?: string; verify?: { link: boolean; opened: boolean; /** The login is saved already: going on asks the AI again, without the browser (0.1.77, T-422). */ saved?: true }; checking?: true; /** The browser opened once more (`browser`): the account has to be chosen there again (0.1.79). */ again?: true };
 /** `accounts.list`: `available: false` when the core has no key (outside Studio, safeStorage unavailable). */
 export type AccountsListResult = { available: boolean; clis: CliAccounts[] };
 export type AccountsSwitchParams = { cli: BuiltInCli; id: string };

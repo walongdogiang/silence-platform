@@ -4,7 +4,8 @@ import { LangContext, translator } from "../i18n";
 import type { CliId, ModelInfo } from "../types";
 import { setAis } from "../ais";
 import { GoneAiBar } from "./GoneAiBar";
-import { Composer, modelTip } from "./Composer";
+import { Composer } from "./Composer";
+import { modelTip } from "./ModelMenu";
 
 const base = {
   prompt: "",

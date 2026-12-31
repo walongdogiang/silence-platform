@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { aiName, BUILT_IN_AIS } from "../../ais";
 import { useT, type T } from "../../i18n";
 import type { AccountsListResult, AccountsLoginEvent, AccountView, CliAccounts, CliId } from "../../types";
-import { addedText, blockedText, failedText, loginAfter, Ready, type SignInBlocked, SignInSteps } from "../SignInSteps";
+import { addedText, blockedText, browserText, failedText, loginAfter, Ready, type SignInBlocked, SignInSteps } from "../SignInSteps";
 import { SettingRow } from "./SettingRow";
 
 /** While chats use the CLI, look again this often so Use comes back by itself. */
@@ -284,7 +284,7 @@ export function AccountsView(props: {
           <SignInSteps login={s.login} ai={cli} busy={props.working} onOpen={props.onVerify} onContinue={props.onContinue} onCancel={props.onCancelAdd} />
         </SettingRow>
       ) : s.login ? (
-        <SettingRow id={`accounts-add-${s.cli}`} wide label={t("accounts.login.title", { cli })} desc={[s.login.expect ? t("signIn.browser", { account: s.login.expect }) : t("accounts.login.desc"), claude ? t("accounts.login.desc.claude") : ""].filter(Boolean).join(" ")}>
+        <SettingRow id={`accounts-add-${s.cli}`} wide label={t("accounts.login.title", { cli })} desc={[browserText(s.login, cli, t) || t("accounts.login.desc"), claude ? t("accounts.login.desc.claude") : ""].filter(Boolean).join(" ")}>
           <div className="phone-code">
             {s.login.url ? <code className="phone-link">{s.login.url}</code> : <p className="set-row-desc">{t("accounts.login.starting")}</p>}
             <div className="acct-actions">

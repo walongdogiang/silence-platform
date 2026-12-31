@@ -1,6 +1,7 @@
 import { fitMenu } from "../fitMenu";
 import { useEffect, useRef, useState } from "react";
 import { Check, ChevronDown, Copy, GitBranch, MoreHorizontal, Trash2 } from "lucide-react";
+import { MenuCheck } from "./MenuCheck";
 import { useT, type T } from "../i18n";
 import { ChatMenu, type MenuItem } from "./chatMenu";
 import { DiffStat } from "./DiffCard";
@@ -304,7 +305,7 @@ export function WorktreeMenu(props: { mode: WorktreeMode; onMode: (m: WorktreeMo
                 {t(m.label)}
                 <small>{t(m.desc)}</small>
               </span>
-              {props.mode === m.id ? <Check size={13} className="mode-check" /> : <span />}
+              {props.mode === m.id ? <MenuCheck size={13} /> : <span />}
             </button>
           ))}
         </div>

@@ -9,11 +9,11 @@ const report = (utilization?: number, resets_at: number | undefined = NOW + HOUR
 describe("quota ring (T-372.15)", () => {
   it("shows the last report and when it resets; amber from 80%, red when all is used", () => {
     let map = applyUse({}, report(0.42), NOW);
-    expect(ringOf(map, "claude", undefined, NOW)).toEqual({ pct: 42, tone: "", resetsAt: NOW + HOUR });
+    expect(ringOf(map, "claude", undefined, NOW)).toEqual({ pct: 42, tone: "ok", resetsAt: NOW + HOUR });
     map = applyUse(map, report(0.8), NOW);
     expect(ringOf(map, "claude", undefined, NOW)).toMatchObject({ pct: 80, tone: "warn" });
     map = applyUse(map, report(0.996), NOW);
-    expect(ringOf(map, "claude", undefined, NOW)).toMatchObject({ pct: 99, tone: "warn" });
+    expect(ringOf(map, "claude", undefined, NOW)).toMatchObject({ pct: 99, tone: "high" });
     map = applyUse(map, report(1.02), NOW);
     expect(ringOf(map, "claude", undefined, NOW)).toMatchObject({ pct: 100, tone: "full" });
   });
@@ -66,3 +66,8 @@ describe("quota ring (T-372.15)", () => {
 });
 
 beforeEach(() => void vi.unstubAllGlobals());
+
+it("changes colour at 75% and 90%, by the number shown", () => {
+  const tone = (used: number) => ringOf({ claude: { at: NOW, used } }, "claude", undefined, NOW).tone;
+  expect([0, 0.74, 0.746, 0.89, 0.895, 1].map(tone)).toEqual(["ok", "ok", "warn", "warn", "high", "full"]);
+});

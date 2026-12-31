@@ -40,7 +40,14 @@ test("the card opens agy in the terminal, asks it whether it answers, and Retry 
     await expect(card.getByRole("button", { name: "Verify" })).toBeEnabled();
     await shot("card");
     await openPicker();
-    await expect(picker.getByRole("menuitemradio", { name: "Antigravity" })).toContainText("Needs verification");
+    const agyRow = picker.getByRole("menuitemradio", { name: "Antigravity" });
+    await expect(agyRow).toHaveAttribute("aria-description", "Needs verification");
+    // Why shows only with the pointer on the sign itself.
+    const reason = win.getByRole("tooltip").filter({ hasText: "Google wants this account verified before Antigravity can answer." });
+    await agyRow.hover({ position: { x: 20, y: 12 } });
+    await expect(reason).toHaveCount(0);
+    await agyRow.locator(".model-cli-verify").hover();
+    await expect(reason).toBeVisible();
     await shot("picker");
     await win.keyboard.press("Escape");
     await win.getByRole("button", { name: "Settings", exact: true }).click();
@@ -84,7 +91,7 @@ test("the card opens agy in the terminal, asks it whether it answers, and Retry 
     await expect(card.getByRole("button", { name: "Verify" })).toHaveCount(0);
     await shot("verified");
     await openPicker();
-    await expect(picker.getByRole("menuitemradio", { name: "Antigravity" })).not.toContainText("Needs verification");
+    await expect(picker.getByRole("menuitemradio", { name: "Antigravity" })).not.toHaveAttribute("aria-description", "Needs verification");
     await win.keyboard.press("Escape");
 
     await card.getByRole("button", { name: "Retry" }).click();

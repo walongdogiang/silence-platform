@@ -13,7 +13,7 @@ export const DEFAULT_LANG: Lang = "en";
 
 const en = {
   // Model menu
-  "model.search": "Search models",
+  "model.search": "Search all models",
   "model.default": "Default",
   "model.none": "No matching models.",
   "model.loading": "Loading models…",
@@ -1020,6 +1020,8 @@ const en = {
   "composer.noImagesHave": "{ai} takes no pictures. Remove them or pick another AI.",
   "composer.useAuto": "Use the default model",
   "cli.pick": "AI for this chat",
+  "cli.head": "AI",
+  "cli.all": "All AIs",
   "cli.check": "{cli} has to be checked before it can be used.",
   "cli.checking": "{cli} is being checked.",
   "cli.openSettings": "Open in Settings",

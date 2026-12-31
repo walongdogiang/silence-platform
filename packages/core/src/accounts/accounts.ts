@@ -54,6 +54,8 @@ export interface LoginView {
   verify?: { link: boolean; opened: boolean; /** The login is saved already: going on asks the AI again, the browser is not needed. */ saved?: true };
   /** Signed in and saved; the AI is asked whether it answers. */
   checking?: true;
+  /** The browser opened once more, with the login command from before: the account has to be chosen there again. */
+  again?: true;
 }
 
 interface Login {
@@ -123,6 +125,7 @@ const loginView = (l: Login): LoginView => ({
   ...(l.expect ? { expect: l.expect } : {}),
   ...(l.verify ? { verify: { link: l.verify.link !== undefined, opened: l.verify.opened, ...(l.saved ? { saved: true as const } : {}) } } : {}),
   ...(l.checking ? { checking: true as const } : {}),
+  ...(l.old && !l.again && !l.verify && !l.checking ? { again: true as const } : {}),
 });
 
 export class Accounts {

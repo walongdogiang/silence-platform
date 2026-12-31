@@ -46,6 +46,12 @@ describe("every palette, dark and light", () => {
     for (const bg of [...BG_KEYS, "surface-hover", "surface-active"])
       for (const dot of ["attention", "error", "state-done", "state-run", "pr-merged", "success"]) expect(contrast(get(dot), get(bg)), `${dot} on ${bg}`).toBeGreaterThanOrEqual(3);
   });
+  it.each(themes)("$name: the numbers of the model menu read, and its tick shows, on every row", ({ get }) => {
+    for (const bg of ["surface-1", "surface-2", "surface-active"]) {
+      for (const c of ["usage-ok", "usage-warn", "usage-high"]) expect(contrast(get(c), get(bg)), `${c} on ${bg}`).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(get("check"), get(bg)), `check on ${bg}`).toBeGreaterThanOrEqual(3);
+    }
+  });
   it.each(themes)("$name: a main button reads, and is grey", ({ get }) => {
     for (const bg of ["btn", "btn-hover"]) {
       expect(contrast(get("on-btn"), get(bg))).toBeGreaterThanOrEqual(7);

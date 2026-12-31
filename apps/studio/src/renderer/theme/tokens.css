@@ -49,6 +49,12 @@
   --text-muted: #a3a3a3;
   --success: #3ee65c;
   --warning: #e9b765;
+  /* How much of an AI's limit is used: under 75%, from 75%, from 90%. Claude's blue, yellow and red, light enough for small numbers. */
+  --usage-ok: #4f9ff5;
+  --usage-warn: #fbb315;
+  --usage-high: #ff6b6b;
+  /* The tick of a chosen row. */
+  --check: #257de0;
   --error: #ff7d78;
   --info: #79afc8;
   --on-error: #171819;
@@ -123,6 +129,9 @@
 }
 
 [data-palette="forest"][data-theme="dark"] {
+  --usage-ok: #6aaefa;
+  --usage-high: #ff7d78;
+  --check: #3d8dee;
   --app-bg: #02120c;
   --workspace: #10211a;
   --sidebar-bg: #0b1a14;
@@ -139,6 +148,9 @@
 }
 
 [data-palette="ocean"][data-theme="dark"] {
+  --usage-ok: #6aaefa;
+  --usage-high: #ff7d78;
+  --check: #3d8dee;
   --app-bg: #101820;
   --workspace: #1a2832;
   --sidebar-bg: #152028;
@@ -155,6 +167,9 @@
 }
 
 [data-palette="plum"][data-theme="dark"] {
+  --usage-ok: #6aaefa;
+  --usage-high: #ff7d78;
+  --check: #3d8dee;
   --app-bg: #161318;
   --workspace: #241e2a;
   --sidebar-bg: #1d1822;
@@ -207,6 +222,10 @@
   /* Status colours as text reach 4.5:1 on every light background (theme/contrast.test.ts). */
   --success: #136534;
   --warning: #7a5000;
+  --usage-ok: #1558b8;
+  --usage-warn: #7a5000;
+  --usage-high: #b42318;
+  --check: #1a64d6;
   --error: #b42318;
   --info: #1c5f80;
   --on-error: #ffffff;
