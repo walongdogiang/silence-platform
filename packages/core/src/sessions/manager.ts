@@ -9,7 +9,7 @@ import path from "node:path";
 import { createdPr, opensPr, type PrWatch } from "../github/prs.js";
 import { RpcFailure, ErrorCodes, type CallContext } from "../api/jsonrpc.js";
 import type { Backend, BackendEvent, BackendModel, BackgroundTask, Connector, ContextRow, ContextSnapshot, CoreTool, Decision, Effort, Mode, OneShotResult, SessionHandle, ToolCall, UserMessage } from "../backends/types.js";
-import { CannotResume, LoginNeeded, OutOfQuota } from "../backends/types.js";
+import { CannotResume, LoginNeeded, OutOfQuota, VerifyNeeded, type AiAccount } from "../backends/types.js";
 import { changedSince, deleteSnapshots, dropSnapshot, fileAt, fileDiff, listSnapshots, takeSnapshot, turnDiff, type SnapshotName } from "../git/snapshot.js";
 import { AUTO_REVIEW_SETTINGS, DAILY_LIMIT, forUser, mergeFindings, parseDecisions, parseFindings, parseReviewers, QUOTA_HOLD_MS, REVIEW_TIMEOUT_MS, REVIEWER_SYSTEM, reviewPrompt, shouldReview, testTampered, writerPrompt, type AutoReviewSetting, type Finding, type Reviewer, type WriterDecision } from "../review/auto.js";
 import { changedPaths, changedReason, watchFiles, type FileChange } from "./fileState.js";
@@ -172,7 +172,7 @@ type PermissionEvent = Extract<ClientEvent, { type: "permission" }>;
 type QuestionEvent = Extract<ClientEvent, { type: "question" }>;
 
 /** What the client's error card is made of (`ErrorInfo` in `@silence/protocol`). */
-type ErrorInfo = { code: string; retryable: boolean; detail: string; cli?: string };
+type ErrorInfo = { code: string; retryable: boolean; detail: string; cli?: string; account?: AiAccount };
 
 /** A session made outside 5ilence (Claude desktop, terminal), from the SDK's `listSessions`. */
 export interface ExternalSession {
@@ -590,7 +590,10 @@ function turnPick(p: Record<string, unknown>): TurnPick | null {
 }
 
 /** Errors Studio's card names the AI for (T-103.7, T-253). */
-const NAMED_ERRORS: ReadonlySet<string> = new Set(["quota_exhausted", "auth_required", "rate_limited", "overloaded", "network", "api_error", "backend_not_found"]);
+const NAMED_ERRORS: ReadonlySet<string> = new Set(["quota_exhausted", "auth_required", "verify_required", "rate_limited", "overloaded", "network", "api_error", "backend_not_found"]);
+
+/** The user does something about the login, then sends again: only a new CLI process sees it, and a new session would be refused too. */
+const NEEDS_USER: ReadonlySet<string> = new Set(["auth_required", "verify_required"]);
 
 /** Stand-in for the handle of a reopened chat whose CLI could not start (T-253); `Session.reopen` replaces it. */
 const closedHandle: SessionHandle = {
@@ -1185,6 +1188,7 @@ export class SessionManager {
       return existsSync(s.cwd) ? { code: "backend_not_found", retryable: false, detail, cli } : undefined;
     }
     if (e instanceof OutOfQuota) return { code: "quota_exhausted", retryable: false, detail, cli };
+    if (e instanceof VerifyNeeded) return { code: "verify_required", retryable: false, detail, cli, account: e.account };
     if (e instanceof LoginNeeded) return { code: "auth_required", retryable: false, detail: e.hint, cli };
     return undefined;
   }
@@ -1633,7 +1637,7 @@ export class SessionManager {
         if (ev.role === "assistant") c.error ??= assistantText(ev.content)?.slice(0, 300) || undefined;
         break;
       case "error":
-        if (ev.code === "auth_required") s.reopen = true;
+        if (NEEDS_USER.has(ev.code)) s.reopen = true;
         c.error = ev.message;
         break;
       case "usage":
@@ -2583,7 +2587,7 @@ export class SessionManager {
         resumed = true;
       } catch (e) {
         // Signed out or out of quota: a new session would fail the same way. Not for a missing CLI: Codex says so for any ENOENT.
-        if (e instanceof OutOfQuota || e instanceof AiSilent || this.startError(s, s.backend, e)?.code === "auth_required") throw e;
+        if (e instanceof OutOfQuota || e instanceof AiSilent || NEEDS_USER.has(this.startError(s, s.backend, e)?.code ?? "")) throw e;
         console.warn(`[core] resume ${s.backend}: ${whyFailed(e)}`);
       }
     }
@@ -2880,7 +2884,7 @@ export class SessionManager {
         if (!noted) note({ type: "quota", status: "exhausted", ...(e.resetsAt !== undefined ? { resetsAt: e.resetsAt } : {}) });
         throw new RpcFailure(ErrorCodes.InvalidRequest, notReadyText(this.ais.name(cli), "quota", this.quotaUntil.get(cli), true));
       }
-      const reason: Unready | undefined = e instanceof LoginNeeded ? "login" : (e as { code?: unknown }).code === "backend_not_found" ? "not_installed" : undefined;
+      const reason: Unready | undefined = e instanceof LoginNeeded ? "login" : e instanceof VerifyNeeded ? "verify" : (e as { code?: unknown }).code === "backend_not_found" ? "not_installed" : undefined;
       if (reason) this.side.notNow(cli, reason);
       throw new RpcFailure(ErrorCodes.Internal, e instanceof LoginNeeded ? e.hint : e instanceof Error ? e.message : String(e));
     }
@@ -4911,8 +4915,8 @@ export class SessionManager {
         if (ev.code === "quota_exhausted" && s.running) s.quotaOut = true;
         s.turnError = true;
         // The user signs in and retries: that turn needs a CLI process that reads the new login (T-253).
-        if (ev.code === "auth_required") s.reopen = true;
-        return { type: "error", message: ev.message, error: { code: ev.code, retryable: ev.retryable && !s.quotaOut, detail: ev.message, ...(NAMED_ERRORS.has(ev.code) ? { cli: s.backend } : {}) } };
+        if (NEEDS_USER.has(ev.code)) s.reopen = true;
+        return { type: "error", message: ev.message, error: { code: ev.code, retryable: ev.retryable && !s.quotaOut, detail: ev.message, ...(NAMED_ERRORS.has(ev.code) ? { cli: s.backend } : {}), ...(ev.account ? { account: ev.account } : {}) } };
       case "ready":
         if (!s.model && ev.model) s.model = ev.model;
         return { type: "trace", event: "ready", detail: { model: ev.model, backend_version: ev.backendVersion, auth: ev.auth.source } };

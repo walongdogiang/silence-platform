@@ -360,6 +360,7 @@ export const IDLE_AGY = 'process.stdin.resume();\nprocess.stdin.on("end", () => 
 export const AGY_END = {
   limit: { says: "⚠ agent executor error: generating and executing: Error 429, Message: You have exhausted your capacity on this model., Status: RESOURCE_EXHAUSTED, Details: []" },
   signedOut: { says: "⚠ agent executor error: generating and executing: Error 401, Message: no auth, Status: UNAUTHENTICATED, Details: []" },
+  verify: { says: "Please verify your account in your browser to continue:\nhttps://accounts.example/v?t=SECRET" },
   silent: { silent: 'Run: attempt N failed (request failed: Post "https://x": proxyconnect tcp: dial tcp 127.0.0.1:1: connectex: refused), retrying in 9s' },
 };
 /** Commands agy offers with the agent of the core, and with its own. */

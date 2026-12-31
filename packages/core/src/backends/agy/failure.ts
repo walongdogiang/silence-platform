@@ -2,6 +2,7 @@
 // turn that failed like any other, `end_turn`, and says so only in its answer: `⚠ agent executor error: … Error 429, Message: …`.
 // While it still tries again it says nothing; its log has the same words (`retryLog.ts`).
 import type { BackendErrorCode } from "../types.js";
+import { DEMAND, demandAt, noLinks } from "./verify.js";
 
 export interface AgyFailure {
   code: BackendErrorCode;
@@ -14,6 +15,7 @@ export interface AgyFailure {
 const KINDS: Array<[RegExp, Pick<AgyFailure, "code" | "outage">]> = [
   // First: a request that never arrived names no status of its own. The last words: offline agy opens a conversation, but has no models to set.
   [/dial tcp|proxyconnect|connectex|wsarecv|wsasend|no such host|connection (?:was |re)|\bEOF\b|TLS handshake|i\/o timeout|Client\.Timeout|network is unreachable|connection lost|context deadline exceeded|GOAWAY|without an active model/i, { code: "network", outage: "network" }],
+  [DEMAND, { code: "verify_required" }],
   [/RESOURCE_EXHAUSTED|QUOTA_EXHAUSTED|\b429\b|exhausted your|quota (?:reached|exceeded)|credits balance/i, { code: "quota_exhausted" }],
   [/UNAUTHENTICATED|\b401\b|Authentication required|not (?:logged|signed) in|not logged into|invalid_grant/i, { code: "auth_required" }],
   [/\b50[0-4]\b|\b529\b|UNAVAILABLE|DEADLINE_EXCEEDED|overloaded|capacity|Status: INTERNAL/i, { code: "overloaded", outage: "overloaded" }],
@@ -30,7 +32,7 @@ function resetIn(words: string): number | undefined {
 export function failureOf(words: string, now = Date.now()): AgyFailure {
   const kind = KINDS.find(([re]) => re.test(words))?.[1] ?? { code: "api_error" as const };
   const wait = kind.code === "quota_exhausted" ? resetIn(words) : undefined;
-  return { ...kind, message: words.trim().slice(0, 1000), ...(wait !== undefined ? { resetsAt: now + wait } : {}) };
+  return { ...kind, message: (kind.code === "verify_required" ? noLinks(words) : words.trim()).slice(0, 1000), ...(wait !== undefined ? { resetsAt: now + wait } : {}) };
 }
 
 /**
@@ -43,13 +45,17 @@ const REPORT = /(?:^|\n)[ \t]*⚠ (?:agent executor error: ([\s\S]+)|(Individual
 /** The end of an answer that is agy's own report of a failure, and the text before it. */
 export function splitFailure(answer: string): { text: string; failure?: AgyFailure } {
   const m = REPORT.exec(answer);
-  return m ? { text: answer.slice(0, m.index), failure: failureOf((m[1] ?? m[2])!) } : { text: answer };
+  if (m) return { text: answer.slice(0, m.index), failure: failureOf((m[1] ?? m[2])!) };
+  const at = demandAt(answer);
+  return at >= 0 ? { text: answer.slice(0, at), failure: { code: "verify_required", message: noLinks(answer.slice(at)) } } : { text: answer };
 }
 
 /** How much of a growing answer can be shown: a last line that is, or can still become, agy's report of a failure waits. */
 export function shownLength(answer: string): number {
   const at = answer.search(REPORT);
   if (at >= 0) return at;
+  const demand = demandAt(answer, true);
+  if (demand >= 0) return demand;
   const line = answer.lastIndexOf("\n") + 1;
   const last = answer.slice(line).trimStart();
   return last && REPORTS.some((r) => r.startsWith(last)) ? line : answer.length;

@@ -73,6 +73,8 @@ export function reviewReason(reason: string, t: T): string {
       return t("review.why.notInstalled");
     case "login":
       return t("review.why.login");
+    case "verify":
+      return t("review.why.verify");
     default:
       return reason;
   }

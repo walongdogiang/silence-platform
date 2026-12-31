@@ -56,3 +56,33 @@ describe("shownLength", () => {
     for (const answer of ["⚠ Individual quotas differ", "⚠ agent beware", `${ACCOUNT}\nThat is what agy says.`]) expect(shownLength(answer), answer).toBe(answer.length);
   });
 });
+
+describe("the account has to be verified (T-417)", () => {
+  const LINK = "https://accounts.example/verify?t=SECRET";
+  // In agy.exe 1.6.7 and its log; the last one with the words of the log around it.
+  const DEMANDS = [
+    "Verification required",
+    `Verification required. Please complete verification in your browser to continue.\n${LINK}`,
+    `⚠ Please verify your account in your browser to continue:\n${LINK}\n`,
+    `Eligibility check failed: Verify your account to continue. ${LINK}`,
+    "Account verification is required for your personal Antigravity plan. Verify your account to continue.\n\nAlternatively, select another available plan.",
+  ];
+
+  it("is read from an answer that is nothing else, without the link", () => {
+    for (const answer of DEMANDS) {
+      const { text, failure } = splitFailure(answer);
+      expect([text, failure?.code], answer).toEqual(["", "verify_required"]);
+      expect(failure!.message).not.toMatch(/https|SECRET/);
+      for (let n = 1; n <= answer.length; n++) expect(shownLength(answer.slice(0, n)), answer.slice(0, n)).toBe(0);
+    }
+    expect(splitFailure(`I read it.\n⚠ ${DEMANDS[1]}`)).toMatchObject({ text: "I read it.", failure: { code: "verify_required" } });
+    expect(failureOf("Error 403, Status: PERMISSION_DENIED, Details: [map[reason:VALIDATION_REQUIRED]]").code).toBe("verify_required");
+  });
+
+  it("is not read from an answer about it, or from a check that failed for a while", () => {
+    for (const answer of ["Verification required: run `pnpm test` before you merge.\nDone.", "Google says: Verification required", `Verification required\n${"It is a long text. ".repeat(40)}`, "Eligibility check failed: service unavailable", "Please check the file."]) {
+      expect(splitFailure(answer), answer).toEqual({ text: answer });
+      expect(shownLength(`${answer}\n`), answer).toBe(answer.length + 1);
+    }
+  });
+});

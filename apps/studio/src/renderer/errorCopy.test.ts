@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { errorCopy, errorDetail, errorReason, resetTime } from "./errorCopy";
 import { translator } from "./i18n";
+import type { ErrorInfo } from "./types";
 
 const enT = translator("en");
 const AIS = [["claude", "Claude"], ["codex", "Codex"], ["agy", "Antigravity"]] as const;
@@ -78,6 +79,15 @@ describe("errorCopy", () => {
     expect(c.title).toBe("Antigravity is not signed in");
     expect(c.hint).toContain("Settings → Accounts");
     expect(c.hint).not.toContain("agy login");
+  });
+
+  it("verify_required: names the account; one added in Settings has to be signed in in the terminal first (T-417)", () => {
+    const of = (account?: ErrorInfo["account"]) => errorCopy({ code: "verify_required", retryable: false, detail: "Verification required", cli: "agy", ...(account ? { account } : {}) }, enT);
+    expect(of({ email: "a@x.invalid" })).toMatchObject({ title: "Verify your Antigravity account", canRetry: true });
+    expect(of({ email: "a@x.invalid" }).body).toContain("a@x.invalid");
+    expect(of({ email: "a@x.invalid" }).hint).not.toContain("sign in");
+    expect(of({ email: "a@x.invalid", saved: true }).hint).toContain("sign in there with a@x.invalid");
+    expect(of().body).toContain("the account it uses");
   });
 
   it("backend_not_found: install or switch AI (T-253)", () => {

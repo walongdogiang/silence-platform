@@ -70,6 +70,13 @@ function authCopy(info: ErrorInfo, t: T): ErrorCopy {
   return { title, body: t("err.AUTH.body", { cli }), hint: t(hint), canRetry: true };
 }
 
+/** `verify_required` (T-417). A terminal runs on its own login, so an account of Settings has to be signed in there first. */
+function verifyCopy(info: ErrorInfo, t: T): ErrorCopy {
+  const cli = info.cli ? aiName(info.cli) : t("err.thisAi");
+  const account = info.account?.email ?? t("err.VERIFY.account");
+  return { title: t("err.VERIFY.title", { cli }), body: t("err.VERIFY.body", { cli, account }), hint: t(info.account?.saved ? "err.VERIFY.hint.saved" : "err.VERIFY.hint", { account }), canRetry: true };
+}
+
 export function errorCopy(info: ErrorInfo | undefined, t: T, message = ""): ErrorCopy {
   const cli = info?.cli ? aiName(info.cli) : t("err.thisAi");
   switch (info?.code) {
@@ -77,6 +84,8 @@ export function errorCopy(info: ErrorInfo | undefined, t: T, message = ""): Erro
       return quotaCopy(info, t, message);
     case "auth_required":
       return authCopy(info, t);
+    case "verify_required":
+      return verifyCopy(info, t);
     case "rate_limited":
     case "overloaded": {
       // The core turns `retryable` off only when this turn already ran out of quota: a minute will not help.

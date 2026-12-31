@@ -12,6 +12,7 @@ type Kind =
   | `effort.${string}`
   | `err.${string}.${"title" | "body" | "bodyReset" | "bodyUnknown"}`
   | "err.thisAi"
+  | "err.VERIFY.account"
   | "run.workingDots"
   | "chat.justNow"
   | "common.close"
@@ -53,6 +54,9 @@ export const STUDIO_VI: Record<StudioKey, string> = {
   "err.RATE.body": "{cli} giới hạn số yêu cầu trong một khoảng ngắn.",
   "err.OVERLOADED.title": "{cli} đang quá tải",
   "err.OVERLOADED.body": "Máy chủ của {cli} đang bận quá, chưa trả lời được.",
+  "err.VERIFY.title": "Cần xác minh tài khoản {cli}",
+  "err.VERIFY.body": "Google yêu cầu xác minh {account} thì {cli} mới trả lời được.",
+  "err.VERIFY.account": "tài khoản đang dùng",
   "err.NETWORK.title": "Không nối được tới {cli}",
   "err.NETWORK.body": "5ilence không liên lạc được với {cli}. Có thể máy tính mất mạng.",
   "err.API.title": "{cli} báo lỗi",
