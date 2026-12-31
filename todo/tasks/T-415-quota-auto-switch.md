@@ -37,7 +37,7 @@ Chat dừng vì hết hạn mức thì tự làm tiếp khi hạn mức mở l�
 - Studio và điện thoại có đủ như nhau.
 - Sửa ADR 0007 Decision 8: chỗ trỏ tới T-415 cho việc tự chuyển AI.
 
-**Không làm:** tự đổi tài khoản hay AI khi user chưa bấm; việc vắng mặt trong sandbox (đã tự chờ, T-280.4).
+**Không làm:** tự đổi tài khoản hay AI khi user chưa bấm (AI dự phòng: T-419); tài khoản riêng cho từng chat (T-418); việc vắng mặt trong sandbox (đã tự chờ, T-280.4).
 
 ## Đọc trước
 
