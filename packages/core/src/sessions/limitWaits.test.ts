@@ -157,9 +157,13 @@ describe("a chat that waits for a limit", () => {
     const mine = t.limits.during("a", () => new Promise<void>((r) => (done = r)));
     await t.go(T0 + 2 * HOUR);
     expect(t.sent).toEqual([]);
+    t.limits.moved("a", 1);
+    expect(t.limits.goesOn("a"), "its own turn, told again").toBe(true);
+    t.limits.moved("a", 2);
     done();
     await mine;
     expect(t.limits.shown("a")).toBeUndefined();
+    expect(t.sent).toEqual([]);
   });
 
   it("is stopped on its way by Cancel, a deletion, and a message of the user", async () => {

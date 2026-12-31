@@ -6,6 +6,7 @@ import path from "node:path";
 import type { BackendEvent } from "../backends/types.js";
 import { QUOTA_HOLD_MS } from "../review/auto.js";
 import { whyFailed } from "./common.js";
+import type { Session } from "./manager.js";
 
 /** After the reset: the provider's clock and this one differ. */
 const MARGIN_MS = 90_000;
@@ -27,13 +28,13 @@ const SAY_MAX = 200;
 export type LimitOff = "unknown" | "far" | "bypass" | "tries" | "pictures" | "cancelled" | "account" | "failed";
 
 /** Model and effort of the chat, as in `TurnPick`. */
-type Pick = { model?: string; effort?: string };
+type Choice = { model?: string; effort?: string };
 
 export interface LimitWait {
   /** The turn that stopped: a newer one makes this worthless. */
   turn: number;
   cli: string;
-  pick?: Pick;
+  pick?: Choice;
   /** Order among the chats that wait for one AI. */
   since: number;
   resets_at?: number;
@@ -84,7 +85,7 @@ export interface TurnOver {
   quota: boolean;
   turn: number;
   cli: string;
-  pick?: Pick;
+  pick?: Choice;
   /** Another AI, picked while the turn ran. */
   next?: string;
   bypass: boolean;
@@ -92,6 +93,13 @@ export interface TurnOver {
   pictures: boolean;
   /** This was a turn 5ilence started here. */
   auto: boolean;
+}
+
+/** What a chat that stopped at its limit goes on with; `next`: the user picked another AI while the turn ran. */
+export function goesOnWith(s: Pick<Session, "defaults" | "shownBefore" | "askedPick" | "backend" | "pick">, cli: string): Pick<TurnOver, "pick" | "next"> {
+  const [now, before] = [s.defaults, s.shownBefore];
+  if (now?.cli === cli && now.pick && now.pick !== before?.pick) return { pick: now.pick };
+  return { pick: s.askedPick ?? (cli === s.backend ? s.pick : {}), ...(now?.cli && now.cli !== cli && now.cli !== before?.cli ? { next: now.cli } : {}) };
 }
 
 type Stored = { auto: boolean; say: string; waits: Record<string, LimitWait> };
@@ -242,7 +250,7 @@ export class LimitWaits {
       this.plan(chat, w, resets);
       // The limit is not open after all, for none of them.
       for (const [id, x] of this.waits) if (id !== chat && x.cli === t.cli && !x.off && !x.sending && (x.at ?? 0) <= (w.resets_at ?? this.clock.now()) + this.margin) this.plan(id, x, resets);
-    } else if (this.waits.get(chat)?.turn !== t.turn) this.drop(chat);
+    } else this.moved(chat, t.turn, t.auto);
     this.look();
   }
 
@@ -272,14 +280,11 @@ export class LimitWaits {
     this.changed(chat);
   }
 
-  /** `call` may start a turn in the chat, or cut it. Once it did, the wait is over; refused, it goes on. */
+  /** `call` may start a turn in the chat, or cut it: nothing goes out next to it. What it did ends the wait, or not (`moved`, `drop`). */
   async during<T>(chat: string, call: () => T | Promise<T>): Promise<T> {
-    const w = this.waits.get(chat);
     this.busy.set(chat, (this.busy.get(chat) ?? 0) + 1);
     try {
-      const r = await call();
-      if (w && this.waits.get(chat) === w && (r as { ok?: unknown } | undefined)?.ok !== false) this.drop(chat);
-      return r;
+      return await call();
     } finally {
       const n = this.busy.get(chat)! - 1;
       if (n) this.busy.set(chat, n);
@@ -303,11 +308,11 @@ export class LimitWaits {
   /** The chat is deleted, archived or cut. */
   drop(chat: string): void {
     this.streak.delete(chat);
-    if (this.waits.delete(chat)) this.changed(chat);
+    this.remove(chat);
   }
 
   /** What the chat's next message would run on, set without sending one. */
-  picked(chat: string, cli: string | undefined, pick: Pick | null): void {
+  picked(chat: string, cli: string | undefined, pick: Choice | null): void {
     const w = this.waits.get(chat);
     if (!w) return;
     const before = JSON.stringify(w);
@@ -410,7 +415,7 @@ export class LimitWaits {
     if (r !== "sent" && this.first.get(w.cli) === chat) this.first.delete(w.cli);
     if (this.stopped) return;
     if (this.waits.get(chat) === w) {
-      if (r === "sent" || r === "over") this.moved(chat);
+      if (r === "sent" || r === "over") this.remove(chat);
       else if (r === "bypass") this.setOff(chat, w, "bypass");
       else void this.save().catch(() => undefined);
     }
@@ -421,8 +426,13 @@ export class LimitWaits {
     } else this.look();
   }
 
-  /** The chat has a newer turn. As `drop`, but how often it went on by itself still counts. */
-  moved(chat: string): void {
+  /** Turn `turn` is in the chat: the wait of an older one is over. How often in a row it went on by itself counts on only when this one is `auto`. */
+  moved(chat: string, turn: number, auto = false): void {
+    if (!auto) this.streak.delete(chat);
+    if ((this.waits.get(chat)?.turn ?? turn) < turn) this.remove(chat);
+  }
+
+  private remove(chat: string): void {
     if (this.waits.delete(chat)) this.changed(chat);
   }
 }

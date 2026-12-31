@@ -277,6 +277,32 @@ describe("a chat at its limit", () => {
     expect(t.sent).toHaveLength(2);
   });
 
+  it("a message to another AI than Studio's picker showed before it: it goes on with the one that got it", async () => {
+    const world: World = { turns: ["limit"], resets: Date.now() + HOUR };
+    const t = run(world);
+    const id = await t.create();
+    await t.studio.call("session.turn_defaults", { session_id: id, cli: "claude", model: "opus" });
+    await t.say(id, "x", { cli: "codex", model: "gpt-x" });
+    expect(await t.waitOf(id)).toMatchObject({ cli: "codex", at: expect.any(Number) });
+    await t.go(world.resets + HOUR);
+    expect(t.sent.map((m) => m.cli)).toEqual(["codex", "codex"]);
+  });
+
+  it("a closed chat is opened again without the model of another AI", async () => {
+    let out = true;
+    const world: World = { turns: ["done"], resets: Date.now() + HOUR, failStart: (cli) => (cli === "codex" && out ? new OutOfQuota("out", world.resets) : undefined) };
+    const first = run(world);
+    const id = await first.create();
+    await first.say(id, "hello");
+    await first.say(id, "now with codex", { cli: "codex", model: "gpt-x" });
+    await first.core.sessions.shutdown();
+    out = false;
+    const t = run(world, { dataDir: first.dataDir, now: world.resets + HOUR });
+    await t.go(world.resets + HOUR);
+    expect(t.started).toEqual([{ cli: "claude" }, { cli: "codex", model: "gpt-x" }]);
+    expect(t.sent.map((m) => m.cli)).toEqual(["codex"]);
+  });
+
   it("a start that fails gives its slot to the turn that waits in line", async () => {
     const world: World = { turns: ["done", "done"], resets: Date.now() + HOUR, failStart: (cli) => (cli === "codex" ? new OutOfQuota("out", world.resets) : undefined) };
     const t = run(world, { max: 1 });
@@ -300,7 +326,30 @@ describe("a chat at its limit", () => {
     const id = await t.create();
     await t.say(id, "x");
     await expect(t.studio.call("session.prompt", { session_id: id, text: "y", cli: "codex" })).rejects.toThrow("hangs");
-    expect(await t.waitOf(id)).toBeUndefined();
+    await vi.waitFor(async () => expect(await t.waitOf(id)).toBeUndefined());
+  });
+
+  it("pictures that reached no AI: it waits for the user", async () => {
+    const world: World = { turns: ["done"], resets: Date.now() + HOUR, failStart: (cli) => (cli === "codex" ? new OutOfQuota("out", world.resets) : undefined) };
+    const t = run(world);
+    const id = await t.create();
+    await t.say(id, "hello");
+    await t.say(id, "look", { cli: "codex", images: ["data:image/png;base64,QUJD"] });
+    expect(await t.waitOf(id)).toMatchObject({ cli: "codex", off: "pictures" });
+  });
+
+  it("the phone sends the message again whose answer it missed: the chat still goes on", async () => {
+    const world: World = { turns: ["limit"], resets: Date.now() + HOUR };
+    const t = run(world);
+    const id = await t.create();
+    await t.studio.call("phone.set", { chats: true });
+    await t.phone.call("session.create", { reopen_session_id: id });
+    const again = () => t.phone.call("session.prompt", { session_id: id, text: "x", request_id: "00000000-0000-4000-8000-000000000001" });
+    await again();
+    await vi.waitFor(async () => expect(await t.waitOf(id)).toMatchObject({ at: expect.any(Number) }));
+    await again();
+    expect(t.sent).toHaveLength(1);
+    expect(await t.waitOf(id)).toMatchObject({ at: expect.any(Number) });
   });
 
   it("the phone sees it and may cancel it, but not turn the switch or forge the mark", async () => {

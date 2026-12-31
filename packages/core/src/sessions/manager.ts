@@ -21,7 +21,7 @@ import { backfill } from "./backfill.js";
 import { StopTimes } from "../host/stopTimes.js";
 import { numberImages, parseImages, PHONE_MAX_IMAGES, promptText, saidIn } from "./images.js";
 import { type HeldWhy, REQUEST_ID, type ShownWaiting, Waiting, WAITING_MAX, type WaitingMessage } from "./waiting.js";
-import { type LimitClock, type LimitSent, type LimitWait, LimitWaits, type ShownLimitWait } from "./limitWaits.js";
+import { goesOnWith, type LimitClock, type LimitSent, type LimitWait, LimitWaits, type ShownLimitWait } from "./limitWaits.js";
 import { CLOSE_MS, obj, STOPPED_REASON, str, whyFailed, within } from "./common.js";
 import { askedCut, type AskedCut, transcriptCut } from "./locate.js";
 import { checkImage, clisOf, cutInCli, type CutPoint, cutPoint, lastSession, sessionStart, startsAlike, turnAfter, wasCompacted } from "./rewind.js";
@@ -439,6 +439,8 @@ export interface Session {
   lostImages?: boolean;
   /** Model and effort the turn asked for; its AI may not have started. */
   askedPick?: TurnPick | null;
+  /** What Studio showed when the turn began: a choice made since then is another. */
+  shownBefore?: TurnDefaults;
   /**
    * A `prompt` passed the "already running?" check and is preparing the turn (awaits before `running`):
    * a second prompt (Studio and the phone at once, T-015) must be refused, not start a second turn.
@@ -1391,8 +1393,10 @@ export class SessionManager {
   }
 
   /** `session.rewind`: `ChatRewind.rewind`. */
-  rewind(params: unknown): Promise<{ ok: true; restored?: number; removed?: number; skipped?: string[]; ai_lost?: string }> {
-    return this.rewinds.rewind(params);
+  async rewind(params: unknown): ReturnType<ChatRewind["rewind"]> {
+    const done = await this.rewinds.rewind(params);
+    this.limits.drop(String(obj(params).session_id));
+    return done;
   }
 
   /** Rewinds and forks of one chat run one after the other; its next message and `sync` wait for them. */
@@ -1954,6 +1958,7 @@ export class SessionManager {
       s.remoteTurn = remote;
       s.auto = auto;
       s.lostImages = false;
+      s.shownBefore = s.defaults;
       // Reset before the first await: a Stop pressed while the turn is being prepared must stick (T-110).
       s.aborted = false;
       // The AI that takes this turn (T-103.5); missing = what Studio's picker shows (`turn_defaults`), else the chat's current one.
@@ -2205,7 +2210,6 @@ export class SessionManager {
         this.chatUser(s, { type: "user", turn: s.turn, text, cli, ...sentImages(s), ...(context ? { context_chars: context.length } : {}), ...(s.auto ? { auto: true as const } : {}), undelivered: true });
         this.chat(s, { type: "turn_end", turn: s.turn, stop: e instanceof OutOfQuota ? "quota" : "error" });
         s.lostImages = images.length > 0;
-        this.limits.moved(s.id);
       }
       s.running = false;
       s.turnAt = undefined;
@@ -4200,7 +4204,7 @@ export class SessionManager {
     s.verifyFiles = [];
     s.userImages = undefined;
     const closed = this.cancelPending(s);
-    this.limits.ended(s.id, { quota: stop === "quota" && !s.aborted && !s.unattended, turn: s.turn, cli: turnCli, ...this.limitPick(s, turnCli), bypass: s.permMode === "bypass", pictures: s.lostImages === true, auto: s.auto === true });
+    this.limits.ended(s.id, { quota: stop === "quota" && !s.aborted && !s.unattended, turn: s.turn, cli: turnCli, ...goesOnWith(s, turnCli), bypass: s.permMode === "bypass", pictures: s.lostImages === true, auto: s.auto === true });
     if (steps) this.emit(s, { type: "steps", ...steps, clock: true });
     this.emit(s, { type: "done", stop, ...(offer ? { replies: offer } : {}) });
     this.announceClosed(s, closed);
@@ -4763,10 +4767,11 @@ export class SessionManager {
     else this.track(this.chatNow(s, body));
   }
 
-  /** A message of the user; whoever counts the images of the chat waits for it (T-372.16). No gate: a `turn_end` does not stand behind one. */
-  private chatUser(s: Session, body: ChatBody): void {
-    if (s.chatGate) this.chat(s, body);
-    else this.track((s.userLogged = this.chatNow(s, body)));
+  /** A message of the user; whoever counts the images of the chat waits for it (T-372.16). No gate: a `turn_end` does not stand behind one. In the chat, it ends the wait of an older turn (T-415.1). */
+  private chatUser(s: Session, body: Extract<ChatBody, { type: "user" }>): void {
+    const log = () => this.chatNow(s, body).then(() => this.limits.moved(s.id, body.turn, body.auto));
+    if (s.chatGate) this.gateChat(s, s.chatGate.then(log));
+    else this.track((s.userLogged = log()));
   }
 
   /** Records of `s` wait for `p` (and so stay after it); the gate goes once the last write in line is done (T-178). */
@@ -5049,7 +5054,7 @@ export class SessionManager {
 
   /** A chat for the phone to write in. One that is not open is reopened, in the modes it was in (Bypass, or not known: Manual) and on the AI and model of its last message. Inside `inTurn`. */
   private async reopenForPhone(id: string, was: ClosedChat, title: string, ctx: CallContext | undefined): Promise<Session> {
-    await this.open({ workspace: was.cwd, reopen_session_id: id, backend: was.next.cli, mode: was.mode, permission: was.permission, ...was.next.pick }, ctx, { onlyReopen: true });
+    await this.open({ workspace: was.cwd, reopen_session_id: id, backend: was.next.cli, cli: was.next.cli, mode: was.mode, permission: was.permission, ...was.next.pick }, ctx, { onlyReopen: true });
     const s = this.get(id);
     s.defaults = { ...reviewOf(this.newChat), cli: was.next.cli, pick: was.next.pick };
     const st = await this.chatState(id);
@@ -5215,13 +5220,6 @@ export class SessionManager {
     }
   }
 
-  /** What a chat that stopped at its limit goes on with; `next`: the user picked another AI while the turn ran. */
-  private limitPick(s: Session, cli: string): { pick: TurnPick; next?: string } {
-    const picked = s.defaults?.cli;
-    if (picked === cli && s.defaults?.pick) return { pick: s.defaults.pick };
-    return { pick: s.askedPick ?? (cli === s.backend ? s.pick : {}), ...(picked && picked !== cli ? { next: picked } : {}) };
-  }
-
   private limitOf = (id: string, mask = (text: string) => text): { limit_wait?: ShownLimitWait } => {
     const wait = this.limits.shown(id);
     return wait ? { limit_wait: { ...wait, ...(wait.why ? { why: mask(wait.why) } : {}) } } : {};
@@ -5246,7 +5244,7 @@ export class SessionManager {
       try {
         this.track(this.o.audit.append({ session: id, kind: "auto_continue", detail: { cli: w.cli, after_turn: w.turn, tries: w.tries, mode: s.permMode } }));
         await this.prompt({ session_id: id, text: say, cli: w.cli, ...w.pick }, undefined, undefined, true);
-        await s.userLogged;
+        await Promise.all([s.chatGate, s.userLogged]);
         return "sent";
       } finally {
         s.draining = false;
