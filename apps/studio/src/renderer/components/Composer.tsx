@@ -74,6 +74,10 @@ export function modelTip(id: string, models: ModelInfo[], t: T, cli: string) {
   return { body: bits.join(" · "), kicker: m.provider_label || "Model", name: modelTitle(m) };
 }
 
+/** Wait before a hovered row opens its submenu, and before leaving it closes or switches one. */
+const SUB_OPEN_MS = 100;
+const SUB_SWITCH_MS = 300;
+
 export function Composer(props: {
   prompt: string;
   onPrompt: (v: string) => void;
@@ -143,6 +147,36 @@ export function Composer(props: {
   const effortRowRef = useRef<HTMLButtonElement>(null);
   const reviewRowRef = useRef<HTMLButtonElement>(null);
   const subMenuRef = useRef<HTMLDivElement>(null);
+  /** Hover opens and closes the submenus after a short wait, so the pointer can cross other rows on its way. */
+  const subTimer = useRef<{ id: number; to: typeof sub } | null>(null);
+  const subByHover = useRef(false);
+  /** Reviewers being edited: only a click elsewhere, Esc or another row's click closes them. */
+  const subHeld = useRef(false);
+
+  function cancelSubHover() {
+    if (subTimer.current) window.clearTimeout(subTimer.current.id);
+    subTimer.current = null;
+  }
+
+  function openSub(to: "effort" | "review") {
+    cancelSubHover();
+    subByHover.current = false;
+    if (to !== sub) subHeld.current = false;
+    setSub(to);
+  }
+
+  function hoverSub(target: Node) {
+    const to = effortRowRef.current?.contains(target) ? "effort" : reviewRowRef.current?.contains(target) ? "review" : null;
+    if (subHeld.current || to === sub || subMenuRef.current?.contains(target)) return cancelSubHover();
+    if (to && subTimer.current?.to === to) return;
+    cancelSubHover();
+    const id = window.setTimeout(() => {
+      subTimer.current = null;
+      subByHover.current = true;
+      setSub(to);
+    }, sub ? SUB_SWITCH_MS : SUB_OPEN_MS);
+    subTimer.current = { id, to };
+  }
 
   // Submenus: `position: fixed` (escapes the chat pane's overflow clip), placed on the side of
   // the model menu that has room, re-placed on resize.
@@ -156,14 +190,15 @@ export function Composer(props: {
       const panel = subMenuRef.current;
       const menu = row?.closest(".model-menu");
       if (!row || !panel || !menu) return;
-      setSubPos(
-        placeSubmenu(
-          menu.getBoundingClientRect(),
-          row.getBoundingClientRect(),
-          { w: panel.offsetWidth, h: panel.offsetHeight },
-          { w: window.innerWidth, h: window.innerHeight },
-        ),
+      const pos = placeSubmenu(
+        menu.getBoundingClientRect(),
+        row.getBoundingClientRect(),
+        { w: panel.offsetWidth, h: panel.offsetHeight },
+        { w: window.innerWidth, h: window.innerHeight },
       );
+      // No room beside the menu: it would land under the pointer, so there only a click opens it.
+      if (pos.side === "over" && subByHover.current) return setSub(null);
+      setSubPos(pos);
     };
     place();
     window.addEventListener("resize", place);
@@ -222,8 +257,12 @@ export function Composer(props: {
       setSub(null);
       return;
     }
+    subHeld.current = false;
     const id = window.setTimeout(() => modelSearchRef.current?.focus(), 0);
-    return () => window.clearTimeout(id);
+    return () => {
+      window.clearTimeout(id);
+      cancelSubHover();
+    };
   }, [modelOpen]);
 
   useEffect(() => {
@@ -544,7 +583,11 @@ export function Composer(props: {
             <div
               className="mode-menu model-menu"
               role="menu"
-              onMouseLeave={() => setHoverModel(null)}
+              onMouseOver={(e) => hoverSub(e.target as Node)}
+              onMouseLeave={() => {
+                setHoverModel(null);
+                cancelSubHover();
+              }}
             >
               {props.cli && props.onCli ? (
                 <>
@@ -675,7 +718,7 @@ export function Composer(props: {
                   aria-expanded={sub === "effort"}
                   ref={effortRowRef}
                   onMouseEnter={() => setHoverModel(null)}
-                  onClick={() => setSub((s) => (s === "effort" ? null : "effort"))}
+                  onClick={() => openSub("effort")}
                 >
                   <span>{t("model.effort")}</span>
                   <span className="effort-value">{t(`effort.${effortShown ?? "auto"}`)}</span>
@@ -692,7 +735,7 @@ export function Composer(props: {
                     aria-expanded={sub === "review"}
                     ref={reviewRowRef}
                     onMouseEnter={() => setHoverModel(null)}
-                    onClick={() => setSub((s) => (s === "review" ? null : "review"))}
+                    onClick={() => openSub("review")}
                   >
                     <span>{t("reviewers.row")}</span>
                     <span className="effort-value">{reviewers.length ? t("reviewers.count", { n: reviewers.length }) : t("reviewers.off")}</span>
@@ -706,10 +749,13 @@ export function Composer(props: {
                   className={`effort-menu reviewers-menu${subPos ? ` side-${subPos.side}` : ""}`}
                   role="dialog"
                   aria-label={t("reviewers.row")}
+                  onMouseDown={() => (subHeld.current = true)}
+                  onFocus={() => (subHeld.current = true)}
                   style={subPos ? { left: subPos.left, top: subPos.top } : { visibility: "hidden", left: 0, top: 0 }}
                   onKeyDown={(e) => {
                     if (e.key === "Escape") {
                       e.stopPropagation();
+                      subHeld.current = false;
                       setSub(null);
                       reviewRowRef.current?.focus();
                     }
