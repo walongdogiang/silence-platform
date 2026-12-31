@@ -420,7 +420,7 @@ export class Accounts {
         if (login.expect && who.email?.toLowerCase() !== login.expect.toLowerCase()) return { status: "failed", reason: "other_account" };
         const { e, inUse } = await this.locked(cli, async () => {
           const now = await slot.read().catch(() => null);
-          const inUse = now !== null && this.who(slot, now)?.key === who.key;
+          const inUse = (now ? this.who(slot, now)?.key : await slot.chosen?.()) === who.key;
           const old = (await this.o.store.byKey(cli, who.key))?.folder;
           if (old && who.folder && old !== who.folder) await slot.succeed?.(old, who.folder).catch(() => undefined);
           const e = await this.o.store.put(cli, who, out.data);

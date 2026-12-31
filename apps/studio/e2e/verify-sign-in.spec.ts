@@ -78,6 +78,19 @@ test("an account to verify is added with the buttons of Settings, and verified a
     await press("Verify");
     await expect(card).toContainText("Finished verifying?");
     await shot("card-3-continue");
+    // The core started anew knows nothing of it: the card says so, and Verify begins again.
+    await app.evaluate(({ app: electronApp }) => {
+      const core = electronApp.getAppMetrics().find((m) => m.type === "Utility" && (m.serviceName === "5ilence core" || m.name === "5ilence core"));
+      process.kill(core!.pid);
+    });
+    await expect(win.getByText(/The core stopped unexpectedly/)).toBeVisible();
+    await expect(win.locator(".core-banner")).toHaveCount(0, { timeout: 30_000 });
+    await press("Continue");
+    await expect(card).toContainText("That sign-in is no longer open. Try again.");
+    await press("Verify");
+    await expect(card).toContainText("before you can use it");
+    await press("Verify");
+    await expect(card).toContainText("Finished verifying?");
     // The wrong account in the browser verifies nothing.
     writeFileSync(verified, "other@example.invalid");
     await press("Continue");

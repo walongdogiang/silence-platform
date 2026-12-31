@@ -39,5 +39,6 @@ export const VERIFY_TEXT = {
   "signIn.bad.quota": "{ai} did not answer: this account is out of quota for now.",
   "signIn.bad.failed": "{ai} did not answer: {detail}",
   "signIn.otherAccount": "You signed in with another Google account, so nothing was changed. Try again and choose {account}.",
+  "signIn.gone": "That sign-in is no longer open. Try again.",
   "signIn.otherOpen": "A sign-in is already open in Settings → Accounts. Finish or cancel it first.",
 } as const;

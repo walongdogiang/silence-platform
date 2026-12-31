@@ -104,9 +104,14 @@ export function useSignIn(cli: string, account: { email?: string }) {
       await window.silence.rpc(method, { cli, login_id: mine.current });
     } catch (e) {
       setEnd({ ok: false, text: errText(e) });
-    } finally {
-      setBusy(false);
     }
+    // The core may have been started anew since: it knows of no sign-in then, and no event will come.
+    const now = await current(cli).catch(() => undefined);
+    if (now?.login_id !== mine.current && ended.current !== mine.current) {
+      setLogin(undefined);
+      setEnd({ ok: false, text: tRef.current("signIn.gone") });
+    }
+    setBusy(false);
   }, [cli]);
 
   const start = useCallback(async () => {

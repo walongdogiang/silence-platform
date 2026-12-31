@@ -29,6 +29,8 @@ export interface CredentialSlot {
   /** The login file now, or null when the CLI is not logged in. */
   read(): Promise<Buffer | null>;
   write(data: Buffer): Promise<void>;
+  /** `Identity.key` of the account chosen in Studio, also when the CLI dropped its login and `read` has none. */
+  chosen?(): Promise<string | undefined>;
   /** Who a login is; `fingerprint` hashes a secret when the login carries no readable id. */
   identity(data: Buffer, fingerprint: (secret: string) => string): Identity | null;
   /** Login folder override for `login`, so a new login never touches the one in use (T-227 manual test). */
@@ -242,6 +244,14 @@ export class AgySlot implements CredentialSlot {
       this.shared = { at: Date.now(), who };
     }
     return this.shared.who;
+  }
+
+  async chosen(): Promise<string | undefined> {
+    try {
+      return str((JSON.parse(await readFile(this.whoFile, "utf8")) as { key?: unknown }).key);
+    } catch {
+      return undefined;
+    }
   }
 
   /** The account in use, or null on the shared login (or when agy dropped the token: signed out by Google). */

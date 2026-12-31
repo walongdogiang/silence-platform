@@ -1,7 +1,7 @@
 // Adding an agy account that Google wants verified first (T-421): the steps in Settings, and that the link stays in the core.
 import { randomBytes } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { mkdir, readdir, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -193,6 +193,19 @@ describe("an account to verify, while signing in", () => {
     t.next({ who: "a" });
     await t.add({ expect: "A@x.invalid" });
     expect(await t.until("done")).toMatchObject({ account: { email: "a@x.invalid" } });
+  });
+
+  it("the account in use, whose login agy dropped meanwhile, gets the new one put in place", async () => {
+    const t = setup();
+    t.next({ who: "a" });
+    await t.add();
+    const { account } = await t.until("done");
+    await t.studio.call("accounts.switch", { cli: "agy", id: account!.id });
+    const file = path.join(t.dataDir, "agy", AGY_TOKEN_FILE);
+    rmSync(file);
+    await t.add({ expect: "a@x.invalid" });
+    expect(await t.until("done", 2)).toMatchObject({ account: { active: true } });
+    expect(existsSync(file)).toBe(true);
   });
 
   it("the link is in no event, list, log or file, and the phone gets nothing", async () => {
