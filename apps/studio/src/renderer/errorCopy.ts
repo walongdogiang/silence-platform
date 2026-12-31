@@ -72,8 +72,12 @@ function authCopy(info: ErrorInfo, t: T): ErrorCopy {
 
 const OF_SETTINGS = /Settings → Accounts/;
 
-/** An error about the account that agy uses in a terminal, which the user can put right there (T-417). */
+/** AIs that the core can open in a terminal for that, and ask afterwards: what `accounts.verify` takes. */
+const VERIFY_IN_TERMINAL: readonly string[] = ["agy"];
+
+/** An error about the account that the AI uses in a terminal, which the user can put right there (T-417). */
 export function ofTerminal(info: ErrorInfo): boolean {
+  if (!info.cli || !VERIFY_IN_TERMINAL.includes(info.cli)) return false;
   return (info.code === "verify_required" && !info.account?.saved) || (info.code === "auth_required" && !OF_SETTINGS.test(info.detail));
 }
 

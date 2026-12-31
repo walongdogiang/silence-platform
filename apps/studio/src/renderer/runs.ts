@@ -56,6 +56,8 @@ export type VerifyState = { kind: "checking" } | { kind: "ok" } | { kind: "bad";
 
 export class CommandRuns {
   private readonly checks = new Map<string, VerifyState>();
+  /** The AI whose account the terminal of a chat is for. */
+  private readonly verifying = new Map<string, string>();
   private readonly cards = new Map<string, CardState>();
   private readonly byChat = new Map<string, Map<string, CommandRun>>();
   private readonly lists = new Map<string, CommandRun[]>();
@@ -90,6 +92,9 @@ export class CommandRuns {
   /** `agy` itself, where the user verifies the account of an error card (T-417). The run to show. */
   async verify(chat: string, cli: string, account: object): Promise<string | undefined> {
     const id = verifyCard(chat);
+    this.verifying.set(chat, cli);
+    // What comes of this click is what the card has to say now.
+    this.checks.delete(chat);
     await this.start(id, "accounts.verify", { cli, account });
     const s = this.card(id);
     return s.kind === "run" ? s.run.run_id : undefined;
@@ -101,14 +106,14 @@ export class CommandRuns {
   }
 
   /** Asks the AI itself (T-417): on Check, and by itself once the terminal of Verify closes. The last one asked counts: an earlier one may be from before the user was done. */
-  async check(chat: string): Promise<void> {
+  async check(chat: string, cli: string): Promise<void> {
     const mine: VerifyState = { kind: "checking" };
     const tell = (s: VerifyState) => {
       this.checks.set(chat, s);
       this.tell();
     };
     tell(mine);
-    const said = await this.rpc("accounts.verify_check", { cli: "agy" }).then(
+    const said = await this.rpc("accounts.verify_check", { cli }).then(
       (a): VerifyState => {
         const r = a as { state: "ok" } | { state: "refused"; why: "verify" | "login" | "quota" | "failed"; detail?: string };
         return r.state === "ok" ? { kind: "ok" } : { kind: "bad", why: r.why, ...(r.detail ? { detail: r.detail } : {}) };
@@ -161,7 +166,7 @@ export class CommandRuns {
   exit(chat: string, run_id: string, ended: RunEnd): void {
     const was = this.byChat.get(chat)?.get(run_id) ?? { run_id, command: "", cwd: "", started_at: this.now(), output: "", tail: [] };
     this.put(chat, { ...was, ended });
-    if (run_id.startsWith(`${verifyCard(chat).block}${AT}`)) void this.check(chat);
+    if (run_id.startsWith(`${verifyCard(chat).block}${AT}`)) void this.check(chat, this.verifying.get(chat) ?? was.command);
   }
 
   /** What the core has for a chat that is opened: runs from before the page loaded. */
@@ -187,6 +192,7 @@ export class CommandRuns {
     this.lists.delete(chat);
     this.loaded.delete(chat);
     this.checks.delete(chat);
+    this.verifying.delete(chat);
     for (const k of [...this.cards.keys()]) if (k.startsWith(`${chat} `)) this.cards.delete(k);
     this.tell();
   }

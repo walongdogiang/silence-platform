@@ -21,7 +21,7 @@ export function ErrorCard(props: {
   const { info, chat } = props;
   // While Google waits, agy says elsewhere only that nobody is signed in: the same way out.
   const login = info?.code === "auth_required";
-  const verify = info?.cli === "agy" && ofTerminal(info) && chat && actions ? { chat, cli: info.cli, login, account: info.account ?? {}, actions } : null;
+  const verify = info?.cli && ofTerminal(info) && chat && actions ? { chat, cli: info.cli, login, account: info.account ?? {}, actions } : null;
   const c = errorCopy(props.info, t, props.message);
   return (
     <div className="msg-error" role="alert">
@@ -92,7 +92,7 @@ function Verify(props: { chat: string; cli: string; login: boolean; account: Non
           </button>
         )}
         {!ok && (check || s.kind === "run") ? (
-          <button type="button" className={`perm-btn ${open || checking ? "perm-allow" : "perm-ghost"} sm`} disabled={checking} onClick={() => void runs.check(props.chat)}>
+          <button type="button" className={`perm-btn ${open || checking ? "perm-allow" : "perm-ghost"} sm`} disabled={checking} onClick={() => void runs.check(props.chat, props.cli)}>
             {t("err.VERIFY.check")}
           </button>
         ) : null}

@@ -72,7 +72,7 @@ describe("card buttons", () => {
     await vi.waitFor(() => expect(verifyCard(runs)).toContain("choose Retry in <code>agy</code> first"));
     expect(main(verifyCard(runs))).toBe("Verify");
     said = { state: "ok" };
-    await runs.check("s");
+    await runs.check("s", "agy");
     expect(verifyCard(runs)).toContain("Verified.");
     expect(main(verifyCard(runs))).toBe("Retry");
     runs.failed("s"); // the next turn fails again: its card knows of no check
@@ -81,12 +81,19 @@ describe("card buttons", () => {
     const other = new CommandRuns(async () => ({ state: "other_account" }));
     expect(await other.verify("s", "agy", {})).toBeUndefined();
     expect(verifyCard(other)).toContain("another account now");
+    // Also after a check that said "not yet".
+    const later = new CommandRuns(async (m) => (m === "accounts.verify_check" ? { state: "refused", why: "verify" } : { state: "other_account" }));
+    await later.check("s", "agy");
+    expect(verifyCard(later)).toContain("Not yet");
+    await later.verify("s", "agy", {});
+    expect(verifyCard(later)).not.toContain("Not yet");
+    expect(main(verifyCard(later))).toBe("Retry");
   });
 
   it("a check from before the terminal closed does not have the last word (T-417)", async () => {
     const answers: Array<(a: object) => void> = [];
     const runs = new CommandRuns((m) => (m === "accounts.verify_check" ? new Promise((r) => answers.push(r)) : Promise.resolve({})));
-    const [first] = [runs.check("s"), runs.exit("s", "verify~1", { code: 0, ms: 1 })];
+    const [first] = [runs.check("s", "agy"), runs.exit("s", "verify~1", { code: 0, ms: 1 })];
     answers[0]!({ state: "refused", why: "login" });
     await first;
     expect(runs.checked("s")).toEqual({ kind: "checking" });
