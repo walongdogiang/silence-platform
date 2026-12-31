@@ -676,6 +676,14 @@ describe("core tool permissions (T-152.1)", () => {
     const t = await setup("auto", async (hooks) => answer(hooks, "x"), { mine: { ...mine.backend, info: { ...fakeInfo("mine"), repoConfig: fakeInfo("claude").repoConfig! } } });
     const r = await t.tool.run({ goal: "review", cli: "mine" }); expect(r.untrusted).toBe(true);
   });
+  it("one that never started said nothing, so its error does not taint (T-414)", async () => {
+    const mine: Backend = { info: { ...fakeInfo("mine"), repoConfig: fakeInfo("claude").repoConfig! }, start: async () => { throw new OutOfQuota("limit", Date.now() + 60_000); } };
+    const t = await setup("auto", async (hooks) => answer(hooks, "x"), { mine });
+    const r = await t.tool.run({ goal: "review", cli: "mine" });
+    expect(r).toMatchObject({ isError: true, text: expect.stringContaining("out of quota") });
+    expect(r).not.toHaveProperty("untrusted");
+  });
+
 
   it("a child that read outside content no longer runs even a read-only shell command (Ask mode cannot ask) (T-162)", async () => {
     const decided: unknown[] = [];

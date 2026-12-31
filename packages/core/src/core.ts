@@ -533,6 +533,9 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     const pick = raw === null ? null : parsePick(raw);
     if (!pick && raw !== null) throw new RpcFailure(ErrorCodes.InvalidParams, "pick must be null or an AI with its model and effort");
     const known = async (p: RolePick) => {
+      // Turning off that chats hand it work by themselves needs nothing of the AI, and must work when it is gone (T-414).
+      const now = sessions.roles.get(role);
+      if (p.auto === false && now?.auto && now.cli === p.cli) return { ...now, auto: false };
       const ai = (await sessions.aiList()).ais.find((a) => a.id === p.cli);
       if (!ai) throw new RpcFailure(ErrorCodes.InvalidParams, `unknown AI: ${p.cli}`);
       return ai.features.model ? p : { cli: p.cli, ...(p.auto !== undefined ? { auto: p.auto } : {}) };
