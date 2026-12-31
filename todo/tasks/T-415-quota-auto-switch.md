@@ -1,6 +1,6 @@
 ---
 id: T-415
-title: Hết hạn mức thì chat tự chạy tiếp bằng tài khoản hoặc AI dự phòng
+title: Hết hạn mức thì chat tự chạy tiếp khi hạn mức mở lại, có nút Try again và nút đổi AI xếp theo hạn mức còn lại
 type: feature
 status: todo
 phase:
@@ -8,7 +8,7 @@ area: [core, studio]
 size: M
 model:
 effort: high
-depends: [T-413]
+depends: []
 branch:
 created: 2026-12-31
 updated: 2026-12-31
@@ -17,20 +17,40 @@ updated: 2026-12-31
 ## Ý bạn
 
 - 🤖 **Báo:** hết hạn mức thì user phải tự bấm đổi tài khoản hoặc AI rồi gửi lại; điện thoại không đổi được.
-- 🤖 **Cảnh báo:** đổi quyết định cũ "không tự đổi tài khoản hay AI" (T-103.7, ADR 0007 Decision 8: chỉ khi user đã cho phép trong bảng phân vai); đổi sang hãng khác là gửi nội dung chat cho hãng đó.
-- 👤 **Chọn:** thêm vào danh sách, làm sau bảng phân vai (T-413) · 2026-12-31
-- Nguồn: phiên `4e076fbc` · 2026-12-31
+- 👤 **Chọn:** thêm vào danh sách, làm sau bảng phân vai (T-413) · phiên `4e076fbc` · 2026-12-31
+- 👤 **Yêu cầu (đổi hướng):** "tham khảo Claude và shanflow: có nút try again hoặc tự chạy khi có hạn mức, còn tự động đổi AI khi hết hạn mức thì chưa cần thiết làm"; đề xuất nút đổi AI, xếp AI còn nhiều hạn mức từ cao xuống thấp.
+- 🤖 **Cảnh báo:** tự chạy tiếp có thể lặp lại lệnh đang dở; lời dặn AI kiểm trạng thái trước chỉ giảm rủi ro.
+- 👤 **Chọn:** tự chạy tiếp bật sẵn, có công tắc tắt; bấm nút đổi AI là đổi và làm tiếp luôn trong chat đó; chưa viết code · 2026-12-31
+- Nguồn: phiên `7867a346` · 2026-12-31
 
 ## Mục tiêu
 
-User đặt sẵn thứ tự dự phòng, ví dụ Claude A → Claude B → Codex. Chat hết hạn mức thì tự làm tiếp theo thứ tự đó, cả khi user vắng mặt hay đang dùng điện thoại. Mức Rủi ro: đụng tài khoản và nhiều chat cùng lúc.
+Chat dừng vì hết hạn mức thì tự làm tiếp khi hạn mức mở lại, cả khi user vắng mặt; user có mặt thì một lần bấm là chạy tiếp bằng AI khác còn hạn mức. Mức Rủi ro: chat tự gửi tin khi không ai trông.
 
 ## Phạm vi
 
-**Làm (sơ bộ):** thứ tự dự phòng trong Settings → AI roles, mặc định trống = như hiện nay; lõi tự đổi và chạy tiếp; chat ghi rõ đã đổi sang đâu, vì sao.
-**Không làm:** việc vắng mặt trong sandbox (đăng nhập riêng, T-408).
+**Làm (sơ bộ):**
+- **Tự chạy tiếp:** nhớ giờ mở lại, khoảng 1–2 phút sau giờ đó thì chạy tiếp, giữ chế độ quyền của chat. App tắt lúc đó thì mở lên chạy bù. User gửi tin mới hoặc đổi AI thì huỷ lịch. Công tắc trong Settings, bật sẵn.
+- **Try again:** user tự chạy tiếp, vd khi AI không báo giờ mở lại hoặc đã tắt tự chạy.
+- **Nút đổi AI:** xếp theo phần trăm còn lại, cao xuống thấp, ghi số trên nút; chưa rõ số đứng sau, đã hết đứng cuối kèm giờ mở lại; bỏ AI chưa dùng được (T-417). Bấm là đổi và làm tiếp. Nút đổi tài khoản giữ như hiện nay.
+- **Hạn mức của agy:** đọc bằng `agy usage --json`.
+- Studio và điện thoại có đủ như nhau.
+- Sửa ADR 0007 Decision 8: chỗ trỏ tới T-415 cho việc tự chuyển AI.
+
+**Không làm:** tự đổi tài khoản hay AI khi user chưa bấm; việc vắng mặt trong sandbox (đã tự chờ, T-280.4).
+
+## Đọc trước
+
+- `apps/studio/src/renderer/components/QuotaBar.tsx`, `quotaState.ts`, `quotaUse.ts`: hạn mức hiện chỉ giữ ở Studio, trong `localStorage`; điện thoại và lõi cần cùng số.
+- `packages/core/src/sessions/manager.ts` → `quotaUntil`, `noteQuota`, `quotaOut`; `jobs/runner.ts` → `nextTry`, `waitOut` (cách việc vắng mặt chờ).
+- `cutOffNote` (T-359): lời dặn không chạy lại lệnh dở. T-359 từng bác việc chat thường tự chạy tiếp sau khi app tắt; T-415 chỉ mở cho trường hợp hết hạn mức.
+- `docs/frontend/composer.md` → **Hết quota**, `docs/frontend/chat.md` (nút Retry đang ẩn khi hết hạn mức).
+- `agy usage --json` (1.6.7, chạy thật 2026-12-31, ~3,5 giây, 0 token): `command.data.groups[].buckets[]` có `remaining_fraction`, `reset_time`, `window`.
+- Claude trên máy user (nhật ký chat 2026-11-15 → 2026-12-30): desktop tự gửi tin chạy tiếp ~1,5–2 phút sau giờ mở lại ở ít nhất 7 lần, 22 lần chờ user bấm; hạn mức tuần chưa lần nào tự chạy. Vì sao khác nhau: chưa rõ; user gõ `/search-claude auto continue usage limit desktop` nếu cần.
+- ShanFlow 2.9.3 (chỉ lấy ý tưởng): `limit-continue.ts` nhớ giờ mở lại, gửi tiếp sau 1 phút, bỏ nếu app tắt qua giờ đó. Tra bằng skill `tham-khao`.
 
 ## Câu hỏi mở
 
-- [ ] Tài khoản dùng chung cho mọi chat của một AI: chat khác đang chạy thì chờ, hay sang AI kế tiếp?
-- [ ] Chạy tiếp việc đang dở mà không lặp lại lệnh đã chạy: dùng lại lời dặn của chat bị ngắt (T-359)?
+- [ ] Nhiều chat cùng chờ một tài khoản: chạy tiếp cùng lúc hay lần lượt, để không hết hạn mức ngay lần nữa?
+- [ ] Chạy tiếp rồi lại hết hạn mức: chờ tiếp tối đa bao nhiêu lần?
+- [ ] Số của Claude và Codex là của lần chạy gần nhất: cũ bao lâu thì coi là chưa rõ?
