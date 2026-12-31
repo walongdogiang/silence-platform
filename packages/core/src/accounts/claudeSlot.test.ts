@@ -46,8 +46,13 @@ function setup(o: { dataDir?: string; root?: string } = {}) {
   const env = { SILENCE_CLAUDE_ACCOUNTS: root, CLAUDE_CONFIG_DIR: main };
   let who = "b";
   let terminal = "a";
+  /** Holds up what `claude auth status` says of the terminal. */
+  let answer: Promise<void> | undefined;
   const homes = new ClaudeHomes(dataDir, env);
-  const slot = new ClaudeSlot(dataDir, homes, env, async (e) => ({ loggedIn: true, authMethod: "claude.ai", orgId: "o", email: `${e.CLAUDE_CONFIG_DIR === main ? terminal : who}@x.invalid` }));
+  const slot = new ClaudeSlot(dataDir, homes, env, async (e) => {
+    if (e.CLAUDE_CONFIG_DIR === main) await answer;
+    return { loggedIn: true, authMethod: "claude.ai", orgId: "o", email: `${e.CLAUDE_CONFIG_DIR === main ? terminal : who}@x.invalid` };
+  });
   const vault = new Vault();
   vault.setKey(randomBytes(32));
   let exit = 0;
@@ -76,7 +81,9 @@ function setup(o: { dataDir?: string; root?: string } = {}) {
   const client = new RpcClient(y);
   const events: Array<Record<string, unknown>> = [];
   let ended = () => {};
+  const changed: unknown[] = [];
   client.onNotification((m, p) => {
+    if (m === "context.changed") changed.push(p);
     if (m !== "accounts.login") return;
     events.push(p as never);
     if ((p as { status: string }).status !== "url") ended();
@@ -92,7 +99,7 @@ function setup(o: { dataDir?: string; root?: string } = {}) {
   const list = async () => (await client.call<{ clis: Array<{ accounts: Array<{ id: string; email?: string; active: boolean }>; shared?: { active: boolean; email?: string } }> }>("accounts.list")).clis[0]!;
   const folders = () => readdirSync(root);
   const history = () => readFileSync(path.join(main, "projects", "p", "chat.jsonl"), "utf8");
-  return { store: new AccountStore(dataDir, vault), core, client, dataDir, root, main, homes, slot, events, add, list, folders, history, terminalIs: (name: string) => void (terminal = name) };
+  return { store: new AccountStore(dataDir, vault), core, client, dataDir, root, main, homes, slot, events, add, list, folders, history, changed, terminalIs: (name: string) => void (terminal = name), answersAfter: (p: Promise<void>) => void (answer = p) };
 }
 
 describe.skipIf(process.platform !== "win32")("Claude accounts (T-227.3)", () => {
@@ -144,7 +151,7 @@ describe.skipIf(process.platform !== "win32")("Claude accounts (T-227.3)", () =>
     const old = made(Date.now());
     const wait = () => new Promise((r) => setTimeout(r, 20));
     // What a client asks when the chat is opened, when a turn ended, and when the user comes back to the window.
-    const look = () => t.client.call("session.context", { session_id: "none" }).catch(() => undefined);
+    const look = () => t.client.call("session.context", { session_id: "none" }).catch(() => undefined).then(wait);
     t.core.sessions.onTurnEnd!("claude");
     await wait();
     await look();
@@ -168,6 +175,28 @@ describe.skipIf(process.platform !== "win32")("Claude accounts (T-227.3)", () =>
     t.terminalIs("c");
     await look();
     expect(seen(next)).not.toHaveProperty("lost");
+  });
+
+  it("session.context does not wait for who is signed in in the terminal; a change is told once it is known (T-387)", async () => {
+    const t = setup();
+    const look = () => t.client.call("session.context", { session_id: "none" }).catch(() => undefined);
+    await look();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(t.changed).toEqual([]);
+
+    t.terminalIs("c");
+    let answer = () => {};
+    t.answersAfter(new Promise<void>((r) => (answer = r)));
+    const from = Date.now();
+    await look();
+    expect(Date.now() - from).toBeLessThan(500);
+    expect(t.changed).toEqual([]);
+    answer();
+    await vi.waitFor(() => expect(t.changed).toEqual([{ cli: "claude" }]));
+    // The question that follows finds nothing new: no endless asking.
+    await look();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(t.changed).toHaveLength(1);
   });
 
   it("never copies the login: not in the core's data, not in an event", async () => {

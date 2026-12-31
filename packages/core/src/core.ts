@@ -494,8 +494,11 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     const q = params(p);
     return prs.detach(text(q.session_id, "session_id"), text(q.url, "url"));
   });
-  server.register("session.context", async (p) => {
-    if (askWho) await accounts.lookAtTerminals();
+  /** Who asked how full a chat is: told to ask again when an account turns out to have changed (T-387). */
+  const contextWatchers = new Set<(method: string, params?: unknown) => void>();
+  server.register("session.context", (p, ctx) => {
+    contextWatchers.add(ctx.notify);
+    if (askWho) accounts.lookAtTerminals();
     return sessions.whenSettled(p, () => sessions.context(p));
   });
   server.register("models.list", (p) => sessions.models(p));
@@ -882,6 +885,15 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     gates: { claude: claudeGate, codex: codexGate, agy: agyGate },
     host: sessions,
     audit: (kind, detail) => void audit.append({ session: "", kind, detail }).catch(() => undefined),
+    onTerminalChanged: (cli) => {
+      for (const w of contextWatchers) {
+        try {
+          w("context.changed", { cli });
+        } catch {
+          contextWatchers.delete(w);
+        }
+      }
+    },
     ...(opts.accounts?.loginSpawn ? { loginSpawn: opts.accounts.loginSpawn } : {}),
     // `codex login` runs under `cmd.exe` on Windows: stopping it means the whole tree.
     killTree: opts.accounts?.killTree ?? killTree,
