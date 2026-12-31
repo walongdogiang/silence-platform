@@ -35,6 +35,8 @@ export interface Capabilities {
   browserTools?: true;
   /** Reads files without asking the core (seen when it was checked, T-367.6): not for chats nobody watches. */
   readsUnasked?: true;
+  /** Its adapter names every result that came from outside (`tool.end` `untrusted`). Without it, what a child of this AI says always taints the chat (T-414). */
+  tellsOutside?: true;
   /** Says that it has no tool for web pages, so nobody saw it ask before it opens one (T-367.11): not for chats nobody watches. */
   webUnchecked?: true;
   /** `Backend.history` says why the last answer stopped, and reading it runs nothing of the repo (T-359). */
@@ -137,9 +139,11 @@ export interface CoreTool {
   name: string;
   description: string;
   params: Record<string, CoreToolParam>;
+  /** Changes nothing, so an AI that can may run several calls at once (Claude, T-414). */
+  readOnly?: true;
   /**
    * Tool output text; `isError` reports a failure to the model without throwing. `untrusted`: the text
-   * (or image) carries outside content (another AI's answer, a web page), so the core taints the turn (T-152.1).
+   * (or image) carries outside content (a web page, the answer of an AI that read one), so the core taints the turn (T-152.1).
    */
   run(args: Record<string, unknown>): Promise<CoreToolResult>;
 }

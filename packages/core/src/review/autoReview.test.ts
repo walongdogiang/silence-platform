@@ -85,7 +85,7 @@ function writerOf(ws: string, files: Record<string, string>, onReview: (ws: stri
 
 const THREE = { "a.ts": "export const a = 2;\n", "b.ts": "export const b = 1;\n", "c.ts": "export const c = 1;\n" };
 
-async function setup(o: { writer?: (ws: string) => Act; reviewer?: Act; reviewers?: Record<string, Act>; codexFails?: boolean | "missing"; agySignedOut?: boolean; home?: string; extra?: Record<string, unknown> } = {}) {
+async function setup(o: { writer?: (ws: string) => Act; reviewer?: Act; reviewers?: Record<string, Act>; codexFails?: boolean | "missing"; agySignedOut?: boolean; /** agy stands for an AI the core cannot vouch for (T-414). */ agyUnknown?: true; home?: string; extra?: Record<string, unknown> } = {}) {
   const ws = gitRepo();
   const dataDir = tmp("arev-data-");
   const all: Started[] = [];
@@ -99,7 +99,7 @@ async function setup(o: { writer?: (ws: string) => Act; reviewer?: Act; reviewer
       backends: {
         claude: fake("claude", all, writer, o.reviewers?.claude ?? reviewer),
         codex: fake("codex", all, writer, o.reviewers?.codex ?? reviewer, o.codexFails),
-        agy: fake("agy", all, writer, o.reviewers?.agy ?? reviewer, o.agySignedOut ? "agy-login" : false),
+        agy: { ...fake("agy", all, writer, o.reviewers?.agy ?? reviewer, o.agySignedOut ? "agy-login" : false), ...(o.agyUnknown ? { info: fakeInfo("agy", { tellsOutside: undefined } as never) } : {}) },
       },
       listExternal: async () => [],
       claudeDir: tmp("arev-claude-"),
@@ -507,5 +507,25 @@ describe("automatic review in a chat (T-103.8, T-133)", () => {
     });
     await empty.turn({ auto_review: "every", reviewers: [CODEX] });
     expect((await empty.records()).some((r) => r.type === "taint")).toBe(false);
+  }, 60_000);
+
+  it("an AI the core cannot vouch for taints the chat only with a finding of its own, and never holds back the reviewer beside it (T-414)", async () => {
+    for (const own of [false, true]) {
+      let git: unknown;
+      const t = await setup({
+        agyUnknown: true,
+        reviewers: {
+          agy: (st) => say(st, reviewWith(own ? [BUG] : [])),
+          codex: async (st) => {
+            for (let i = 0; i < 300 && !t.reviews().some((e) => e.reviewers?.some((x) => x.cli === "agy" && x.phase === "done")); i++) await new Promise((r) => setTimeout(r, 10));
+            git = await st.hooks.decide({ callId: "g1", kind: "shell", name: "shell", args: { command: "git status" }, raw: { tool: "Bash", input: { command: "git status" } }, cwd: "" });
+            say(st, reviewWith(own ? [] : [BUG]));
+          },
+        },
+      });
+      await t.turn({ auto_review: "every", reviewers: [CODEX, AGY] });
+      expect(git).toEqual({ action: "allow" });
+      expect((await t.records()).some((r) => r.type === "taint"), String(own)).toBe(own);
+    }
   }, 60_000);
 });

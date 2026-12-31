@@ -4,7 +4,7 @@ import { setAis } from "../../ais";
 import { DEFAULT_CHAT_PICK } from "../../chatPick";
 import { DEFAULT_PREFS, normalizePrefs } from "../../prefs";
 import type { ModelInfo } from "../../types";
-import { NewChatPick, pickerId, RolePicker } from "./RolesSection";
+import { AutoResearch, NewChatPick, pickerId, RolePicker } from "./RolesSection";
 
 const m = (id: string, label: string, efforts: string[], def = ""): ModelInfo =>
   ({ id, label, tier: "", context_window: 0, tools: true, vision: true, efforts, default_effort: def }) as ModelInfo;
@@ -62,6 +62,13 @@ describe("Settings → AI roles → a role of handed-over work (T-413)", () => {
     expect(h).toMatch(/: Thinking level"[\s\S]*selected="">High</);
     expect(h).toContain("goes to Codex");
     expect(html({ cli: "acp-nova" })).not.toContain(": Model");
+  });
+
+  it("the switch for research names the AI that gets the code and is off until it is turned on (T-414)", () => {
+    ais("codex", "acp-nova");
+    const h = (auto?: boolean) => renderToStaticMarkup(<AutoResearch pick={{ cli: "codex", ...(auto === undefined ? {} : { auto }) }} onChange={() => {}} />);
+    expect(h()).toContain("hands that reading to Codex");
+    expect([h(), h(false), h(true)].map((x) => /aria-checked="(\w+)"/.exec(x)![1])).toEqual(["false", "false", "true"]);
   });
 
   it("finds the row of a model the core keeps by another name", () => {

@@ -90,7 +90,7 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   { id: "chat-new-reviewers", section: "roles", label: "chat.newReviewers", desc: "chat.newReviewers.desc", keywords: "review reviewer codex claude agy antigravity model openai anthropic google privacy" },
   { id: "chat-review", section: "roles", label: "chat.review", desc: "chat.review.desc", keywords: "review codex cross check bug" },
   { id: "role-review", section: "roles", label: "roles.review", desc: "roles.review.desc", keywords: "delegate hand over second opinion codex claude agy antigravity model team role" },
-  { id: "role-research", section: "roles", label: "roles.research", desc: "roles.research.desc", keywords: "delegate hand over explore search investigate model team role" },
+  { id: "role-research", section: "roles", label: "roles.research", desc: "roles.research.desc", keywords: "delegate hand over explore search investigate model team role automatic by itself without asking" },
   { id: "chat-review-stats", section: "roles", label: "chat.review.stats", desc: "chat.review.stats.desc", keywords: "review results statistics" },
   { id: "accounts", section: "accounts", label: "accounts.saved", desc: "accounts.saved.desc", keywords: "account login sign in switch codex claude agy antigravity quota limit" },
   { id: "tools", section: "tools", label: "tools.servers", desc: "tools.intro", keywords: "mcp server tool connector plugin secret program always allow revoke" },

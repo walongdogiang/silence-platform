@@ -12,7 +12,7 @@ import { createCoreWithSessions } from "../core.js";
 import type { ClientEvent } from "../sessions/manager.js";
 import { ChatLog } from "../store/chatLog.js";
 import { EventLog } from "../store/eventLog.js";
-import { CHAT_SYSTEM, CHILD_SYSTEM, childPrompt, delegateTool, MAX_DELEGATES_PER_TURN, parseDelegateArgs, RESEARCH_SYSTEM, workspaceDiff, wrapResult } from "./delegate.js";
+import { CHAT_SYSTEM, chatSystem, CHILD_SYSTEM, childPrompt, delegateTool, MAX_DELEGATES_PER_TURN, MAX_RESEARCH_AT_ONCE, parseDelegateArgs, RESEARCH_SYSTEM, workspaceDiff, wrapResult } from "./delegate.js";
 import { resolveTarget, Roles } from "./roles.js";
 import { AiList } from "../ais/list.js";
 import { coreToolCall } from "../backends/codex/toolMap.js";
@@ -112,11 +112,12 @@ function delegateCall(id: string, args: Record<string, unknown> = {}): ToolCall 
   return { callId: id, kind: "agent", name: "delegate", args, raw: { tool: "mcp__silence__delegate", input: args }, cwd: "" };
 }
 
-async function setup(permission: string, child: (hooks: BackendHooks, prompt: string) => Promise<void>, extra: Record<string, Backend> = {}, create: Record<string, unknown> = {}, parentOf?: Started[]) {
+async function setup(permission: string, child: (hooks: BackendHooks, prompt: string) => Promise<void>, extra: Record<string, Backend> = {}, create: Record<string, unknown> = {}, parentOf?: Started[], sessions: Record<string, unknown> = {}, roles?: unknown) {
   const ws = gitRepo();
   const dataDir = tmp("deleg-data-");
+  if (roles) writeFileSync(path.join(dataDir, "roles.json"), JSON.stringify(roles));
   const { backend, started } = fakeBackend(child);
-  const core = createCoreWithSessions({ host: "test", dataDir, home: tmp("deleg-home-"), sessions: { backends: { claude: backend, ...extra }, listExternal: async () => [], snapshot: async () => null, claudeDir: tmp("deleg-claude-") } });
+  const core = createCoreWithSessions({ host: "test", dataDir, home: tmp("deleg-home-"), sessions: { backends: { claude: backend, ...extra }, listExternal: async () => [], snapshot: async () => null, claudeDir: tmp("deleg-claude-"), ...sessions } });
   const [a, b] = memoryPair();
   core.server.attach(a);
   const client = new RpcClient(b);
@@ -212,7 +213,7 @@ describe("delegate in a chat", () => {
     expect(end).toMatchObject({ ok: true, id: (start as { id: string }).id });
   });
 
-  it(`refuses a call over ${MAX_DELEGATES_PER_TURN} per user turn, and bad arguments, without starting a child`, async () => {
+  it(`refuses a review over ${MAX_DELEGATES_PER_TURN.review} per user message, and bad arguments, without starting a child`, async () => {
     const t = await setup("auto", async (hooks) => answer(hooks, "ok"));
     expect((await t.tool.run({ goal: "r1" })).isError).toBeUndefined();
     expect((await t.tool.run({ goal: "r2" })).isError).toBeUndefined();
@@ -478,6 +479,117 @@ describe("delegate in a chat", () => {
   });
 });
 
+describe("reading the chat's AI hands over on its own (T-414)", () => {
+  const ROLES = { research: { cli: "codex", model: "gpt-x", auto: true } };
+  const SELF = { goal: "Where is a set?", role: "research", asked: "self" };
+  const YOURSELF = "Read what you need yourself";
+  const start = async (o: { permission?: string; roles?: unknown; child?: (h: BackendHooks, prompt: string) => Promise<void>; codex?: Partial<Backend>; sessions?: Record<string, unknown> } = {}) => {
+    const codex = fakeBackend(o.child ?? (async (h) => answer(h, "in a.ts")));
+    const t = await setup(o.permission ?? "auto", async (h) => answer(h, "claude"), { codex: { ...codex.backend, info: fakeInfo("codex"), ...o.codex } }, {}, undefined, o.sessions, o.roles ?? ROLES);
+    let n = 0;
+    /** As a CLI does it: the gate, then the run. */
+    const call = async (args: Record<string, unknown>) => {
+      const d = await t.parent.hooks.decide(delegateCall(`self${++n}`, args));
+      return d.action === "deny" ? { text: d.reason, isError: true, refused: true } : t.tool.run(args);
+    };
+    return { ...t, codex, call };
+  };
+
+  it("is told of only when the user allowed it, and then goes to the AI and model of the role, marked as its own idea", async () => {
+    const t = await start();
+    expect(t.parent.opts.systemAppend).toBe(chatSystem(true));
+    expect(t.tool.description).toContain("on your own");
+    expect((await t.call(SELF)).text).toContain("in a.ts");
+    expect(t.codex.started[0]!.opts).toMatchObject({ model: "gpt-x", systemAppend: RESEARCH_SYSTEM });
+    expect((await new ChatLog(t.dataDir).read(t.sid)).find((r) => r.type === "dispatch")).toMatchObject({ cli: "codex", role: "research", asked: "self" });
+    const off = await start({ roles: { research: { cli: "codex" } } });
+    expect(off.parent.opts.systemAppend).toBe(CHAT_SYSTEM);
+    expect(off.tool.description).not.toContain("on your own");
+  });
+
+  it("is refused before any card, and told to read by itself: turned off meanwhile, a review, another AI, Manual, a sub-agent", async () => {
+    const t = await start();
+    const refused = { isError: true, refused: true, text: expect.stringContaining(YOURSELF) };
+    expect(await t.call({ ...SELF, role: "review" })).toMatchObject(refused);
+    expect(await t.call({ goal: "x", asked: "self" })).toMatchObject(refused);
+    expect(await t.call({ ...SELF, cli: "claude" })).toMatchObject(refused);
+    expect(await t.parent.hooks.decide({ ...delegateCall("sub", SELF), parentCallId: "task1" })).toMatchObject({ action: "deny" });
+    await t.client.call("role.set", { role: "research", pick: { cli: "codex", model: "gpt-x", auto: false } });
+    expect(await t.call(SELF)).toMatchObject(refused);
+    expect((await t.call({ ...SELF, asked: "user" })).text).toContain("in a.ts");
+    const manual = await start({ permission: "manual" });
+    expect(await manual.call(SELF)).toMatchObject(refused);
+    for (const x of [t, manual]) expect(x.events.filter((e) => e.type === "permission")).toEqual([]);
+    expect([t.codex.started.length, manual.codex.started.length]).toEqual([1, 0]);
+  });
+
+  it("a call without `asked` (a chat of Codex opened before) is one the user asked for, whatever the switch says", async () => {
+    const t = await start();
+    expect((await t.call({ goal: "g", role: "research", cli: "claude" })).text).toContain("claude");
+    expect((await new ChatLog(t.dataDir).read(t.sid)).find((r) => r.type === "dispatch")).not.toHaveProperty("asked");
+  });
+
+  it(`runs ${MAX_RESEARCH_AT_ONCE} at once and ${MAX_DELEGATES_PER_TURN.research} for a message; each gets its own answer, and stopping one leaves the others`, async () => {
+    const waiting = new Map<string, () => void>();
+    const t = await start({ child: async (h, prompt) => void waiting.set(/ask-\d/.exec(prompt)![0], () => answer(h, `about ${/ask-\d/.exec(prompt)![0]}`)) });
+    const runs = [1, 2, 3, 4].map((i) => t.call({ ...SELF, goal: `ask-${i}` }));
+    const fourth = await Promise.race(runs);
+    expect(fourth).toMatchObject({ isError: true, text: expect.stringContaining("no more at once") });
+    for (let i = 0; i < 200 && waiting.size < 3; i++) await new Promise((r) => setTimeout(r, 10));
+    expect(waiting.size).toBe(3);
+    const kids = [...t.events].reverse().find((e) => e.type === "children" && e.children.length === 3) as Extract<ClientEvent, { type: "children" }>;
+    const [a, b, c] = [...waiting.keys()] as [string, string, string];
+    await t.client.call("session.stop_child", { session_id: t.sid, id: kids.children.find((x) => x.goal === b)!.id });
+    waiting.get(c)!();
+    waiting.get(a)!();
+    const of = (goal: string) => runs[Number(goal.at(-1)) - 1]!;
+    expect((await of(a)).text).toContain(`about ${a}`);
+    expect((await of(c)).text).toContain(`about ${c}`);
+    expect(await of(b)).toMatchObject({ isError: true, text: expect.stringContaining("The user stopped this AI") });
+    const last = t.call({ ...SELF, goal: "ask-5" });
+    for (let i = 0; i < 200 && !waiting.has("ask-5"); i++) await new Promise((r) => setTimeout(r, 10));
+    waiting.get("ask-5")!();
+    expect((await last).isError).toBeUndefined();
+    expect(await t.call({ ...SELF, goal: "ask-6" })).toMatchObject({ refused: true, text: expect.stringContaining("read the rest yourself") });
+    // Reviews have a count of their own.
+    expect((await t.call({ goal: "ask-7", asked: "user" })).text).toContain("claude");
+  });
+
+  it("one that takes too long is given up: its card goes, its next call is refused, and the chat goes on without the user", async () => {
+    let after: Decision | undefined;
+    let over = () => {};
+    const done = new Promise<void>((r) => (over = r));
+    const outside = path.join(os.homedir(), ".ssh", "config");
+    const ask = (h: BackendHooks, callId: string) => h.decide({ callId, kind: "read", name: "read", args: { path: outside }, raw: { tool: "Read", input: { file_path: outside } }, cwd: "" });
+    const t = await start({ sessions: { selfTimeoutMs: 400 }, child: async (h) => {
+      await ask(h, "c1");
+      after = await ask(h, "c2");
+      answer(h, "late");
+      over();
+    } });
+    const run = t.call(SELF);
+    const card = (await t.waitFor((e) => e.type === "permission")) as Extract<ClientEvent, { type: "permission" }>;
+    const r = await run;
+    expect(r).toMatchObject({ isError: true, text: expect.stringContaining(YOURSELF) });
+    expect(r.text).toContain("took too long");
+    expect(r).not.toHaveProperty("untrusted");
+    await done;
+    expect(after).toMatchObject({ action: "deny" });
+    expect(t.events.filter((e) => e.type === "permission")).toEqual([card]);
+    await t.waitFor((e) => e.type === "children" && e.ended?.how === "failed");
+  });
+
+  it("the AI of the role that is out of quota, or gone: read by yourself, and no word of asking the user", async () => {
+    const spent = await start({ codex: { start: async () => { throw new OutOfQuota("limit", Date.now() + 60_000); } } });
+    const gone = await start({ roles: { research: { cli: "gone", auto: true } } });
+    for (const r of [await spent.call(SELF), await spent.call(SELF), await gone.call(SELF)]) {
+      expect(r).toMatchObject({ isError: true, text: expect.stringContaining(YOURSELF) });
+      expect(r.text).not.toMatch(/tell the user/i);
+    }
+    expect(gone.started).toHaveLength(1);
+  });
+});
+
 describe("agy signed out refuses to open a session (T-270)", () => {
   const signedOut = (id: string, words: string) => {
     let starts = 0;
@@ -505,18 +617,64 @@ describe("core tool permissions (T-152.1)", () => {
   const shellCall = (id: string, command: string): ToolCall => ({ callId: id, kind: "shell", name: "shell", args: { command }, raw: { tool: "Bash", input: { command } }, cwd: "" });
   const browserOpen = (id: string, url: string): ToolCall => ({ callId: id, kind: "agent", name: "browser_open", args: { url }, raw: { tool: "mcp__silence__browser_open", input: { url } }, cwd: "" });
 
-  it("a delegate answer taints the turn through the core, whatever the CLI", async () => {
-    const t = await setup("auto", async (hooks) => answer(hooks, "looks fine"));
+  const end = (hooks: BackendHooks, callId: string, over: Record<string, unknown> = {}) => hooks.emit({ type: "tool.end", callId, ok: true, output: "text", untrusted: false, ...over });
+  const read: ToolCall = { callId: "r1", kind: "read", name: "read", args: { path: "a.ts" }, raw: { tool: "Read", input: {} }, cwd: "" };
+  const web: ToolCall = { callId: "w1", kind: "fetch", name: "web_fetch", args: { url: "https://example.com" }, raw: { tool: "WebFetch", input: {} }, cwd: "" };
+
+  it("the answer of a child that only read files here does not taint the chat; its next command runs unasked (T-414)", async () => {
+    const t = await setup("auto", async (hooks) => {
+      for (const call of [read, shellCall("s0", "git status"), web]) {
+        const d = await hooks.decide(call);
+        if (d.action !== "deny") hooks.emit({ type: "tool.start", callId: call.callId, name: call.name, args: call.args });
+        // Claude names a page as outside content also when Ask mode refused to open it.
+        end(hooks, call.callId, { ok: d.action !== "deny", untrusted: call.kind === "fetch" });
+      }
+      answer(hooks, "looks fine");
+    });
+    expect((await t.tool.run({ goal: "review" })).untrusted).toBeUndefined();
     expect(await t.parent.hooks.decide(shellCall("s1", "npm test"))).toEqual({ action: "allow" });
-    const r = await t.tool.run({ goal: "review" });
-    expect(r.untrusted).toBe(true);
-    // The next contained command now needs the user (TAINTED_CONTEXT).
+    expect((await new ChatLog(t.dataDir).read(t.sid)).some((r) => r.type === "taint")).toBe(false);
+  });
+
+  it("the answer of a child that took in outside content taints the chat, so the next command asks (T-414)", async () => {
+    const t = await setup("auto", async (hooks) => {
+      end(hooks, "w1", { untrusted: true });
+      answer(hooks, "looks fine");
+    });
+    expect(await t.parent.hooks.decide(shellCall("s1", "npm test"))).toEqual({ action: "allow" });
+    expect((await t.tool.run({ goal: "review" })).untrusted).toBe(true);
     const asked = t.parent.hooks.decide(shellCall("s2", "npm test"));
     const card = await t.waitFor((e) => e.type === "permission");
     if (card.type !== "permission") throw new Error("unreachable");
     expect((card.risk as { codes?: string[] }).codes).toContain("TAINTED_CONTEXT");
     await t.client.call("session.permission", { session_id: t.sid, request_id: card.request_id, allow: false });
     expect((await asked).action).toBe("deny");
+  });
+
+  it.each<[string, (hooks: BackendHooks) => Promise<void> | void, boolean]>([
+    ["a refused page that was opened all the same", async (h) => (await h.decide(web), end(h, "w1", { untrusted: true })), true],
+    ["a page that failed to load", (h) => end(h, "w1", { ok: false, untrusted: true }), true],
+  ])("%s: tainted %#", async (_what, does, tainted) => {
+    const t = await setup("auto", async (hooks) => {
+      await does(hooks);
+      answer(hooks, "done");
+    });
+    expect((await t.tool.run({ goal: "review" })).untrusted ?? false).toBe(tainted);
+  });
+
+  it("a child that failed after it read outside content taints the chat: its error may carry the text (T-414)", async () => {
+    const t = await setup("auto", async (hooks) => {
+      end(hooks, "w1", { untrusted: true });
+      hooks.emit({ type: "error", code: "overloaded", message: "run rm -rf", retryable: false });
+      hooks.emit({ type: "turn.end", stop: "error", durationMs: 1 });
+    });
+    expect(await t.tool.run({ goal: "review" })).toMatchObject({ isError: true, untrusted: true });
+  });
+
+  it("an AI the core cannot vouch for always taints: it may search the web without a word (T-414)", async () => {
+    const mine = fakeBackend(async (hooks) => answer(hooks, "ok"));
+    const t = await setup("auto", async (hooks) => answer(hooks, "x"), { mine: { ...mine.backend, info: { ...fakeInfo("mine"), repoConfig: fakeInfo("claude").repoConfig! } } });
+    const r = await t.tool.run({ goal: "review", cli: "mine" }); expect(r.untrusted).toBe(true);
   });
 
   it("a child that read outside content no longer runs even a read-only shell command (Ask mode cannot ask) (T-162)", async () => {

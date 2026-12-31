@@ -50,6 +50,8 @@ export const CODEX_CAPABILITIES: Capabilities = {
   searchUnasked: true,
   historyTellsEnd: true,
   sharedMcp: true,
+  // Outside Windows it runs commands it holds for safe without asking, so the core cannot say what they brought in.
+  ...(process.platform === "win32" ? { tellsOutside: true as const } : {}),
   browserTools: true,
 };
 

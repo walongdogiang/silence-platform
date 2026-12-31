@@ -4,8 +4,8 @@
 import { randomUUID } from "node:crypto";
 import type { AiList } from "../ais/list.js";
 import { OutOfQuota, type Backend, type BackendEvent, type Decision, type Effort, type SessionHandle, type ToolCall } from "../backends/types.js";
-import { CHILD_SYSTEM, childPrompt, MAX_DELEGATES_PER_TURN, parseDelegateArgs, RESEARCH_SYSTEM, seesDiff, STOPPED_BY_USER, workspaceDiff, wrapResult } from "../delegate/delegate.js";
-import { type Roles, Targets, withTarget } from "../delegate/roles.js";
+import { CHILD_SYSTEM, childPrompt, MAX_DELEGATES_PER_TURN, MAX_RESEARCH_AT_ONCE, parseDelegateArgs, RESEARCH_SYSTEM, seesDiff, STOPPED_BY_USER, workspaceDiff, wrapResult } from "../delegate/delegate.js";
+import { ON_YOUR_OWN, type RoleId, type Roles, selfRefusal, Targets, withTarget } from "../delegate/roles.js";
 import type { Unasked, UnaskedHow } from "../permissions/unasked.js";
 import type { RuleSet } from "../permissions/rules.js";
 import type { RepoFiles } from "../repoConfig/review.js";
@@ -22,6 +22,8 @@ export const SIDE_QUOTA = "the other AI is out of quota";
 /** Why a CLI cannot run a side task (T-173): remembered for UNREADY_HOLD_MS so the next one is skipped. */
 export type Unready = "not_installed" | "login";
 const UNREADY_HOLD_MS = 5 * 60_000;
+/** How long the AI of a chat waits for what it started on its own, a card of the child included (T-414): nobody may be there to stop it. */
+const SELF_MS = 10 * 60_000;
 /** Turns a child session may take (it answers once; this only stops a runaway). */
 export const CHILD_MAX_TURNS = 40;
 /** How long a child the user stopped may take to end its turn before its CLI is closed. */
@@ -41,7 +43,7 @@ export class SideFailure extends Error {
 
 const KEEP_PICK = "The user chose this AI in Settings → AI roles: tell the user, and do not hand the task to another AI unless the user says so.";
 /** What the delegating AI, or the user (`forUser`), reads when an AI cannot take the task now (T-173). `picked`: the user's own choice for the role (T-413). */
-export function notReadyText(name: string, why: Unready | "quota", quotaUntil?: number, forUser = false, picked = false): string {
+export function notReadyText(name: string, why: Unready | "quota", quotaUntil?: number, forUser = false, picked = false, self = false): string {
   const what =
     why === "quota"
       ? `${name} is out of quota${quotaUntil ? ` until ${new Date(quotaUntil).toISOString()}` : ""}`
@@ -49,6 +51,7 @@ export function notReadyText(name: string, why: Unready | "quota", quotaUntil?: 
         ? `${name} is not logged in${forUser ? "" : " (the user must log in to it)"}`
         : `${name} is not installed${forUser ? "" : " (the user must install it)"}`;
   if (forUser) return `${what}. Pick another AI.`;
+  if (self) return `${what}; it was not started. ${ON_YOUR_OWN}`;
   if (picked) return `${what}; it was not started. ${KEEP_PICK}`;
   return `${what}; it was not started. Use another AI or do the task yourself, and tell the user.`;
 }
@@ -82,11 +85,12 @@ export interface ChildEnd {
 /** A child of `delegate`, from the call to its answer. */
 interface Child {
   readonly at: Omit<ChildAi, "waiting">;
+  readonly role: RoleId;
   /**
-   * It is to end: the user stopped it, alone or with its chat; or the turn of its chat broke off. Its own: the chat's `aborted` is
+   * It is to end: the user stopped it, alone or with its chat; the turn of its chat broke off; or it took too long. Its own: the chat's `aborted` is
    * over with the next message, which must not wake an old child.
    */
-  stopped?: "user" | "turn";
+  stopped?: "user" | "turn" | "late";
   /** The chat's AI goes on at once with this error, wherever the child is: its diff may still be read. */
   leave: (err: Error) => void;
   readonly log: ChildLog;
@@ -149,6 +153,8 @@ export interface SideHost {
   configApproved(s: Session, cli: string): Promise<boolean>;
   watchedOnly(s: Session, cli: string): void;
   notAllowedHere(cli: string, s: Session): Error;
+  /** Instead of `SELF_MS` (tests). */
+  selfMs?: number | undefined;
 }
 
 export class SideRuns {
@@ -218,7 +224,7 @@ export class SideRuns {
    * `child`: its own Stop counts as the chat's does.
    */
   sideView(s: Session, id: string, child?: Child): Session {
-    const view: Session = { ...s, mode: "ask", delegateOf: id, toolNames: new Map(), delegates: MAX_DELEGATES_PER_TURN, children: new Set() };
+    const view: Session = { ...s, mode: "ask", delegateOf: id, toolNames: new Map(), delegates: { ...MAX_DELEGATES_PER_TURN }, children: new Set() };
     let tainted = s.tainted; // the parent never goes back to untainted while a side AI runs; kept latched anyway
     return Object.defineProperties(view, {
       aborted: { get: () => s.aborted || Boolean(child?.stopped), enumerable: true },
@@ -230,8 +236,26 @@ export class SideRuns {
     });
   }
 
+  /** At the gate, before the user sees a card: why the AI of the chat may not start this on its own now (T-414). */
+  refusesSelf(s: Session, call: ToolCall): string | undefined {
+    const no = selfRefusal(call.args, this.m.roles, { manual: s.permMode === "manual", nested: call.parentCallId !== undefined });
+    return no ?? (call.args.asked === "self" ? this.tooMany(s, "research") : undefined);
+  }
+
+  /** Why chat `s` cannot hand over one more. */
+  private tooMany(s: Session, role: RoleId): string | undefined {
+    const max = MAX_DELEGATES_PER_TURN[role];
+    if (s.delegates[role] >= max) {
+      return role === "review"
+        ? `already ${max} reviews for this user message (at most ${max} review rounds). Do not call delegate again; finish with what you have and tell the user.`
+        : `already ${max} research tasks for this user message. Do not hand over more: read the rest yourself.`;
+    }
+    if (role === "research" && (this.children.get(s.id) ?? []).filter((c) => c.role === role).length >= MAX_RESEARCH_AT_ONCE) return `${MAX_RESEARCH_AT_ONCE} research tasks are running, no more at once. Wait for their answers, or read this yourself.`;
+    return undefined;
+  }
+
   /** `delegate` tool of chat `s`: check, log, run a fresh read-only child, return its answer as data. `own`: the AI that calls. */
-  async delegate(s: Session, raw: Record<string, unknown>, own: string): Promise<{ text: string; isError?: boolean }> {
+  async delegate(s: Session, raw: Record<string, unknown>, own: string): Promise<{ text: string; isError?: boolean; untrusted?: boolean }> {
     const { ais } = this.m;
     const to = this.targets.take(s.id, raw, own);
     if (!to) return { text: "this is not the call that was allowed, so nothing was started. Call delegate again.", isError: true };
@@ -239,29 +263,26 @@ export class SideRuns {
     if ("error" in a) return { text: a.error, isError: true };
     // An AI known not to run now is refused at once, with why (T-173); it does not use up a delegation.
     const why = ais.get(a.cli) ? this.notReady(a.cli) : undefined;
-    if (why) return { text: notReadyText(ais.name(a.cli), why, this.m.quotaUntil(a.cli), false, a.picked), isError: true };
-    if (s.delegates >= MAX_DELEGATES_PER_TURN) {
-      return {
-        text: `already ${MAX_DELEGATES_PER_TURN} delegated tasks for this user message (at most ${MAX_DELEGATES_PER_TURN} review rounds). Do not call delegate again; finish with what you have and tell the user.`,
-        isError: true,
-      };
-    }
-    s.delegates += 1;
+    if (why) return { text: notReadyText(ais.name(a.cli), why, this.m.quotaUntil(a.cli), false, a.picked, a.self), isError: true };
+    const full = this.tooMany(s, a.role);
+    if (full) return { text: full, isError: true };
+    s.delegates[a.role] += 1;
     const id = randomUUID().slice(0, 8);
     const started = Date.now();
-    const child: Child = { at: { id, cli: a.cli, goal: a.goal.slice(0, 500), since: started }, leave: () => {}, log: new ChildLog() };
+    const child: Child = { at: { id, cli: a.cli, goal: a.goal.slice(0, 500), since: started }, role: a.role, leave: () => {}, log: new ChildLog() };
     const left = new Promise<never>((_, reject) => (child.leave = reject));
     left.catch(() => {}); // stopped before anybody waits
     this.children.set(s.id, [...(this.children.get(s.id) ?? []), child]);
     this.tell(s);
-    await this.m.chatNow(s, { type: "dispatch", id, cli: a.cli, permission: a.permission, goal: child.at.goal, role: a.role, ...(a.model ? { model: a.model } : {}) });
-    this.m.track(this.m.audit.append({ session: s.id, kind: "dispatch", detail: { id, cli: a.cli, permission: a.permission, scope: a.scope, role: a.role, ...(a.model ? { model: a.model } : {}) } }));
+    await this.m.chatNow(s, { type: "dispatch", id, cli: a.cli, permission: a.permission, goal: child.at.goal, role: a.role, ...(a.model ? { model: a.model } : {}), ...(a.self ? { asked: "self" as const } : {}) });
+    this.m.track(this.m.audit.append({ session: s.id, kind: "dispatch", detail: { id, cli: a.cli, permission: a.permission, scope: a.scope, role: a.role, ...(a.model ? { model: a.model } : {}), ...(a.self ? { asked: "self" } : {}) } }));
     let answer: string;
     let ok = false;
+    let view: Session | undefined;
     const work = async () => {
       const prompt = childPrompt(a, seesDiff(a) ? await workspaceDiff(s.cwd, a.scope) : undefined);
       if (child.stopped) throw new Error(STOPPED_TEXT); // before its CLI was started
-      const view = this.sideView(s, id, child);
+      const seen = (view = this.sideView(s, id, child));
       /**
        * Ask mode, no core tools, no questions to the user. Its tool calls are decided as the parent chat (same id, permission
        * mode, rules and clients), so its permission cards appear in the parent's chat.
@@ -269,19 +290,21 @@ export class SideRuns {
       const decide = async (call: ToolCall): Promise<Decision> => {
         if (call.kind === "question") return { action: "deny", reason: "you cannot ask the user; write the question and your assumption in your answer." };
         if (call.kind === "agent" && call.name === "delegate") return { action: "deny", reason: "delegated work cannot delegate again (one level only)." };
-        const d = await this.m.decide(view, call, a.cli);
+        const d = await this.m.decide(seen, call, a.cli);
         // Allowed, and stopped while that was written down.
-        return d.action !== "deny" && view.aborted ? { action: "deny", reason: STOPPED_REASON, interrupt: true } : d;
+        return d.action !== "deny" && seen.aborted ? { action: "deny", reason: STOPPED_REASON, interrupt: true } : d;
       };
       const { cli, model, effort, picked } = a;
-      return this.runSide(s, { cli, id, prompt, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(picked ? { picked } : {}), systemAppend: a.role === "research" ? RESEARCH_SYSTEM : CHILD_SYSTEM, maxTurns: CHILD_MAX_TURNS, abortable: true, decide, taint: () => void (view.tainted = true), child });
+      return this.runSide(s, { cli, id, prompt, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(picked ? { picked } : {}), systemAppend: a.role === "research" ? RESEARCH_SYSTEM : CHILD_SYSTEM, maxTurns: CHILD_MAX_TURNS, abortable: true, decide, taint: () => void (seen.tainted = true), child });
     };
+    const late = a.self ? setTimeout(() => this.halt(s, child, "late", new Error(SIDE_TIMEOUT)), this.m.selfMs ?? SELF_MS) : undefined;
     try {
       answer = await Promise.race([left, work()]);
       ok = true;
     } catch (e) {
       answer = e instanceof Error ? e.message : String(e);
     }
+    clearTimeout(late);
     if (this.m.open(s.id) !== s) return { text: STOPPED_TEXT, isError: true }; // closed: nothing is written any more, its log may be gone
     const stopped = !ok && child.stopped === "user";
     if (!ok && child.stopped === "turn") answer = "the turn it worked for broke off";
@@ -289,9 +312,11 @@ export class SideRuns {
     const ms = Date.now() - started;
     await this.m.chatNow(s, { type: "dispatch_end", id, ok, ms, summary: answer.slice(0, 300), ...(stopped ? { stopped: true as const } : {}) });
     this.m.track(this.m.audit.append({ session: s.id, kind: "dispatch_end", detail: { id, ok, ms, ...(stopped ? { stopped } : {}) } }));
-    if (ok) return { text: wrapResult(a.cli, id, answer) };
-    // An error, not an answer: 5ilence's own words must not taint the chat.
-    return { text: answer === STOPPED_BY_USER ? answer : `delegate ${id} failed: ${answer}${a.picked ? `. ${KEEP_PICK}` : ""}`, isError: true };
+    // What came from outside is in the answer, and may be in the error of an AI; 5ilence's own words never taint the chat.
+    // An AI whose adapter does not vouch for what it read counts only here: tainted while it ran, it could not even run `git status`.
+    const untrusted = (view?.tainted || !ais.can(a.cli, "tellsOutside")) && (ok || !child.stopped) ? { untrusted: true } : {};
+    if (ok) return { text: wrapResult(a.cli, id, answer), ...untrusted };
+    return { text: answer === STOPPED_BY_USER ? answer : `delegate ${id} failed: ${answer}${a.self ? `. ${ON_YOUR_OWN}` : a.picked ? `. ${KEEP_PICK}` : ""}`, isError: true, ...untrusted };
   }
 
   // ---- the children, for the user --------------------------------------------------------------
@@ -354,12 +379,18 @@ export class SideRuns {
     const child = s && this.children.get(s.id)?.find((c) => c.at.id === p.id);
     if (!s || !child) return { ok: false };
     if (child.stopped) return { ok: true };
-    child.stopped = "user";
     this.m.track(this.m.audit.append({ session: s.id, kind: "delegate.stop", detail: { id: child.at.id, cli: child.at.cli } }));
-    this.m.denyChild(s, child.at.id);
-    child.leave(new Error(STOPPED_BY_USER));
-    for (const r of s.children) if (r.child === child) r.stop(new Error(STOPPED_BY_USER));
+    this.halt(s, child, "user", new Error(STOPPED_BY_USER));
     return { ok: true };
+  }
+
+  /** Ends one child: its cards go, its next call is refused, and the AI of the chat goes on with `err`. */
+  private halt(s: Session, child: Child, why: "user" | "late", err: Error): void {
+    if (child.stopped) return;
+    child.stopped = why;
+    this.m.denyChild(s, child.at.id);
+    child.leave(err);
+    for (const r of s.children) if (r.child === child) r.stop(err);
   }
 
   // ---- ends of a chat --------------------------------------------------------------------------
@@ -407,6 +438,8 @@ export class SideRuns {
       let handle: SessionHandle | undefined;
       let settled = false;
       let stopped = false;
+      /** Its calls that the core refused: they gave nothing, though their adapter may name them as outside content. */
+      const refused = new Set<string>();
       let turnOver = () => {};
       const turn = new Promise<void>((r) => (turnOver = r));
       const timer = o.timeoutMs ? setTimeout(() => end(new Error(SIDE_TIMEOUT)), o.timeoutMs) : undefined;
@@ -483,7 +516,11 @@ export class SideRuns {
             ...(ok ? { repoConfigOk: () => m.configApproved(s, o.cli) } : { projectConfig: false }),
           },
           {
-            decide: o.decide,
+            decide: async (call) => {
+              const d = await o.decide(call);
+              if (d.action === "deny") refused.add(call.callId);
+              return d;
+            },
             unasked: (calls, how, off) => m.unasked(s, calls, o.cli, how, off),
             emit: (ev) => {
               if (m.quitting()) return;
@@ -495,8 +532,8 @@ export class SideRuns {
                 failure = ev.message;
                 if (ev.code === "auth_required") login = true;
               }
-              // Outside content read by the side AI tightens its own later shell calls (T-162).
-              else if (ev.type === "tool.end" && ev.untrusted) o.taint();
+              // Outside content read by the side AI tightens its own later shell calls (T-162), and goes to its chat with its answer (T-414).
+              else if (ev.type === "tool.end" && ev.untrusted && (ev.ok || !refused.has(ev.callId))) o.taint();
               else if (ev.type === "quota") {
                 // The Studio keeps which AI is out of quota for the whole app (T-103.7), side runs included.
                 m.emit(s, quotaEvent(o.cli, ev));

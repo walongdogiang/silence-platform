@@ -29,7 +29,7 @@ export function coreToolServer(tools: CoreTool[] | undefined): McpSdkServerConfi
         } catch (e) {
           return { content: [{ type: "text" as const, text: `${t.name} failed: ${e instanceof Error ? e.message : String(e)}` }], isError: true };
         }
-      }),
+      }, t.readOnly ? { annotations: { readOnlyHint: true } } : undefined),
     ),
   });
 }
