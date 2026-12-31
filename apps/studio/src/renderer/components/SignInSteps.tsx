@@ -57,6 +57,34 @@ export function SignInSteps(props: { login: AccountsLogin; ai: string; look: { m
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
+/**
+ * The events of the one sign-in a card is about. Between the click and the core's answer nobody knows which that is, and one of Settings may
+ * be under way: what comes then waits for the answer.
+ */
+export class OwnEvents {
+  id: string | undefined;
+  private waiting: AccountsLoginEvent[] | undefined;
+
+  starting(): void {
+    this.waiting = [];
+  }
+
+  /** The core's answer, or nothing when it refused; gives what is of this sign-in already. */
+  started(id?: string): AccountsLoginEvent[] {
+    const held = this.waiting ?? [];
+    this.waiting = undefined;
+    if (id === undefined) return [];
+    this.id = id;
+    return held.filter((ev) => ev.login_id === id);
+  }
+
+  /** Whether `ev` is to be shown now. */
+  take(ev: AccountsLoginEvent): boolean {
+    if (this.waiting) this.waiting.push(ev);
+    return !this.waiting && ev.login_id === this.id;
+  }
+}
+
 type End = { ok: true } | { ok: false; text: string };
 
 /** The sign-in to `account` that this card began, or one to it that still goes on. */
@@ -68,68 +96,69 @@ export function useSignIn(cli: string, account: { email?: string }) {
   const [login, setLogin] = useState<AccountsLogin>();
   const [end, setEnd] = useState<End>();
   const [busy, setBusy] = useState(false);
-  const mine = useRef<string | undefined>(undefined);
-  /** Between the click and the core's answer: an event may come first, even the last one. */
-  const starting = useRef(false);
+  const [mine] = useState(() => new OwnEvents());
   const ended = useRef<string | undefined>(undefined);
+
+  const show = useCallback((ev: AccountsLoginEvent) => {
+    if (ev.status === "done" || ev.status === "failed") ended.current = ev.login_id;
+    setLogin((l) => loginAfter(l, ev));
+    if (ev.status === "failed") setEnd({ ok: false, text: failedText(ev.reason, aiName(cli), tRef.current, ev.detail, email) });
+    if (ev.status === "done") setEnd(!ev.check || ev.check.state === "ok" ? { ok: true } : { ok: false, text: noAnswer(ev.check, aiName(cli), tRef.current) });
+  }, [cli, email]);
 
   useEffect(() => {
     let live = true;
-    const same = (l: AccountsLogin | undefined) => l !== undefined && (l.login_id === mine.current || (email !== undefined && l.expect?.toLowerCase() === email.toLowerCase()));
+    const same = (l: AccountsLogin | undefined) => l !== undefined && (l.login_id === mine.id || (email !== undefined && l.expect?.toLowerCase() === email.toLowerCase()));
     const off = window.silence?.onEvent((payload) => {
       const ev = (payload as { accounts_login?: AccountsLoginEvent }).accounts_login;
-      if (ev && starting.current && ev.cli === cli) mine.current = ev.login_id;
-      if (!ev || ev.login_id !== mine.current) return;
-      if (ev.status === "done" || ev.status === "failed") ended.current = ev.login_id;
-      setLogin((l) => loginAfter(l, ev));
-      if (ev.status === "failed") setEnd({ ok: false, text: failedText(ev.reason, aiName(cli), tRef.current, ev.detail, email) });
-      if (ev.status === "done") setEnd(!ev.check || ev.check.state === "ok" ? { ok: true } : { ok: false, text: noAnswer(ev.check, aiName(cli), tRef.current) });
+      if (ev && mine.take(ev)) show(ev);
     });
     // The chat was left and opened again meanwhile.
     void current(cli).then((l) => {
-      if (!live || mine.current || !same(l)) return;
-      mine.current = l!.login_id;
+      if (!live || mine.id || !same(l)) return;
+      mine.id = l!.login_id;
       setLogin(l);
     }, () => undefined);
     return () => {
       live = false;
       off?.();
     };
-  }, [cli, email]);
+  }, [cli, email, mine, show]);
 
   const call = useCallback(async (method: string) => {
     setBusy(true);
     setEnd(undefined);
     try {
-      await window.silence.rpc(method, { cli, login_id: mine.current });
+      await window.silence.rpc(method, { cli, login_id: mine.id });
     } catch (e) {
       setEnd({ ok: false, text: errText(e) });
     }
     // The core may have been started anew since: it knows of no sign-in then, and no event will come.
     const now = await current(cli).catch(() => undefined);
-    if (now?.login_id !== mine.current && ended.current !== mine.current) {
+    if (now?.login_id !== mine.id && ended.current !== mine.id) {
       setLogin(undefined);
       setEnd({ ok: false, text: tRef.current("signIn.gone") });
     }
     setBusy(false);
-  }, [cli]);
+  }, [cli, mine]);
 
   const start = useCallback(async () => {
     setEnd(undefined);
     setBusy(true);
-    starting.current = true;
+    mine.starting();
     try {
       const { login_id } = (await window.silence.rpc("accounts.add", { cli, ...(email ? { expect: email } : {}) })) as { login_id: string };
-      mine.current = login_id;
-      if (ended.current !== login_id) setLogin((l) => (l?.login_id === login_id ? l : { login_id }));
+      const held = mine.started(login_id);
+      setLogin({ login_id });
+      held.forEach(show);
     } catch (e) {
+      mine.started();
       const other = await current(cli).catch(() => undefined);
       setEnd({ ok: false, text: other ? tRef.current("signIn.otherOpen") : errText(e) });
     } finally {
-      starting.current = false;
       setBusy(false);
     }
-  }, [cli, email]);
+  }, [cli, email, mine, show]);
 
   return {
     login, end, busy, start,

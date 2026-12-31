@@ -15,9 +15,11 @@ import { LoginNeeded, OutOfQuota, type Backend } from "../backends/types.js";
 import { createCoreWithSessions } from "../core.js";
 import { fakeInfo } from "../testing/fakeInfo.js";
 import type { LoginSpawn } from "./login.js";
-import { AgySlot } from "./slots.js";
+import * as slots from "./slots.js";
 import { tryAgy } from "./tryAccount.js";
 import { Vault } from "./vault.js";
+
+vi.mock("./slots.js", { spy: true });
 
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
 const SECRET = "SECRETLINK";
@@ -72,7 +74,7 @@ function setup() {
   };
   const core = createCoreWithSessions({
     host: "test", dataDir, home: tmp("signin-home-"), vault,
-    accounts: { slots: { agy: new AgySlot(path.join(dataDir, "agy"), {}, async () => "Not signed in.\n") }, gate: { graceMs: 100, settleMs: 0 }, loginSpawn },
+    accounts: { slots: { agy: new slots.AgySlot(path.join(dataDir, "agy"), {}, async () => "Not signed in.\n") }, gate: { graceMs: 100, settleMs: 0 }, loginSpawn },
     sessions: { backends: { agy }, listExternal: async () => [], snapshot: async () => null, claudeDir: tmp("signin-claude-") },
   });
   const client = (origin: "local" | "remote") => {
@@ -158,6 +160,20 @@ describe("an account to verify, while signing in", () => {
     await t.goOn(again);
     await t.studio.call("accounts.add_cancel", { cli: "agy" });
     await t.until("failed", 2);
+    expect((await t.state()).login).toBeUndefined();
+  });
+
+  it("Cancel counts also while the folder of a refused login is still being removed", async () => {
+    let gone!: () => void;
+    vi.spyOn(slots, "removeTemp").mockImplementationOnce(() => new Promise((r) => (gone = r)));
+    const t = setup();
+    t.next({ refuse: GOOGLE });
+    await t.add();
+    await vi.waitFor(() => expect(gone).toBeDefined());
+    await t.studio.call("accounts.add_cancel", { cli: "agy" });
+    gone();
+    expect(await t.until("failed")).toMatchObject({ reason: "cancelled" });
+    expect(t.evs.map((e) => e.status)).toEqual(["failed"]);
     expect((await t.state()).login).toBeUndefined();
   });
 

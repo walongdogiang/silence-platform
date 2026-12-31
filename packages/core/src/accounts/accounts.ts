@@ -64,6 +64,8 @@ interface Login {
   url?: string;
   verify?: { link?: string; opened: boolean; expires: ReturnType<typeof setTimeout> };
   checking?: true;
+  /** Cancel, also when the login command is over and only its folder still goes. */
+  cancelled?: true;
 }
 
 /** Id `switch` takes for the login the CLI shares with the terminal (only where `CliAccounts.shared` is given). */
@@ -411,6 +413,7 @@ export class Accounts {
     void run.done
       .then(async (out): Promise<LoginStep | undefined> => {
         if (!out.ok) {
+          if (out.reason === "verify" && login.cancelled) return { status: "failed", reason: "cancelled" };
           if (out.reason === "verify") return void this.hold(login, tell, out.link);
           if (out.reason !== "cancelled") console.warn(`[core] ${cli} login ${out.reason}: ${out.detail ?? ""}`);
           return { status: "failed", reason: out.reason, ...(out.detail ? { detail: out.detail } : {}) };
@@ -484,8 +487,10 @@ export class Accounts {
 
   addCancel(cli: string): { ok: true } {
     const login = this.logins.get(cli);
-    login?.run?.cancel();
-    if (!login?.verify) return { ok: true };
+    if (!login) return { ok: true };
+    login.cancelled = true;
+    login.run?.cancel();
+    if (!login.verify) return { ok: true };
     clearTimeout(login.verify.expires);
     this.logins.delete(cli);
     login.emit({ cli, login_id: login.id, status: "failed", reason: "cancelled" });
