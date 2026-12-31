@@ -67,6 +67,21 @@ describe("VerifyMarks", () => {
     expect(t.m.get("agy")).toEqual(A);
   });
 
+  it("a turn that works says nothing about a process that started later, and all about one from before", async () => {
+    const t = setup();
+    const [old, check, later] = [await t.open(), await t.open(), await t.open()];
+    later.say(demand({ email: "b@x.invalid" })); // another account, while the check of the first one runs
+    check.say(end("completed"));
+    expect(t.m.get("agy")).toEqual({ email: "b@x.invalid" });
+    const u = setup();
+    const [stale, asks] = [await u.open(), await u.open()];
+    stale.say(demand()); // also when it comes while the check runs
+    asks.say(end("completed"));
+    expect(u.m.get("agy")).toBeUndefined();
+    old.say(end("completed"));
+    expect(t.m.get("agy")).toEqual({ email: "b@x.invalid" });
+  });
+
   it("a session that cannot open sets it, any other error does not", async () => {
     const t = setup();
     await expect(t.m.call("agy", async () => Promise.reject(new Error("no")))).rejects.toThrow("no");
@@ -93,7 +108,7 @@ describe("VerifyMarks", () => {
   it("the same account refused again is no news, but only a process from after that ends it", async () => {
     const t = setup();
     (await t.open()).say(demand());
-    const [again, before] = [await t.open(), await t.open()];
+    const [before, again] = [await t.open(), await t.open()];
     again.say(demand({ email: "A@x.invalid" }));
     expect([t.changed.mock.calls.length, t.marked.mock.calls.length]).toEqual([1, 1]);
     before.say(end("completed"));

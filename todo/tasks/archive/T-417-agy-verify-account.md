@@ -146,6 +146,11 @@ Hai PR, vì cả việc quá 600 dòng: PR 1 = bước 1–3 (hết khoá nhầm
 - Chưa kiểm: ca kiểm đạt với agy thật (chờ user xác minh xong).
 - Đã làm theo đúng các dòng trên. Thêm: tiến trình khởi động sau cùng là bên biết đăng nhập mới nhất, nên lần đòi của tiến trình cũ hơn không đổi dấu.
 
+### 2026-12-31 · vòng soát 5 của PR #693 · Opus
+- Bản `c6e7587f` còn 1 lỗi nặng, 1 nhỏ, đều có thật, cùng gốc: lần kiểm đạt gỡ dấu bằng một đường riêng (`marks.clear` ở `core.ts`), không xét dấu đó của tiến trình nào.
+- **User chọn:** một luật cho mọi nguồn, theo thứ tự khởi động tiến trình. Lần đòi thay dấu của tiến trình cũ hơn; lượt xong (kể cả lần kiểm) chỉ gỡ dấu của tiến trình khởi động trước nó. Bỏ `Mark.n`, bỏ `clear` khi lượt xong hay kiểm đạt (chỉ còn khi đổi tài khoản). `outdate` khi lần kiểm thật sự gỡ được dấu.
+- Đổi lại: tiến trình cũ báo trễ sau khi đã đạt có thể đặt dấu nhầm, tới khi lượt kế chạy xong.
+
 ## Phát sinh
 
 - Điện thoại chỉ thấy lỗi của lượt nó đang theo dõi: bấm thông báo rồi mở chat đã hỏng từ trước thì không thấy lý do. Có sẵn từ trước, đúng với mọi loại lỗi (`chatState.ts` → `errors`; `session.history` không có lỗi).

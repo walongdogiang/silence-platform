@@ -981,7 +981,7 @@ export type AccountsAddCancelParams = { cli: BuiltInCli };
  */
 export type AccountsVerifyParams = { cli: "agy"; account: { email?: string; saved?: true }; session_id: string; run_id: string; cols?: number; rows?: number };
 export type AccountsVerifyResult = { state: "started"; run: TerminalRun } | { state: "no_folder" | "too_many" | "other_account" };
-/** `accounts.verify_check` (0.1.75, T-417): asks the AI one short question outside every chat (some of its quota, up to 90 s). `ok`: it answered, `needsVerify` is gone, and if it was there every chat opens the AI anew. */
+/** `accounts.verify_check` (0.1.75, T-417): asks the AI one short question outside every chat (some of its quota, up to 90 s). `ok`: it answered, `needsVerify` is gone (unless an AI process that started later was refused), and if it was there every chat opens the AI anew. */
 export type AccountsVerifyCheckParams = { cli: "agy" };
 export type AccountsVerifyCheckResult = { state: "ok" } | { state: "refused"; /** `verify`: still to be verified. `login`: signed out, as agy also says while its own screen waits for "Retry". */ why: "verify" | "login" | "quota" | "failed"; detail?: string };
 /** `accounts.login` notification (Studio main forwards it to the renderer as `{ accounts_login }`). */

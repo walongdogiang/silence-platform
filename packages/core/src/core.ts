@@ -986,11 +986,8 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     const was = marks.get("agy");
     const left = marks.attend("agy");
     const r = await checkAnswers(() => sessions.askOnce("agy", CHECK)).finally(left);
-    // Chats opened while it was refused hold the login of then. With no mark, those that are open may be fine and at work.
-    if (r.state === "ok" && was) {
-      marks.clear("agy");
-      sessions.outdate("agy");
-    }
+    // Its turn took the mark off: chats opened while it was there hold the login of then. With no mark, those that are open may be fine and at work.
+    if (r.state === "ok" && was && !marks.get("agy")) sessions.outdate("agy");
     void audit.append({ session: "", kind: "accounts.verify_check", detail: { cli: "agy", ...r, detail: undefined } }).catch(() => undefined);
     return r;
   });

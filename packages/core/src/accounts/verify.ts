@@ -10,9 +10,8 @@ import type { PtyOptions } from "../terminal/terminals.js";
 
 interface Mark {
   account: AiAccount;
-  /** The start of the process that met it, and when it was set, both counted by `VerifyMarks.n`. */
+  /** The start of the process that met it, counted by `VerifyMarks.n`. */
   from: number;
-  n: number;
   /** The user is at it already. */
   tried?: true;
 }
@@ -26,12 +25,16 @@ export interface VerifyHost {
 
 const same = (a: AiAccount, b: AiAccount) => a.saved === b.saved && (!a.email || !b.email || a.email.toLowerCase() === b.email.toLowerCase());
 
-/** Only the AI itself says that an account is fine: a turn that worked, or the check. What the terminal shows is no proof. */
+/**
+ * Only the AI itself says that an account is fine: a turn that worked, that of the check too. What the terminal shows is no proof.
+ * One rule for all of them: a process knows the login of when it started, so of two that disagree the one that started last is right.
+ * One that is late with an old refusal may set a mark for nothing; the next turn that works takes it off.
+ */
 export class VerifyMarks {
   private readonly marks = new Map<string, Mark>();
-  /** Counts starts and changes: what a process says is of the login it read when it started. */
+  /** Counts starts, and changes of account. */
   private n = 0;
-  private readonly cleared = new Map<string, number>();
+  private readonly switched = new Map<string, number>();
   private readonly attended = new Map<string, Set<object>>();
 
   constructor(private readonly o: VerifyHost) {}
@@ -50,12 +53,13 @@ export class VerifyMarks {
     return () => void here.delete(me);
   }
 
-  /**
-   * The account answers, or another one is in use: processes from before `since` say nothing about it any more. The one whose turn worked
-   * stays open and may be refused later, so it is not among them.
-   */
-  clear(cli: string, since = ++this.n): void {
-    this.cleared.set(cli, since);
+  /** Another account was chosen in Settings: processes from before say nothing about it. */
+  clear(cli: string): void {
+    this.switched.set(cli, ++this.n);
+    this.drop(cli);
+  }
+
+  private drop(cli: string): void {
     if (this.marks.delete(cli)) this.o.changed(cli);
   }
 
@@ -68,7 +72,7 @@ export class VerifyMarks {
         emit: (ev) => {
           hooks.emit(ev);
           if (ev.type === "error" && ev.code === "verify_required") this.mark(cli, n, ev.account ?? {});
-          else if (ev.type === "turn.end" && ev.stop === "completed" && n > (this.marks.get(cli)?.n ?? Infinity)) this.clear(cli, n);
+          else if (ev.type === "turn.end" && ev.stop === "completed" && n > (this.marks.get(cli)?.from ?? Infinity)) this.drop(cli);
         },
       }),
     );
@@ -88,17 +92,14 @@ export class VerifyMarks {
     }
   }
 
-  /** The process that started last knows the login of now, whichever of them speaks last. */
   private mark(cli: string, from: number, account: AiAccount): void {
     const was = this.marks.get(cli);
-    if (from < (this.cleared.get(cli) ?? 0) || (was && from < was.from)) return;
+    if (from < (this.switched.get(cli) ?? 0) || (was && from < was.from)) return;
     if (was && same(was.account, account)) {
-      // Refused again: only a process from after this one can say that it is over.
-      if (from > was.n) was.n = ++this.n;
       was.from = from;
       return;
     }
-    const m: Mark = { account, from, n: ++this.n, ...(this.attended.get(cli)?.size ? { tried: true as const } : {}) };
+    const m: Mark = { account, from, ...(this.attended.get(cli)?.size ? { tried: true as const } : {}) };
     this.marks.set(cli, m);
     this.o.changed(cli);
     this.o.marked(cli, () => this.marks.get(cli) === m && !m.tried);
