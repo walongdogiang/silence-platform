@@ -4,7 +4,7 @@ import { MSG_KEYS, escalationText, translate, type MsgKey } from "./i18n";
 describe("i18n", () => {
   it("interpolates", () => {
     expect(translate("en", "auto.used", { usd: "$1" })).toBe("Used $1");
-    expect(translate("en", "model.search")).toBe("Search models");
+    expect(translate("en", "model.search")).toBe("Search all models");
   });
 
   it("every key has English text", () => {

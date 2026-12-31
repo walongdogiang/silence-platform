@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, ChevronDown, Eye, Hand, PencilLine, ShieldAlert, ShieldCheck } from "lucide-react";
+import { ChevronDown, Eye, Hand, PencilLine, ShieldAlert, ShieldCheck } from "lucide-react";
+import { MenuCheck } from "./MenuCheck";
 import { fitMenu } from "../fitMenu";
 import { useT } from "../i18n";
 import { PERM_MODES, permModeAvailable, type UiPermMode } from "../permissionUi";
@@ -104,7 +105,7 @@ export function PermModeMenu(props: {
                   {t(m.label)}
                   <small>{why || t(m.note)}</small>
                 </span>
-                {props.mode === m.id ? <Check size={13} className="mode-check" /> : <span />}
+                {props.mode === m.id ? <MenuCheck size={13} /> : <span />}
               </button>
             );
           })}

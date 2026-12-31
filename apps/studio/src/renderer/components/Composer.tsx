@@ -1,36 +1,13 @@
-import {
-  ArrowUp,
-  Check,
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  Infinity as InfinityIcon,
-  List,
-  Minus,
-  Plus,
-  Search,
-  Sparkles,
-  Square,
-  TriangleAlert,
-  MessageCircle,
-  X,
-} from "lucide-react";
-import {
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ClipboardEvent,
-  type DragEvent,
-  type ReactNode,
-} from "react";
+import { ArrowUp, ChevronDown, Infinity as InfinityIcon, List, Minus, Plus, Square, MessageCircle } from "lucide-react";
+import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent, type ReactNode } from "react";
 import { UsageRing } from "./UsageRing";
-import { modelName, modelTitle, pickerRows } from "../theme/modelsPrefs";
+import { modelName } from "../theme/modelsPrefs";
 import { MODE_LABEL, looksLikeEditRequest, type SessionMode } from "../modes";
 import type { CliId, ContextUsage, ModelInfo, ReviewerPick } from "../types";
-import { ReviewersEditor } from "./ReviewersEditor";
-import { contextLevel, contextPct, contextTip, fmtTok } from "../contextUsage";
+import { MenuCheck } from "./MenuCheck";
+import { ModelMenu, shortModelName } from "./ModelMenu";
+import type { Limit } from "./QuotaRing";
+import { contextLevel, contextPct, contextTip } from "../contextUsage";
 import { ContextPanel } from "./ContextPanel";
 import { fitMenu } from "../fitMenu";
 import { mentionImage, withoutImage } from "../imageNumbers";
@@ -40,12 +17,7 @@ import { ImageLightbox, type LightboxState } from "./ImageLightbox";
 import { AUTO_SLOTS, fmtUsd, type SlotSpend } from "../autoConfig";
 import { aiCan, aiName, useAis, whyNotSend } from "../ais";
 import { useT, type T } from "../i18n";
-import {
-  effortOptions,
-  placeSubmenu,
-  recommendedEffort,
-  type Effort,
-} from "../effort";
+import { effortOptions, recommendedEffort, type Effort } from "../effort";
 
 export type { SessionMode };
 
@@ -56,27 +28,7 @@ const MODES = [
   { id: "Plan", title: "Plan", mode: "plan", desc: "mode.planDesc", note: "mode.planNote", Icon: List },
 ] as const;
 
-/** "Claude Opus 5.5" → "Opus 5.5" for the compact trigger; other names unchanged. */
-export function shortModelName(name: string) {
-  return name.replace(/^Claude\s+/i, "");
-}
-
 const modeLabel = (mode: SessionMode) => MODES.find((m) => m.mode === mode)?.id ?? "Agent";
-
-/** Hover card of a model row; "auto" describes the default of the chat's AI (`cli`: its name). */
-export function modelTip(id: string, models: ModelInfo[], t: T, cli: string) {
-  if (id === "auto") return { body: t("cli.defaultTip", { cli }), kicker: cli, name: t("model.default") };
-  const m = models.find((x) => x.id === id);
-  if (!m) return null;
-  const bits = [t("model.tipContext", { n: fmtTok(m.context_window) })];
-  if (m.tools) bits.push(t("model.tipTools"));
-  if (m.vision) bits.push(t("model.tipVision"));
-  return { body: bits.join(" · "), kicker: m.provider_label || "Model", name: modelTitle(m) };
-}
-
-/** Wait before a hovered row opens its submenu, and before leaving it closes or switches one. */
-const SUB_OPEN_MS = 100;
-const SUB_SWITCH_MS = 300;
 
 export function Composer(props: {
   prompt: string;
@@ -98,8 +50,13 @@ export function Composer(props: {
   /** AI of the chat (T-103.5): picker right before the model button. `models` are that AI's (T-132). */
   cli?: CliId;
   onCli?: (cli: CliId) => void;
-  /** How much of its limit an AI has used, "" when that is not known (T-372.16). */
-  aiLimit?: (cli: CliId) => string;
+  /** How much of its limit an AI has used, empty when that is not known (T-372.16). */
+  aiLimit?: (cli: CliId) => Limit;
+  /** Model lists of the other AIs, for the search of the model menu (`ModelMenu`). */
+  aiModels?: Partial<Record<CliId, ModelInfo[]>>;
+  aiModelsLoading?: Partial<Record<CliId, boolean>>;
+  onAiModels?: (cli: CliId) => void;
+  onAiModel?: (cli: CliId, model: string) => void;
   /** Project picker of a new chat, first in the row. */
   projectMenu?: ReactNode;
   model: string;
@@ -140,72 +97,6 @@ export function Composer(props: {
   /** The AI the next message goes to, which may not have had a turn yet. */
   const cli = props.cli ?? list.default;
   const cliName = props.cli && props.onCli ? aiName(props.cli) : null;
-  const [modelQ, setModelQ] = useState("");
-  /** Open submenu of the model menu (Effort, Review). */
-  const [sub, setSub] = useState<null | "effort" | "review">(null);
-  const [subPos, setSubPos] = useState<ReturnType<typeof placeSubmenu> | null>(null);
-  const effortRowRef = useRef<HTMLButtonElement>(null);
-  const reviewRowRef = useRef<HTMLButtonElement>(null);
-  const subMenuRef = useRef<HTMLDivElement>(null);
-  /** Hover opens and closes the submenus after a short wait, so the pointer can cross other rows on its way. */
-  const subTimer = useRef<{ id: number; to: typeof sub } | null>(null);
-  const subByHover = useRef(false);
-  /** Reviewers being edited: only a click elsewhere, Esc or another row's click closes them. */
-  const subHeld = useRef(false);
-
-  function cancelSubHover() {
-    if (subTimer.current) window.clearTimeout(subTimer.current.id);
-    subTimer.current = null;
-  }
-
-  function openSub(to: "effort" | "review") {
-    cancelSubHover();
-    subByHover.current = false;
-    if (to !== sub) subHeld.current = false;
-    setSub(to);
-  }
-
-  function hoverSub(target: Node) {
-    const to = effortRowRef.current?.contains(target) ? "effort" : reviewRowRef.current?.contains(target) ? "review" : null;
-    if (subHeld.current || to === sub || subMenuRef.current?.contains(target)) return cancelSubHover();
-    if (to && subTimer.current?.to === to) return;
-    cancelSubHover();
-    const id = window.setTimeout(() => {
-      subTimer.current = null;
-      subByHover.current = true;
-      setSub(to);
-    }, sub ? SUB_SWITCH_MS : SUB_OPEN_MS);
-    subTimer.current = { id, to };
-  }
-
-  // Submenus: `position: fixed` (escapes the chat pane's overflow clip), placed on the side of
-  // the model menu that has room, re-placed on resize.
-  useLayoutEffect(() => {
-    if (!sub) {
-      setSubPos(null);
-      return;
-    }
-    const place = () => {
-      const row = sub === "review" ? reviewRowRef.current : effortRowRef.current;
-      const panel = subMenuRef.current;
-      const menu = row?.closest(".model-menu");
-      if (!row || !panel || !menu) return;
-      const pos = placeSubmenu(
-        menu.getBoundingClientRect(),
-        row.getBoundingClientRect(),
-        { w: panel.offsetWidth, h: panel.offsetHeight },
-        { w: window.innerWidth, h: window.innerHeight },
-      );
-      // No room beside the menu: it would land under the pointer, so there only a click opens it.
-      if (pos.side === "over" && subByHover.current) return setSub(null);
-      setSubPos(pos);
-    };
-    place();
-    window.addEventListener("resize", place);
-    return () => window.removeEventListener("resize", place);
-  }, [sub]);
-  const [hoverModel, setHoverModel] = useState<string | null>(null);
-  const [tipY, setTipY] = useState(0);
   const [showUsage, setShowUsage] = useState(false);
   const usageRef = useRef<HTMLDivElement>(null);
   const ringRef = useRef<HTMLButtonElement>(null);
@@ -228,15 +119,6 @@ export function Composer(props: {
   const current = MODES.find((m) => m.id === picked) ?? MODES[1];
   const selected = props.model === "auto" ? null : props.models.find((x) => x.id === props.model);
   const selectedName = selected ? modelName(selected) : null;
-  const modelPicker = useMemo(() => {
-    const needle = modelQ.trim().toLowerCase();
-    const hit = (text: string) => !needle || text.toLowerCase().includes(needle);
-    const { rows: usable, dupes } = pickerRows(props.models, props.model);
-    const rows = usable.filter((m) => hit(`${modelTitle(m)} ${m.id}`));
-    // "Default" (the chat AI's own default model) is always the first row.
-    return { showAuto: hit(t("model.default")) || hit("default"), rows, dupes };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [modelQ, props.models, props.model]);
   const effort = props.effort ?? "auto";
   const effortLevels = effortOptions(props.model, props.models);
   const effortRec = recommendedEffort(props.model, props.models);
@@ -244,26 +126,10 @@ export function Composer(props: {
   const effortShown: Effort | null = effort === "auto" ? effortRec : effort;
   const showEffort = Boolean(props.onEffort) && effortLevels.length > 0;
   const reviewers = props.onReviewers ? (props.reviewers ?? []) : [];
-  const hoverTip = hoverModel && !sub ? modelTip(hoverModel, props.models, t, aiName(cli)) : null;
 
   useEffect(() => {
     setPicked(modeLabel(props.mode));
   }, [props.mode]);
-
-  useEffect(() => {
-    if (!modelOpen) {
-      setModelQ("");
-      setHoverModel(null);
-      setSub(null);
-      return;
-    }
-    subHeld.current = false;
-    const id = window.setTimeout(() => modelSearchRef.current?.focus(), 0);
-    return () => {
-      window.clearTimeout(id);
-      cancelSubHover();
-    };
-  }, [modelOpen]);
 
   useEffect(() => {
     /* T-220: the Context Usage panel closes like the menus (Esc, a click elsewhere), not only by its own button. */
@@ -549,7 +415,7 @@ export function Composer(props: {
                     {m.title}
                     <small>{t(m.note)}</small>
                   </span>
-                  {picked === m.id ? <Check size={13} className="mode-check" /> : <span />}
+                  {picked === m.id ? <MenuCheck size={13} /> : <span />}
                 </button>
               ))}
             </div>
@@ -579,242 +445,7 @@ export function Composer(props: {
             </span>
             <ChevronDown size={12} className={modelOpen ? "mode-chev open" : "mode-chev"} />
           </button>
-          {modelOpen ? (
-            <div
-              className="mode-menu model-menu"
-              role="menu"
-              onMouseOver={(e) => hoverSub(e.target as Node)}
-              onMouseLeave={() => {
-                setHoverModel(null);
-                cancelSubHover();
-              }}
-            >
-              {props.cli && props.onCli ? (
-                <>
-                  <div className="model-cli" role="group" aria-label={t("cli.pick")} title={t("cli.tip")}>
-                    {list.ais.map((c) => {
-                      const limit = c.needsVerify ? t("verify.needed") : (props.aiLimit?.(c.id) ?? "");
-                      return (
-                      <button
-                        key={c.id}
-                        type="button"
-                        role="menuitemradio"
-                        aria-checked={props.cli === c.id}
-                        title={limit ? `${c.name}: ${limit}` : c.name}
-                        aria-label={c.name}
-                        aria-description={limit || undefined}
-                        className={`model-cli-item${props.cli === c.id ? " active" : ""}`}
-                        onMouseEnter={() => setHoverModel(null)}
-                        onClick={() => {
-                          // Stay open: the model list below switches to that AI's models.
-                          if (c.id !== props.cli) props.onCli?.(c.id);
-                        }}
-                      >
-                        <span>{c.name}</span>
-                        <small className={c.needsVerify ? "warn" : undefined}>{limit}</small>
-                        {props.cli === c.id ? <Check size={14} className="mode-check" /> : <span />}
-                      </button>
-                      );
-                    })}
-                  </div>
-                  <div className="model-sep" />
-                </>
-              ) : null}
-              {hoverTip ? (
-                <aside className="model-tip" style={{ top: tipY }} role="tooltip">
-                  <p>{hoverTip.body}</p>
-                  <div>
-                    <small>{hoverTip.kicker}</small>
-                    <b>{hoverTip.name}</b>
-                  </div>
-                </aside>
-              ) : null}
-              <label className="model-search">
-                <Search size={13} />
-                <input
-                  ref={modelSearchRef}
-                  value={modelQ}
-                  onChange={(e) => setModelQ(e.target.value)}
-                  placeholder={t("model.search")}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") e.preventDefault();
-                    e.stopPropagation();
-                  }}
-                />
-              </label>
-              <div className="model-list">
-                {modelPicker.showAuto ? (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className={`mode-item model-row model-auto${props.model === "auto" ? " active" : ""}`}
-                    onMouseEnter={(e) => {
-                      setHoverModel("auto");
-                      const menu = (e.currentTarget as HTMLElement).closest(".model-menu");
-                      if (menu) {
-                        setTipY(e.currentTarget.getBoundingClientRect().top - menu.getBoundingClientRect().top);
-                      }
-                    }}
-                    onClick={() => {
-                      props.onModel("auto");
-                      setModelOpen(false);
-                    }}
-                  >
-                    <span className="model-auto-label">
-                      <span className="model-auto-name">
-                        <Sparkles size={13} className="model-auto-icon" aria-hidden="true" />
-                        {t("model.default")}
-                      </span>
-                    </span>
-                    {props.model === "auto" ? <Check size={14} className="mode-check" /> : <span />}
-                  </button>
-                ) : null}
-                {modelPicker.rows.map((m) => {
-                  const off = m.available === false;
-                  return (
-                    <button
-                      key={m.id}
-                      type="button"
-                      role="menuitem"
-                      disabled={off}
-                      title={off ? m.unavailable_reason : undefined}
-                      className={`mode-item model-row${props.model === m.id ? " active" : ""}${off ? " off" : ""}`}
-                      onMouseEnter={(e) => {
-                        setHoverModel(m.id);
-                        const menu = (e.currentTarget as HTMLElement).closest(".model-menu");
-                        if (menu) {
-                          setTipY(e.currentTarget.getBoundingClientRect().top - menu.getBoundingClientRect().top);
-                        }
-                      }}
-                      onClick={() => {
-                        props.onModel(m.id);
-                        setModelOpen(false);
-                      }}
-                    >
-                      <span>
-                        {shortModelName(modelName(m))}
-                        {modelPicker.dupes.has(m.id) && m.provider_label ? (
-                          <span className="model-speed"> · {m.provider_label}</span>
-                        ) : null}
-                      </span>
-                      {props.model === m.id ? <Check size={14} className="mode-check" /> : <span />}
-                    </button>
-                  );
-                })}
-                {props.modelsLoading && modelPicker.rows.length === 0 && !modelQ ? (
-                  <p className="model-empty model-loading" role="status">
-                    {t("model.loading")}
-                  </p>
-                ) : !modelPicker.showAuto && modelPicker.rows.length === 0 ? (
-                  <p className="model-empty">{t("model.none")}</p>
-                ) : null}
-              </div>
-              {showEffort ? <div className="model-sep" /> : null}
-              {showEffort ? (
-                <button
-                  type="button"
-                  className={`mode-item model-row effort-row${sub === "effort" ? " open" : ""}`}
-                  aria-haspopup="menu"
-                  aria-expanded={sub === "effort"}
-                  ref={effortRowRef}
-                  onMouseEnter={() => setHoverModel(null)}
-                  onClick={() => openSub("effort")}
-                >
-                  <span>{t("model.effort")}</span>
-                  <span className="effort-value">{t(`effort.${effortShown ?? "auto"}`)}</span>
-                  {sub === "effort" && subPos?.side === "left" ? <ChevronLeft size={13} /> : <ChevronRight size={13} />}
-                </button>
-              ) : null}
-              {props.onReviewers ? (
-                <>
-                  <div className="model-sep" />
-                  <button
-                    type="button"
-                    className={`mode-item model-row effort-row${sub === "review" ? " open" : ""}`}
-                    aria-haspopup="menu"
-                    aria-expanded={sub === "review"}
-                    ref={reviewRowRef}
-                    onMouseEnter={() => setHoverModel(null)}
-                    onClick={() => openSub("review")}
-                  >
-                    <span>{t("reviewers.row")}</span>
-                    <span className="effort-value">{reviewers.length ? t("reviewers.count", { n: reviewers.length }) : t("reviewers.off")}</span>
-                    {sub === "review" && subPos?.side === "left" ? <ChevronLeft size={13} /> : <ChevronRight size={13} />}
-                  </button>
-                </>
-              ) : null}
-              {sub === "review" && props.onReviewers ? (
-                <div
-                  ref={subMenuRef}
-                  className={`effort-menu reviewers-menu${subPos ? ` side-${subPos.side}` : ""}`}
-                  role="dialog"
-                  aria-label={t("reviewers.row")}
-                  onMouseDown={() => (subHeld.current = true)}
-                  onFocus={() => (subHeld.current = true)}
-                  style={subPos ? { left: subPos.left, top: subPos.top } : { visibility: "hidden", left: 0, top: 0 }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Escape") {
-                      e.stopPropagation();
-                      subHeld.current = false;
-                      setSub(null);
-                      reviewRowRef.current?.focus();
-                    }
-                  }}
-                >
-                  <p className="effort-hint">{t("reviewers.hint")}</p>
-                  <ReviewersEditor value={reviewers} onChange={props.onReviewers} writer={props.cli} />
-                </div>
-              ) : null}
-              {sub === "effort" ? (
-                <div
-                  ref={subMenuRef}
-                  className={`effort-menu${subPos ? ` side-${subPos.side}` : ""}`}
-                  role="menu"
-                  aria-label={t("model.effort")}
-                  style={subPos ? { left: subPos.left, top: subPos.top } : { visibility: "hidden", left: 0, top: 0 }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Escape") {
-                      e.stopPropagation();
-                      setSub(null);
-                      effortRowRef.current?.focus();
-                    }
-                  }}
-                >
-                    <>
-                      <p className="effort-hint">
-                        {t("model.effortHint")}
-                      </p>
-                      {effortLevels.map((e) => (
-                        <button
-                          key={e}
-                          type="button"
-                          role="menuitemradio"
-                          aria-checked={effortShown === e}
-                          className={`effort-item${effortShown === e ? " active" : ""}`}
-                          onClick={() => {
-                            props.onEffort?.(e);
-                            setSub(null);
-                            setModelOpen(false);
-                          }}
-                        >
-                          <span className="effort-label">
-                            {t(`effort.${e}`)}
-                            {e === effortRec ? <span className="effort-badge">{t("model.recommended")}</span> : null}
-                            {e === "max" ? (
-                              <span className="effort-warn">
-                                <TriangleAlert size={11} aria-hidden="true" />
-                                {t("model.highestUsage")}
-                              </span>
-                            ) : null}
-                          </span>
-                          {effortShown === e ? <Check size={16} className="effort-check" /> : <span />}
-                        </button>
-                      ))}
-                    </>
-                </div>
-              ) : null}
-            </div>
-          ) : null}
+          {modelOpen ? <ModelMenu {...props} onClose={() => setModelOpen(false)} /> : null}
         </div>
         <button
           type="button"

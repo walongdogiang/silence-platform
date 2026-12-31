@@ -7,8 +7,9 @@ export type QuotaUse = { at: number; used: number; resetsAt?: number };
 export type UseMap = Record<string, QuotaUse>;
 
 const KEY = "silence.quotaUse";
-/** From here on the ring warns. */
-const WARN = 0.8;
+/** The colours of the ring and of the model menu change at these percents: blue, yellow, red. */
+const WARN = 75;
+const HIGH = 90;
 /** A report that does not say when the limit resets is believed this long: the shortest limit there is. */
 const NO_RESET_MS = 5 * 3600_000;
 
@@ -34,7 +35,8 @@ export const usedOnTurn = (map: UseMap, cli: string, stop: string, turnStart: nu
 export type Ring = {
   /** Whole percent; missing = not known. */
   pct?: number;
-  tone: "" | "warn" | "full";
+  /** "" = nothing known; "full" = out. */
+  tone: "" | "ok" | "warn" | "high" | "full";
   resetsAt?: number;
 };
 
@@ -48,7 +50,8 @@ export function ringOf(map: UseMap, cli: string, out: QuotaOut | undefined, now:
   }
   if (!holds) return { tone: "" };
   // 99.6% is not all of it.
-  return { pct: Math.min(99, Math.round(holds.used * 100)), tone: holds.used >= WARN ? "warn" : "", ...(holds.resetsAt !== undefined ? { resetsAt: holds.resetsAt } : {}) };
+  const pct = Math.min(99, Math.round(holds.used * 100));
+  return { pct, tone: pct >= HIGH ? "high" : pct >= WARN ? "warn" : "ok", ...(holds.resetsAt !== undefined ? { resetsAt: holds.resetsAt } : {}) };
 }
 
 export function loadUse(): UseMap {

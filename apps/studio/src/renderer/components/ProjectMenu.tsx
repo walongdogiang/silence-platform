@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Check, ChevronDown, Folder, FolderOpen } from "lucide-react";
+import { ChevronDown, Folder, FolderOpen } from "lucide-react";
+import { MenuCheck } from "./MenuCheck";
 import { fitMenu } from "../fitMenu";
 import { useT } from "../i18n";
 import { folderName } from "../chatList";
@@ -53,7 +54,7 @@ export function ProjectMenu(props: { projects: string[]; open: string; onPick: (
                 {folderName(dir)}
                 <small className="path">{dir}</small>
               </span>
-              {dir === props.open ? <Check size={13} className="mode-check" /> : <span />}
+              {dir === props.open ? <MenuCheck size={13} /> : <span />}
             </button>
           ))}
           </div>

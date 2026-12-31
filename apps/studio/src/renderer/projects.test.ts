@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { limitText } from "./components/QuotaRing";
+import { limitOf } from "./components/QuotaRing";
 import { translator } from "./i18n";
 import { projectsOf } from "./projects";
 import { ringOf } from "./quotaUse";
@@ -17,9 +17,10 @@ describe("projects of a new chat", () => {
 describe("how much of its limit an AI used, in the menu", () => {
   const [now, t] = [1_000_000, translator("en")];
   it("a percent when known; nothing, never 0%, when not", () => {
-    expect(limitText(ringOf({ claude: { at: now, used: 0.62 } }, "claude", undefined, now), now, t)).toBe("62% used");
-    expect(limitText(ringOf({}, "codex", undefined, now), now, t)).toBe("");
-    expect(limitText(ringOf({ claude: { at: now, used: 0 } }, "claude", undefined, now), now, t)).toBe("0% used");
-    expect(limitText({ tone: "full" }, now, t)).toBe("Limit reached");
+    expect(limitOf(ringOf({ claude: { at: now, used: 0.62 } }, "claude", undefined, now), now, t)).toEqual({ text: "62% used", short: "62%", tone: "ok" });
+    expect(limitOf(ringOf({}, "codex", undefined, now), now, t)).toEqual({ text: "", short: "", tone: "" });
+    expect(limitOf(ringOf({ claude: { at: now, used: 0 } }, "claude", undefined, now), now, t).short).toBe("0%");
+    // Out without a number: 100% all the same.
+    expect(limitOf({ tone: "full" }, now, t)).toEqual({ text: "Limit reached", short: "100%", tone: "full" });
   });
 });
