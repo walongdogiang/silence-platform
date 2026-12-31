@@ -250,6 +250,22 @@ describe("AgyBackend start", () => {
     }
   });
 
+  it("an answer that is only a link keeps it", async () => {
+    expect(await turnWithLog([SIGNED_IN], "https://github.com/a/b/pull/1")).toContainEqual(expect.objectContaining({ type: "message", content: [{ type: "text", text: "https://github.com/a/b/pull/1" }] }));
+  });
+
+  it("stopped while agy asks to verify, the turn does not show the link (T-417)", async () => {
+    const t = await open();
+    await t.h.send({ text: "go" });
+    t.update("s1", { sessionUpdate: "agent_message_chunk", content: { type: "text", text: VERIFY } });
+    await tick();
+    await t.h.interrupt();
+    t.finish("s1", { stopReason: "cancelled" });
+    await tick();
+    expect(t.events.at(-1)).toMatchObject({ type: "turn.end", stop: "interrupted" });
+    expect(JSON.stringify(t.events)).not.toMatch(/https|SECRET/);
+  });
+
   it("a refusal without a reason is told from agy's log, by its newest sign-in only (T-417)", async () => {
     const code = async (lines: string[], answer: string) => ((await turnWithLog(lines, answer)).find((e) => e.type === "error") as { code: string } | undefined)?.code;
     expect(await code([SIGNED_IN, INELIGIBLE], NO_LICENSE)).toBe("verify_required");

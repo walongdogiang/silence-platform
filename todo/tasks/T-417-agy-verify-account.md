@@ -124,4 +124,5 @@ Hai PR, vì cả việc quá 600 dòng: PR 1 = bước 1–3 (hết khoá nhầm
 - User duyệt ở cổng, gồm tự merge hai PR.
 - Xong bước 1–3 (PR 1). Lỗi khoá nhầm có thật: test ra "agy does not apply toolPermission strict".
 - Khác kế hoạch: email lấy từ nhật ký của đúng tiến trình agy (hoặc file tài khoản lưu), không hỏi `agy login --status`; lượt trống trơn cũng xem nhật ký.
+- AI soát PR 1: nhận nhầm câu trả lời ngắn chỉ có dòng đầu giống lời đòi → nay cả câu trả lời phải là lời đòi; bấm Stop lúc agy đang đòi làm lộ link → bỏ link ở `flushMessage`.
 - Bước kế: bước 4, nhánh mới từ `main` sau khi PR 1 merge.

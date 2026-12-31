@@ -11,9 +11,19 @@ export const DEMAND = /VALIDATION_REQUIRED|verification (?:is )?required|verify 
 
 const LEADS = ["error:", "eligibility check failed:", "account ineligible:"];
 const LEAD = new RegExp(`^(?:⚠\\s*)?(?:(?:${LEADS.join("|")})\\s*)*`, "i");
-const STARTS = ["verification required", "please verify your account in your browser to continue", "verify your account to continue", "account verification is required"];
-/** The whole first line of a demand, its link taken off. */
-const FIRST = /^(?:verification required[.!]?(?: please complete verification in your browser to continue\.?)?|please verify your account in your browser to continue[:.]?|verify your account to continue(?: using antigravity)?\.?|account verification is required for [^\n]*)$/i;
+/** All that a demand says, its link taken off: an answer with any other word in it is an answer. The first four begin one. */
+const SENTENCES = [
+  "verification required",
+  "please verify your account in your browser to continue",
+  "verify your account to continue",
+  "account verification is required for your personal antigravity plan",
+  "please complete verification in your browser to continue",
+  "verify your account to continue using antigravity",
+  "alternatively, select another available plan, or try signing in with a different personal google account",
+];
+const BEGIN = 4;
+/** Longest first: one is the beginning of another. */
+const BY_LENGTH = [...SENTENCES].sort((x, y) => y.length - x.length);
 const MAX = 600;
 const LINK = /\b(?:https?:\/\/|www\.)\S+|\b(?:[\w-]+\.)+google\.com\/\S*/gi;
 
@@ -21,12 +31,15 @@ export const noLinks = (words: string): string => words.replace(LINK, "").replac
 
 /** `growing`: more may come, so its beginning is enough. */
 function isDemand(words: string, growing: boolean): boolean {
-  const body = words.trimStart().replace(LEAD, "");
-  if (noLinks(body).length > MAX) return false;
-  const end = body.indexOf("\n");
-  const line = noLinks(end < 0 ? body : body.slice(0, end)).toLowerCase();
-  if (FIRST.test(line)) return true;
-  return growing && end < 0 && [...STARTS, ...LEADS].some((s) => s.startsWith(line) || line.startsWith(s));
+  const body = words.trimStart().replace(LEAD, "").trimEnd();
+  const plain = noLinks(body);
+  let rest = plain.toLowerCase().replace(/\s+/g, " ");
+  if (rest.length > MAX) return false;
+  // The link comes after a whole sentence: an answer that is only a link is not one.
+  if (growing && plain === body && [...SENTENCES.slice(0, BEGIN), ...LEADS].some((s) => s.startsWith(rest))) return true;
+  if (!SENTENCES.slice(0, BEGIN).some((s) => rest.startsWith(s))) return false;
+  for (let next: string | undefined; (next = BY_LENGTH.find((s) => rest.startsWith(s))); ) rest = rest.slice(next.length).replace(/^[.:!]? ?/, "");
+  return !rest || (growing && [...SENTENCES, "https://"].some((s) => s.startsWith(rest)));
 }
 
 /** Where agy's demand begins in an answer: at its top, or at a last `⚠` line. -1: there is none. */

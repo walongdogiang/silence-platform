@@ -65,7 +65,7 @@ describe("the account has to be verified (T-417)", () => {
     `Verification required. Please complete verification in your browser to continue.\n${LINK}`,
     `⚠ Please verify your account in your browser to continue:\n${LINK}\n`,
     `Eligibility check failed: Verify your account to continue. ${LINK}`,
-    "Account verification is required for your personal Antigravity plan. Verify your account to continue.\n\nAlternatively, select another available plan.",
+    "Account verification is required for your personal Antigravity plan. Verify your account to continue.\n\nAlternatively, select another available plan, or try signing in with a different personal Google account.",
   ];
 
   it("is read from an answer that is nothing else, without the link", () => {
@@ -80,7 +80,7 @@ describe("the account has to be verified (T-417)", () => {
   });
 
   it("is not read from an answer about it, or from a check that failed for a while", () => {
-    for (const answer of ["Verification required: run `pnpm test` before you merge.\nDone.", "Google says: Verification required", `Verification required\n${"It is a long text. ".repeat(40)}`, "Eligibility check failed: service unavailable", "Please check the file."]) {
+    for (const answer of ["Verification required: run `pnpm test` before you merge.\nDone.", "Google says: Verification required", "https://github.com/a/b/pull/1", "Please https://github.com/a/b/pull/1", "Account verification is required for withdrawals above $100.\nSee limits.ts:42.", "Verification required.\n\nRun the tests before you merge.", "I changed it.\n⚠ Account verification is required for admin routes now.", `Verification required\n${"It is a long text. ".repeat(40)}`, "Eligibility check failed: service unavailable", "Please check the file."]) {
       expect(splitFailure(answer), answer).toEqual({ text: answer });
       expect(shownLength(`${answer}\n`), answer).toBe(answer.length + 1);
     }

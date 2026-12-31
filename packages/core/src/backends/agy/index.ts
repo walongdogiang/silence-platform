@@ -27,7 +27,7 @@ import { type AgyFailure, failureOf, shownLength, splitFailure } from "./failure
 import { beganLimited, ensureTaskGuard, fired, isTaskLook, isTaskTyping, limitedAgent, limitedCommands, markLimited, plant, saveLimitedCommands, toolsNote } from "./limited.js";
 import { toAgyHistory } from "./history.js";
 import { isOwnFile } from "./ownFiles.js";
-import { agyAccount, noLinks, refusedAccount } from "./verify.js";
+import { agyAccount, demandAt, noLinks, refusedAccount } from "./verify.js";
 import { lastRetry, noCapacity, RetryWatch } from "./retryLog.js";
 import { AgySharedServers } from "./sharedMcp.js";
 import { badSharedCall, breaksStrict, callFiles, coreToolOf, hasReservedName, isUntrusted, permissionCall, shown, type AgyCoreTools } from "./toolMap.js";
@@ -676,6 +676,13 @@ class AgySession extends AcpSession {
 
   protected override showable(text: string): number {
     return shownLength(text);
+  }
+
+  /** A turn stopped while agy asks to have the account verified shows what was held back, never the link. */
+  protected override flushMessage(): void {
+    const at = demandAt(this.text, true);
+    if (at >= 0) this.text = this.text.slice(0, at) + noLinks(this.text.slice(at));
+    super.flushMessage();
   }
 
   /** agy ends its turn as soon as it is refused something, without a word to the model. */
