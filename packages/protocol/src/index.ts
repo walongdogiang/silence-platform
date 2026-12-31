@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = "0.1.76";
+export const PROTOCOL_VERSION = "0.1.77";
 
 /** Schema version of one line in a session `events.jsonl`. */
 export const EVENT_LOG_VERSION = 1;
@@ -968,7 +968,7 @@ export type CliAccounts = { cli: BuiltInCli; supported: boolean; reason?: string
  * open for it, `opened` = the user did; the link itself is in no call or event of the renderer. `checking`: signed in and saved, the AI is asked whether it
  * answers. `expect`: the account it has to be.
  */
-export type AccountsLogin = { login_id: string; url?: string; expect?: string; verify?: { link: boolean; opened: boolean }; checking?: true };
+export type AccountsLogin = { login_id: string; url?: string; expect?: string; verify?: { link: boolean; opened: boolean; /** The login is saved already: going on asks the AI again, without the browser (0.1.77, T-422). */ saved?: true }; checking?: true };
 /** `accounts.list`: `available: false` when the core has no key (outside Studio, safeStorage unavailable). */
 export type AccountsListResult = { available: boolean; clis: CliAccounts[] };
 export type AccountsSwitchParams = { cli: BuiltInCli; id: string };
@@ -983,7 +983,7 @@ export type AccountsAddCancelParams = { cli: BuiltInCli; /** Only this sign-in, 
 /** `accounts.verify_link` (0.1.76, T-421): the page of the `verify` step. Studio main asks, opens it (`https://accounts.google.com/` only) and tells the renderer `{ opened: true }`. Error `no_link`: there is none any more. */
 export type AccountsVerifyLinkParams = { cli: BuiltInCli; login_id: string };
 export type AccountsVerifyLinkResult = { url: string };
-/** `accounts.verify_continue` (0.1.76, T-421): the user is done there; signs in once more, under the same `login_id`. */
+/** `accounts.verify_continue` (0.1.76, T-421): the user is done there; asks the AI again when the login is saved (0.1.77), else signs in once more, under the same `login_id`. */
 export type AccountsVerifyContinueParams = { cli: BuiltInCli; login_id: string };
 /**
  * `accounts.verify` (0.1.75, T-417), of the card of a `verify_required` error with its `account`, or of agy's `auth_required` with `{}` (agy counts as signed out until the account is verified): runs `agy` in a terminal of the chat, where it
@@ -996,7 +996,7 @@ export type AccountsVerifyResult = { state: "started"; run: TerminalRun } | { st
 export type AccountsVerifyCheckParams = { cli: "agy" };
 export type AccountsVerifyCheckResult = { state: "ok" } | { state: "refused"; /** `verify`: still to be verified. `login`: signed out, as agy also says while its own screen waits for "Retry". */ why: "verify" | "login" | "quota" | "failed"; detail?: string };
 /** `accounts.login` notification (Studio main forwards it to the renderer as `{ accounts_login }`). */
-export type AccountsLoginEvent = { cli: BuiltInCli; login_id: string } & ({ status: "url"; url: string } | /** 0.1.76, as in `AccountsLogin`. */ { status: "verify"; link: boolean; opened: boolean } | /** 0.1.76 */ { status: "checking"; account: AccountView } | { status: "done"; account: AccountView; /** Whether the AI answers on it (0.1.76, agy only); saved either way. */ check?: AccountsVerifyCheckResult } | { status: "failed"; reason: string; /** The CLI's own words, secrets masked. */ detail?: string });
+export type AccountsLoginEvent = { cli: BuiltInCli; login_id: string } & ({ status: "url"; url: string } | /** 0.1.76, as in `AccountsLogin`. */ { status: "verify"; link: boolean; opened: boolean; saved?: true } | /** The browser opened once more, for the page to verify at (0.1.77). */ { status: "browser"; expect?: string } | /** 0.1.76 */ { status: "checking"; account: AccountView } | { status: "done"; account: AccountView; /** Whether the AI answers on it (0.1.76, agy only); saved either way. */ check?: AccountsVerifyCheckResult } | { status: "failed"; reason: string; /** The CLI's own words, secrets masked. */ detail?: string });
 /** Error `data.code` of a refused `accounts.*` call. */
 export type AccountsErrorCode = "unavailable" | "unsupported" | "busy" | "switching" | "login_running" | "no_link" | "not_found" | "not_logged_in";
 

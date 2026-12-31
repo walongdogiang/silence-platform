@@ -5,6 +5,7 @@ import { spawn } from "node:child_process";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
+import { agyAcpLogin } from "../backends/agy/login.js";
 import { claudeEnv } from "../backends/claude/env.js";
 import { signInPage } from "../jobs/signIn.js";
 import { findTools } from "../jobs/tools.js";
@@ -19,12 +20,13 @@ export interface LoginProcess {
   pid?: number | undefined;
 }
 
-/** Starts the login command of `cli` with `env` (the temp folder set in it). */
-export type LoginSpawn = (cli: string, env: NodeJS.ProcessEnv) => LoginProcess;
+/** Starts the login command of `cli` with `env` (the temp folder set in it); `old`: the one from before (agy). */
+export type LoginSpawn = (cli: string, env: NodeJS.ProcessEnv, old?: boolean) => LoginProcess;
 
-export const defaultLoginSpawn: LoginSpawn = (cli, env) => {
-  // `agy` is a real executable: no shell.
-  if (cli === "agy") return spawn("agy", ["login"], { stdio: ["ignore", "pipe", "pipe"], windowsHide: true, env });
+export const defaultLoginSpawn: LoginSpawn = (cli, env, old) => {
+  // `agy` is a real executable: no shell. `login` first asks Google whether the account may be used: one to be verified it does not save,
+  // but it prints the link for that (T-421, T-422).
+  if (cli === "agy") return old ? spawn("agy", ["login"], { stdio: ["ignore", "pipe", "pipe"], windowsHide: true, env }) : agyAcpLogin(env);
   const win = process.platform === "win32";
   if (cli === "claude") {
     // The one chats run too, so an installed `claude` is not needed.
@@ -59,9 +61,17 @@ async function browserStandIn(accountsDir: string): Promise<string> {
   return file;
 }
 
-/** First sign-in link in the CLI's output. */
+/** The user, or Google in the browser, said No: another command would only ask the same once more. */
+const SAID_NO = /\b(?:access.denied|denied|cancell?ed|declined)\b/i;
+/**
+ * The new command left it open what is the matter (T-422): another version of the CLI, words nobody knows, or an account to verify without
+ * the page for it. The command from before says that for certain.
+ */
+export const unclear = (o: LoginOutcome): boolean => !o.ok && ((o.reason === "verify" && !o.link) || (o.reason === "failed" && !SAID_NO.test(o.detail ?? "")));
+
+/** First sign-in link in the CLI's output: a page on the web, or the one on this PC that leads there (agy). */
 export function loginUrl(text: string): string | undefined {
-  return text.match(/https:\/\/[^\s"'<>]+/)?.[0];
+  return text.match(/(?:https:\/\/|http:\/\/127\.0\.0\.1:\d+\/)[^\s"'<>]+/)?.[0];
 }
 
 /** The CLI's last words about a failed login, safe to show and log: no link parameters, emails or tokens. */
@@ -108,6 +118,10 @@ export function runLogin(o: {
   homeVar: string;
   /** The login file the command writes; none = the CLI keeps its login in `folder`, which is never read. */
   fileName?: string;
+  /** Others it may write in its place. */
+  otherFiles?: readonly string[];
+  /** The login command from before (`LoginSpawn`). */
+  old?: boolean;
   /** Sign in here instead, and keep it (Claude); `drop` removes it when the login fails. */
   folder?: { dir: string; drop: () => Promise<void> };
   /** More environment for the command, given its temp folder. */
@@ -145,7 +159,7 @@ export function runLogin(o: {
           return;
         }
         try {
-          proc = (o.spawnFn ?? defaultLoginSpawn)(o.cli, { ...(o.env ?? process.env), [o.homeVar]: dir, ...o.loginEnv?.(dir), ...browser });
+          proc = (o.spawnFn ?? defaultLoginSpawn)(o.cli, { ...(o.env ?? process.env), [o.homeVar]: dir, ...o.loginEnv?.(dir), ...browser }, o.old);
         } catch (e) {
           resolve({ code: null, error: e as Error });
           return;
@@ -208,14 +222,29 @@ export function runLogin(o: {
         const nf = (outcome.error as NodeJS.ErrnoException).code === "ENOENT";
         return { ok: false, reason: nf ? "not_found" : "failed", detail: outcome.error.message };
       }
+      const saved = async (): Promise<Buffer | null> => {
+        for (const f of o.fileName ? [o.fileName, ...(o.otherFiles ?? [])] : []) {
+          const data = await readFile(path.join(dir, f)).catch(() => null);
+          if (data) return data;
+        }
+        return null;
+      };
       if (outcome.code !== 0) {
         const demand = o.demand?.(said);
+        // Saved all the same (agy): then it need not be chosen in the browser again. Whether it is good for anything, the AI is asked next.
+        const data = o.demand && !cancelled ? await saved() : null;
+        if (data) {
+          const kept = o.adopt ? await o.adopt(dir, data) : data;
+          if (cancelled) return { ok: false, reason: "cancelled" };
+          keep = true;
+          return { ok: true, data: kept };
+        }
         if (demand) return { ok: false, reason: "verify", ...demand };
         const words = lastWords(said);
         // agy gives up by itself after 5 minutes.
         return { ok: false, reason: /timed out/i.test(words ?? "") ? "timeout" : "failed", detail: words ?? `exit code ${outcome.code}` };
       }
-      const data = o.fileName ? await readFile(path.join(dir, o.fileName)).catch(() => null) : Buffer.alloc(0);
+      const data = o.fileName ? await saved() : Buffer.alloc(0);
       if (!data) return { ok: false, reason: "failed", detail: `the login wrote no ${o.fileName}` };
       const kept = o.adopt ? await o.adopt(dir, data) : data;
       if (cancelled) return { ok: false, reason: "cancelled" };

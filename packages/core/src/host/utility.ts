@@ -5,7 +5,7 @@ import { writeSync } from "node:fs";
 import { createCoreWithSessions } from "../core.js";
 import { portTransport, type PortLike } from "../api/transport.js";
 import { TailscaleCli } from "../api/tailscale.js";
-import { fakeAgyLogin, fakeAiSessions } from "../testing/fakeClaude.js";
+import { fakeAgyLogin, fakeAgySays, fakeAiSessions } from "../testing/fakeClaude.js";
 import { FakeTailscale } from "../testing/fakeTailscale.js";
 import { Vault } from "../accounts/vault.js";
 import { StopTimes } from "./stopTimes.js";
@@ -53,7 +53,7 @@ const { server, sessions, jobs, mcp, ais, runs } = createCoreWithSessions({
   vault,
   host: fakeAi ? "electron-utility+fake-ai" : "electron-utility",
   ...(fakeAi ? { sessions: fakeAiSessions() } : {}),
-  ...(fakeAi && process.env.SILENCE_E2E_AGY ? { accounts: { loginSpawn: fakeAgyLogin(process.env.SILENCE_E2E_AGY) } } : {}),
+  ...(fakeAi && process.env.SILENCE_E2E_AGY ? { accounts: { loginSpawn: fakeAgyLogin(process.env.SILENCE_E2E_AGY), agySays: fakeAgySays(process.env.SILENCE_E2E_AGY) } } : {}),
   ...(remoteWebDir ? { remoteWebDir } : {}),
   ...(remotePort ? { remotePort } : {}),
   ...(tailscale ? { tailscale } : {}),

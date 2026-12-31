@@ -148,6 +148,10 @@ describe("AccountsView (T-227.2)", () => {
     expect(tooOld).toContain("can no longer be opened");
     expect(tooOld).not.toContain("Open page again");
     expect(main(tooOld)).toEqual(["Continue"]);
+    const saved = step({ verify: { link: true, opened: true, saved: true } });
+    expect(saved).toContain("5ilence asks Antigravity again, no need to sign in once more");
+    expect(main(saved)).toEqual(["Continue"]);
+    expect(step({ verify: { link: false, opened: true, saved: true } })).toContain("Choose Continue to check again");
     expect(step({ expect: "a@x.invalid" })).toContain("Sign in with a@x.invalid in your browser");
     const checking = step({ checking: true });
     expect(checking).toContain("Checking if Antigravity answers");
@@ -158,6 +162,8 @@ describe("AccountsView (T-227.2)", () => {
     const at = { cli: "agy", login_id: "l" } as const;
     const was = { login_id: "l", expect: "a@x.invalid", url: "https://x.invalid" };
     expect(loginAfter(was, { ...at, status: "verify", link: true, opened: false })).toEqual({ login_id: "l", expect: "a@x.invalid", verify: { link: true, opened: false } });
+    expect(loginAfter(was, { ...at, status: "verify", link: true, opened: true, saved: true })?.verify).toEqual({ link: true, opened: true, saved: true });
+    expect(loginAfter({ login_id: "l", checking: true }, { ...at, status: "browser", expect: "a@x.invalid" })).toEqual({ login_id: "l", expect: "a@x.invalid" });
     expect(loginAfter(was, { ...at, status: "checking", account: A })).toEqual({ login_id: "l", expect: "a@x.invalid", checking: true });
     expect(loginAfter(was, { ...at, status: "done", account: A })).toBeUndefined();
     const t = translator("en");
@@ -194,6 +200,14 @@ describe("AccountsView (T-227.2)", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it("no account can be removed while a sign-in of its AI is open (T-422)", () => {
+    const remove = (out: string) => /<button[^>]*aria-label="Remove Work from Studio"[^>]*>/.exec(out)![0];
+    expect(remove(html({ accounts: [A] }))).not.toContain("disabled");
+    const open = remove(html({ accounts: [A], login: { login_id: "l", verify: { link: true, opened: false } } }));
+    expect(open).toContain("disabled");
+    expect(open).toContain("Finish or cancel the sign-in first");
   });
 
   it("rename sits right after the name", () => {

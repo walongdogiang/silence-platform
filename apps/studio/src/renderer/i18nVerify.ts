@@ -26,6 +26,8 @@ export const VERIFY_TEXT = {
   "signIn.browser": "Sign in with {account} in your browser. This goes on by itself.",
   "signIn.verify": "Google wants to verify this account before you can use it. The page opens in your browser.",
   "signIn.opened": "Finished verifying? Sign in once more and choose the same account.",
+  "signIn.opened.saved": "Finished verifying? Choose Continue: 5ilence asks {ai} again, no need to sign in once more.",
+  "signIn.noLink.saved": "Google wants to verify this account, but its page can no longer be opened from here. Choose Continue to check again and get a new one.",
   "signIn.noLink": "Google wants to verify this account, but its page can no longer be opened from here. Continue to sign in again and get a new one.",
   "signIn.openAgain": "Open page again",
   "signIn.continue": "Continue",
@@ -37,6 +39,7 @@ export const VERIFY_TEXT = {
   "signIn.bad.login": "{ai} did not answer: it says nobody is signed in.",
   "signIn.bad.quota": "{ai} did not answer: this account is out of quota for now.",
   "signIn.bad.failed": "{ai} did not answer: {detail}",
+  "signIn.noRemove": "Finish or cancel the sign-in first",
   "signIn.otherOpen": "This sign-in was open already and is not the one to verify {account}. Finish or cancel it, then click Verify in the chat again.",
   "signIn.otherAccount": "You signed in with another Google account, so nothing was changed. Try again and choose {account}.",
 } as const;

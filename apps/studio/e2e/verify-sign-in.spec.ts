@@ -44,6 +44,7 @@ test("an account to verify is added with the buttons of Settings, and again from
     await button("Open page again").click();
     await expect.poll(async () => (await opened()).length).toBe(2);
     expect((await opened())[0]).toContain(`https://accounts.google.com/v3/signin/continue?plt=${LINK}`);
+    await expect(agy.getByRole("button", { name: "Remove you@example.invalid from Studio" })).toBeDisabled();
     // Closing Settings loses nothing.
     await win.keyboard.press("Escape");
     await openAccounts();
@@ -51,12 +52,14 @@ test("an account to verify is added with the buttons of Settings, and again from
     await shot("settings-3-continue");
     await button("Continue").click();
     await expect(agy).toContainText("before you can use it");
-    writeFileSync(verified, "ok");
     await button("Verify").click();
+    await expect(agy).toContainText("no need to sign in once more");
+    writeFileSync(verified, "ok");
     await button("Continue").click();
     await expect(agy).toContainText("Ready");
     await expect(agy).toContainText("Antigravity answered");
     await shot("settings-5-ready");
+    await expect(agy.getByRole("button", { name: "Remove you@example.invalid from Studio" })).toBeEnabled();
     await agy.getByRole("button", { name: "Use you@example.invalid" }).click();
     await expect(agy.getByText("In use")).toBeVisible();
     await win.keyboard.press("Escape");
@@ -80,15 +83,16 @@ test("an account to verify is added with the buttons of Settings, and again from
     await expect(agy).toContainText("is not the one to verify you@example.invalid");
     await shot("card-settings-busy");
     await button("Cancel").click();
-    await expect(agy).toContainText("Sign-in cancelled.");
+    await expect(agy).toContainText("Google still wants this account verified");
     await win.keyboard.press("Escape");
     await fromCard();
     await expect(agy).toContainText("Sign in with you@example.invalid in your browser");
     await shot("card-settings-browser");
-    await button("Verify").click();
+    await button("Cancel").click();
+    await win.keyboard.press("Escape");
     // The wrong account in the browser verifies nothing.
     writeFileSync(verified, "other@example.invalid");
-    await button("Continue").click();
+    await fromCard();
     await expect(agy).toContainText("You signed in with another Google account");
     await expect(agy).toContainText("choose you@example.invalid");
     await expect(agy.getByText("other@example.invalid")).toHaveCount(0);

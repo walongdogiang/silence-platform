@@ -77,7 +77,7 @@ export interface CoreOptions {
   /** Tests: the process of an added AI, and short times for its check (T-367.6). */
   ais?: Pick<AddedAisOptions, "start" | "acp" | "times">;
   /** Tests: login slots, login command, gate timings of the saved accounts (T-227). */
-  accounts?: { slots?: Record<string, CredentialSlot>; loginSpawn?: LoginSpawn; gate?: GateTimings; killTree?: (pid: number) => Promise<void> };
+  accounts?: { slots?: Record<string, CredentialSlot>; loginSpawn?: LoginSpawn; gate?: GateTimings; killTree?: (pid: number) => Promise<void>; /** What a fake agy says to an account that has to be verified. */ agySays?: () => string };
   /** Tests: the fake sandbox of away jobs (T-280.3). Without it only the real Studio core uses the installed one. */
   jobs?: Partial<Pick<JobsOptions, "sandbox" | "tools" | "port" | "queryFn" | "codexTalk" | "agyTalk" | "clock" | "github">>;
   /** Tests: stands in for the push services of Apple and Google (T-280.10). */
@@ -931,10 +931,14 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
         accountsDir: store.dir,
         coreAgyDir: join(dataDir, "agy"),
         login,
-        backend: (dir) => opts.sessions?.backends?.agy ?? new AgyBackend({ dataDir: dir }),
+        backend: (dir, heard) => {
+          const fake = opts.sessions?.backends?.agy;
+          if (fake) heard.add(opts.accounts?.agySays?.() ?? "");
+          return fake ?? new AgyBackend({ dataDir: dir, spawnFn: (...a) => heard.listen(agySpawn(...a)) });
+        },
         ask: (backend, over) => sessions.askOnce(cli, { ...CHECK, on: { backend, over } }),
       });
-      void audit.append({ session: "", kind: "accounts.verify_check", detail: { cli, ...r, detail: undefined } }).catch(() => undefined);
+      void audit.append({ session: "", kind: "accounts.verify_check", detail: { cli, ...r.check, detail: undefined } }).catch(() => undefined);
       return r;
     },
     // `codex login` runs under `cmd.exe` on Windows: stopping it means the whole tree.

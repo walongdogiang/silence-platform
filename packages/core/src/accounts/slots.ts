@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rm, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { AGY_ACCOUNT_FILE, AGY_FILE_LOGIN, AGY_SESSION_FILE, AGY_TOKEN_FILE } from "../backends/agy/account.js";
+import { AGY_ACCOUNT_FILE, AGY_FILE_LOGIN, AGY_PLAIN_TOKEN_FILE, AGY_SESSION_FILE, AGY_TOKEN_FILE } from "../backends/agy/account.js";
 import { loginDemand } from "../backends/agy/verify.js";
 import { claudeEnv } from "../backends/claude/env.js";
 import { LoginNeeded } from "../backends/types.js";
@@ -37,6 +37,8 @@ export interface CredentialSlot {
   readonly homeVar?: string;
   /** File the login command writes inside that folder. */
   readonly fileName?: string;
+  /** Others it may write in its place. */
+  readonly otherFiles?: readonly string[];
   /** The login file (for the startup sweep of temp files next to it). */
   readonly file?: string;
   /** Why the CLI's config keeps its login elsewhere (no file to swap), or null. */
@@ -139,9 +141,19 @@ interface AgyLogin {
   email?: string;
   /** The token file, base64. */
   token: string;
+  /** It is an `AGY_PLAIN_TOKEN_FILE`. */
+  plain?: true;
 }
 
 const SHARED_WHO_MS = 15_000;
+
+/** agy's login in one of its two files; in both, the one written last. */
+async function newest(unified: string, plain: string): Promise<{ token: Buffer; plain?: true } | undefined> {
+  const at = async (f: string) => (await stat(f).catch((e: NodeJS.ErrnoException) => { if (e.code === "ENOENT") return undefined; throw e; }))?.mtimeMs;
+  const [u, p] = [await at(unified), await at(plain)];
+  if (u === undefined && p === undefined) return undefined;
+  return p !== undefined && (u === undefined || p > u) ? { token: await readFile(plain), plain: true } : { token: await readFile(unified) };
+}
 
 /** Email agy writes into its token file (`id_token_email`). */
 function agyTokenEmail(token: Buffer): string | undefined {
@@ -173,6 +185,7 @@ export class AgySlot implements CredentialSlot {
   /** `agy login` takes no folder option: it writes under the home folder. */
   readonly homeVar = "USERPROFILE";
   readonly fileName = path.join(".gemini", AGY_TOKEN_FILE);
+  readonly otherFiles = [path.join(".gemini", AGY_PLAIN_TOKEN_FILE)];
 
   constructor(
     private readonly dir: string,
@@ -182,6 +195,10 @@ export class AgySlot implements CredentialSlot {
 
   get file(): string {
     return path.join(this.dir, AGY_TOKEN_FILE);
+  }
+
+  private get plainFile(): string {
+    return path.join(this.dir, AGY_PLAIN_TOKEN_FILE);
   }
 
   private get sessionFile(): string {
@@ -199,8 +216,8 @@ export class AgySlot implements CredentialSlot {
   async adopt(dir: string, data: Buffer): Promise<Buffer> {
     const email = agyTokenEmail(data) ?? agyEmail(await this.status({ ...this.env, [this.homeVar]: dir, ...this.loginEnv(dir) }).catch(() => ""));
     // agy may have refreshed the token to answer: keep the newest one.
-    const token = await readFile(path.join(dir, this.fileName)).catch(() => data);
-    return this.pack({ key: email ? `agy:${email}` : `agy:id:${randomUUID()}`, ...(email ? { email } : {}), token: token.toString("base64") });
+    const { token, plain } = (await newest(path.join(dir, this.fileName), path.join(dir, this.otherFiles[0]!))) ?? { token: data };
+    return this.pack({ key: email ? `agy:${email}` : `agy:id:${randomUUID()}`, ...(email ? { email } : {}), token: token.toString("base64"), ...(plain ? { plain } : {}) });
   }
 
   demand(said: string): { link?: string } | undefined {
@@ -214,7 +231,7 @@ export class AgySlot implements CredentialSlot {
   private unpack(data: Buffer): AgyLogin | null {
     try {
       const j = JSON.parse(data.toString("utf8")) as Partial<AgyLogin>;
-      return str(j.key) && str(j.token) ? { key: j.key!, token: j.token!, ...(str(j.email) ? { email: j.email! } : {}) } : null;
+      return str(j.key) && str(j.token) ? { key: j.key!, token: j.token!, ...(str(j.email) ? { email: j.email! } : {}), ...(j.plain === true ? { plain: true as const } : {}) } : null;
     } catch {
       return null;
     }
@@ -261,8 +278,9 @@ export class AgySlot implements CredentialSlot {
       throw e;
     };
     const who = await readFile(this.whoFile, "utf8").catch(missing);
-    const token = who === null ? null : await readFile(this.file).catch(missing);
-    if (who === null || token === null || token.length === 0) return null;
+    const found = who === null ? undefined : await newest(this.file, this.plainFile);
+    if (who === null || !found || found.token.length === 0) return null;
+    const { token, plain } = found;
     let w: { key?: string; email?: string };
     try {
       w = JSON.parse(who) as typeof w;
@@ -272,28 +290,28 @@ export class AgySlot implements CredentialSlot {
       // must not keep the user from switching away.
       return null;
     }
-    return this.pack({ key: w.key ?? "", ...(w.email ? { email: w.email } : {}), token: token.toString("base64") });
+    return this.pack({ key: w.key ?? "", ...(w.email ? { email: w.email } : {}), token: token.toString("base64"), ...(plain ? { plain } : {}) });
   }
 
   async write(data: Buffer): Promise<void> {
     const l = this.unpack(data);
     if (!l) throw new Error("the saved agy login cannot be read");
     // Who first goes, then comes back last: a crash in between never pairs one account's token with another's name.
-    const before = { who: await readFile(this.whoFile).catch(() => null), token: await readFile(this.file).catch(() => null) };
+    const before = { who: await readFile(this.whoFile).catch(() => null), found: await newest(this.file, this.plainFile).catch(() => undefined) };
+    const put = async (token: Buffer, plain?: true) => {
+      await retry(() => replace(plain ? this.plainFile : this.file, token));
+      if (!plain) await retry(() => replace(this.sessionFile, ""));
+    };
     try {
       await this.useShared();
       await mkdir(path.dirname(this.file), { recursive: true });
-      await retry(() => replace(this.file, Buffer.from(l.token, "base64")));
-      await retry(() => replace(this.sessionFile, ""));
+      await put(Buffer.from(l.token, "base64"), l.plain);
       await retry(() => replace(this.whoFile, JSON.stringify({ key: l.key, ...(l.email ? { email: l.email } : {}) })));
     } catch (e) {
       // A switch that failed must leave the account that was in use, not the terminal's.
       if (before.who) {
-        await rm(this.whoFile, { force: true }).catch(() => undefined);
-        if (before.token) {
-          await retry(() => replace(this.file, before.token!)).catch(() => undefined);
-          await retry(() => replace(this.sessionFile, "")).catch(() => undefined);
-        } else await rm(this.file, { force: true }).catch(() => undefined);
+        await this.useShared().catch(() => undefined);
+        if (before.found) await put(before.found.token, before.found.plain).catch(() => undefined);
         await retry(() => replace(this.whoFile, before.who!)).catch(() => undefined);
       }
       throw e;
@@ -303,6 +321,7 @@ export class AgySlot implements CredentialSlot {
   async useShared(): Promise<void> {
     await rm(this.whoFile, { force: true });
     await retry(() => rm(this.file, { force: true }));
+    await retry(() => rm(this.plainFile, { force: true }));
     await retry(() => rm(this.sessionFile, { force: true }));
   }
 

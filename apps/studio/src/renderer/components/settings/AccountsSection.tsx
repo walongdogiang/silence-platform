@@ -48,6 +48,8 @@ function AccountRow(props: {
   /** An action of this page is running; `switching`: it is the switch to this account. */
   working: boolean;
   switching: boolean;
+  /** A sign-in of this AI is open: the core removes no account before it is over. */
+  signingIn: boolean;
   onUse: () => void;
   onRename: (label: string) => void;
   onRemove: () => void;
@@ -178,9 +180,9 @@ function AccountRow(props: {
         ref={removeRef}
         type="button"
         className="btn-quiet danger"
-        title={t("accounts.remove")}
+        title={t(props.signingIn ? "signIn.noRemove" : "accounts.remove")}
         aria-label={t("accounts.remove.label", { label: a.label })}
-        disabled={props.working}
+        disabled={props.working || props.signingIn}
         onClick={() => setConfirming(true)}
       >
         <Trash2 size={15} aria-hidden="true" />
@@ -264,6 +266,7 @@ export function AccountsView(props: {
           ownFolder={claude}
           working={props.working}
           switching={props.switchingTo === a.id}
+          signingIn={s.login !== undefined}
           onUse={() => props.onUse(a.id)}
           onRename={(label) => props.onRename(a.id, label)}
           onRemove={() => props.onRemove(a.id)}

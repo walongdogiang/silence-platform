@@ -9,7 +9,7 @@ import { AccountStore, AccountsUnavailable, type AccountEntry } from "./vault.js
 import type { CliGate } from "./gate.js";
 import { removeTemp, type CredentialSlot, type Identity } from "./slots.js";
 import type { VerifyCheck } from "./verify.js";
-import { LOGIN_TIMEOUT_MS, runLogin, sweepTempLogins, type LoginRun, type LoginSpawn } from "./login.js";
+import { LOGIN_TIMEOUT_MS, runLogin, unclear, sweepTempLogins, type LoginRun, type LoginSpawn } from "./login.js";
 
 /** What the session manager does for a switch. */
 export interface AccountHost {
@@ -51,7 +51,7 @@ export interface LoginView {
   /** The account it has to be, by email (T-421). */
   expect?: string;
   /** The provider wants the account verified first. `link`: there is a page to open; it was `opened` once. The link itself is never told. */
-  verify?: { link: boolean; opened: boolean };
+  verify?: { link: boolean; opened: boolean; /** The login is saved already: going on asks the AI again, the browser is not needed. */ saved?: true };
   /** Signed in and saved; the AI is asked whether it answers. */
   checking?: true;
 }
@@ -64,6 +64,12 @@ interface Login {
   url?: string;
   verify?: { link?: string; opened: boolean; expires: ReturnType<typeof setTimeout> };
   checking?: true;
+  /** Signed in and saved (T-422): what is left is that the AI answers. */
+  saved?: { account: AccountView; secret: Buffer; /** What came of the last question. */ check: VerifyCheck };
+  /** With the login command from before, which gives the link to verify the account. */
+  old?: true;
+  /** The user went on after the page to verify at. */
+  again?: true;
   /** Cancel, also when the login command is over and only its folder still goes. */
   cancelled?: true;
 }
@@ -96,20 +102,22 @@ export interface AccountsOptions {
   /** How long a sign-in may take, and how long the link to verify an account is kept. */
   loginTimeoutMs?: number;
   /** Asks the AI on a login just made, beside the one in use. */
-  answers?: (cli: string, login: Buffer) => Promise<VerifyCheck>;
+  answers?: (cli: string, login: Buffer) => Promise<{ check: VerifyCheck; /** When the account has to be verified: the page for it. As secret as `Login.verify.link`. */ link?: string }>;
 }
 
-type LoginStep ={ status: "url"; url: string } | { status: "verify"; link: boolean; opened: boolean } | { status: "checking"; account: AccountView } | { status: "done"; account: AccountView; check?: VerifyCheck } | { status: "failed"; reason: string; detail?: string };
+type LoginStep ={ status: "url"; url: string } | { status: "browser"; expect?: string } | { status: "verify"; link: boolean; opened: boolean; saved?: true } | { status: "checking"; account: AccountView } | { status: "done"; account: AccountView; check?: VerifyCheck } | { status: "failed"; reason: string; detail?: string };
 export type LoginEvent = { cli: string; login_id: string } & LoginStep;
 
 /** The account was signed in to again, in another folder than the one in use. */
 const movedOn = (known: AccountEntry, inUse: Identity): boolean => known.folder !== undefined && known.folder !== inUse.folder;
 
+const UNVERIFIED: VerifyCheck = { state: "refused", why: "verify" };
+
 const loginView = (l: Login): LoginView => ({
   login_id: l.id,
   ...(l.url ? { url: l.url } : {}),
   ...(l.expect ? { expect: l.expect } : {}),
-  ...(l.verify ? { verify: { link: l.verify.link !== undefined, opened: l.verify.opened } } : {}),
+  ...(l.verify ? { verify: { link: l.verify.link !== undefined, opened: l.verify.opened, ...(l.saved ? { saved: true as const } : {}) } } : {}),
   ...(l.checking ? { checking: true as const } : {}),
 });
 
@@ -118,6 +126,8 @@ export class Accounts {
   /** Per-CLI queue: a switch and the save-back after a turn never interleave. */
   private readonly locks = new Map<string, Promise<unknown>>();
   private readonly logins = new Map<string, Login>();
+  /** CLIs an account of which is being removed. */
+  private readonly removing = new Set<string>();
   /** Last account switched in, per CLI: who the login is when it carries no readable identity. */
   private readonly lastIn = new Map<string, string>();
 
@@ -154,9 +164,9 @@ export class Accounts {
       const file = slot.file;
       if (slot.unsupported || !file) continue;
       const dir = path.dirname(file);
-      const base = path.basename(file);
+      const bases = [file, ...(slot.otherFiles ?? [])].map((f) => path.basename(f));
       for (const n of await readdir(dir).catch(() => [] as string[])) {
-        if (n.startsWith(`${base}.`) && n.endsWith(".tmp")) await removeTemp(path.join(dir, n)).catch(() => undefined);
+        if (bases.some((b) => n.startsWith(`${b}.`)) && n.endsWith(".tmp")) await removeTemp(path.join(dir, n)).catch(() => undefined);
       }
     }
   }
@@ -371,7 +381,7 @@ export class Accounts {
   /**
    * Log in to a new account of `cli` in an empty temp folder (never touches the login in use).
    * `emit` gets the sign-in URL, then done / failed. Returns at once with the login id. When the provider wants the account verified
-   * first (T-421), the sign-in stays open: `verifyLink`, then `goOn` signs in once more. `expect`: only the account with this email will do.
+   * first (T-421), the sign-in stays open: `verifyLink`, then `goOn` asks the AI again, or signs in once more when no login was saved. `expect`: only the account with this email will do.
    */
   async add(cli: string, emit: (ev: LoginEvent) => void, expect?: string): Promise<{ login_id: string }> {
     this.need();
@@ -382,6 +392,10 @@ export class Accounts {
     if (this.logins.has(cli)) {
       await folder?.drop().catch(() => undefined);
       throw new AccountError("login_running", `a login for ${cli} is already open`);
+    }
+    if (this.removing.has(cli)) {
+      await folder?.drop().catch(() => undefined);
+      throw new AccountError("busy", "an account is being removed: try again");
     }
     const login: Login = { id: randomUUID(), emit, ...(expect && slot.demand ? { expect } : {}) };
     this.logins.set(cli, login);
@@ -397,6 +411,8 @@ export class Accounts {
       accountsDir: this.o.store.dir,
       homeVar: slot.homeVar!,
       ...(slot.fileName ? { fileName: slot.fileName } : {}),
+      ...(slot.otherFiles ? { otherFiles: slot.otherFiles } : {}),
+      ...(login.old ? { old: true } : {}),
       ...(folder ? { folder } : {}),
       ...(slot.loginEnv ? { loginEnv: (dir: string) => slot.loginEnv!(dir) } : {}),
       ...(slot.adopt ? { adopt: (dir: string, data: Buffer) => slot.adopt!(dir, data) } : {}),
@@ -414,6 +430,7 @@ export class Accounts {
       .then(async (out): Promise<LoginStep | undefined> => {
         if (!out.ok) {
           if (out.reason === "verify" && login.cancelled) return { status: "failed", reason: "cancelled" };
+          if (slot.demand && !login.old && !login.cancelled && unclear(out)) return void this.askOld(cli, slot, login, tell);
           if (out.reason === "verify") return void this.hold(login, tell, out.link);
           if (out.reason !== "cancelled") console.warn(`[core] ${cli} login ${out.reason}: ${out.detail ?? ""}`);
           return { status: "failed", reason: out.reason, ...(out.detail ? { detail: out.detail } : {}) };
@@ -421,7 +438,7 @@ export class Accounts {
         const who: Identity = this.who(slot, out.data) ?? { key: `${cli}:unknown:${Date.now()}` };
         // Another account, or nobody can say which: the one it is about is not verified by that, and nothing is saved.
         if (login.expect && who.email?.toLowerCase() !== login.expect.toLowerCase()) return { status: "failed", reason: "other_account", detail: login.expect };
-        const { e, inUse } = await this.locked(cli, async () => {
+        const account = await this.locked(cli, async (): Promise<AccountView> => {
           const now = await slot.read().catch(() => null);
           const inUse = (now ? this.who(slot, now)?.key : await slot.chosen?.()) === who.key;
           const old = (await this.o.store.byKey(cli, who.key))?.folder;
@@ -430,39 +447,70 @@ export class Accounts {
           // Signed in to again in a new folder: the old one goes, unless Claude still runs in it (the next start's sweep takes it then).
           if (old && old !== who.folder && !inUse) await slot.dropFolder?.(old).catch(() => undefined);
           if (inUse) this.fresh.set(cli, e.id);
-          return { e, inUse };
+          return { id: e.id, label: e.label, ...(e.email ? { email: e.email } : {}), active: inUse };
         });
         // The account in use was logged in to again: put the new login in place now, or after the running turn.
-        if (inUse) await this.switch(cli, e.id).catch(() => undefined);
-        this.o.audit?.("account_add", { cli, label: e.label });
-        const account: AccountView = { id: e.id, label: e.label, ...(e.email ? { email: e.email } : {}), active: inUse };
+        if (account.active) await this.switch(cli, account.id).catch(() => undefined);
+        this.o.audit?.("account_add", { cli, label: account.label });
         if (!slot.demand || !this.o.answers) return { status: "done", account };
-        login.checking = true;
-        tell({ status: "checking", account });
-        return { status: "done", account, check: await this.o.answers(cli, out.data) };
+        login.saved = { account, secret: out.data, check: UNVERIFIED };
+        return this.ask(cli, slot, login, tell);
       })
       .catch((e: unknown): LoginStep => ({ status: "failed", reason: e instanceof Error ? e.message : String(e) }))
-      .then((last) => {
-        if (!last) return;
-        this.logins.delete(cli);
-        tell(last);
-      });
+      .then((last) => last && this.finish(cli, login, last));
+  }
+
+  /** The last word on `login`. An account that is saved stays: what did not come about is that it is verified. */
+  private finish(cli: string, login: Login, last: LoginStep): void {
+    this.logins.delete(cli);
+    const said: LoginStep = last.status === "failed" && login.saved ? { status: "done", account: login.saved.account, check: login.saved.check } : last;
+    login.emit({ cli, login_id: login.id, ...said });
+  }
+
+  /** The login command from before, once: what the new one left open, it says for certain, and it has the page to verify at. */
+  private askOld(cli: string, slot: CredentialSlot, login: Login, tell: (ev: LoginStep) => void): void {
+    login.old = true;
+    delete login.url;
+    tell({ status: "browser", ...(login.expect ? { expect: login.expect } : {}) });
+    this.signIn(cli, slot, login);
+  }
+
+  /** Whether the AI answers on the login just saved. "Nobody is signed in" of a login that new is no answer either: agy also says that of an account to verify. */
+  private async ask(cli: string, slot: CredentialSlot, login: Login, tell: (ev: LoginStep) => void): Promise<LoginStep | undefined> {
+    const saved = login.saved!;
+    const { account, secret } = saved;
+    login.checking = true;
+    delete login.url;
+    tell({ status: "checking", account });
+    const { check, link } = await this.o.answers!(cli, secret);
+    delete login.checking;
+    saved.check = check;
+    // Verified by now: what was refused on this account while the user was at it is over, so all of it starts anew.
+    if (check.state === "ok" && login.again && (await slot.chosen?.()) === this.who(slot, secret)?.key) {
+      this.fresh.set(cli, account.id);
+      await this.switch(cli, account.id).catch(() => undefined);
+    }
+    if (check.state === "ok" || (check.why !== "verify" && check.why !== "login") || login.cancelled || (!link && login.old)) return { status: "done", account, check };
+    if (link) return void this.hold(login, tell, link);
+    if (account.email) login.expect = account.email;
+    return void this.askOld(cli, slot, login, tell);
   }
 
   /** The account has to be verified first: the link waits here, in memory only, until the user goes on, cancels, or it is too old. */
   private hold(login: Login, tell: (ev: LoginStep) => void, link?: string): void {
     delete login.run;
     delete login.url;
+    if (login.saved) login.saved.check = UNVERIFIED;
     const step = (login.verify = {
       ...(link ? { link } : {}),
       opened: false,
       expires: setTimeout(() => {
         if (login.verify !== step || !step.link) return;
         delete step.link;
-        tell({ status: "verify", link: false, opened: step.opened });
+        tell({ status: "verify", link: false, opened: step.opened, ...(login.saved ? { saved: true } : {}) });
       }, this.o.loginTimeoutMs ?? LOGIN_TIMEOUT_MS).unref(),
     } as NonNullable<Login["verify"]>);
-    tell({ status: "verify", link: link !== undefined, opened: false });
+    tell({ status: "verify", link: link !== undefined, opened: false, ...(login.saved ? { saved: true } : {}) });
   }
 
   /** The page to verify the account at, for the one who opens it in the browser now; the user asked for it. */
@@ -471,17 +519,25 @@ export class Accounts {
     if (login?.id !== id || !login.verify?.link) throw new AccountError("no_link", "that page can no longer be opened: sign in once more");
     login.verify.opened = true;
     this.o.audit?.("account_verify_page", { cli });
-    login.emit({ cli, login_id: id, status: "verify", link: true, opened: true });
+    login.emit({ cli, login_id: id, status: "verify", link: true, opened: true, ...(login.saved ? { saved: true } : {}) });
     return { url: login.verify.link };
   }
 
-  /** The user is done on that page, or has none: sign in once more. Asked twice, the first counts. */
+  /** The user is done on that page, or has none: ask the AI again, or sign in once more when nothing is saved. Asked twice, the first counts. */
   goOn(cli: string, id: string): { ok: true } {
     const login = this.logins.get(cli);
     if (login?.id !== id || !login.verify) return { ok: true };
     clearTimeout(login.verify.expires);
     delete login.verify;
-    this.signIn(cli, this.slot(cli), login);
+    login.again = true;
+    const slot = this.slot(cli);
+    if (!login.saved) this.signIn(cli, slot, login);
+    else {
+      delete login.old;
+      void this.ask(cli, slot, login, (ev) => login.emit({ cli, login_id: id, ...ev }))
+        .catch((e: unknown): LoginStep => ({ status: "failed", reason: e instanceof Error ? e.message : String(e) }))
+        .then((last) => last && this.finish(cli, login, last));
+    }
     return { ok: true };
   }
 
@@ -493,8 +549,7 @@ export class Accounts {
     login.run?.cancel();
     if (!login.verify) return { ok: true };
     clearTimeout(login.verify.expires);
-    this.logins.delete(cli);
-    login.emit({ cli, login_id: login.id, status: "failed", reason: "cancelled" });
+    this.finish(cli, login, { status: "failed", reason: "cancelled" });
     return { ok: true };
   }
 
@@ -508,9 +563,23 @@ export class Accounts {
     return { ok: true };
   }
 
-  /** Forget Studio's copy; the CLI's own login is not touched (logging out could revoke the token). */
+  /**
+   * Forget Studio's copy; the CLI's own login is not touched (logging out could revoke the token). Never while a sign-in of this CLI is
+   * open, nor the other way round: it saves an account and puts it in use, so one of the two would undo the other (T-422).
+   */
   async remove(cli: string, id: string): Promise<{ ok: true }> {
     this.need();
+    if (this.logins.has(cli)) throw new AccountError("login_running", "a sign-in is open: finish or cancel it first, then remove the account");
+    if (this.removing.has(cli)) throw new AccountError("busy", "another account is being removed: try again");
+    this.removing.add(cli);
+    try {
+      return await this.removeNow(cli, id);
+    } finally {
+      this.removing.delete(cli);
+    }
+  }
+
+  private async removeNow(cli: string, id: string): Promise<{ ok: true }> {
     const slot = this.o.slots[cli];
     // Where the login in use is Studio's own copy too, forgetting it means leaving it first.
     if (slot?.useShared && !slot.unsupported && (await this.list()).clis.find((c) => c.cli === cli)?.accounts.some((a) => a.id === id && a.active)) await this.switch(cli, SHARED);
