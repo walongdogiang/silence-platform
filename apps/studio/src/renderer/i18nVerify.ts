@@ -20,6 +20,7 @@ export const VERIFY_TEXT = {
   "err.VERIFY.show": "Show terminal",
   "err.VERIFY.other_account": "Antigravity uses another account now, so there is nothing to verify here. Just retry.",
   "verify.needed": "Needs verification",
+  "verify.why": "Google wants this account verified before {ai} can answer. Verify it in Settings → Accounts.",
   "verify.account": "Google wants this account verified: run `agy` in a terminal, open the link it shows, then choose Retry in `agy`.",
   "verify.account.saved": "Google wants this account verified: choose Add account, sign in with it again and follow the steps.",
   "err.VERIFY.hint.signIn": "Click Verify: your browser opens to sign in with {account}, and Settings shows the steps. Once it says Ready, close Settings and retry here.",

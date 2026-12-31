@@ -12,8 +12,10 @@ function said(r: Ring, now: number, t: T): string {
   return r.resetsAt !== undefined ? `${what} · ${t("ring.resets", { time: resetLabel(r.resetsAt, now) })}` : what;
 }
 
-/** For a list of AIs: "" while nothing is known, so that it does not read as 0%. */
-export const limitText = (r: Ring, now: number, t: T): string => (r.pct === undefined && !r.tone ? "" : said(r, now, t));
+/** For a list of AIs: empty while nothing is known, so that it does not read as 0%. `short`: only the number, 100% when it is out. */
+export type Limit = { text: string; short: string; tone: Ring["tone"] };
+export const limitOf = (r: Ring, now: number, t: T): Limit =>
+  r.pct === undefined && !r.tone ? { text: "", short: "", tone: "" } : { text: said(r, now, t), short: `${drawn(r)}%`, tone: r.tone };
 
 const tone = (r: Ring) => (r.tone ? ` ${r.tone}` : "");
 /** All around when the AI is out, whether or not it gave a number. */

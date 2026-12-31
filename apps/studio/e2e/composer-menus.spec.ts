@@ -38,7 +38,8 @@ test("mode, permission and AI: each says in a line what it does; the AI how much
   await expect(model).toContainText("Claude", { timeout: 30_000 });
   await model.click();
   const ais = win.getByRole("group", { name: "AI for this chat" });
-  await expect(ais.getByRole("menuitemradio", { name: "Claude", exact: true })).toHaveText("Claude62% used");
+  await expect(ais.getByRole("menuitemradio", { name: "Claude", exact: true })).toHaveText("Claude62%");
+  await expect(ais.locator(".usage-ok")).toHaveText("62%");
   await expect(ais.getByRole("menuitemradio", { name: "Codex", exact: true })).toHaveText("Codex");
   const menu = (await win.locator(".model-menu").boundingBox())!;
   expect(menu.y + menu.height).toBeLessThanOrEqual(728);
@@ -51,34 +52,38 @@ test("mode, permission and AI: each says in a line what it does; the AI how much
   await expect(model).toContainText("Codex");
 });
 
-test("Effort and Review open under the pointer, stay while it crosses to them, and close on another row", async ({ studio }, info) => {
+test("the model menu: AIs beside models, effort in one click, a search through every AI, Review under the pointer", async ({ studio }, info) => {
   const { win, app } = studio;
   await size(app, 1366, 728);
   const model = win.getByRole("button", { name: "AI, model and effort" });
   await expect(model).toContainText("Claude", { timeout: 30_000 });
   await model.click();
-  const effortRow = win.locator(".effort-row", { hasText: "Effort" });
-  const reviewRow = win.locator(".effort-row", { hasText: "Review" });
-  const effort = win.getByRole("menu", { name: "Effort" });
+  const menu = win.locator(".model-menu");
+  const effort = win.getByRole("group", { name: "Effort" });
+  const reviewRow = win.locator(".review-row");
   const review = win.getByRole("dialog", { name: "Review" });
+  const box = async (sel: string) => (await win.locator(sel).boundingBox())!;
+  expect((await box(".model-ais")).x + (await box(".model-ais")).width).toBeLessThanOrEqual((await box(".model-side")).x + 1);
 
-  await effortRow.hover();
-  await expect(effort).toBeVisible();
-  await look(win, info, "effort-hover");
-  // A click on the row it already opened does not close it.
-  await effortRow.click();
-  await expect(effort).toBeVisible();
+  // Esc closes it from the search box, where the menu starts.
+  await expect(win.getByPlaceholder("Search all models")).toBeFocused();
+  await win.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await model.click();
 
-  // Across a model row on the way to the submenu: still open.
-  await win.locator(".model-list .model-row").last().hover();
-  await effort.getByRole("menuitemradio", { name: /^Low/ }).hover();
-  await win.waitForTimeout(500);
-  await expect(effort).toBeVisible();
+  // Effort: one click, and the menu stays for a model.
+  await effort.getByRole("menuitemradio", { name: "High" }).click();
+  await expect(effort.getByRole("menuitemradio", { name: "High" })).toHaveAttribute("aria-checked", "true");
+  await expect(model).toContainText("High");
 
+  // Its value and arrow stand on one line, whole.
+  expect(await reviewRow.evaluate((r) => [...r.children].every((c) => c.scrollWidth <= c.clientWidth + 1 && Math.abs(c.getBoundingClientRect().top + c.getBoundingClientRect().height / 2 - r.getBoundingClientRect().top - r.clientHeight / 2) < 3))).toBe(true);
   await reviewRow.hover();
   await expect(review).toBeVisible();
-  await expect(effort).toHaveCount(0);
   await look(win, info, "review-hover");
+  // A click on the row it already opened does not close it.
+  await reviewRow.click();
+  await expect(review).toBeVisible();
   await win.locator(".model-list .model-row").first().hover();
   await expect(review).toHaveCount(0);
 
@@ -88,25 +93,38 @@ test("Effort and Review open under the pointer, stay while it crosses to them, a
   await win.locator(".model-list .model-row").first().hover();
   await win.waitForTimeout(500);
   await expect(review).toBeVisible();
+  await win.keyboard.press("Escape");
+  await expect(review).toHaveCount(0);
+  if (!(await menu.count())) await model.click();
 
-  await effortRow.click();
-  await effort.getByRole("menuitemradio", { name: /^High/ }).click();
-  await expect(win.locator(".model-menu")).toHaveCount(0);
-  await expect(model).toContainText("High");
+  // A model of another AI, found by the AI's name: one click takes both.
+  await win.getByPlaceholder("Search all models").fill("codex");
+  const found = win.locator(".model-list .model-row", { hasText: "Codex" });
+  await expect(found.first()).toBeVisible();
+  await expect(win.locator(".model-list .model-row", { hasText: "Claude" })).toHaveCount(0);
+  await look(win, info, "search");
+  await found.first().click();
+  await expect(menu).toHaveCount(0);
+  await expect(model).toContainText("Codex");
 
-  // No room beside the menu: hover leaves it closed, a click opens it over the menu.
+  // No room for two columns: the AIs stand above the models. No room beside the menu: only a click opens Review, over it.
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setMinimumSize(300, 300));
-  await size(app, 560, 700);
-  await expect.poll(() => win.evaluate(() => window.innerWidth)).toBeLessThan(580);
+  await size(app, 500, 728);
+  await expect.poll(() => win.evaluate(() => window.innerWidth)).toBeLessThan(520);
   await model.click();
-  const menu = (await win.locator(".model-menu").boundingBox())!;
-  const inner = await win.evaluate(() => window.innerWidth);
-  expect(Math.max(menu.x, inner - menu.x - menu.width)).toBeLessThan(316);
-  await effortRow.hover();
+  // At once: the menu moves a little as it opens.
+  const [aisEnd, sideTop] = await win.evaluate(() => [document.querySelector(".model-ais")!.getBoundingClientRect().bottom, document.querySelector(".model-side")!.getBoundingClientRect().top]);
+  expect(aisEnd).toBeLessThanOrEqual(sideTop! + 1);
+  const at = await box(".model-menu");
+  expect(at.x).toBeGreaterThanOrEqual(0);
+  expect(at.x + at.width).toBeLessThanOrEqual(await win.evaluate(() => window.innerWidth));
+  expect(at.y + at.height).toBeLessThanOrEqual(728);
+  await look(win, info, "narrow");
+  await reviewRow.hover();
   await win.waitForTimeout(400);
-  await expect(effort).toHaveCount(0);
-  await effortRow.click();
-  await expect(effort).toBeVisible();
+  await expect(review).toHaveCount(0);
+  await reviewRow.click();
+  await expect(review).toBeVisible();
 });
 
 test("a new chat in another project takes two clicks, and what was typed and chosen goes along", async ({ studio }, info) => {
@@ -251,6 +269,12 @@ test("beside the open tools the menus stay in the chat column; a message sent wh
     await triggers.nth(i).click();
     const menu = (await win.locator(".mode-menu").first().boundingBox())!;
     await win.screenshot({ path: info.outputPath(`narrow-${i}.png`), animations: "disabled" });
+    if (await win.locator(".model-menu").count()) {
+      // Still two columns, and more than a model or two to see.
+      const list = (await win.locator(".model-list").boundingBox())!;
+      expect((await win.locator(".model-ais").boundingBox())!.x).toBeLessThan(list.x - 100);
+      expect(list.height).toBeGreaterThan(150);
+    }
     expect(menu.x, `menu ${i}`).toBeGreaterThanOrEqual(col.x);
     expect(menu.x + menu.width, `menu ${i}`).toBeLessThanOrEqual(col.x + col.width);
     await triggers.nth(i).click();

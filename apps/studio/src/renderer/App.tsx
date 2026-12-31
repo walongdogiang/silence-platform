@@ -40,7 +40,7 @@ import type { QuestionReq } from "./components/QuestionCard";
 import { ChatHeader } from "./components/ChatHeader";
 import type { ChatDoes, MenuItem } from "./components/chatMenu";
 import { ConfirmDialog, type ConfirmRequest } from "./components/ConfirmDialog";
-import { limitText, QuotaRing } from "./components/QuotaRing";
+import { limitOf, QuotaRing } from "./components/QuotaRing";
 import { SinceLast } from "./components/SinceLast";
 import { QuickOpen, type QuickLast } from "./components/QuickOpen";
 import { RewindDialog, type RewindChoice, type RewindDialogProps } from "./components/RewindDialog";
@@ -3390,7 +3390,7 @@ export function App() {
           <ProjectMenu projects={projectsOf(threads, workspace)} open={workspace} onPick={(dir) => void pickProject(dir)} onOther={() => void openWorkspace((dir) => void (activeStartedRef.current ? newChatRef.current(dir) : pickProject(dir)))} />
         ) : null
       }
-      aiLimit={(cli) => limitText(ringOf(quotaUse, cli, outNow(quota, cli, quotaNow), quotaNow), quotaNow, t)}
+      aiLimit={(cli) => limitOf(ringOf(quotaUse, cli, outNow(quota, cli, quotaNow), quotaNow), quotaNow, t)}
       permMenu={
         <>
           <PermModeMenu
@@ -3430,6 +3430,10 @@ export function App() {
       models={pickerModels}
       modelsLoading={Boolean(modelsLoading[activeCli])}
       onModelMenu={retryModelsIfEmpty}
+      aiModels={modelsByCli}
+      aiModelsLoading={modelsLoading}
+      onAiModels={loadModels}
+      onAiModel={(cli, m) => setPick({ ...withCli(pick, cli, usualPick(prefs.newChatPick)), model: m, effort: "auto" })}
       onModel={setModel}
       effort={effort}
       onEffort={setEffort}
