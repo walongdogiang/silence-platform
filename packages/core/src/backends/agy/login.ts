@@ -13,19 +13,21 @@ import { METHOD_NOT_FOUND, RpcError, RpcPeer } from "../shared/jsonRpc.js";
 const METHOD = "oauth-personal";
 const LINK_POLL_MS = 300;
 const PIPES_MS = 1_000;
+/** How long agy may still answer by itself once its log says that the sign-in failed. */
+const ANSWER_MS = 1_500;
 
-/** The page agy opened, on this PC: only its log names it. */
-function signInLink(geminiDir: string): string | undefined {
+/** What only its log says: the page agy opened, on this PC, and why its last try to sign in failed. */
+function logged(geminiDir: string): { link?: string; failed?: string } {
   try {
     const logs = path.join(geminiDir, "antigravity-cli", "log");
-    for (const f of readdirSync(logs)) {
-      const link = readFileSync(path.join(logs, f), "utf8").match(/Opening browser for Google sign-in: (http:\/\/127\.0\.0\.1:\d+\/\S*)\s/)?.[1];
-      if (link) return link;
-    }
+    const said = readdirSync(logs).map((f) => readFileSync(path.join(logs, f), "utf8")).join("\n");
+    const link = said.match(/Opening browser for Google sign-in: (http:\/\/127\.0\.0\.1:\d+\/\S*)\s/)?.[1];
+    const last = [...said.matchAll(/\[auth-login\] (.*)\n/g)].at(-1)?.[1] ?? "";
+    const failed = / done .*\boutcome=error\b/.test(last) ? (last.match(/\berror_kind=([\w-]+)/)?.[1] ?? "unknown") : undefined;
+    return { ...(link ? { link } : {}), ...(failed ? { failed } : {}) };
   } catch {
-    /* no log yet */
+    return {}; // no log yet
   }
-  return undefined;
 }
 
 /** Every text in an error: what Google says may be in its data. */
@@ -46,11 +48,15 @@ export function agyAcpLogin(env: NodeJS.ProcessEnv, start: typeof spawn = spawn)
     if (said) stderr.write(`Error: ${said}\n`);
     agy.kill();
   };
+  let shown = false;
+  let failedAt: number | undefined;
   const looking = setInterval(() => {
-    const link = signInLink(dir);
-    if (!link) return;
-    clearInterval(looking);
-    stdout.write(`${link}\n`);
+    const { link, failed } = logged(dir);
+    if (link && !shown) stdout.write(`${link}\n`);
+    shown ||= link !== undefined;
+    // An account that Google turns down (2027-01-01): agy logs `error_kind=ineligible` and leaves `authenticate` without an answer for good.
+    if (!failed) failedAt = undefined;
+    else if (Date.now() - (failedAt ??= Date.now()) >= ANSWER_MS) over(1, `sign-in failed: ${failed}`);
   }, LINK_POLL_MS);
   agy.on("error", (e) => {
     clearInterval(looking);

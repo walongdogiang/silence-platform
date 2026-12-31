@@ -8,7 +8,7 @@ import { expect, it } from "vitest";
 import { AgyBackend, defaultSpawn } from "../backends/agy/index.js";
 import { oneCall } from "../sessions/oneCall.js";
 import { killTree } from "../browser/electron.js";
-import { runLogin } from "./login.js";
+import { runLogin, unclear } from "./login.js";
 import { AgySlot, removeTemp } from "./slots.js";
 import { tryAgy } from "./tryAccount.js";
 import { CHECK } from "./verify.js";
@@ -17,9 +17,19 @@ it.runIf(process.env.SILENCE_LIVE_AGY === "1")("the login is saved at once, surv
   const root = mkdtempSync(path.join(os.tmpdir(), "agy-login-live-"));
   try {
     const slot = new AgySlot(path.join(root, "agy"));
-    const out = await runLogin({ cli: "agy", accountsDir: path.join(root, "accounts"), homeVar: slot.homeVar, fileName: slot.fileName, otherFiles: slot.otherFiles, loginEnv: (d) => slot.loginEnv(d), adopt: (d, data) => slot.adopt(d, data), demand: (s) => slot.demand(s), kill: killTree, onUrl: () => console.log("it printed a sign-in link") }).done;
+    const signIn = (old = false) => runLogin({ cli: "agy", accountsDir: path.join(root, "accounts"), homeVar: slot.homeVar, fileName: slot.fileName, otherFiles: slot.otherFiles, loginEnv: (d) => slot.loginEnv(d), adopt: (d, data) => slot.adopt(d, data), demand: (s) => slot.demand(s), kill: killTree, ...(old ? { old: true } : {}), onUrl: () => console.log("it printed a sign-in link") }).done;
+    const t0 = Date.now();
+    const out = await signIn();
+    console.log("login took", Math.round((Date.now() - t0) / 1000), "s");
     console.log("login:", out.ok ? "saved" : `${out.reason} ${"detail" in out ? (out.detail ?? "") : ""}`);
-    if (!out.ok) throw new Error(out.reason);
+    if (!out.ok) {
+      // An account that Google turns down: the command from before says why, as `Accounts.askOld` does. Choose the same account again.
+      expect(unclear(out)).toBe(true);
+      const why = await signIn(true);
+      console.log("why:", why.ok ? "saved" : why.reason, !why.ok && "detail" in why ? why.detail : "", "page:", !why.ok && why.reason === "verify" && why.link ? new URL(why.link).host : "none");
+      expect(why).toMatchObject({ ok: false, reason: "verify", link: expect.stringContaining("https://accounts.google.com/") });
+      return;
+    }
     await slot.write(out.data);
     const back = await slot.read();
     const { token: _t, ...who } = JSON.parse(back!.toString()) as Record<string, unknown>;

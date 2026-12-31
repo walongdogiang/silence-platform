@@ -352,6 +352,7 @@ describe("an account to verify, whose login was saved at once (T-422)", () => {
     await t.add();
     await t.until("browser");
     await vi.waitFor(() => expect(t.ran).toEqual(["new", "new", "old"]));
+    expect((await t.state()).login).toMatchObject({ expect: "a@x.invalid", again: true });
     await t.studio.call("accounts.add_cancel", { cli: "agy" });
     expect(await t.until("done", 2)).toMatchObject({ check: { why: "verify" } });
     expect(await t.state()).toMatchObject({ accounts: [{ email: "a@x.invalid" }] });

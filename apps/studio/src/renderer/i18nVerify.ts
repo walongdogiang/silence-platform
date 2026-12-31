@@ -24,6 +24,8 @@ export const VERIFY_TEXT = {
   "verify.account.saved": "Google wants this account verified: choose Add account, sign in with it again and follow the steps.",
   "err.VERIFY.hint.signIn": "Click Verify: your browser opens to sign in with {account}, and Settings shows the steps. Once it says Ready, close Settings and retry here.",
   "signIn.browser": "Sign in with {account} in your browser. This goes on by itself.",
+  "signIn.again": "{ai} cannot use this account yet. Your browser opened once more: choose {account} there, so 5ilence can find out what is missing.",
+  "signIn.sameAccount": "the same account",
   "signIn.verify": "Google wants to verify this account before you can use it. The page opens in your browser.",
   "signIn.opened": "Finished verifying? Sign in once more and choose the same account.",
   "signIn.opened.saved": "Finished verifying? Choose Continue: 5ilence asks {ai} again, no need to sign in once more.",

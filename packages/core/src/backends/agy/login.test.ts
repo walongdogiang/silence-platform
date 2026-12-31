@@ -51,6 +51,30 @@ describe("signing in over ACP (T-422)", () => {
     expect(existsSync(t.home)).toBe(true);
   });
 
+  it("ends when Google turned the account down in the browser: agy only logs that and never answers", async () => {
+    const attempt = (n: number, end: string) => `I0101 login_telemetry.go:629] [auth-login] attempt=${n} ${end}\n`;
+    const refused = "done error_kind=ineligible error_stage=validate failure_kind=ineligible last_step=code_exchanged outcome=error session_mode=loopback";
+    const logged = (words: string) => {
+      const t = run("never");
+      const logs = path.join(t.home, ".gemini", "antigravity-cli", "log");
+      mkdirSync(logs, { recursive: true });
+      writeFileSync(path.join(logs, "acp-server-1-7.log"), `Opening browser for Google sign-in: http://127.0.0.1:58576/a?b=1\n${words}`);
+      return t;
+    };
+    const t = logged(attempt(1, "step=code_exchanged") + attempt(1, refused));
+    expect(await t.code).toBe(1);
+    expect(t.said()).toContain("ineligible");
+    expect(unclear({ ok: false, reason: "failed", detail: t.said() }), "the command from before is asked why").toBe(true);
+    // Another try is under way, or it went well: that is no end.
+    const open = [logged(attempt(1, refused) + attempt(2, "step=started")), logged(attempt(1, "done outcome=success"))];
+    await new Promise((r) => setTimeout(r, 3_000));
+    for (const o of open) {
+      expect(o.agy.kill).not.toHaveBeenCalled();
+      o.p.kill();
+      await o.code;
+    }
+  });
+
   it("says what Google said, with what is in the data of the error", async () => {
     const link = "https://accounts.google.com/v3/signin/continue?plt=1";
     const t = run({ error: { code: -32000, message: "Sign-in failed", data: { details: `Verify your account to continue. (${link})` } } });
