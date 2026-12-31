@@ -147,6 +147,20 @@ describe("runLogin", () => {
       expect(await readdir(dir)).toEqual([]);
     });
 
+    it("a login that was saved all the same is kept", async () => {
+      const spawn: LoginSpawn = (_cli, env) => {
+        const p = new FakeLogin();
+        setTimeout(async () => {
+          await writeFile(path.join(env.USERPROFILE!, "auth2.json"), "saved");
+          p.stderr.end(DEMAND);
+          p.stdout.end();
+          p.emit("exit", 1);
+        }, 2);
+        return p;
+      };
+      expect(await runLogin({ ...base(spawn), cli: "agy", homeVar: "USERPROFILE", demand: loginDemand, otherFiles: ["auth2.json"] }).done).toEqual({ ok: true, data: Buffer.from("saved") });
+    });
+
     it("a link anywhere else is not taken; another error stays one", async () => {
       for (const bad of ["https://accounts.google.com.evil.example/x", "https://accounts.google.com@evil.example/", "https://evil.example/accounts.google.com", "http://accounts.google.com/x", "https://accounts.google.com:8443/x"])
         expect(await login(says([DEMAND.replace(LINK, bad)])), bad).toEqual({ ok: false, reason: "verify" });
@@ -176,6 +190,7 @@ describe("login helpers", () => {
   it("loginUrl finds the first https link", () => {
     expect(loginUrl("go to http://localhost:1 or https://a.b/c?d=1 now")).toBe("https://a.b/c?d=1");
     expect(loginUrl("nothing")).toBeUndefined();
+    expect(loginUrl("http://127.0.0.1:5/x")).toBe("http://127.0.0.1:5/x");
   });
 
   it("sweepTempLogins removes leftover temp folders only", async () => {

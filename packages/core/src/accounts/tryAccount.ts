@@ -1,16 +1,76 @@
 // Whether an account just signed in to answers (T-421), without making it the one in use: its login goes into a folder of its own for one
 // short question, and is gone right after. A core that dies meanwhile leaves the folder to the startup sweep (`TMP_PREFIX`).
 import { randomUUID } from "node:crypto";
-import { copyFile, mkdir } from "node:fs/promises";
+import { copyFile, mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { STRICT_CHECK_FILE } from "../backends/agy/index.js";
+import { agyLog } from "../backends/agy/retryLog.js";
+import { loginDemand } from "../backends/agy/verify.js";
+import type { RpcProcess } from "../backends/shared/jsonRpc.js";
 import type { Backend } from "../backends/types.js";
 import { TMP_PREFIX } from "./login.js";
 import { AgySlot, removeTemp } from "./slots.js";
 import { checkAnswers, type VerifyCheck } from "./verify.js";
 
+const HEARD = 16_000;
+
+/**
+ * What agy itself said, for the one thing the adapter takes out of every error and answer (`noLinks`): the page to verify the account at
+ * (T-422). It stays in here; only `link` leaves, to where a sign-in keeps it.
+ */
+export class Heard {
+  private words = "";
+  private readonly pids: number[] = [];
+
+  add(words: string): void {
+    this.words = (this.words + words).slice(-HEARD);
+  }
+
+  /** Listens to agy's own output, beside the adapter. */
+  listen<P extends RpcProcess>(proc: P): P {
+    const pid = (proc as { pid?: number }).pid;
+    if (pid) this.pids.push(pid);
+    let rest = "";
+    proc.stdout?.on("data", (chunk: Buffer | string) => {
+      const lines = (rest + chunk.toString()).split("\n");
+      rest = lines.pop()!.slice(-HEARD * 4);
+      for (const l of lines) this.line(l);
+    });
+    return proc;
+  }
+
+  private line(l: string): void {
+    let m: { error?: unknown; params?: { update?: { sessionUpdate?: unknown; content?: { text?: unknown } } } };
+    try {
+      m = JSON.parse(l) as typeof m;
+    } catch {
+      return;
+    }
+    const u = m.params?.update;
+    // An answer comes in pieces, the link with it.
+    if (u?.sessionUpdate === "agent_message_chunk" && typeof u.content?.text === "string") this.add(u.content.text);
+    else if (m.error) this.add(`\n${strings(m.error).join("\n")}\n`);
+  }
+
+  async link(dir: string): Promise<string | undefined> {
+    const said = loginDemand(this.words)?.link;
+    if (said) return said;
+    for (const pid of this.pids.reverse()) {
+      const file = agyLog(dir, pid);
+      const log = file ? await readFile(file, "utf8").catch(() => "") : "";
+      for (const l of log.split("\n").reverse()) {
+        const link = loginDemand(l)?.link;
+        if (link) return link;
+      }
+    }
+    return undefined;
+  }
+}
+
+const strings = (v: unknown): string[] => (typeof v === "string" ? [v] : v && typeof v === "object" ? Object.values(v).flatMap(strings) : []);
+
 /** `ask` has to call `over` once nothing of the AI is left, also when it could not ask. */
-export async function tryAgy(o: { accountsDir: string; coreAgyDir: string; login: Buffer; backend: (dir: string) => Backend; ask: (b: Backend, over: () => void) => Promise<unknown> }): Promise<VerifyCheck> {
+export async function tryAgy(o: { accountsDir: string; coreAgyDir: string; login: Buffer; backend: (dir: string, heard: Heard) => Backend; ask: (b: Backend, over: () => void) => Promise<unknown> }): Promise<{ check: VerifyCheck; link?: string }> {
   const dir = path.join(o.accountsDir, `${TMP_PREFIX}${randomUUID()}`);
   let over!: () => void;
   const ended = new Promise<void>((r) => (over = r));
@@ -21,8 +81,14 @@ export async function tryAgy(o: { accountsDir: string; coreAgyDir: string; login
     await copyFile(path.join(o.coreAgyDir, STRICT_CHECK_FILE), path.join(dir, STRICT_CHECK_FILE)).catch(() => undefined);
   } catch (e) {
     await removeTemp(dir).catch(() => undefined);
-    return { state: "refused", why: "failed", detail: (e as NodeJS.ErrnoException).code ?? "its folder could not be made" };
+    return { check: { state: "refused", why: "failed", detail: (e as NodeJS.ErrnoException).code ?? "its folder could not be made" } };
   }
-  void ended.then(() => removeTemp(dir)).catch(() => undefined);
-  return checkAnswers(() => o.ask(o.backend(dir), over));
+  const heard = new Heard();
+  const asked = checkAnswers(() => o.ask(o.backend(dir, heard), over)).then(async (check) => {
+    const link = check.state === "refused" && check.why === "verify" ? await heard.link(dir).catch(() => undefined) : undefined;
+    return { check, ...(link ? { link } : {}) };
+  });
+  // Its log is in there too.
+  void Promise.all([ended, asked]).then(() => removeTemp(dir)).catch(() => undefined);
+  return asked;
 }

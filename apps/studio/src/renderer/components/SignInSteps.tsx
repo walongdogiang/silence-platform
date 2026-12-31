@@ -10,7 +10,8 @@ import type { AccountsListResult, AccountsLogin, AccountsLoginEvent, AccountView
 export function loginAfter(was: AccountsLogin | undefined, ev: AccountsLoginEvent): AccountsLogin | undefined {
   const base: AccountsLogin = { login_id: ev.login_id, ...(was?.expect ? { expect: was.expect } : {}) };
   if (ev.status === "url") return { ...base, url: ev.url };
-  if (ev.status === "verify") return { ...base, verify: { link: ev.link, opened: ev.opened } };
+  if (ev.status === "verify") return { ...base, verify: { link: ev.link, opened: ev.opened, ...(ev.saved ? { saved: true as const } : {}) } };
+  if (ev.status === "browser") return { ...base, ...(ev.expect ? { expect: ev.expect } : {}) };
   if (ev.status === "checking") return { ...base, checking: true };
   return undefined;
 }
@@ -35,12 +36,12 @@ export function SignInSteps(props: { login: AccountsLogin; ai: string; busy?: bo
   const { login: l, ai } = props;
   if (l.checking) return <p className="sign-in-text" role="status">{t("signIn.checking", { ai })}</p>;
   if (!l.verify) return null;
-  const { link, opened } = l.verify;
-  const text = !link ? "signIn.noLink" : opened ? "signIn.opened" : "signIn.verify";
+  const { link, opened, saved } = l.verify;
+  const text = !link ? (saved ? "signIn.noLink.saved" : "signIn.noLink") : opened ? (saved ? "signIn.opened.saved" : "signIn.opened") : "signIn.verify";
   return (
     <div className="sign-in">
       <span className="acct-verify">{t("verify.needed")}</span>
-      <p className="sign-in-text" role="status">{t(text)}</p>
+      <p className="sign-in-text" role="status">{t(text, { ai })}</p>
       <div className="sign-in-actions">
         <button type="button" className="btn-light" onClick={props.onCancel}>{t("common.cancel")}</button>
         {link ? (

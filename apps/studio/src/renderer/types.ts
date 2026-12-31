@@ -329,13 +329,14 @@ export type CliAccounts = {
   login?: AccountsLogin;
 };
 /** A sign-in under way (0.1.76, T-421: from `expect` on). */
-export type AccountsLogin = { login_id: string; url?: string; expect?: string; verify?: { link: boolean; opened: boolean }; checking?: true };
+export type AccountsLogin = { login_id: string; url?: string; expect?: string; verify?: { link: boolean; opened: boolean; saved?: true }; checking?: true };
 /** Answer of `accounts.verify_check`: whether the AI answers on an account. */
 export type AccountAnswer = { state: "ok" } | { state: "refused"; why: "verify" | "login" | "quota" | "failed"; detail?: string };
 export type AccountsListResult = { available: boolean; clis: CliAccounts[] };
 export type AccountsLoginEvent = { cli: BuiltInCli; login_id: string } & (
   | { status: "url"; url: string }
-  | { status: "verify"; link: boolean; opened: boolean }
+  | { status: "verify"; link: boolean; opened: boolean; saved?: true }
+  | { status: "browser"; expect?: string }
   | { status: "checking"; account: AccountView }
   | { status: "done"; account: AccountView; check?: AccountAnswer }
   | { status: "failed"; reason: string; detail?: string }
