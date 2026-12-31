@@ -37,6 +37,7 @@ TL;DR: Studio cất bản sao file đăng nhập của từng CLI, mã hoá bằ
 
 - Trả token qua RPC (`accounts.*` chỉ trả nhãn, email, trạng thái), ghi vào log, audit (`account_switch` / `account_add` / `account_remove` chỉ có cli, nhãn), hay sự kiện.
 - Cho client từ xa (điện thoại) gọi `accounts.*`.
+- Xoá tài khoản khi một lần đăng nhập của CLI đó đang mở, hay ngược lại (T-422): lần đăng nhập lưu tài khoản và đưa nó vào dùng, nên việc này sẽ huỷ việc kia. Lõi từ chối (`login_running`), nút xoá trong Settings mờ đi.
 - Đăng xuất CLI khi xoá tài khoản khỏi Studio: đăng xuất có thể huỷ token trên máy chủ; xoá chỉ bỏ bản sao trong kho.
 - Chạy lệnh đăng nhập trên thư mục cấu hình đang dùng: `codex login` trên `~/.codex` đã đăng nhập thì huỷ token cũ trên máy chủ (phép thử 2026-12-18). Thêm tài khoản luôn dùng thư mục trống tạm `<coreDataDir>/accounts/tmp-<id>`, xoá ngay sau đó; lõi khởi động thì xoá thư mục tạm và file tạm `auth.json.*.tmp` còn sót.
 
@@ -57,7 +58,7 @@ TL;DR: Studio cất bản sao file đăng nhập của từng CLI, mã hoá bằ
 - **Google đòi xác minh lúc thêm** (T-421, T-422): đăng nhập đã được lưu; câu hỏi thử bị từ chối thì lõi lấy link xác minh từ lời agy nói lúc đó (`tryAccount.ts` → `Heard`: lỗi, câu trả lời, nhật ký của đúng tiến trình đó). Không có link ở đó, hay agy từ chối bằng câu khác (cả "nobody is signed in"), thì chạy `agy login` một lần: lệnh ấy nói chắc và in link. Ai có link là làm thay được tài khoản, nên:
   - Lõi giữ link trong bộ nhớ, tối đa 10 phút, tới khi user bấm Continue, huỷ hay đóng Studio. Link không vào log, audit (`account_verify_page` chỉ có tên cli), sự kiện, giao diện, điện thoại hay AI.
   - Chỉ khi user bấm Verify, Studio main mới hỏi lõi link và mở trình duyệt (`verifyPage.ts`). Lõi và main cùng kiểm: chỉ `https://accounts.google.com/`; link khác coi như không có.
-  - Continue hỏi thử lại bằng đăng nhập đã lưu, không mở trình duyệt. Huỷ thì tài khoản vẫn được giữ và Settings nói còn phải xác minh; xoá tài khoản thì lần đăng nhập đó kết thúc luôn. Đi từ thẻ lỗi của chat thì phải đúng email của thẻ; tài khoản khác bị từ chối và không lưu.
+  - Continue hỏi thử lại bằng đăng nhập đã lưu, không mở trình duyệt. Huỷ thì tài khoản vẫn được giữ và Settings nói còn phải xác minh. Đi từ thẻ lỗi của chat thì phải đúng email của thẻ; tài khoản khác bị từ chối và không lưu.
 - **Hỏi thử sau khi thêm** (T-421, `tryAccount.ts`): chép đăng nhập vào thư mục tạm `accounts/tmp-<id>`, chạy `agy acp` ở đó cho một câu ngắn (tốn một ít hạn mức), xoá khi agy đã thoát. Không đổi tài khoản đang dùng. agy không trả lời thì tài khoản vẫn được lưu, Settings nói lý do.
 - Biến trên không có trong tài liệu của Google (kiểm trên agy 1.6.0, 2026-12-22). Bản sau bỏ nó thì agy quay về đăng nhập chung trong khi Settings vẫn ghi tài khoản đã chọn: kiểm lại khi nâng agy.
 - Điều khoản: Antigravity mục 6(a) cấm dùng token của họ trong phần mềm ngoài runtime chính thức; Studio cất token nhưng chỉ `agy` dùng nó, và chưa ai xác nhận việc đổi giữa các tài khoản của mình khi hết quota là được phép. User đã biết và chọn cách này (2026-12-22).

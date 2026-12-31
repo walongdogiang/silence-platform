@@ -44,6 +44,7 @@ test("an account to verify is added with the buttons of Settings, and again from
     await button("Open page again").click();
     await expect.poll(async () => (await opened()).length).toBe(2);
     expect((await opened())[0]).toContain(`https://accounts.google.com/v3/signin/continue?plt=${LINK}`);
+    await expect(agy.getByRole("button", { name: "Remove you@example.invalid from Studio" })).toBeDisabled();
     // Closing Settings loses nothing.
     await win.keyboard.press("Escape");
     await openAccounts();
@@ -58,6 +59,7 @@ test("an account to verify is added with the buttons of Settings, and again from
     await expect(agy).toContainText("Ready");
     await expect(agy).toContainText("Antigravity answered");
     await shot("settings-5-ready");
+    await expect(agy.getByRole("button", { name: "Remove you@example.invalid from Studio" })).toBeEnabled();
     await agy.getByRole("button", { name: "Use you@example.invalid" }).click();
     await expect(agy.getByText("In use")).toBeVisible();
     await win.keyboard.press("Escape");

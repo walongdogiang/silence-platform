@@ -46,4 +46,5 @@ updated: 2027-01-01
 
 ### 2027-01-01 · Opus
 - Chưa kiểm được: agy thật nói gì trong lần hỏi thử khi tài khoản bị đòi xác minh mà đăng nhập đã lưu (1113 lúc thử đã được Google nhận). Đoán sai thì còn đường dự phòng `agy login`.
-- User (2027-01-01): "sửa luôn hai lỗi nhỏ đó rồi merge": xoá tài khoản khi đang ở bước Verify thì kết thúc lần đăng nhập; agy im lặng hay báo `⚠` bằng câu lạ mà có nói tới xác minh (lỗi, câu trả lời, nhật ký) thì vẫn tới bước Verify.
+- User (2027-01-01): "sửa luôn hai lỗi nhỏ đó rồi merge": agy im lặng hay báo `⚠` bằng câu lạ mà có nói tới xác minh (lỗi, câu trả lời, nhật ký) thì vẫn tới bước Verify.
+- User chọn (2027-01-01): "Khoá nút xoá". Không xoá tài khoản khi lần đăng nhập của AI đó đang mở. Đã bỏ cách cho xoá giữa chừng rồi kết thúc lần đăng nhập: ba vòng soát liền vẫn ra kẽ hở giữa lưu, chuyển và xoá.

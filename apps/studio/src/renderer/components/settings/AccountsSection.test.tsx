@@ -202,6 +202,14 @@ describe("AccountsView (T-227.2)", () => {
     }
   });
 
+  it("no account can be removed while a sign-in of its AI is open (T-422)", () => {
+    const remove = (out: string) => /<button[^>]*aria-label="Remove Work from Studio"[^>]*>/.exec(out)![0];
+    expect(remove(html({ accounts: [A] }))).not.toContain("disabled");
+    const open = remove(html({ accounts: [A], login: { login_id: "l", verify: { link: true, opened: false } } }));
+    expect(open).toContain("disabled");
+    expect(open).toContain("Finish or cancel the sign-in first");
+  });
+
   it("rename sits right after the name", () => {
     const out = html({ accounts: [A, B] });
     expect(out).toMatch(/Home<button[^>]*aria-label="Rename Home"/);
