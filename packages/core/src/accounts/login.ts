@@ -69,6 +69,9 @@ const SAID_NO = /\b(?:access.denied|denied|cancell?ed|declined)\b/i;
  */
 export const unclear = (o: LoginOutcome): boolean => !o.ok && ((o.reason === "verify" && !o.link) || (o.reason === "failed" && !SAID_NO.test(o.detail ?? "")));
 
+/** The provider turned down an account, so the user had chosen one: a page that merely opened does not say that. */
+export const aboutAccount = (o: LoginOutcome): boolean => !o.ok && (o.reason === "verify" || /\bineligible\b/i.test(o.detail ?? ""));
+
 /** First sign-in link in the CLI's output: a page on the web, or the one on this PC that leads there (agy). */
 export function loginUrl(text: string): string | undefined {
   return text.match(/(?:https:\/\/|http:\/\/127\.0\.0\.1:\d+\/)[^\s"'<>]+/)?.[0];

@@ -9,7 +9,7 @@ import { AccountStore, AccountsUnavailable, type AccountEntry } from "./vault.js
 import type { CliGate } from "./gate.js";
 import { removeTemp, type CredentialSlot, type Identity } from "./slots.js";
 import type { VerifyCheck } from "./verify.js";
-import { LOGIN_TIMEOUT_MS, runLogin, unclear, sweepTempLogins, type LoginRun, type LoginSpawn } from "./login.js";
+import { LOGIN_TIMEOUT_MS, runLogin, unclear, sweepTempLogins, aboutAccount, type LoginRun, type LoginSpawn } from "./login.js";
 
 /** What the session manager does for a switch. */
 export interface AccountHost {
@@ -442,7 +442,7 @@ export class Accounts {
       .then(async (out): Promise<LoginStep | undefined> => {
         if (!out.ok) {
           if (out.reason === "verify" && login.cancelled) return { status: "failed", reason: "cancelled" };
-          if (slot.demand && !login.old && !login.cancelled && unclear(out)) return void this.askOld(cli, slot, login, tell);
+          if (slot.demand && !login.old && !login.cancelled && unclear(out)) return void this.askOld(cli, slot, login, tell, aboutAccount(out));
           if (out.reason === "verify") return void this.hold(login, tell, out.link);
           if (out.reason !== "cancelled") console.warn(`[core] ${cli} login ${out.reason}: ${out.detail ?? ""}`);
           return { status: "failed", reason: out.reason, ...(out.detail ? { detail: out.detail } : {}) };
@@ -481,9 +481,9 @@ export class Accounts {
   }
 
   /** The login command from before, once: what the new one left open, it says for certain, and it has the page to verify at. */
-  private askOld(cli: string, slot: CredentialSlot, login: Login, tell: (ev: LoginStep) => void): void {
+  private askOld(cli: string, slot: CredentialSlot, login: Login, tell: (ev: LoginStep) => void, chosen: boolean): void {
     login.old = true;
-    if (login.saved || login.url) login.reopened = true;
+    if (chosen) login.reopened = true;
     delete login.url;
     tell({ status: "browser", ...(login.expect ? { expect: login.expect } : {}), ...(login.reopened ? { again: true } : {}) });
     this.signIn(cli, slot, login);
@@ -507,7 +507,7 @@ export class Accounts {
     if (check.state === "ok" || (check.why !== "verify" && check.why !== "login") || login.cancelled || (!link && login.old)) return { status: "done", account: saved.account, check };
     if (link) return void this.hold(login, tell, link);
     if (account.email) login.expect = account.email;
-    return void this.askOld(cli, slot, login, tell);
+    return void this.askOld(cli, slot, login, tell, true);
   }
 
   /** The account has to be verified first: the link waits here, in memory only, until the user goes on, cancels, or it is too old. */

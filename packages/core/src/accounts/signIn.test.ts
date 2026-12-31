@@ -346,13 +346,13 @@ describe("an account to verify, whose login was saved at once (T-422)", () => {
     expect(await t.until("browser", 2)).toMatchObject({ again: true });
     expect(await login()).toEqual({ login_id: id, expect: "a@x.invalid", again: true });
     await t.studio.call("accounts.add_cancel", { cli: "agy" });
-    // Nothing saved: it counts whether the browser had opened at all.
-    for (const page of [true, undefined] as const) {
+    // Nothing saved: an account was chosen only when Google said something about it, not when its page merely opened.
+    for (const [words, again] of [["sign-in failed: ineligible", true], ["Verify your account to continue", true], ["sign-in failed: unknown", undefined], ["unknown auth method: oauth-personal", undefined]] as const) {
       const u = setup();
-      u.next({ words: "unknown auth method: oauth-personal", ...(page ? { page } : {}) }, { hang: true });
+      u.next({ words, page: true }, { hang: true });
       await u.add();
-      expect((await u.until("browser") as { again?: true }).again).toBe(page);
-      expect(((await u.state()).login as { again?: true }).again).toBe(page);
+      expect((await u.until("browser") as { again?: true }).again, words).toBe(again);
+      expect(((await u.state()).login as { again?: true }).again, words).toBe(again);
       await u.studio.call("accounts.add_cancel", { cli: "agy" });
     }
   });
