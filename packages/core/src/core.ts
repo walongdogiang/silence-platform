@@ -27,7 +27,7 @@ import { AccountStore, Vault } from "./accounts/vault.js";
 import { CliGate, gatedBackend, type GateTimings } from "./accounts/gate.js";
 import { ClaudeSlot, defaultSlots, type CredentialSlot } from "./accounts/slots.js";
 import { AccountError, Accounts } from "./accounts/accounts.js";
-import { VerifyMarks, verifyTerminal } from "./accounts/verify.js";
+import { CHECK, checkAnswers, type VerifyCheck, VerifyMarks, verifyTerminal } from "./accounts/verify.js";
 import { McpServers } from "./mcp/servers.js";
 import { McpError, type McpServerInput } from "./mcp/types.js";
 import { killTree } from "./browser/electron.js";
@@ -136,12 +136,11 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   const rawBackends = opts.sessions?.backends ?? { claude: new ClaudeBackend({ account: claudeAccount }), codex: new CodexBackend({ spawnFn: codexGate.wrapSpawn(codexSpawn) }), agy: new AgyBackend({ dataDir: join(dataDir, "agy"), spawnFn: agyGate.wrapSpawn(agySpawn) }) };
   // Accounts Google wants verified (T-417). Every chat opens agy anew then, and again when that is done: a process keeps the login it read.
   const marks: VerifyMarks = new VerifyMarks({
-    changed: (cli) => {
+    changed: () => void tellAis().catch(() => undefined),
+    marked: (cli, waits) => {
       sessions.outdate(cli);
-      void tellAis().catch(() => undefined);
+      tellOfAccount(waits);
     },
-    marked: (cli, waits) => tellOfAccount(cli, waits),
-    who: async (cli) => (askWho ? ((await slots[cli]?.sharedWho?.()) ?? {}) : {}),
   });
   const backends: Record<string, Backend> = { ...rawBackends, ...(rawBackends.claude ? { claude: gatedBackend(rawBackends.claude, claudeGate) } : {}), ...(rawBackends.codex ? { codex: gatedBackend(rawBackends.codex, codexGate) } : {}), ...(rawBackends.agy ? { agy: gatedBackend(rawBackends.agy, agyGate, marks) } : {}) };
   // AIs the user added (T-367.6): those that may be used are put among the backends.
@@ -391,7 +390,6 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     return list;
   }
   server.register("ai.list", async (_p, ctx) => {
-    for (const cli of Object.keys(slots)) void marks.look(cli);
     if (ctx.origin === "remote") {
       const { added: _a, ...list } = await tellAis();
       return list;
@@ -580,12 +578,9 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     timer.unref?.();
   };
   // An account is to be verified (T-417): once per mark, unless the user is at it already.
-  const tellOfAccount = (cli: string, waits: () => boolean): void => {
+  const tellOfAccount = (waits: () => boolean): void => {
     const timer = setTimeout(() => {
-      marks
-        .look(cli)
-        .then(() => push.chat(waits, "acct"))
-        .catch((e: unknown) => console.error(`[core] push: ${e instanceof Error ? e.message : String(e)}`));
+      push.chat(waits, "acct").catch((e: unknown) => console.error(`[core] push: ${e instanceof Error ? e.message : String(e)}`));
     }, opts.tellPhoneMs ?? 60_000);
     timer.unref?.();
   };
@@ -950,7 +945,6 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   };
   server.register("accounts.list", (_p, ctx) =>
     accountCall(ctx, async () => {
-      await Promise.all(Object.keys(slots).map((cli) => marks.look(cli)));
       const all = await accounts.list();
       return { ...all, clis: all.clis.map((c) => (marks.get(c.cli) ? { ...c, needsVerify: true as const } : c)) };
     }),
@@ -971,21 +965,36 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
       const there = runs.own(sid);
       if (there) return { state: "started", run: there };
       const { cwd, run, env, done } = verifyTerminal();
-      let closed = (): void => undefined;
-      const onEnd = () => {
-        void done();
-        closed();
-      };
       let started: Run | null = null;
       try {
-        started = runs.start(sid, runId, "agy", { cwd, cols: termSize(q.cols, 120), rows: termSize(q.rows, 24) }, (event) => ctx.notify("session.event", { session_id: sid, event }), { run, env, onEnd });
+        started = runs.start(sid, runId, "agy", { cwd, cols: termSize(q.cols, 120), rows: termSize(q.rows, 24) }, (event) => ctx.notify("session.event", { session_id: sid, event }), { run, env, onEnd: () => void done() });
       } finally {
         if (!started) void done();
       }
       if (!started) return { state: "too_many" };
-      closed = marks.opened("agy");
+      marks.tried("agy");
       void audit.append({ session: sid, kind: "accounts.verify", detail: { cli: "agy" } }).catch(() => undefined);
       return { state: "started", run: started };
+    }),
+  );
+  // Whether the account answers now: one short question, in an empty folder. One at a time, however many cards ask.
+  let checking: Promise<VerifyCheck> | undefined;
+  server.register("accounts.verify_check", (p, ctx) =>
+    accountCall(ctx, () => {
+      if (params(p).cli !== "agy") throw new RpcFailure(ErrorCodes.InvalidParams, "only for agy");
+      marks.tried("agy");
+      checking ??= checkAnswers(() => sessions.askOnce("agy", CHECK))
+        .then((r) => {
+          if (r.state === "ok") {
+            marks.clear("agy");
+            // Chats opened while it was refused hold the login of then.
+            sessions.outdate("agy");
+          }
+          void audit.append({ session: "", kind: "accounts.verify_check", detail: { cli: "agy", ...r, detail: undefined } }).catch(() => undefined);
+          return r;
+        })
+        .finally(() => (checking = undefined));
+      return checking;
     }),
   );
   server.register("accounts.switch", (p, ctx) => accountCall(ctx, () => accounts.switch(text(params(p).cli, "cli"), text(params(p).id, "id"))));

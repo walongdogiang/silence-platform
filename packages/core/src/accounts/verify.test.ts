@@ -7,7 +7,7 @@ import { RpcClient } from "../api/jsonrpc.js";
 import { REMOTE_ALLOW } from "../api/remote.js";
 import { memoryPair } from "../api/transport.js";
 import { AGY_ACCOUNT_FILE, AGY_FILE_LOGIN } from "../backends/agy/account.js";
-import { type AiAccount, type Backend, type BackendEvent, type BackendHooks, type StartOptions, VerifyNeeded } from "../backends/types.js";
+import { type AiAccount, type Backend, type BackendEvent, type BackendHooks, LoginNeeded, OutOfQuota, type StartOptions, VerifyNeeded } from "../backends/types.js";
 import { createCoreWithSessions } from "../core.js";
 import type { Notice } from "../push/webPush.js";
 import { browser } from "../push/push.testkit.js";
@@ -23,11 +23,10 @@ const demand = (account: AiAccount = A): BackendEvent => ({ type: "error", code:
 const end = (stop: "completed" | "error"): BackendEvent => ({ type: "turn.end", stop, durationMs: 1 });
 
 describe("VerifyMarks", () => {
-  function setup(who: () => Promise<{ email?: string }> = async () => ({})) {
-    let now = 0;
+  function setup() {
     const changed = vi.fn();
     const marked = vi.fn();
-    const m = new VerifyMarks({ changed, marked, who, now: () => now });
+    const m = new VerifyMarks({ changed, marked });
     const open = async () => {
       let hooks!: BackendHooks;
       const b = { start: async (_o: StartOptions, h: BackendHooks) => ((hooks = h), {}) } as unknown as Backend;
@@ -35,7 +34,7 @@ describe("VerifyMarks", () => {
       await m.start("agy", b, {} as StartOptions, { decide: async () => ({ action: "allow" }) as never, emit: (e) => void seen.push(e) });
       return { say: (e: BackendEvent) => hooks.emit(e), seen };
     };
-    return { m, changed, marked, open, later: (ms: number) => (now += ms) };
+    return { m, changed, marked, open };
   }
 
   it("two chats that meet it give one mark, and only a process from after it takes it away", async () => {
@@ -76,70 +75,43 @@ describe("VerifyMarks", () => {
     expect(t.m.get("agy")).toEqual({ saved: true });
   });
 
-  it("goes when the terminal is somebody else's, by an answer that is newer than the mark", async () => {
-    let email = "b@x.invalid";
-    const t = setup(async () => ({ email }));
-    (await t.open()).say(demand());
-    await t.m.look("agy"); // that answer may be from before
-    expect(t.m.get("agy")).toEqual(A);
-    t.later(60_000);
-    email = "A@x.invalid";
-    await t.m.look("agy");
-    expect(t.m.get("agy")).toEqual(A);
-    email = "b@x.invalid";
-    await t.m.look("agy");
+  it("is of the login read last: another account replaces it, an older process does not bring the first one back", async () => {
+    const t = setup();
+    const B: AiAccount = { email: "b@x.invalid" };
+    const [old, one, two] = [await t.open(), await t.open(), await t.open()];
+    one.say(demand());
+    two.say(demand(B)); // open already when the mark was set, but it read its login later
+    expect(t.m.get("agy")).toEqual(B);
+    old.say(demand());
+    one.say(demand());
+    expect(t.m.get("agy")).toEqual(B);
+    expect(t.marked).toHaveBeenCalledTimes(2);
+    (await t.open()).say(end("completed"));
     expect(t.m.get("agy")).toBeUndefined();
   });
 
-  it("an account of Settings is not compared with the terminal's", async () => {
-    const t = setup(async () => ({ email: "b@x.invalid" }));
-    (await t.open()).say(demand({ ...A, saved: true }));
-    t.later(60_000);
-    await t.m.look("agy");
-    expect(t.m.get("agy")).toBeDefined();
+  it("the same account refused again is no news, but only a process from after that ends it", async () => {
+    const t = setup();
+    (await t.open()).say(demand());
+    const [again, before] = [await t.open(), await t.open()];
+    again.say(demand({ email: "A@x.invalid" }));
+    expect([t.changed.mock.calls.length, t.marked.mock.calls.length]).toEqual([1, 1]);
+    before.say(end("completed"));
+    expect(t.m.get("agy")).toEqual(A);
+    (await t.open()).say(end("completed"));
+    expect(t.m.get("agy")).toBeUndefined();
   });
 
-  it("a mark waits for the user until they opened the terminal; one that is gone does not speak for the next", async () => {
+  it("a mark waits for the user until they did something about it; one that is gone does not speak for the next", async () => {
     const t = setup();
     const waits = (i: number) => (t.marked.mock.calls[i]![1] as () => boolean)();
     (await t.open()).say(demand());
     expect(waits(0)).toBe(true);
-    t.m.opened("agy");
+    t.m.tried("agy");
     expect(waits(0)).toBe(false);
     t.m.clear("agy");
     (await t.open()).say(demand());
     expect([waits(0), waits(1)]).toEqual([false, true]);
-  });
-});
-
-describe("the terminal closes", () => {
-  const setup = () => {
-    const m = new VerifyMarks({ changed: () => {}, marked: () => {} });
-    const refuse = (account: AiAccount) => m.call("agy", async () => Promise.reject(new VerifyNeeded("v", account))).catch(() => undefined);
-    return { m, refuse };
-  };
-  it("takes away the mark it was opened for, not that of the account chosen since", async () => {
-    const { m, refuse } = setup();
-    await refuse(A);
-    const closed = m.opened("agy");
-    m.clear("agy"); // another account is chosen
-    await refuse({ email: "b@x.invalid" });
-    closed();
-    expect(m.get("agy")).toEqual({ email: "b@x.invalid" });
-    m.opened("agy")();
-    expect(m.get("agy")).toBeUndefined();
-  });
-  it("with no mark left, a process that is open can still set one", async () => {
-    const { m, refuse } = setup();
-    await refuse(A);
-    const closed = m.opened("agy");
-    m.clear("agy"); // a turn worked meanwhile
-    let fail!: (e: Error) => void;
-    const open = m.call("agy", () => new Promise((_, no) => (fail = no))).catch(() => undefined);
-    closed();
-    fail(new VerifyNeeded("v", A));
-    await open;
-    expect(m.get("agy")).toEqual(A);
   });
 });
 
@@ -158,16 +130,20 @@ describe("in the core", () => {
   function setup(o: { push?: boolean; tellPhoneMs?: number } = {}) {
     const dataDir = tmp("verify-");
     const ws = tmp("verify-ws-");
-    let email = "a@x.invalid";
     let fails = true;
     let starts = 0;
+    const cwds: string[] = [];
+    let refuse: Error | undefined;
     const agy: Backend = {
       info: fakeInfo("agy"),
-      start: async (_o, hooks) => {
+      start: async (o, hooks) => {
         starts++;
+        cwds.push(o.cwd);
+        if (refuse) throw refuse;
         return {
           send: async () => {
             if (fails) hooks.emit(demand());
+            else hooks.emit({ type: "message", role: "assistant", content: [{ type: "text", text: "ok" }], messageId: "m" });
             hooks.emit(end(fails ? "error" : "completed"));
           },
           interrupt: async () => {},
@@ -183,7 +159,7 @@ describe("in the core", () => {
     }
     const core = createCoreWithSessions({
       host: "test", dataDir, home: tmp("verify-home-"),
-      accounts: { slots: { agy: new AgySlot(path.join(dataDir, "agy"), {}, async () => `Signed in as ${email} (Google OAuth).\n`) }, gate: { graceMs: 100, settleMs: 0 }, killTree: async () => {} },
+      accounts: { slots: { agy: new AgySlot(path.join(dataDir, "agy"), {}, async () => "Signed in as a@x.invalid (Google OAuth).\n") }, gate: { graceMs: 100, settleMs: 0 }, killTree: async () => {} },
       sessions: { backends: { agy }, listExternal: async () => [], snapshot: async () => null, claudeDir: tmp("verify-claude-") },
       ...(o.push ? { remote: { port: 0 }, sendPush: async (_k, _p, what) => (sent.push(what), { ok: true }) } : {}),
       tellPhoneMs: o.tellPhoneMs ?? 20,
@@ -213,7 +189,7 @@ describe("in the core", () => {
       const verify = (more: object = {}) => studio.call<{ state: string; run?: { run_id: string } }>("accounts.verify", { cli: "agy", account: A, session_id, run_id: "v~1", ...more });
       return { session_id, prompt, verify };
     };
-    return { core, dataDir, ws, studio, client, ptys, sent, told, marked, chat, starts: () => starts, signIn: (e: string) => (email = e), verified: () => (fails = false) };
+    return { core, dataDir, ws, studio, client, ptys, sent, told, marked, chat, starts: () => starts, cwds, check: () => studio.call("accounts.verify_check", { cli: "agy" }), refuse: (e?: Error) => (refuse = e), verified: () => (fails = false) };
   }
 
   it("marks the AI and its account, and tells Studio; a turn that works takes it off", async () => {
@@ -230,11 +206,48 @@ describe("in the core", () => {
     await c.prompt();
     expect(t.starts()).toBe(before + 1);
     expect(await t.marked()).toBe(false);
+    await c.prompt();
+    expect(t.starts(), "the agy that works stays open").toBe(before + 1);
   });
 
-  it("Verify runs agy in an empty folder, once per chat, and its end lets every chat try again", async () => {
+  it("Check asks agy itself, outside every chat: only an answer takes the mark off", async () => {
     const t = setup();
-    const [c, other] = [await t.chat(), await t.chat()];
+    const c = await t.chat();
+    await c.prompt();
+    expect(await t.check()).toEqual({ state: "refused", why: "verify" });
+    expect(await t.marked()).toBe(true);
+    t.refuse(new LoginNeeded("Authentication required", "agy login required"));
+    expect(await t.check()).toEqual({ state: "refused", why: "login" });
+    t.refuse(new OutOfQuota("no quota"));
+    expect(await t.check()).toEqual({ state: "refused", why: "quota" });
+    t.refuse(new Error("agy is broken"));
+    expect(await t.check()).toEqual({ state: "refused", why: "failed", detail: "agy is broken" });
+    expect(await t.marked()).toBe(true);
+    t.refuse();
+    t.verified();
+    const before = t.starts();
+    expect(await Promise.all([t.check(), t.check()])).toEqual([{ state: "ok" }, { state: "ok" }]);
+    expect(t.starts(), "asked once").toBe(before + 1);
+    expect(path.basename(t.cwds.at(-1)!)).toMatch(/^5ilence-ask-/);
+    expect(await t.marked()).toBe(false);
+    await expect(t.client("remote").call("accounts.verify_check", { cli: "agy" })).rejects.toMatchObject({ code: -32011 });
+    await expect(t.studio.call("accounts.verify_check", { cli: "codex" })).rejects.toThrow(/only for agy/);
+  });
+
+  it("once the check passed, a chat of agy opens it anew, also when no account was marked", async () => {
+    const t = setup();
+    t.verified();
+    const c = await t.chat();
+    await c.prompt();
+    await t.check();
+    const before = t.starts();
+    await c.prompt();
+    expect(t.starts()).toBe(before + 1);
+  });
+
+  it("Verify runs agy in an empty folder, once per chat; that it closes proves nothing", async () => {
+    const t = setup();
+    const c = await t.chat();
     await c.prompt();
     const [a, b] = await Promise.all([c.verify(), c.verify({ run_id: "v~2" })]);
     expect(a).toMatchObject({ state: "started", run: { run_id: "v~1", command: "agy", account: true } });
@@ -249,15 +262,11 @@ describe("in the core", () => {
     await expect(t.studio.call("terminal.run_report", { session_id: c.session_id, run_id: "v~1" })).rejects.toThrow(/not for the AI/);
     expect(await t.marked()).toBe(true);
     t.ptys[0]!.exit(0);
-    expect(await t.marked()).toBe(false);
+    expect(await t.marked()).toBe(true);
     await vi.waitFor(() => expect(existsSync(opts.cwd)).toBe(false));
     const log = readFileSync(path.join(t.dataDir, "audit.jsonl"), "utf8");
     expect(log).toContain("accounts.verify");
     expect(log).not.toContain("SECRET");
-    const before = t.starts();
-    await other.prompt();
-    expect(t.starts(), "opened anew").toBe(before + 1);
-    expect(await t.marked(), "still refused").toBe(true);
   });
 
   it("refuses the phone, another account than the card's, and accounts of Settings", async () => {

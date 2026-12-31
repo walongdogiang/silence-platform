@@ -193,7 +193,7 @@ export function Chat({ client, conn, chat, unsent, mayWrite, mayApprove }: { cli
   const now = toolNow(view);
   /** As for the replies: when a message would go out at once. */
   const canSay = !view.running && !tried && !shut && !gone && mayWrite && !off && !view.permissions.length && !view.questions.length && !view.waiting.some((m) => !m.held);
-  const resend = verifyAgain(view.lines);
+  const resend = verifyAgain(view);
   const sendAgain = (msg: string) => {
     // Refused before it began, it went back into the box: it must not stay there as well.
     setText((box) => withoutSent(box, msg));

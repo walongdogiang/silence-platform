@@ -20,6 +20,7 @@ const PASS = new Set([
   "accounts.rename",
   "accounts.switch",
   "accounts.verify",
+  "accounts.verify_check",
   // Settings → AIs (T-367.8): the core refuses all but the list to remote clients.
   "ai.accept",
   "ai.add",

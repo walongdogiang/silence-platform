@@ -1,6 +1,6 @@
-import { AlertCircle, RotateCcw, ShieldCheck, Terminal } from "lucide-react";
+import { AlertCircle, CheckCircle2, RotateCcw, ShieldCheck, Terminal } from "lucide-react";
 import { useContext, useSyncExternalStore } from "react";
-import { errorCopy, errorDetail } from "../errorCopy";
+import { errorCopy, errorDetail, ofTerminal } from "../errorCopy";
 import { useT } from "../i18n";
 import { CommandContext, type CommandActions, verifyCard } from "../runs";
 import type { ErrorInfo } from "../types";
@@ -19,7 +19,9 @@ export function ErrorCard(props: {
   const t = useT();
   const actions = useContext(CommandContext);
   const { info, chat } = props;
-  const verify = info?.code === "verify_required" && info.cli && !info.account?.saved && chat && actions ? { chat, cli: info.cli, account: info.account ?? {}, actions } : null;
+  // While Google waits, agy says elsewhere only that nobody is signed in: the same way out.
+  const login = info?.code === "auth_required";
+  const verify = info?.cli === "agy" && ofTerminal(info) && chat && actions ? { chat, cli: info.cli, login, account: info.account ?? {}, actions } : null;
   const c = errorCopy(props.info, t, props.message);
   return (
     <div className="msg-error" role="alert">
@@ -29,7 +31,7 @@ export function ErrorCard(props: {
       </div>
       <p className="msg-error-body">{c.body}</p>
       {props.note ? <p className="msg-error-body">{props.note}</p> : null}
-      <p className="msg-error-hint">{(verify ? t("err.VERIFY.hint.button") : c.hint).split("`").map((part, i) => (i % 2 ? <code key={i}>{part}</code> : part))}</p>
+      <p className="msg-error-hint">{coded(verify ? t(login ? "err.VERIFY.hint.login" : "err.VERIFY.hint.button") : c.hint)}</p>
       {verify ? (
         <Verify {...verify} retryDisabled={props.retryDisabled} onRetry={props.onRetry} />
       ) : c.canRetry && props.onRetry ? (
@@ -45,6 +47,9 @@ export function ErrorCard(props: {
   );
 }
 
+/** Commands in a text stand between backticks. */
+const coded = (text: string) => text.split("`").map((part, i) => (i % 2 ? <code key={i}>{part}</code> : part));
+
 function Retry(props: { main: boolean; disabled?: boolean; onRetry: () => void }) {
   const t = useT();
   return (
@@ -54,26 +59,44 @@ function Retry(props: { main: boolean; disabled?: boolean; onRetry: () => void }
   );
 }
 
-/** Verify opens `agy` in the terminal; once it was opened, Retry is what comes next. */
-function Verify(props: { chat: string; cli: string; account: NonNullable<ErrorInfo["account"]>; actions: CommandActions; retryDisabled?: boolean; onRetry?: () => void }) {
+/**
+ * Verify opens `agy` in the terminal. Once that closes, or on Check, the AI is asked: only its answer makes this green, and Retry the next step.
+ */
+function Verify(props: { chat: string; cli: string; login: boolean; account: NonNullable<ErrorInfo["account"]>; actions: CommandActions; retryDisabled?: boolean; onRetry?: () => void }) {
   const t = useT();
   const { runs, onShow } = props.actions;
   const card = () => runs.card(verifyCard(props.chat));
+  const found = () => runs.checked(props.chat);
   const s = useSyncExternalStore(runs.subscribe, card, card);
+  const check = useSyncExternalStore(runs.subscribe, found, found);
   const open = s.kind === "run" && !s.run.ended;
-  const next = s.kind === "run" || (s.kind === "note" && s.note === "other_account");
+  const checking = check?.kind === "checking";
+  const ok = check?.kind === "ok" || (!check && s.kind === "note" && s.note === "other_account");
   const go = async () => {
     const run = open ? s.run.run_id : await runs.verify(props.chat, props.cli, props.account);
     if (run) onShow(run);
   };
+  const note = s.kind === "note" && !check ? (s.note === "other_account" ? t("err.VERIFY.other_account") : t(`cmd.${s.note}`, { detail: s.detail ?? "" })) : "";
   return (
     <>
-      {s.kind === "note" ? <p className="msg-error-body" role="status">{s.note === "other_account" ? t("err.VERIFY.other_account") : t(`cmd.${s.note}`, { detail: s.detail ?? "" })}</p> : null}
+      {note ? <p className="msg-error-body" role="status">{note}</p> : null}
+      {check?.kind === "ok" ? (
+        <p className="msg-error-ok" role="status"><CheckCircle2 size={13} /> {t(props.login ? "err.VERIFY.ok.login" : "err.VERIFY.ok")}</p>
+      ) : check ? (
+        <p className="msg-error-body" role="status">{coded(check.kind === "checking" ? t("err.VERIFY.checking") : t(`err.VERIFY.bad.${check.why}`, { detail: check.detail ?? "" }))}</p>
+      ) : null}
       <div className="row">
-        <button type="button" className={`perm-btn ${next ? "perm-ghost" : "perm-allow"} sm`} disabled={s.kind === "starting"} onClick={() => void go()}>
-          {open ? <Terminal size={12} /> : <ShieldCheck size={12} />} {t(open ? "err.VERIFY.show" : "err.VERIFY.button")}
-        </button>
-        {props.onRetry ? <Retry main={next} disabled={props.retryDisabled} onRetry={props.onRetry} /> : null}
+        {ok ? null : (
+          <button type="button" className={`perm-btn ${open || checking ? "perm-ghost" : "perm-allow"} sm`} disabled={s.kind === "starting" || (checking && !open)} onClick={() => void go()}>
+            {open ? <Terminal size={12} /> : <ShieldCheck size={12} />} {t(open ? "err.VERIFY.show" : props.login ? "err.VERIFY.open" : "err.VERIFY.button")}
+          </button>
+        )}
+        {!ok && (check || s.kind === "run") ? (
+          <button type="button" className={`perm-btn ${open || checking ? "perm-allow" : "perm-ghost"} sm`} disabled={checking} onClick={() => void runs.check(props.chat)}>
+            {t("err.VERIFY.check")}
+          </button>
+        ) : null}
+        {props.onRetry && !checking ? <Retry main={ok} disabled={props.retryDisabled} onRetry={props.onRetry} /> : null}
       </div>
     </>
   );

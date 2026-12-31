@@ -113,7 +113,7 @@ Hai PR, vì cả việc quá 600 dòng: PR 1 = bước 1–3 (hết khoá nhầm
 - [x] Điện thoại: thẻ, Try again (ẩn khi có ảnh hoặc chữ bị che), thông báo `acct` — kiểm: `pnpm --filter @silence/studio exec vitest run src/remote` và test `push` → xanh, cùng e2e trên
 - [x] typecheck lõi và Studio, `check:docs`, `check:long-files` xanh → cả bốn xanh
 - [ ] Toàn bộ test lõi, Studio, e2e (CI)
-- [ ] (user) Lần sau Google đòi xác minh: thẻ hiện, bấm Verify thấy link, gửi lại chạy được
+- [ ] (user) Lần sau Google đòi xác minh: thẻ hiện, bấm Verify thấy link, xong thì hiện "Verified", gửi lại chạy được
 
 ## Nhật ký
 
@@ -133,6 +133,18 @@ Hai PR, vì cả việc quá 600 dòng: PR 1 = bước 1–3 (hết khoá nhầm
 - Quyết định: email của terminal chỉ được so khi câu trả lời mới hơn dấu (quá 15 giây), vì `sharedWho` nhớ câu cũ.
 - Phát hiện: mở tab Terminal từ một việc không phải cú bấm thì focus tới trước khi khung được vẽ, phím gõ không tới `agy` → `flushSync` ở `App.tsx`.
 - Chưa kiểm thật: agy thật lúc bị đòi (tiêu chí `(user)`).
+
+### 2026-12-31 22:30 · thiết kế lại sau 2 vòng soát (PR #693) · Opus
+- **User chọn:** bỏ phần đoán lúc gỡ dấu. 5ilence tự kiểm agy; chạy được mới hiện xanh. Được gửi một câu rất ngắn tới agy mỗi lần kiểm (tốn chút hạn mức). Làm trong PR #693, tự merge khi soát và CI đạt.
+- Luồng: vàng "Needs verification" + **Verify** (mở `agy` trong terminal) → "Checking…" khi terminal đó đóng hoặc user bấm **Check** → xanh "Verified" rồi Retry; chưa được thì vẫn vàng, kèm lý do.
+- Kiểm = mở phiên agy (khoảng 1 giây, không tốn hạn mức), mở được thì gửi một câu ngắn trong thư mục tạm trống; có câu trả lời mới tính là được.
+- Dấu: đặt hoặc thay theo lần đòi mới nhất, kể cả email khác. Gỡ khi kiểm đạt, khi một lượt của tiến trình mới hơn chạy xong, khi đổi tài khoản trong Settings. Bỏ: so email terminal (`look`), gỡ khi terminal đóng (`opened` trả hàm gỡ).
+- Vòng soát 3 (đều có thật): (nặng) `mark()` bỏ qua lần đòi của email khác nên `look()` gỡ nhầm; (nhỏ) điện thoại: tin từng xếp hàng rồi bị từ chối có cả Send và Try again → ẩn Try again khi tin đó đang bị giữ; (nhỏ) lượt chạy xong gỡ dấu thì `outdate` mở lại agy vừa chạy tốt, dừng lệnh nền → chỉ `outdate` khi đặt dấu và khi kiểm đạt.
+- Thấy thật (agy 1.6.7): đăng nhập tài khoản cần xác minh thì agy dừng ở "Select plan", đúng câu đã nhận ra, có link hết hạn sau vài phút, và mục `2. Retry` phải chọn **trong agy** sau khi xác minh. Lúc đó tiến trình khác chỉ thấy chưa đăng nhập: `agy login --status` → "not signed in", `agy acp` `session/new` → `-32000 Authentication required`, nhật ký "You are not logged into Antigravity" → chat hiện thẻ `auth_required`.
+- Vì vậy: thẻ `auth_required` của agy (tài khoản của terminal) cũng có nút mở `agy` và Check; lời hướng dẫn nói chọn Retry trong agy trước.
+- Không đổi: tài khoản lưu trong Settings chỉ có hướng dẫn; điện thoại chỉ báo.
+- Chưa kiểm: ca kiểm đạt với agy thật (chờ user xác minh xong).
+- Đã làm theo đúng các dòng trên. Thêm: tiến trình khởi động sau cùng là bên biết đăng nhập mới nhất, nên lần đòi của tiến trình cũ hơn không đổi dấu.
 
 ## Phát sinh
 

@@ -51,7 +51,11 @@ export interface CardId {
 /** One per chat: its error cards are about the same account. */
 export const verifyCard = (chat: string): CardId => ({ chat, block: "verify" });
 
+/** Whether the AI answers again, as the core found out by asking it. `bad`: `why` as in `accounts.verify_check`. */
+export type VerifyState = { kind: "checking" } | { kind: "ok" } | { kind: "bad"; why: "verify" | "login" | "quota" | "failed"; detail?: string };
+
 export class CommandRuns {
+  private readonly checks = new Map<string, VerifyState>();
   private readonly cards = new Map<string, CardState>();
   private readonly byChat = new Map<string, Map<string, CommandRun>>();
   private readonly lists = new Map<string, CommandRun[]>();
@@ -91,6 +95,37 @@ export class CommandRuns {
     return s.kind === "run" ? s.run.run_id : undefined;
   }
 
+  /** What the check of this chat's card said; missing: none since the last error. */
+  checked(chat: string): VerifyState | undefined {
+    return this.checks.get(chat);
+  }
+
+  /** Asks the AI itself (T-417): on Check, and by itself once the terminal of Verify closes. */
+  async check(chat: string): Promise<void> {
+    if (this.checks.get(chat)?.kind === "checking") return;
+    const mine: VerifyState = { kind: "checking" };
+    const tell = (s: VerifyState) => {
+      this.checks.set(chat, s);
+      this.tell();
+    };
+    tell(mine);
+    const said = await this.rpc("accounts.verify_check", { cli: "agy" }).then(
+      (a): VerifyState => {
+        const r = a as { state: "ok" } | { state: "refused"; why: "verify" | "login" | "quota" | "failed"; detail?: string };
+        return r.state === "ok" ? { kind: "ok" } : { kind: "bad", why: r.why, ...(r.detail ? { detail: r.detail } : {}) };
+      },
+      (e: unknown): VerifyState => ({ kind: "bad", why: "failed", detail: e instanceof Error ? e.message : String(e) }),
+    );
+    if (this.checks.get(chat) === mine) tell(said);
+  }
+
+  /** A turn failed: what an earlier check found is not about that. */
+  failed(chat: string): void {
+    const id = verifyCard(chat);
+    if (this.card(id).kind === "note") this.set(id, IDLE);
+    if (this.checks.delete(chat)) this.tell();
+  }
+
   private async start(id: CardId, method: string, params: object): Promise<void> {
     const was = this.card(id);
     if (was.kind === "starting" || (was.kind === "run" && !was.run.ended)) return;
@@ -127,6 +162,7 @@ export class CommandRuns {
   exit(chat: string, run_id: string, ended: RunEnd): void {
     const was = this.byChat.get(chat)?.get(run_id) ?? { run_id, command: "", cwd: "", started_at: this.now(), output: "", tail: [] };
     this.put(chat, { ...was, ended });
+    if (run_id.startsWith(`${verifyCard(chat).block}${AT}`)) void this.check(chat);
   }
 
   /** What the core has for a chat that is opened: runs from before the page loaded. */
@@ -140,6 +176,7 @@ export class CommandRuns {
   /** The core went away, and what it ran with it. The next one knows none of these. */
   coreGone(): void {
     this.loaded.clear();
+    this.checks.clear();
     for (const [chat, runs] of this.byChat) for (const r of [...runs.values()]) if (!r.ended) this.put(chat, { ...r, ended: { code: -1, ms: this.now() - r.started_at, stopped: true } });
     for (const [k, s] of this.cards) if (s.kind === "starting") this.cards.set(k, IDLE);
     this.tell();
@@ -150,6 +187,7 @@ export class CommandRuns {
     this.byChat.delete(chat);
     this.lists.delete(chat);
     this.loaded.delete(chat);
+    this.checks.delete(chat);
     for (const k of [...this.cards.keys()]) if (k.startsWith(`${chat} `)) this.cards.delete(k);
     this.tell();
   }

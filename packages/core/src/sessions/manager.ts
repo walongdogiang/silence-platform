@@ -2853,7 +2853,7 @@ export class SessionManager {
   }
 
   /** One question to `cli` outside any chat, or for `s` (T-367.10). Its process may outlive the answer: until then `cli` counts as busy. */
-  private async askOnce(cli: string, o: { system: string; prompt: string; model?: string; timeoutMs: number }, s?: Session): Promise<OneShotResult> {
+  async askOnce(cli: string, o: { system: string; prompt: string; model?: string; timeoutMs: number }, s?: Session): Promise<OneShotResult> {
     if (this.quitting) throw new Error("Studio is quitting");
     const backend = this.known(cli);
     // A merge goes on without it. Who asks by hand may just have signed in, so that is tried.
@@ -2882,11 +2882,11 @@ export class SessionManager {
     } catch (e) {
       if (e instanceof OutOfQuota) {
         if (!noted) note({ type: "quota", status: "exhausted", ...(e.resetsAt !== undefined ? { resetsAt: e.resetsAt } : {}) });
-        throw new RpcFailure(ErrorCodes.InvalidRequest, notReadyText(this.ais.name(cli), "quota", this.quotaUntil.get(cli), true));
+        throw new RpcFailure(ErrorCodes.InvalidRequest, notReadyText(this.ais.name(cli), "quota", this.quotaUntil.get(cli), true), { code: "quota" });
       }
       const reason: Unready | undefined = e instanceof LoginNeeded ? "login" : e instanceof VerifyNeeded ? "verify" : (e as { code?: unknown }).code === "backend_not_found" ? "not_installed" : undefined;
       if (reason) this.side.notNow(cli, reason);
-      throw new RpcFailure(ErrorCodes.Internal, e instanceof LoginNeeded ? e.hint : e instanceof Error ? e.message : String(e));
+      throw new RpcFailure(ErrorCodes.Internal, e instanceof LoginNeeded ? e.hint : e instanceof Error ? e.message : String(e), reason && { code: reason });
     }
   }
 

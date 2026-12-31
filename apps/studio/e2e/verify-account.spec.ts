@@ -10,7 +10,7 @@ const PORT = 47697;
 
 test.skip(process.platform !== "win32", "the terminal of this test is PowerShell");
 
-test("the card opens agy in the terminal, and Retry goes on once the account is verified", async ({}, info) => {
+test("the card opens agy in the terminal, asks it whether it answers, and Retry goes on once it does", async ({}, info) => {
   test.setTimeout(180_000);
   const bin = mkdtempSync(path.join(os.tmpdir(), "silence-e2e-agy-"));
   const done = path.join(bin, "verified");
@@ -73,9 +73,16 @@ test("the card opens agy in the terminal, and Retry goes on once the account is 
     await win.waitForTimeout(500);
     await shot("terminal");
     await expect(win.locator(".xterm-helper-textarea")).toBeFocused();
+    await card.getByRole("button", { name: "Check" }).click();
+    await expect(card).toContainText("Google still wants this account verified");
+    await shot("not-yet");
+    await win.locator(".xterm-helper-textarea").focus();
     await win.keyboard.press("Enter");
     await expect.poll(() => existsSync(done)).toBe(true);
-    await expect(card.getByRole("button", { name: "Verify" })).toBeVisible();
+    // The terminal closed: it is asked again by itself.
+    await expect(card).toContainText("Verified. Antigravity answers again.");
+    await expect(card.getByRole("button", { name: "Verify" })).toHaveCount(0);
+    await shot("verified");
     await openPicker();
     await expect(picker.getByRole("menuitemradio", { name: "Antigravity" })).not.toContainText("Needs verification");
     await win.keyboard.press("Escape");

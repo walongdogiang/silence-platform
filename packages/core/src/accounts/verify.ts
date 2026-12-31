@@ -7,67 +7,48 @@ import path from "node:path";
 import { type AiAccount, type Backend, type BackendHooks, type SessionHandle, type StartOptions, VerifyNeeded } from "../backends/types.js";
 import { AGY_FILE_LOGIN } from "../backends/agy/account.js";
 import type { PtyOptions } from "../terminal/terminals.js";
-import { SHARED_WHO_MS } from "./slots.js";
 
 interface Mark {
   account: AiAccount;
-  /** Its place among the starts and marks of the AI, and when it was set. */
+  /** The start of the process that met it, and when it was set, both counted by `VerifyMarks.n`. */
+  from: number;
   n: number;
-  at: number;
-  /** The user opened the terminal for it. */
-  opened?: true;
+  /** The user is at it already. */
+  tried?: true;
 }
 
 export interface VerifyHost {
-  /** A mark came or went. */
+  /** A mark came, went or is of another account now. */
   changed(cli: string): void;
-  /** A new mark: the user may have to be told. `waits`: this very mark is still there, and they did nothing about it yet. */
+  /** A new mark, or one of another account: every process open now has a login that is refused. `waits`: this very mark is still there, and the user did nothing about it yet. */
   marked(cli: string, waits: () => boolean): void;
-  /** Who the terminal is signed in as; missing: nobody can say. */
-  who?(cli: string): Promise<{ email?: string }>;
-  now?(): number;
 }
 
+const same = (a: AiAccount, b: AiAccount) => a.saved === b.saved && (!a.email || !b.email || a.email.toLowerCase() === b.email.toLowerCase());
+
+/** Only the AI itself says that an account is fine: a turn that worked, or the check. What the terminal shows is no proof. */
 export class VerifyMarks {
   private readonly marks = new Map<string, Mark>();
   /** Counts starts and changes: what a process says is of the login it read when it started. */
   private n = 0;
   private readonly cleared = new Map<string, number>();
-  private readonly now: () => number;
 
-  constructor(private readonly o: VerifyHost) {
-    this.now = o.now ?? Date.now;
-  }
+  constructor(private readonly o: VerifyHost) {}
 
   get(cli: string): AiAccount | undefined {
     return this.marks.get(cli)?.account;
   }
 
-  /**
-   * The user opened the terminal for the mark. The answer is to be called when that terminal closes: the account may be verified now, but it
-   * says nothing about a mark that came since, maybe of another account.
-   */
-  opened(cli: string): () => void {
+  /** The user opened the terminal, or asked for a check. */
+  tried(cli: string): void {
     const m = this.marks.get(cli);
-    if (!m) return () => undefined;
-    m.opened = true;
-    return () => {
-      if (this.marks.get(cli) === m) this.clear(cli);
-    };
+    if (m) m.tried = true;
   }
 
-  /** The account may be another one now, or a verified one: processes from before say nothing about it any more. */
+  /** The account answers, or another one is in use: processes from before say nothing about it any more. */
   clear(cli: string): void {
     this.cleared.set(cli, ++this.n);
     if (this.marks.delete(cli)) this.o.changed(cli);
-  }
-
-  /** The user may have signed in to another account in the terminal. What was asked before the mark is not taken for that. */
-  async look(cli: string): Promise<void> {
-    const m = this.marks.get(cli);
-    if (!m || m.account.saved || !m.account.email || !this.o.who || this.now() - m.at <= SHARED_WHO_MS) return;
-    const { email } = await this.o.who(cli).catch((): { email?: string } => ({}));
-    if (email && email.toLowerCase() !== m.account.email.toLowerCase() && this.marks.get(cli) === m) this.clear(cli);
   }
 
   /** `b.start` of `cli`, watched. */
@@ -99,12 +80,37 @@ export class VerifyMarks {
     }
   }
 
-  private mark(cli: string, n: number, account: AiAccount): void {
-    if (n < (this.cleared.get(cli) ?? 0) || this.marks.has(cli)) return;
-    const m: Mark = { account, n: ++this.n, at: this.now() };
+  /** The process that started last knows the login of now, whichever of them speaks last. */
+  private mark(cli: string, from: number, account: AiAccount): void {
+    const was = this.marks.get(cli);
+    if (from < (this.cleared.get(cli) ?? 0) || (was && from < was.from)) return;
+    if (was && same(was.account, account)) {
+      // Refused again: only a process from after this one can say that it is over.
+      if (from > was.n) was.n = ++this.n;
+      was.from = from;
+      return;
+    }
+    const m: Mark = { account, from, n: ++this.n };
     this.marks.set(cli, m);
     this.o.changed(cli);
-    this.o.marked(cli, () => this.marks.get(cli) === m && !m.opened);
+    this.o.marked(cli, () => this.marks.get(cli) === m && !m.tried);
+  }
+}
+
+/** What `accounts.verify_check` says; `why` of a failure as `SessionManager.askOnce` names it. */
+export type VerifyCheck = { state: "ok" } | { state: "refused"; why: "verify" | "login" | "quota" | "failed"; detail?: string };
+
+/** Google may let agy open a session and refuse its first question, so only an answer counts. */
+export const CHECK = { system: "Answer with one word.", prompt: "Reply with: ok", timeoutMs: 90_000 };
+
+export async function checkAnswers(ask: () => Promise<unknown>): Promise<VerifyCheck> {
+  try {
+    await ask();
+    return { state: "ok" };
+  } catch (e) {
+    const why = (e as { data?: { code?: unknown } }).data?.code;
+    if (why === "verify" || why === "login" || why === "quota") return { state: "refused", why };
+    return { state: "refused", why: "failed", detail: e instanceof Error ? e.message : String(e) };
   }
 }
 

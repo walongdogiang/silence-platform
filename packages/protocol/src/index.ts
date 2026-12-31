@@ -975,12 +975,15 @@ export type AccountsAddParams = { cli: BuiltInCli };
 export type AccountsAddResult = { login_id: string };
 export type AccountsAddCancelParams = { cli: BuiltInCli };
 /**
- * `accounts.verify` (0.1.75, T-417), of the card of a `verify_required` error with its `account`: runs `agy` in a terminal of the chat, where it
+ * `accounts.verify` (0.1.75, T-417), of the card of a `verify_required` error with its `account`, or of agy's `auth_required` with `{}` (agy counts as signed out until the account is verified): runs `agy` in a terminal of the chat, where it
  * shows the link; from there on as a run of `terminal.run`. One per chat: asked again, it is the one that runs. `other_account`: the
  * terminal is not signed in to that account, or it is one of Settings.
  */
 export type AccountsVerifyParams = { cli: "agy"; account: { email?: string; saved?: true }; session_id: string; run_id: string; cols?: number; rows?: number };
 export type AccountsVerifyResult = { state: "started"; run: TerminalRun } | { state: "no_folder" | "too_many" | "other_account" };
+/** `accounts.verify_check` (0.1.75, T-417): asks the AI one short question outside every chat (some of its quota, up to 90 s). `ok`: it answered, `needsVerify` is gone and every chat opens it anew. */
+export type AccountsVerifyCheckParams = { cli: "agy" };
+export type AccountsVerifyCheckResult = { state: "ok" } | { state: "refused"; /** `verify`: still to be verified. `login`: signed out, as agy also says while its own screen waits for "Retry". */ why: "verify" | "login" | "quota" | "failed"; detail?: string };
 /** `accounts.login` notification (Studio main forwards it to the renderer as `{ accounts_login }`). */
 export type AccountsLoginEvent = { cli: BuiltInCli; login_id: string } & ({ status: "url"; url: string } | { status: "done"; account: AccountView } | { status: "failed"; reason: string; /** The CLI's own words, secrets masked. */ detail?: string });
 /** Error `data.code` of a refused `accounts.*` call. */

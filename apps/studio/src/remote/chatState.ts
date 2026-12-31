@@ -241,9 +241,11 @@ export function fromHistory(h: History, prev: ChatView = EMPTY_VIEW): ChatView {
  * The message to send again once the account is verified (T-417), when the chat ended for that. Kept with the error as it came in: one that was
  * refused before its turn began is not in the history, so the last one on screen may be an older one that was answered.
  */
-export function verifyAgain(lines: Line[]): string | undefined {
+export function verifyAgain({ lines, waiting }: Pick<ChatView, "lines" | "waiting">): string | undefined {
   const last = lines.at(-1);
-  return last?.kind === "error" && last.info?.code === "verify_required" ? last.again : undefined;
+  if (last?.kind !== "error" || last.info?.code !== "verify_required") return undefined;
+  // One that waited for its turn is held with a Send of its own: from both it would go out twice.
+  return waiting.some((m) => m.text === last.again) ? undefined : last.again;
 }
 
 /** What this phone asked for, if it has it whole: no pictures, no masked secret. After a gap it may be another turn that runs. */
