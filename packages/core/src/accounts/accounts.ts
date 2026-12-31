@@ -44,8 +44,6 @@ export interface CliAccounts {
 export const SHARED = "shared";
 /** The longest a switch waits to hear who the terminal is signed in as. */
 const SHARED_KEY_MS = 5_000;
-/** The longest a client waits for that before it hears what is cached. */
-const LOOK_MS = 1_500;
 
 export class AccountError extends Error {
   constructor(
@@ -62,6 +60,8 @@ export interface AccountsOptions {
   gates: Record<string, CliGate>;
   host: AccountHost;
   audit?: (kind: string, detail: Record<string, unknown>) => void;
+  /** Someone else is signed in in the terminal, on the login `cli` runs on: what was told of its cache is no longer so. */
+  onTerminalChanged?: (cli: string) => void;
   loginSpawn?: LoginSpawn;
   killTree?: (pid: number) => Promise<void>;
   env?: NodeJS.ProcessEnv;
@@ -123,7 +123,7 @@ export class Accounts {
 
   /** Who the terminal was last seen signed in as, and when that was asked: what an AI kept until then is that account's (T-387). */
   private readonly terminal = new Map<string, { key: string; at: number }>();
-  private readonly looking = new Map<string, Promise<void>>();
+  private readonly looking = new Set<string>();
 
   /** Who the terminal is signed in as now; no answer in time = undefined. */
   private askTerminal(slot: CredentialSlot): Promise<string | undefined> {
@@ -135,7 +135,9 @@ export class Accounts {
     const last = this.terminal.get(cli);
     if (!key || (last && at < last.at)) return;
     this.terminal.set(cli, { key, at });
-    if (inUse && last && last.key !== key) this.o.host.accountTimes.changed(cli, last.key, key, last.at);
+    if (!inUse || !last || last.key === key) return;
+    this.o.host.accountTimes.changed(cli, last.key, key, last.at);
+    this.o.onTerminalChanged?.(cli);
   }
 
   /** The user may sign in to another account in the terminal while its login is the one in use: no switch tells. Asked after each turn. */
@@ -147,14 +149,13 @@ export class Accounts {
     this.sawTerminal(cli, await this.askTerminal(slot), at, true);
   }
 
-  /** The same for every CLI, before a client is told what is still cached: one question at a time, and no long wait for it. */
-  async lookAtTerminals(): Promise<void> {
-    const all = Object.keys(this.o.slots).map((cli) => {
-      const on = this.looking.get(cli) ?? this.lookAtTerminal(cli).catch(() => undefined).finally(() => this.looking.delete(cli));
-      this.looking.set(cli, on);
-      return on;
-    });
-    await Promise.race([Promise.all(all), new Promise((r) => setTimeout(r, LOOK_MS).unref())]);
+  /** The same for every CLI, when a client asks what is still cached: one question at a time. Nobody waits for it, `onTerminalChanged` tells. */
+  lookAtTerminals(): void {
+    for (const cli of Object.keys(this.o.slots)) {
+      if (this.looking.has(cli)) continue;
+      this.looking.add(cli);
+      void this.lookAtTerminal(cli).catch(() => undefined).finally(() => this.looking.delete(cli));
+    }
   }
 
   private locked<T>(cli: string, fn: () => Promise<T>): Promise<T> {

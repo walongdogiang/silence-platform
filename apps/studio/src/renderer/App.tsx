@@ -869,27 +869,22 @@ export function App() {
     if (open) setModeState(open.mode);
   }, [restoredModes, sessionId]);
 
+  /** `n` = the last question; its answer counts until the next one or another chat, also when a turn started meanwhile. */
+  const contextAsked = useRef({ tick: 0, n: 0 });
   useEffect(() => {
+    contextAsked.current.n++;
     setContextUsage([]);
   }, [sessionId]);
+  useEffect(() => window.silence?.onEvent((p) => (p as { context_changed?: unknown }).context_changed && setContextTick((n) => n + 1)), []);
 
   // Asked again when the session, mode, model or AI changes, when a turn ends, when the user comes back, and on `contextTick` (also mid-turn).
-  const contextAsked = useRef(0);
   useEffect(() => {
-    if (!sessionId || !window.silence || (busy && contextAsked.current === contextTick)) return;
-    contextAsked.current = contextTick;
-    let stale = false;
-    window.silence
-      .rpc("session.context", { session_id: sessionId })
-      .then((r) => {
-        if (!stale) setContextUsage((r as { ais?: ContextUsage[] }).ais ?? []);
-      })
-      .catch(() => {
-        if (!stale) setContextUsage([]);
-      });
-    return () => {
-      stale = true;
-    };
+    const asked = contextAsked.current;
+    if (!sessionId || !window.silence || (busy && asked.tick === contextTick)) return;
+    asked.tick = contextTick;
+    const n = ++asked.n;
+    const show = (ais: ContextUsage[] = []) => n === asked.n && setContextUsage(ais);
+    window.silence.rpc("session.context", { session_id: sessionId }).then((r) => show((r as { ais?: ContextUsage[] }).ais), () => show());
   }, [sessionId, busy, mode, model, activeCli, contextTick, wtTick]);
 
   useEffect(() => {

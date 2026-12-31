@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = "0.1.71";
+export const PROTOCOL_VERSION = "0.1.72";
 
 /** Schema version of one line in a session `events.jsonl`. */
 export const EVENT_LOG_VERSION = 1;
@@ -265,6 +265,11 @@ export type ContextUsage = {
 export type SessionCompactParams = { session_id: string; cli: string };
 /** Result of `session.context` (0.1.41, T-343): each AI that has a number, and always the chat's own, first. */
 export type SessionContextResult = { ais: ContextUsage[] };
+/**
+ * Notification `context.changed` (0.1.72, T-387) to a local client that asked for `session.context`: `cli` turned out to be on another
+ * account, so its `cache` may be `lost` now. Ask again; the answer does not wait for the CLI to say who is signed in.
+ */
+export type ContextChanged = { cli: CliId };
 /** Answer style appended to the system prompt; `default` (or absent) adds nothing. */
 export type ResponseStyle = "default" | "concise" | "explanatory";
 /** Params of `session.create`. */

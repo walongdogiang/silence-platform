@@ -444,6 +444,8 @@ const core = new CoreSupervisor<CoreHandle>({
       else if (method === "ai.checking") sendToRenderer({ ai_checking: params });
       // Adding a CLI account (T-227): the sign-in link, then done / failed. Never a token.
       else if (method === "accounts.login") sendToRenderer({ accounts_login: params });
+      // An AI is on another account than before: its cache is another one (T-387).
+      else if (method === "context.changed") sendToRenderer({ context_changed: params });
       // The phone's access (T-345).
       else if (method === "remote.changed") {
         stayAwake.remote(params);
