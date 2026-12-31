@@ -117,6 +117,8 @@ export interface SideOptions {
   maxTurns: number;
   decide: (call: ToolCall) => Promise<Decision>;
   taint: () => void;
+  /** Its CLI is up: from now on what comes back may be its own words. */
+  started?: () => void;
   timeoutMs?: number;
   abortable?: boolean;
   model?: string;
@@ -279,6 +281,7 @@ export class SideRuns {
     let answer: string;
     let ok = false;
     let view: Session | undefined;
+    let ran = false;
     const work = async () => {
       const prompt = childPrompt(a, seesDiff(a) ? await workspaceDiff(s.cwd, a.scope) : undefined);
       if (child.stopped) throw new Error(STOPPED_TEXT); // before its CLI was started
@@ -295,7 +298,7 @@ export class SideRuns {
         return d.action !== "deny" && seen.aborted ? { action: "deny", reason: STOPPED_REASON, interrupt: true } : d;
       };
       const { cli, model, effort, picked } = a;
-      return this.runSide(s, { cli, id, prompt, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(picked ? { picked } : {}), systemAppend: a.role === "research" ? RESEARCH_SYSTEM : CHILD_SYSTEM, maxTurns: CHILD_MAX_TURNS, abortable: true, decide, taint: () => void (seen.tainted = true), child });
+      return this.runSide(s, { cli, id, prompt, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(picked ? { picked } : {}), systemAppend: a.role === "research" ? RESEARCH_SYSTEM : CHILD_SYSTEM, maxTurns: CHILD_MAX_TURNS, abortable: true, decide, taint: () => void (seen.tainted = true), started: () => void (ran = true), child });
     };
     const late = a.self ? setTimeout(() => this.halt(s, child, "late", new Error(SIDE_TIMEOUT)), this.m.selfMs ?? SELF_MS) : undefined;
     try {
@@ -314,7 +317,7 @@ export class SideRuns {
     this.m.track(this.m.audit.append({ session: s.id, kind: "dispatch_end", detail: { id, ok, ms, ...(stopped ? { stopped } : {}) } }));
     // What came from outside is in the answer, and may be in the error of an AI; 5ilence's own words never taint the chat.
     // An AI whose adapter does not vouch for what it read counts only here: tainted while it ran, it could not even run `git status`.
-    const untrusted = (view?.tainted || !ais.can(a.cli, "tellsOutside")) && (ok || !child.stopped) ? { untrusted: true } : {};
+    const untrusted = (view?.tainted || (ran && !ais.can(a.cli, "tellsOutside"))) && (ok || !child.stopped) ? { untrusted: true } : {};
     if (ok) return { text: wrapResult(a.cli, id, answer), ...untrusted };
     return { text: answer === STOPPED_BY_USER ? answer : `delegate ${id} failed: ${answer}${a.self ? `. ${ON_YOUR_OWN}` : a.picked ? `. ${KEEP_PICK}` : ""}`, isError: true, ...untrusted };
   }
@@ -560,6 +563,7 @@ export class SideRuns {
       started
         .then(async (h) => {
           handle = h;
+          o.started?.();
           if (m.quitting()) return void h.close({ quit: true }).catch(() => {});
           if (settled) return; // `close` waits for it
           // Stop pressed while this CLI was starting: there was nothing to interrupt.

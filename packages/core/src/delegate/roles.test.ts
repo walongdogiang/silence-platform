@@ -179,6 +179,15 @@ describe("role.list, role.set", () => {
     expect(new Roles(dataDir).view()).toEqual({ roles: { review: { cli: "claude" } } });
   });
 
+  it("handing over on its own can be turned off also when that AI is gone (T-414)", async () => {
+    const t = setup();
+    writeFileSync(path.join(t.dataDir, "roles.json"), JSON.stringify({ research: { cli: "gone", model: "m", auto: true } }));
+    const c = t.client();
+    await expect(c.call("role.set", { role: "research", pick: { cli: "gone", auto: true } })).rejects.toThrow("unknown AI");
+    expect(await c.call("role.set", { role: "research", pick: { cli: "gone", model: "m", auto: false } })).toEqual({ roles: { research: { cli: "gone", model: "m" } } });
+    await expect(c.call("role.set", { role: "review", pick: { cli: "gone", auto: false } })).rejects.toThrow("unknown AI");
+  });
+
   it("the phone neither reads nor changes the table", async () => {
     const t = setup();
     const c = t.client("remote");
