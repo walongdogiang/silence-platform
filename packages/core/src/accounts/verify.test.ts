@@ -328,7 +328,7 @@ describe("in the core", () => {
     const c = await t.chat();
     await c.prompt();
     const [a, b] = await Promise.all([c.verify(), c.verify({ run_id: "v~2" })]);
-    expect(a).toMatchObject({ state: "started", run: { run_id: "v~1", command: "agy", account: true } });
+    expect(a).toMatchObject({ state: "started", run: { run_id: expect.stringMatching(/^v~[12]$/), command: "agy", account: true } });
     expect(b).toEqual(a);
     expect(t.ptys).toHaveLength(1);
     const { opts } = t.ptys[0]!;
@@ -337,7 +337,7 @@ describe("in the core", () => {
     expect(readdirSync(opts.cwd)).toEqual([]);
     expect(opts.env).not.toHaveProperty(AGY_FILE_LOGIN);
     t.ptys[0]!.emit("open https://accounts.example/v?t=SECRET");
-    await expect(t.studio.call("terminal.run_report", { session_id: c.session_id, run_id: "v~1" })).rejects.toThrow(/not for the AI/);
+    await expect(t.studio.call("terminal.run_report", { session_id: c.session_id, run_id: a.run!.run_id })).rejects.toThrow(/not for the AI/);
     expect(await t.marked()).toBe(true);
     t.ptys[0]!.exit(0);
     expect(await t.marked()).toBe(true);

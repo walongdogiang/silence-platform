@@ -6,6 +6,7 @@ import { mkdir, readFile, rm, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { AGY_ACCOUNT_FILE, AGY_FILE_LOGIN, AGY_SESSION_FILE, AGY_TOKEN_FILE } from "../backends/agy/account.js";
+import { loginDemand } from "../backends/agy/verify.js";
 import { claudeEnv } from "../backends/claude/env.js";
 import { LoginNeeded } from "../backends/types.js";
 import { findTools } from "../jobs/tools.js";
@@ -28,6 +29,8 @@ export interface CredentialSlot {
   /** The login file now, or null when the CLI is not logged in. */
   read(): Promise<Buffer | null>;
   write(data: Buffer): Promise<void>;
+  /** `Identity.key` of the account chosen in Studio, also when the CLI dropped its login and `read` has none. */
+  chosen?(): Promise<string | undefined>;
   /** Who a login is; `fingerprint` hashes a secret when the login carries no readable id. */
   identity(data: Buffer, fingerprint: (secret: string) => string): Identity | null;
   /** Login folder override for `login`, so a new login never touches the one in use (T-227 manual test). */
@@ -42,6 +45,8 @@ export interface CredentialSlot {
   loginEnv?(dir: string): Record<string, string>;
   /** Turns the login file a login wrote in `dir` into what the store keeps (runs before `dir` is removed). */
   adopt?(dir: string, data: Buffer): Promise<Buffer>;
+  /** What a login that failed printed says that the provider wants the account verified first; `link` = the page for it, a secret of the account. */
+  demand?(said: string): { link?: string } | undefined;
   /** The CLI keeps each login in a folder of its own (Claude): a new one to sign in to. */
   newFolder?(): Promise<{ dir: string; drop: () => Promise<void> }>;
   /** Studio let go of this folder: no saved account names it any more. */
@@ -198,6 +203,10 @@ export class AgySlot implements CredentialSlot {
     return this.pack({ key: email ? `agy:${email}` : `agy:id:${randomUUID()}`, ...(email ? { email } : {}), token: token.toString("base64") });
   }
 
+  demand(said: string): { link?: string } | undefined {
+    return loginDemand(said);
+  }
+
   private pack(l: AgyLogin): Buffer {
     return Buffer.from(JSON.stringify(l));
   }
@@ -235,6 +244,14 @@ export class AgySlot implements CredentialSlot {
       this.shared = { at: Date.now(), who };
     }
     return this.shared.who;
+  }
+
+  async chosen(): Promise<string | undefined> {
+    try {
+      return str((JSON.parse(await readFile(this.whoFile, "utf8")) as { key?: unknown }).key);
+    } catch {
+      return undefined;
+    }
   }
 
   /** The account in use, or null on the shared login (or when agy dropped the token: signed out by Google). */

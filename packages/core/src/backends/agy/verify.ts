@@ -50,6 +50,25 @@ export function demands(error: string): boolean {
   return isDemand(error, false) || IN_ERROR.some((s) => words.includes(s)) || (/\bVALIDATION_REQUIRED\b/.test(error) && error.includes("cloudcode-pa.googleapis.com"));
 }
 
+/** Where Google lets an account be verified. A link anywhere else is not opened, whoever printed it. */
+export function isVerifyPage(link: string): boolean {
+  try {
+    const u = new URL(link);
+    return u.protocol === "https:" && u.host === "accounts.google.com" && !u.username && !u.password;
+  } catch {
+    return false;
+  }
+}
+
+/** What `agy login` printed is that demand (T-421): `link` = the page to verify at, the first after it. The sign-in link comes before. */
+export function loginDemand(said: string): { link?: string } | undefined {
+  const lines = said.replace(/\u001b\[[0-9;]*[A-Za-z]/g, "").split(/\r?\n/);
+  const at = lines.findIndex((l) => demands(l.trim()));
+  if (at < 0) return undefined;
+  const link = lines.slice(at).join("\n").match(/https:\/\/[^\s"'<>()]+/)?.[0];
+  return link && isVerifyPage(link) ? { link } : {};
+}
+
 /** What an error may say of itself: without the link when it is the demand. */
 export const safeError = (words: string): string => (demands(words) ? noLinks(words) : words);
 

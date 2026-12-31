@@ -81,12 +81,12 @@ describe("errorCopy", () => {
     expect(c.hint).not.toContain("agy login");
   });
 
-  it("verify_required: names the account; one added in Settings has to be signed in in the terminal first (T-417)", () => {
+  it("verify_required: names the account; one added in Settings is signed in to again there (T-417, T-421)", () => {
     const of = (account?: ErrorInfo["account"]) => errorCopy({ code: "verify_required", retryable: false, detail: "Verification required", cli: "agy", ...(account ? { account } : {}) }, enT);
     expect(of({ email: "a@x.invalid" })).toMatchObject({ title: "Verify your Antigravity account", canRetry: true });
     expect(of({ email: "a@x.invalid" }).body).toContain("a@x.invalid");
     expect(of({ email: "a@x.invalid" }).hint).not.toContain("sign in");
-    expect(of({ email: "a@x.invalid", saved: true }).hint).toContain("sign in there with a@x.invalid");
+    expect(of({ email: "a@x.invalid", saved: true }).hint).toContain("sign in with a@x.invalid");
     expect(of().body).toContain("the account it uses");
   });
 

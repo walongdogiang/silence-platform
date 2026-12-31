@@ -91,6 +91,7 @@ import { type OpenChildAi, useChildAis } from "./childAis";
 import { liveLine } from "./liveLines";
 import { ExternalSessionView, type ExternalItem, type ExternalLine } from "./components/ExternalSessionView";
 import { SettingsDialog } from "./components/settings/SettingsDialog";
+import { type SignInBlocked, signInInSettings } from "./components/SignInSteps";
 import { loadSettingsSection, type SettingsSection } from "./settingsIndex";
 import { normalizeEffort, type Effort } from "./effort";
 import { knowsAll, linesOfRecords, openedThread } from "./openedChat";
@@ -191,8 +192,8 @@ export function App() {
   /** UI strings (English only, T-117; App sits above `LangContext`, so no `useT` here). */
   const t = translator(appearance.lang);
   /** Settings dialog: open on `section`; `n` changes on every request so it can re-target. */
-  const [settings, setSettings] = useState<{ section: SettingsSection; n: number; ai?: CliId } | null>(null);
-  const openSettings = (section: SettingsSection = loadSettingsSection(), ai?: CliId) => setSettings({ section, n: Date.now(), ...(ai ? { ai } : {}) });
+  const [settings, setSettings] = useState<{ section: SettingsSection; n: number; ai?: CliId; blocked?: SignInBlocked } | null>(null);
+  const openSettings = (section: SettingsSection = loadSettingsSection(), ai?: CliId, blocked?: SignInBlocked) => setSettings({ section, n: Date.now(), ...(ai ? { ai } : {}), ...(blocked ? { blocked } : {}) });
   /** Model row to scroll to + highlight when Settings → Models opens from the picker's Enable. */
   const [focusModel, setFocusModel] = useState<{ id: string; n: number } | null>(null);
   const [activeThreadId, setActiveThreadId] = useState("");
@@ -1688,6 +1689,7 @@ export function App() {
               // After the pane is there, so the text is laid out at its width.
               requestAnimationFrame(() => latestShowRun.current(run_id));
             },
+            onSignIn: (cli, email) => void signInInSettings(cli, email, (blocked) => openSettings("accounts", undefined, blocked)),
             onFix: (run) => {
               const sid = sessionId;
               void window.silence

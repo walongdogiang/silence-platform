@@ -4,6 +4,7 @@ import { existsSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { isAppNavigation, isSafeExternalUrl } from "./safeUrl";
+import { openVerifyPage } from "./verifyPage";
 import { installPreview } from "./preview";
 import { installVsCode } from "./vscode";
 import { appMenuTemplate, isAppCommand } from "./appMenu";
@@ -506,6 +507,7 @@ async function routedRpc(method: string, params?: unknown): Promise<unknown> {
   // "Restart core" in the core banner (T-155): main answers, the core is not involved.
   if (method === "core.restart") return core.restart();
   await core.ready();
+  if (method === "accounts.verify_open") return openVerifyPage(async () => core.current?.call("accounts.verify_link", params), (url) => shell.openExternal(url));
   if (method === "core.status") return core.state();
   const c = core.current;
   const r = routeRpc(method, params, c !== null);

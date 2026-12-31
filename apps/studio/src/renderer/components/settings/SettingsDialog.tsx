@@ -15,6 +15,7 @@ import {
 } from "../../settingsIndex";
 import { PermissionsSection } from "../PermissionsSection";
 import { AboutSection } from "./AboutSection";
+import type { SignInBlocked } from "../SignInSteps";
 import { AccountsSection } from "./AccountsSection";
 import { AisSection } from "./AisSection";
 import { AppearanceSection } from "./AppearanceSection";
@@ -55,7 +56,7 @@ const LOWER: SettingsSection[] = ["shortcuts", "about"];
  */
 export function SettingsDialog(props: {
   /** Section to show; `n` changes on every open so the same section can be re-requested. `ai`: the page of this one in AIs (T-367.8). */
-  open: { section: SettingsSection; n: number; ai?: CliId };
+  open: { section: SettingsSection; n: number; ai?: CliId; /** In Accounts: the sign-in a chat asked for could not begin (T-421). */ blocked?: SignInBlocked };
   onClose: () => void;
   appearance: Appearance;
   onAppearance: (next: Appearance) => void;
@@ -263,7 +264,7 @@ export function SettingsDialog(props: {
                 {section === "profile" ? <ProfileSection workspace={props.workspace} /> : null}
                 {section === "ais" ? <AisSection inner={inner} coreOn={props.coreOn} open={ai} /> : null}
                 {section === "roles" ? <RolesSection prefs={props.prefs} onPrefs={props.onPrefs} /> : null}
-                {section === "accounts" ? <AccountsSection onSwitched={props.onAccountSwitched} /> : null}
+                {section === "accounts" ? <AccountsSection blocked={props.open.blocked} onSwitched={props.onAccountSwitched} /> : null}
                 {section === "tools" ? <ToolsSection inner={inner} /> : null}
                 {section === "notifications" ? (
                   <NotificationsSection prefs={props.prefs} onPrefs={props.onPrefs} />

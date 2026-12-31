@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = "0.1.75";
+export const PROTOCOL_VERSION = "0.1.76";
 
 /** Schema version of one line in a session `events.jsonl`. */
 export const EVENT_LOG_VERSION = 1;
@@ -962,7 +962,13 @@ export type AutoSlot = "small" | "strong" | "frontier";
 /** One saved account; `active` = the CLI's login file holds it now. `broken`: the saved copy cannot be opened (log in again). */
 export type AccountView = { id: string; label: string; email?: string; active: boolean; broken?: boolean };
 /** A CLI's accounts. `supported: false` → `reason`; `busy` = chats using it now (a switch waits for 0); `unsaved` = logged in with an account not saved yet; `shared` = the CLI can also use the login it shares with the terminal (`accounts.switch` with id `"shared"`). */
-export type CliAccounts = { cli: BuiltInCli; supported: boolean; reason?: string; accounts: AccountView[]; unsaved?: { email?: string }; shared?: { active: boolean; email?: string; signedOut?: boolean }; busy: number; /** As in `AiInfo`, of the account in use (0.1.75). */ needsVerify?: true; login?: { login_id: string; url?: string } };
+export type CliAccounts = { cli: BuiltInCli; supported: boolean; reason?: string; accounts: AccountView[]; unsaved?: { email?: string }; shared?: { active: boolean; email?: string; signedOut?: boolean }; busy: number; /** As in `AiInfo`, of the account in use (0.1.75). */ needsVerify?: true; login?: AccountsLogin };
+/**
+ * A sign-in under way; `url` = the page to sign in at. `verify` (0.1.76, T-421): the provider wants the account verified first, `link` = there is a page to
+ * open for it, `opened` = the user did; the link itself is in no call or event of the renderer. `checking`: signed in and saved, the AI is asked whether it
+ * answers. `expect`: the account it has to be.
+ */
+export type AccountsLogin = { login_id: string; url?: string; expect?: string; verify?: { link: boolean; opened: boolean }; checking?: true };
 /** `accounts.list`: `available: false` when the core has no key (outside Studio, safeStorage unavailable). */
 export type AccountsListResult = { available: boolean; clis: CliAccounts[] };
 export type AccountsSwitchParams = { cli: BuiltInCli; id: string };
@@ -971,9 +977,14 @@ export type AccountsRenameParams = { cli: BuiltInCli; id: string; label: string 
 /** Forgets Studio's copy only; the CLI's own login is not touched. */
 export type AccountsRemoveParams = { cli: BuiltInCli; id: string };
 /** Starts the CLI's login in an empty temp folder; progress comes as `accounts.login` events. */
-export type AccountsAddParams = { cli: BuiltInCli };
+export type AccountsAddParams = { cli: BuiltInCli; /** Email of the account to sign in to again (0.1.76, agy only): another one is refused (`other_account`), and not saved. */ expect?: string };
 export type AccountsAddResult = { login_id: string };
-export type AccountsAddCancelParams = { cli: BuiltInCli };
+export type AccountsAddCancelParams = { cli: BuiltInCli; /** Only this sign-in, not one opened since (0.1.76). */ login_id?: string };
+/** `accounts.verify_link` (0.1.76, T-421): the page of the `verify` step. Studio main asks, opens it (`https://accounts.google.com/` only) and tells the renderer `{ opened: true }`. Error `no_link`: there is none any more. */
+export type AccountsVerifyLinkParams = { cli: BuiltInCli; login_id: string };
+export type AccountsVerifyLinkResult = { url: string };
+/** `accounts.verify_continue` (0.1.76, T-421): the user is done there; signs in once more, under the same `login_id`. */
+export type AccountsVerifyContinueParams = { cli: BuiltInCli; login_id: string };
 /**
  * `accounts.verify` (0.1.75, T-417), of the card of a `verify_required` error with its `account`, or of agy's `auth_required` with `{}` (agy counts as signed out until the account is verified): runs `agy` in a terminal of the chat, where it
  * shows the link; from there on as a run of `terminal.run`. One per chat: asked again, it is the one that runs. `other_account`: the
@@ -985,9 +996,9 @@ export type AccountsVerifyResult = { state: "started"; run: TerminalRun } | { st
 export type AccountsVerifyCheckParams = { cli: "agy" };
 export type AccountsVerifyCheckResult = { state: "ok" } | { state: "refused"; /** `verify`: still to be verified. `login`: signed out, as agy also says while its own screen waits for "Retry". */ why: "verify" | "login" | "quota" | "failed"; detail?: string };
 /** `accounts.login` notification (Studio main forwards it to the renderer as `{ accounts_login }`). */
-export type AccountsLoginEvent = { cli: BuiltInCli; login_id: string } & ({ status: "url"; url: string } | { status: "done"; account: AccountView } | { status: "failed"; reason: string; /** The CLI's own words, secrets masked. */ detail?: string });
+export type AccountsLoginEvent = { cli: BuiltInCli; login_id: string } & ({ status: "url"; url: string } | /** 0.1.76, as in `AccountsLogin`. */ { status: "verify"; link: boolean; opened: boolean } | /** 0.1.76 */ { status: "checking"; account: AccountView } | { status: "done"; account: AccountView; /** Whether the AI answers on it (0.1.76, agy only); saved either way. */ check?: AccountsVerifyCheckResult } | { status: "failed"; reason: string; /** The CLI's own words, secrets masked. */ detail?: string });
 /** Error `data.code` of a refused `accounts.*` call. */
-export type AccountsErrorCode = "unavailable" | "unsupported" | "busy" | "switching" | "login_running" | "not_found" | "not_logged_in";
+export type AccountsErrorCode = "unavailable" | "unsupported" | "busy" | "switching" | "login_running" | "no_link" | "not_found" | "not_logged_in";
 
 // ---- Shared MCP servers (T-379.1, 0.1.57; 0.1.60, T-379.5: `allowed`, `mcp.tools`, `mcp.check_cancel`, `mcp.revoke`, and `mcp.check` takes a `revision`): local clients only; no call or event carries a secret ----
 

@@ -73,7 +73,7 @@ Test của kịch bản (qua `SessionManager` và adapter Claude thật): `packa
 
 Test Claude thật chọn Haiku và đọc sự kiện `ready` (qua `window.silence.onEvent`) để bắt buộc model thật là Haiku.
 
-`SILENCE_E2E_AGY=<file>` (chỉ cho test): thêm một Antigravity giả, đòi xác minh tài khoản tới khi file đó có (T-417, `e2e/verify-account.spec.ts`).
+`SILENCE_E2E_AGY=<file>` (chỉ cho test): thêm một Antigravity giả, đòi xác minh tài khoản tới khi file đó có (T-417, `e2e/verify-account.spec.ts`). `agy login` cũng là giả, bị đòi như vậy; file chứa một email thì đó là tài khoản user chọn trong trình duyệt (T-421, `e2e/verify-sign-in.spec.ts`).
 
 `SILENCE_E2E_CORE_DELAY_MS=<ms>` (chỉ cho test): main đợi chừng đó rồi mới khởi động lõi, như máy chậm. `e2e/core-late.spec.ts` dùng nó để giữ lỗi T-153 (menu model trống khi lõi lên sau giao diện) không quay lại; `launchStudio({ env })` nhận thêm biến môi trường. Biến này chỉ làm chậm lần khởi động đầu, không làm chậm lần tự khởi động lại.
 

@@ -1,8 +1,9 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { LangContext, translator } from "../../i18n";
 import type { CliAccounts } from "../../types";
-import { AccountsPage, AccountsView, loginFailedText } from "./AccountsSection";
+import { addedText, blockedText, failedText, loginAfter, type SignInBlocked, signInInSettings } from "../SignInSteps";
+import { AccountsPage, AccountsView } from "./AccountsSection";
 
 const noop = () => {};
 const html = (state: Partial<CliAccounts>) =>
@@ -17,6 +18,8 @@ const html = (state: Partial<CliAccounts>) =>
         onAdd={noop}
         onCancelAdd={noop}
         onCopy={noop}
+        onVerify={noop}
+        onContinue={noop}
       />
     </LangContext.Provider>,
   );
@@ -108,7 +111,7 @@ describe("AccountsView (T-227.2)", () => {
     expect(adding).toContain("their history is sent with it");
     expect(adding).toContain("MCP servers");
     expect(html({ login: { login_id: "l" } })).not.toContain("their history");
-    expect(loginFailedText("same_account", "Claude", translator("en"))).toContain("already in the list");
+    expect(failedText("same_account", "Claude", translator("en"))).toContain("already in the list");
   });
 
   it("says so when no account is in use", () => {
@@ -125,8 +128,72 @@ describe("AccountsView (T-227.2)", () => {
     expect(own.indexOf("Needs verification")).toBeLessThan(own.indexOf("Home"));
     expect(own).toContain("open the link it shows");
     const saved = html({ cli: "agy", shared: { active: false, email: "t@x.invalid" }, accounts: [A], needsVerify: true });
-    expect(saved).toContain("sign in there with it");
+    expect(saved).toContain("choose Add account, sign in with it again");
+    expect(saved).not.toContain("terminal,");
     expect(html({ cli: "agy", shared: { active: true, email: "t@x.invalid" } })).not.toContain("Needs verification");
+  });
+
+  it("signing in to an account to verify: each step has its text and one main button (T-421)", () => {
+    const step = (login: object) => html({ cli: "agy", login: { login_id: "l", ...login } });
+    const main = (out: string) => [...out.matchAll(/<button[^>]*class="btn-strong"[^>]*>(.*?)<\/button>/g)].map((m) => m[1]!.replace(/<svg.*?<\/svg>/g, "").trim());
+    const ask = step({ verify: { link: true, opened: false } });
+    expect(ask).toContain("Needs verification");
+    expect(ask).toContain("Google wants to verify this account before you can use it");
+    expect(main(ask)).toEqual(["Verify"]);
+    const opened = step({ verify: { link: true, opened: true } });
+    expect(opened).toContain("Finished verifying?");
+    expect(opened).toContain("Open page again");
+    expect(main(opened)).toEqual(["Continue"]);
+    const tooOld = step({ verify: { link: false, opened: true } });
+    expect(tooOld).toContain("can no longer be opened");
+    expect(tooOld).not.toContain("Open page again");
+    expect(main(tooOld)).toEqual(["Continue"]);
+    expect(step({ expect: "a@x.invalid" })).toContain("Sign in with a@x.invalid in your browser");
+    const checking = step({ checking: true });
+    expect(checking).toContain("Checking if Antigravity answers");
+    expect(checking).not.toContain("Cancel");
+  });
+
+  it("follows the events of a sign-in, and says how it ended", () => {
+    const at = { cli: "agy", login_id: "l" } as const;
+    const was = { login_id: "l", expect: "a@x.invalid", url: "https://x.invalid" };
+    expect(loginAfter(was, { ...at, status: "verify", link: true, opened: false })).toEqual({ login_id: "l", expect: "a@x.invalid", verify: { link: true, opened: false } });
+    expect(loginAfter(was, { ...at, status: "checking", account: A })).toEqual({ login_id: "l", expect: "a@x.invalid", checking: true });
+    expect(loginAfter(was, { ...at, status: "done", account: A })).toBeUndefined();
+    const t = translator("en");
+    expect(addedText(A, undefined, "Codex", t)).toBe("Work is saved.");
+    expect(addedText(A, { state: "ok" }, "Antigravity", t)).toContain("You can chat now");
+    expect(addedText(B, { state: "ok" }, "Antigravity", t)).toContain("choose Use");
+    expect(addedText(B, { state: "refused", why: "quota" }, "Antigravity", t)).toBe("Home is saved. Antigravity did not answer: this account is out of quota for now.");
+    expect(failedText("other_account", "Antigravity", t, "a@x.invalid")).toContain("choose a@x.invalid");
+  });
+
+  it("Verify in a chat while another sign-in is open: Settings says it is not that one (T-421)", async () => {
+    const t = translator("en");
+    let open: object | undefined;
+    vi.stubGlobal("window", { silence: { rpc: async (m: string) => {
+      if (m === "accounts.list") return { available: true, clis: [{ cli: "agy", login: open }] };
+      throw new Error("a login for agy is already open");
+    } } });
+    const ask = async () => {
+      const shown: Array<SignInBlocked | undefined> = [];
+      await signInInSettings("agy", "A@x.invalid", (b) => shown.push(b));
+      expect(shown).toHaveLength(1);
+      return shown[0];
+    };
+    try {
+      open = { login_id: "b" };
+      const other = await ask();
+      expect(blockedText(other, { login_id: "b" }, t)).toContain("not the one to verify A@x.invalid");
+      expect(blockedText(other, { login_id: "later" }, t)).toBe("");
+      expect(blockedText(other, undefined, t)).toBe("");
+      open = { login_id: "a", expect: "a@x.invalid" };
+      expect(await ask(), "it is that one").toBeUndefined();
+      open = undefined;
+      expect(blockedText(await ask(), undefined, t)).toContain("already open");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("rename sits right after the name", () => {
@@ -137,10 +204,10 @@ describe("AccountsView (T-227.2)", () => {
 
   it("each way a sign-in ends has its own text", () => {
     const t = translator("en");
-    const texts = ["cancelled", "timeout", "not_found", "failed"].map((r) => loginFailedText(r, "Codex", t));
+    const texts = ["cancelled", "timeout", "not_found", "failed"].map((r) => failedText(r, "Codex", t));
     expect(new Set(texts).size).toBe(4);
-    expect(loginFailedText("anything else", "Codex", t)).toBe(texts[3]);
-    expect(loginFailedText("failed", "Antigravity", t, "Error: access denied")).toContain("Antigravity said: Error: access denied");
+    expect(failedText("anything else", "Codex", t)).toBe(texts[3]);
+    expect(failedText("failed", "Antigravity", t, "Error: access denied")).toContain("Antigravity said: Error: access denied");
   });
 });
 

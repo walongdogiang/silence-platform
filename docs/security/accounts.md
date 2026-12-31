@@ -7,9 +7,11 @@ code:
   - packages/core/src/accounts/gate.ts
   - packages/core/src/accounts/accounts.ts
   - packages/core/src/accounts/login.ts
+  - packages/core/src/accounts/tryAccount.ts
   - packages/core/src/accounts/claudeHome.ts
   - packages/core/src/backends/agy/account.ts
   - apps/studio/src/main/accountsKey.ts
+  - apps/studio/src/main/verifyPage.ts
 ---
 # Kho tài khoản CLI
 
@@ -52,6 +54,11 @@ TL;DR: Studio cất bản sao file đăng nhập của từng CLI, mã hoá bằ
 - Chọn tài khoản đã cất → lõi ghi token vào thư mục agy riêng của lõi và chạy `agy acp` với `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=true` (agy bỏ qua Credential Manager). Terminal và app Antigravity không đổi theo.
 - Chế độ xét theo `silence-account.json`, không theo token: Google thu hồi đăng nhập thì agy báo cần đăng nhập, không lặng lẽ chạy bằng tài khoản của terminal.
 - Thêm tài khoản: `agy login` với `USERPROFILE` / `HOME` trỏ vào thư mục tạm; email lấy từ `agy login --status`. Xoá tài khoản đang dùng → về đăng nhập chung trước.
+- **Google đòi xác minh lúc thêm** (T-421): `agy login` không lưu gì và in một link gắn với tài khoản. Ai có link là làm thay được tài khoản, nên:
+  - Lõi giữ link trong bộ nhớ, tối đa 10 phút, tới khi user bấm Continue, huỷ hay đóng Studio. Link không vào log, audit (`account_verify_page` chỉ có tên cli), sự kiện, giao diện, điện thoại hay AI.
+  - Chỉ khi user bấm Verify, Studio main mới hỏi lõi link và mở trình duyệt (`verifyPage.ts`). Lõi và main cùng kiểm: chỉ `https://accounts.google.com/`; link khác coi như không có.
+  - Continue đăng nhập lại từ đầu trong thư mục tạm mới. Đi từ thẻ lỗi của chat thì phải đúng email của thẻ; tài khoản khác bị từ chối và không lưu.
+- **Hỏi thử sau khi thêm** (T-421, `tryAccount.ts`): chép đăng nhập vào thư mục tạm `accounts/tmp-<id>`, chạy `agy acp` ở đó cho một câu ngắn (tốn một ít hạn mức), xoá khi agy đã thoát. Không đổi tài khoản đang dùng. agy không trả lời thì tài khoản vẫn được lưu, Settings nói lý do.
 - Biến trên không có trong tài liệu của Google (kiểm trên agy 1.6.0, 2026-12-22). Bản sau bỏ nó thì agy quay về đăng nhập chung trong khi Settings vẫn ghi tài khoản đã chọn: kiểm lại khi nâng agy.
 - Điều khoản: Antigravity mục 6(a) cấm dùng token của họ trong phần mềm ngoài runtime chính thức; Studio cất token nhưng chỉ `agy` dùng nó, và chưa ai xác nhận việc đổi giữa các tài khoản của mình khi hết quota là được phép. User đã biết và chọn cách này (2026-12-22).
 

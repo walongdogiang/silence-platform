@@ -52,7 +52,7 @@ function setup() {
   const client = new RpcClient(y);
   const ends: Array<(e: { status: string; account?: { id: string } }) => void> = [];
   client.onNotification((m, p) => {
-    if (m === "accounts.login" && (p as { status: string }).status !== "url") ends.shift()?.(p as never);
+    if (m === "accounts.login" && !["url", "checking"].includes((p as { status: string }).status)) ends.shift()?.(p as never);
   });
   const add = async (name: string) => {
     who = name;

@@ -1,6 +1,6 @@
 import { AlertCircle, CheckCircle2, RotateCcw, ShieldCheck, Terminal } from "lucide-react";
 import { useContext, useSyncExternalStore } from "react";
-import { errorCopy, errorDetail, ofTerminal } from "../errorCopy";
+import { errorCopy, errorDetail, ofSettings, ofTerminal } from "../errorCopy";
 import { useT } from "../i18n";
 import { CommandContext, type CommandActions, verifyCard } from "../runs";
 import type { ErrorInfo } from "../types";
@@ -22,6 +22,8 @@ export function ErrorCard(props: {
   // While Google waits, agy says elsewhere only that nobody is signed in: the same way out.
   const login = info?.code === "auth_required";
   const verify = info?.cli && ofTerminal(info) && chat && actions ? { chat, cli: info.cli, login, account: info.account ?? {}, actions } : null;
+  // Of an account added in Settings: the steps are there (T-421).
+  const signIn = info?.cli && ofSettings(info) && chat && actions ? { cli: info.cli, email: info.account?.email, open: actions.onSignIn } : null;
   const c = errorCopy(props.info, t, props.message);
   return (
     <div className="msg-error" role="alert">
@@ -31,9 +33,16 @@ export function ErrorCard(props: {
       </div>
       <p className="msg-error-body">{c.body}</p>
       {props.note ? <p className="msg-error-body">{props.note}</p> : null}
-      <p className="msg-error-hint">{coded(verify ? t(login ? "err.VERIFY.hint.login" : "err.VERIFY.hint.button") : c.hint)}</p>
+      <p className="msg-error-hint">{coded(verify ? t(login ? "err.VERIFY.hint.login" : "err.VERIFY.hint.button") : signIn ? t("err.VERIFY.hint.signIn", { account: signIn.email ?? t("err.VERIFY.account") }) : c.hint)}</p>
       {verify ? (
         <Verify {...verify} retryDisabled={props.retryDisabled} onRetry={props.onRetry} />
+      ) : signIn ? (
+        <div className="row">
+          <button type="button" className="perm-btn perm-allow sm" onClick={() => signIn.open(signIn.cli, signIn.email)}>
+            <ShieldCheck size={12} /> {t("err.VERIFY.button")}
+          </button>
+          {props.onRetry ? <Retry main={false} disabled={props.retryDisabled} onRetry={props.onRetry} /> : null}
+        </div>
       ) : c.canRetry && props.onRetry ? (
         <div className="row">
           <Retry main disabled={props.retryDisabled} onRetry={props.onRetry} />

@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { loginDemand } from "../backends/agy/verify.js";
 import { lastWords, loginUrl, runLogin, sweepTempLogins, type LoginSpawn } from "./login.js";
 
 let dir: string;
@@ -114,6 +115,43 @@ describe("runLogin", () => {
     expect(there).toBe(true);
     expect(denied).toEqual({ ok: false, reason: "failed", detail: "Error: account <email> is not eligible" });
     expect(await runLogin({ ...base(said("Error: login timed out after 5m0s; try again\n")), ...agy }).done).toMatchObject({ reason: "timeout" });
+  });
+
+  describe("when the provider wants the account verified (T-421)", () => {
+    // What agy 1.6.7 printed (2027-01-01); the link is made up.
+    const LINK = "https://accounts.google.com/v3/signin/continue?plt=SECRET&x=1";
+    const DEMAND = `Error: Account verification is required for your personal Antigravity plan. Verify your account to continue.Alternatively, select another available plan, or try signing in with a different personal Google account. (${LINK})\n`;
+    const says = (chunks: string[], late = 0): LoginSpawn => () => {
+      const p = new FakeLogin();
+      setTimeout(() => {
+        const print = () => chunks.forEach((c) => p.stderr.write(c));
+        if (!late) print();
+        p.emit("exit", 1);
+        if (late) setTimeout(() => (print(), p.stderr.end(), p.stdout.end()), late);
+      }, 2);
+      return p;
+    };
+    const login = (spawnFn: LoginSpawn, onUrl = vi.fn()) => runLogin({ ...base(spawnFn, onUrl), cli: "agy", homeVar: "USERPROFILE", demand: loginDemand }).done;
+
+    it("gives the page for it, also from words that come in pieces or after the exit", async () => {
+      const want = { ok: false, reason: "verify", link: LINK };
+      const onUrl = vi.fn();
+      const signIn = "https://accounts.google.com/o/oauth2/auth?x=1";
+      expect(await login(says([`Open: ${signIn} \n`, DEMAND]), onUrl)).toEqual(want);
+      expect(onUrl.mock.calls).toEqual([[signIn]]);
+      onUrl.mockClear();
+      expect(await login(says(DEMAND.match(/.{1,7}|\n/g)!), onUrl)).toEqual(want);
+      expect(onUrl, "that page is no sign-in link").not.toHaveBeenCalled();
+      expect(await login(says([DEMAND], 20))).toEqual(want);
+      expect(await login(says([`Please verify your account in your browser to continue:\n  ${LINK}\n`]))).toEqual(want);
+      expect(await readdir(dir)).toEqual([]);
+    });
+
+    it("a link anywhere else is not taken; another error stays one", async () => {
+      for (const bad of ["https://accounts.google.com.evil.example/x", "https://accounts.google.com@evil.example/", "https://evil.example/accounts.google.com", "http://accounts.google.com/x", "https://accounts.google.com:8443/x"])
+        expect(await login(says([DEMAND.replace(LINK, bad)])), bad).toEqual({ ok: false, reason: "verify" });
+      expect(await login(says(["Error: account verification service is down (https://accounts.google.com/x?t=1)\n"]))).toMatchObject({ reason: "failed" });
+    });
   });
 
   it("the CLI's words never carry a token, code or email", () => {

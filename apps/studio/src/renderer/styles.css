@@ -3780,6 +3780,13 @@ mark.find-cur { background: color-mix(in srgb, var(--warning) 36%, transparent);
 .accounts .set-notice { padding: 10px 0; margin: 0; }
 .acct-in-use { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; padding: 1px 8px 1px 6px; border-radius: 999px; background: color-mix(in srgb, var(--success) 14%, transparent); color: var(--success); font-size: var(--font-size-xs); font-weight: var(--font-weight-medium); vertical-align: 1px; }
 .acct-verify { margin-left: 8px; padding: 1px 8px; border-radius: 999px; background: color-mix(in srgb, var(--warning) 14%, transparent); color: var(--warning); font-size: var(--font-size-xs); font-weight: var(--font-weight-medium); vertical-align: 1px; }
+.acct-ready { display: inline-flex; align-items: center; gap: 4px; margin-right: 4px; padding: 1px 8px 1px 6px; border-radius: 999px; background: color-mix(in srgb, var(--success) 14%, transparent); color: var(--success); font-size: var(--font-size-xs); font-weight: var(--font-weight-medium); vertical-align: 1px; }
+/* The steps to verify an account while signing in (T-421): in Settings, and on the card of a turn. */
+.sign-in > .acct-verify { display: inline-block; margin-left: 0; }
+.sign-in-text { margin: 6px 0 0; color: var(--text-secondary); font-size: var(--font-size-sm); }
+.sign-in-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.sign-in-actions button { display: inline-flex; align-items: center; gap: 5px; }
+.accounts .sign-in-actions { justify-content: flex-end; }
 .accounts-error { color: var(--error); }
 
 /* Settings → Tools (T-379.5): the shared MCP servers; a list, a page for each, and the form. */

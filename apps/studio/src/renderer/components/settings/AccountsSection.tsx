@@ -3,21 +3,13 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { aiName, BUILT_IN_AIS } from "../../ais";
 import { useT, type T } from "../../i18n";
 import type { AccountsListResult, AccountsLoginEvent, AccountView, CliAccounts, CliId } from "../../types";
+import { addedText, blockedText, failedText, loginAfter, Ready, type SignInBlocked, SignInSteps } from "../SignInSteps";
 import { SettingRow } from "./SettingRow";
 
 /** While chats use the CLI, look again this often so Use comes back by itself. */
 const BUSY_POLL_MS = 3000;
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
-
-/** What the user reads when adding an account ended without one. */
-export function loginFailedText(reason: string, cli: string, t: T, detail?: string): string {
-  if (reason === "cancelled") return t("accounts.login.cancelled");
-  if (reason === "timeout") return t("accounts.login.timeout");
-  if (reason === "same_account") return t("accounts.login.same", { cli });
-  if (reason === "not_found") return t("accounts.login.notFound", { cli });
-  return detail ? t("accounts.login.failedWhy", { cli, detail }) : t("accounts.login.failed", { cli });
-}
 
 /** A sign-in in the list: a round mark, name and email, "In use", then its buttons. */
 function AccountLine(props: { id: string; mark: ReactNode; label: string; desc?: string; active: boolean; /** Google wants it verified (T-417). */ verify?: boolean; /** Right after the name. */ nameAction?: ReactNode; children?: ReactNode }) {
@@ -215,6 +207,9 @@ export function AccountsView(props: {
   onAdd: () => void;
   onCancelAdd: () => void;
   onCopy: (url: string) => void;
+  /** Opens the page to verify the account at; goes on after it (T-421). */
+  onVerify: () => void;
+  onContinue: () => void;
 }) {
   const t = useT();
   const { state: s } = props;
@@ -281,8 +276,12 @@ export function AccountsView(props: {
       {canSwitch && s.busy > 0 ? <p className="set-row-desc">{t("accounts.busy", { n: s.busy, cli })}</p> : null}
       {canSwitch && !s.shared ? <p className="set-row-desc">{t("accounts.shared", { cli })}</p> : null}
       {props.notice}
-      {s.login ? (
-        <SettingRow id={`accounts-add-${s.cli}`} wide label={t("accounts.login.title", { cli })} desc={[t("accounts.login.desc"), claude ? t("accounts.login.desc.claude") : ""].filter(Boolean).join(" ")}>
+      {s.login && (s.login.verify || s.login.checking) ? (
+        <SettingRow id={`accounts-add-${s.cli}`} wide label={t("accounts.login.title", { cli })}>
+          <SignInSteps login={s.login} ai={cli} busy={props.working} onOpen={props.onVerify} onContinue={props.onContinue} onCancel={props.onCancelAdd} />
+        </SettingRow>
+      ) : s.login ? (
+        <SettingRow id={`accounts-add-${s.cli}`} wide label={t("accounts.login.title", { cli })} desc={[s.login.expect ? t("signIn.browser", { account: s.login.expect }) : t("accounts.login.desc"), claude ? t("accounts.login.desc.claude") : ""].filter(Boolean).join(" ")}>
           <div className="phone-code">
             {s.login.url ? <code className="phone-link">{s.login.url}</code> : <p className="set-row-desc">{t("accounts.login.starting")}</p>}
             <div className="acct-actions">
@@ -300,7 +299,7 @@ export function AccountsView(props: {
   );
 }
 
-type Notice = { text: string; bad: boolean };
+type Notice = { text: string; bad: boolean; /** The AI answered on the account just added. */ ready?: boolean };
 
 /** Every AI in its place. What is going on is kept with its AI: ids such as `"shared"` are not of one AI only. */
 export function AccountsPage(props: {
@@ -309,6 +308,7 @@ export function AccountsPage(props: {
   switchingTo: { cli: CliId; id: string } | null;
   copied: CliId | null;
   notices: Partial<Record<CliId, Notice>>;
+  blocked?: SignInBlocked;
   onSwitched: (cli: CliId) => void;
   onCopy: (cli: CliId, url: string) => void;
   act: (cli: CliId, method: string, params: Record<string, unknown>, after?: () => void) => void;
@@ -319,7 +319,8 @@ export function AccountsPage(props: {
   return BUILT_IN_AIS.map((cli) => {
     const state = list.clis.find((c) => c.cli === cli);
     if (!state) return null;
-    const notice = props.notices[cli];
+    const why = props.blocked?.cli === cli ? blockedText(props.blocked, state.login, t) : "";
+    const notice = props.notices[cli] ?? (why ? { text: why, bad: true } : undefined);
     return (
       <AccountsView
         key={cli}
@@ -327,7 +328,7 @@ export function AccountsPage(props: {
         working={props.working}
         copied={props.copied === cli}
         switchingTo={props.switchingTo?.cli === cli ? props.switchingTo.id : null}
-        notice={notice ? <p className={`set-row-desc set-notice${notice.bad ? " accounts-error" : ""}`} role={notice.bad ? "alert" : "status"}>{notice.text}</p> : null}
+        notice={notice ? <p className={`set-row-desc set-notice${notice.bad ? " accounts-error" : ""}`} role={notice.bad ? "alert" : "status"}>{notice.ready ? <Ready>{notice.text}</Ready> : notice.text}</p> : null}
         onUse={(id) => act(cli, "accounts.switch", { id }, () => props.onSwitched(cli))}
         onRename={(id, label) => act(cli, "accounts.rename", { id, label })}
         onRemove={(id) => {
@@ -335,15 +336,17 @@ export function AccountsPage(props: {
           act(cli, "accounts.remove", { id }, () => leaves && props.onSwitched(cli));
         }}
         onAdd={() => act(cli, "accounts.add", {})}
-        onCancelAdd={() => act(cli, "accounts.add_cancel", {})}
+        onCancelAdd={() => act(cli, "accounts.add_cancel", { login_id: state.login?.login_id })}
         onCopy={(url) => props.onCopy(cli, url)}
+        onVerify={() => act(cli, "accounts.verify_open", { login_id: state.login?.login_id })}
+        onContinue={() => act(cli, "accounts.verify_continue", { login_id: state.login?.login_id })}
       />
     );
   });
 }
 
 /** Settings → Accounts (T-227.2, T-378): every AI on one page, and the account it runs on. Tokens never reach here. */
-export function AccountsSection(props: { onSwitched: (cli: CliId) => void }) {
+export function AccountsSection(props: { /** A chat asked for a sign-in that did not begin. */ blocked?: SignInBlocked; onSwitched: (cli: CliId) => void }) {
   const t = useT();
   const [switchingTo, setSwitchingTo] = useState<{ cli: CliId; id: string } | null>(null);
   const [list, setList] = useState<AccountsListResult | null>(null);
@@ -388,16 +391,17 @@ export function AccountsSection(props: { onSwitched: (cli: CliId) => void }) {
       const t = tRef.current;
       seq.current++;
       setCopied((c) => (c === ev.cli ? null : c));
-      if (ev.status === "done") note(ev.cli, { text: t("accounts.login.done", { label: ev.account.label }), bad: false });
-      if (ev.status === "failed") note(ev.cli, { text: loginFailedText(ev.reason, aiName(ev.cli), t, ev.detail), bad: ev.reason !== "cancelled" });
+      if (ev.status === "done") note(ev.cli, { text: addedText(ev.account, ev.check, aiName(ev.cli), t), bad: ev.check?.state === "refused", ready: ev.check?.state === "ok" });
+      if (ev.status === "failed") note(ev.cli, { text: failedText(ev.reason, aiName(ev.cli), t, ev.detail), bad: ev.reason !== "cancelled" });
       // The event is the truth about this login: the core may still list it for a moment after it ended.
       setList((l) =>
         l && {
           ...l,
           clis: l.clis.map((c) => {
             if (c.cli !== ev.cli) return c;
-            const { login: _ended, ...rest } = c;
-            return ev.status === "url" ? { ...rest, login: { login_id: ev.login_id, url: ev.url } } : rest;
+            const { login: _was, ...rest } = c;
+            const login = loginAfter(_was, ev);
+            return login ? { ...rest, login } : rest;
           }),
         },
       );
@@ -450,6 +454,7 @@ export function AccountsSection(props: { onSwitched: (cli: CliId) => void }) {
           switchingTo={switchingTo}
           copied={copied}
           notices={notices}
+          blocked={props.blocked}
           onSwitched={props.onSwitched}
           onCopy={(cli, url) => void navigator.clipboard.writeText(url).then(() => setCopied(cli)).catch(() => setCopied(null))}
           act={(...a) => void act(...a)}
