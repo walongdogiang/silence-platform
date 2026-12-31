@@ -33,7 +33,7 @@ function setup() {
   const vault = new Vault();
   vault.setKey(randomBytes(32));
   /** What each `agy login` does next: refuses, hangs, or signs `who` in. */
-  let next: { refuse?: string; hang?: true; who?: string; unknown?: true } = {};
+  let next: { refuse?: string; hang?: true; who?: string; words?: string } = {};
   /** As above, for the login command from before. */
   let nextOld: typeof next | undefined;
   const ran: string[] = [];
@@ -46,8 +46,8 @@ function setup() {
     const p = Object.assign(new EventEmitter(), { stdout: new PassThrough(), stderr: new PassThrough(), kill: () => p.emit("exit", null) });
     setTimeout(async () => {
       if (now.hang) return;
-      if (now.unknown) {
-        p.stderr.end("flag provided but not defined: -login\n");
+      if (now.words) {
+        p.stderr.end(`Error: ${now.words}\n`);
         p.stdout.end();
         return p.emit("exit", 2);
       }
@@ -296,6 +296,38 @@ describe("an account to verify, whose login was saved at once (T-422)", () => {
     expect(t.ran).toEqual(["new", "old"]);
   });
 
+  it("agy says it in other words, or that nobody is signed in: the command from before is asked, which knows", async () => {
+    for (const e of [new LoginNeeded("Authentication required", "add it again"), demand]) {
+      const t = setup();
+      t.next({ who: "a" }, { refuse: GOOGLE });
+      t.trouble(e);
+      const id = await t.add();
+      expect(await t.until("verify")).toMatchObject({ link: true, saved: true });
+      t.trouble();
+      await t.goOn(id);
+      expect(await t.until("done")).toMatchObject({ check: { state: "ok" } });
+      expect(t.ran).toEqual(["new", "old"]);
+    }
+  });
+
+  it("refused before anything is saved, without a page or in unknown words: the command from before is asked too; a No is a No", async () => {
+    for (const words of ["Verify your account to continue", "Authentication required"]) {
+      const t = setup();
+      t.next({ words }, { refuse: GOOGLE });
+      const id = await t.add();
+      expect(await t.until("verify")).toEqual({ cli: "agy", login_id: id, status: "verify", link: true, opened: false });
+      t.next({ words }, { who: "a" });
+      await t.goOn(id);
+      expect(await t.until("done")).toMatchObject({ check: { state: "ok" } });
+      expect(t.ran).toEqual(["new", "old", "old"]);
+    }
+    const t = setup();
+    t.next({ words: "access denied" });
+    await t.add();
+    expect(await t.until("failed")).toMatchObject({ reason: "failed" });
+    expect(t.ran).toEqual(["new"]);
+  });
+
   it("no page anywhere ends with the reason, and never opens the browser again and again", async () => {
     const t = setup();
     t.next({ who: "a" }, { who: "a" });
@@ -328,7 +360,7 @@ describe("an account to verify, whose login was saved at once (T-422)", () => {
 
   it("an agy that does not know the new command, or writes no login with it, is asked with the one from before", async () => {
     const t = setup();
-    t.next({ unknown: true }, { who: "a" });
+    t.next({ words: "unknown auth method: oauth-personal" }, { who: "a" });
     await t.add();
     expect(await t.until("done")).toMatchObject({ account: { email: "a@x.invalid" }, check: { state: "ok" } });
     expect(t.ran).toEqual(["new", "old"]);
@@ -339,7 +371,7 @@ describe("an account to verify, whose login was saved at once (T-422)", () => {
     t.next({ who: "a" });
     await t.add();
     const a = (await t.until("done")).account!;
-    t.next({ unknown: true }, { who: "b" });
+    t.next({ words: "unknown auth method: oauth-personal" }, { who: "b" });
     await t.add();
     const b = (await t.until("done", 2)).account!;
     const has = () => [AGY_PLAIN_TOKEN_FILE, AGY_TOKEN_FILE].map((f) => existsSync(path.join(t.dataDir, "agy", f)));
@@ -364,6 +396,21 @@ describe("Heard", () => {
     const text = lines.map((l) => `${JSON.stringify(l).replaceAll("&", "\\u0026")}\n`).join("");
     return { p, say: () => { for (let i = 0; i < text.length; i += 9) p.stdout.write(text.slice(i, i + 9)); } };
   };
+
+  it("takes other words about verifying in an error for what they are, not in an answer", async () => {
+    const said = async (line: object) => {
+      const h = new Heard();
+      const { p, say } = proc([line]);
+      h.listen(p as never);
+      say();
+      await new Promise((r) => setTimeout(r, 5));
+      return h.verify;
+    };
+    const error = (message: string) => ({ jsonrpc: "2.0", id: 1, error: { code: -1, message } });
+    expect(await said(error("This account needs to be verified first"))).toBe(true);
+    expect(await said(error("No capacity available. Your account is fine."))).toBe(false);
+    expect(await said({ jsonrpc: "2.0", method: "session/update", params: { update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "verify your account" } } } })).toBe(false);
+  });
 
   it("finds the page in an error, in an answer that comes in pieces, and in agy's log; nothing in other words", async () => {
     const dir = tmp("heard-");

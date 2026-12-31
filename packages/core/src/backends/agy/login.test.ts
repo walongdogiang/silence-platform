@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
-import { unfit } from "../../accounts/login.js";
+import { unclear } from "../../accounts/login.js";
 import { agyAcpLogin } from "./login.js";
 import { loginDemand } from "./verify.js";
 
@@ -64,8 +64,19 @@ describe("signing in over ACP (T-422)", () => {
       await t.code;
       return { ok: false, reason: "failed", detail: t.said().trim() } as const;
     };
-    expect(unfit(await detail("never", ["gemini-api-key"]))).toBe(true);
-    expect(unfit(await detail({ error: { code: -32601, message: "Method not found" } }))).toBe(true);
-    expect(unfit(await detail({ error: { code: -32000, message: "access denied" } }))).toBe(false);
+    expect(unclear(await detail("never", ["gemini-api-key"]))).toBe(true);
+    expect(unclear(await detail({ error: { code: -32601, message: "Method not found" } }))).toBe(true);
+    expect(unclear(await detail({ error: { code: -32000, message: "Authentication required" } }))).toBe(true);
+    expect(unclear(await detail({ error: { code: -32000, message: "access denied" } }))).toBe(false);
+  });
+
+  it("its last words are not lost when it ends by itself, its pipes closed before", async () => {
+    const t = run("never");
+    t.agy.stderr.write("flag provided but not defined: -x\n");
+    await new Promise((r) => setTimeout(r, 5));
+    t.agy.emit("exit", 2);
+    t.agy.emit("close", 2);
+    expect(await t.code).toBe(1);
+    expect(t.said()).toContain("flag provided but not defined");
   });
 });

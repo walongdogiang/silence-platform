@@ -9,7 +9,7 @@ import { AccountStore, AccountsUnavailable, type AccountEntry } from "./vault.js
 import type { CliGate } from "./gate.js";
 import { removeTemp, type CredentialSlot, type Identity } from "./slots.js";
 import type { VerifyCheck } from "./verify.js";
-import { LOGIN_TIMEOUT_MS, runLogin, unfit, sweepTempLogins, type LoginRun, type LoginSpawn } from "./login.js";
+import { LOGIN_TIMEOUT_MS, runLogin, unclear, sweepTempLogins, type LoginRun, type LoginSpawn } from "./login.js";
 
 /** What the session manager does for a switch. */
 export interface AccountHost {
@@ -65,7 +65,7 @@ interface Login {
   verify?: { link?: string; opened: boolean; expires: ReturnType<typeof setTimeout> };
   checking?: true;
   /** Signed in and saved (T-422): what is left is that the AI answers. */
-  saved?: { account: AccountView; secret: Buffer };
+  saved?: { account: AccountView; secret: Buffer; /** What came of the last question. */ check: VerifyCheck };
   /** With the login command from before, which gives the link to verify the account. */
   old?: true;
   /** Cancel, also when the login command is over and only its folder still goes. */
@@ -108,6 +108,8 @@ export type LoginEvent = { cli: string; login_id: string } & LoginStep;
 
 /** The account was signed in to again, in another folder than the one in use. */
 const movedOn = (known: AccountEntry, inUse: Identity): boolean => known.folder !== undefined && known.folder !== inUse.folder;
+
+const UNVERIFIED: VerifyCheck = { state: "refused", why: "verify" };
 
 const loginView = (l: Login): LoginView => ({
   login_id: l.id,
@@ -420,11 +422,8 @@ export class Accounts {
       .then(async (out): Promise<LoginStep | undefined> => {
         if (!out.ok) {
           if (out.reason === "verify" && login.cancelled) return { status: "failed", reason: "cancelled" };
+          if (slot.demand && !login.old && !login.cancelled && unclear(out)) return void this.askOld(cli, slot, login, tell);
           if (out.reason === "verify") return void this.hold(login, tell, out.link);
-          if (slot.demand && !login.old && !login.cancelled && unfit(out)) {
-            login.old = true;
-            return void this.signIn(cli, slot, login);
-          }
           if (out.reason !== "cancelled") console.warn(`[core] ${cli} login ${out.reason}: ${out.detail ?? ""}`);
           return { status: "failed", reason: out.reason, ...(out.detail ? { detail: out.detail } : {}) };
         }
@@ -447,7 +446,7 @@ export class Accounts {
         this.o.audit?.("account_add", { cli, label: e.label });
         const account: AccountView = { id: e.id, label: e.label, ...(e.email ? { email: e.email } : {}), active: inUse };
         if (!slot.demand || !this.o.answers) return { status: "done", account };
-        login.saved = { account, secret: out.data };
+        login.saved = { account, secret: out.data, check: UNVERIFIED };
         return this.ask(cli, slot, login, tell);
       })
       .catch((e: unknown): LoginStep => ({ status: "failed", reason: e instanceof Error ? e.message : String(e) }))
@@ -457,11 +456,19 @@ export class Accounts {
   /** The last word on `login`. An account that is saved stays: what did not come about is that it is verified. */
   private finish(cli: string, login: Login, last: LoginStep): void {
     if (this.logins.get(cli) === login) this.logins.delete(cli);
-    const said: LoginStep = last.status === "failed" && login.saved ? { status: "done", account: login.saved.account, check: { state: "refused", why: "verify" } } : last;
+    const said: LoginStep = last.status === "failed" && login.saved ? { status: "done", account: login.saved.account, check: login.saved.check } : last;
     login.emit({ cli, login_id: login.id, ...said });
   }
 
-  /** Whether the AI answers on the login just saved. Not before the account is verified: with the page for it the user can do that; without, the login command from before is run once, which has it. */
+  /** The login command from before, once: what the new one left open, it says for certain, and it has the page to verify at. */
+  private askOld(cli: string, slot: CredentialSlot, login: Login, tell: (ev: LoginStep) => void): void {
+    login.old = true;
+    delete login.url;
+    tell({ status: "browser", ...(login.expect ? { expect: login.expect } : {}) });
+    this.signIn(cli, slot, login);
+  }
+
+  /** Whether the AI answers on the login just saved. "Nobody is signed in" of a login that new is no answer either: agy also says that of an account to verify. */
   private async ask(cli: string, slot: CredentialSlot, login: Login, tell: (ev: LoginStep) => void): Promise<LoginStep | undefined> {
     const { account, secret } = login.saved!;
     login.checking = true;
@@ -469,18 +476,18 @@ export class Accounts {
     tell({ status: "checking", account });
     const { check, link } = await this.o.answers!(cli, secret);
     delete login.checking;
-    if (check.state === "ok" || check.why !== "verify" || login.cancelled || (!link && login.old)) return { status: "done", account, check };
+    login.saved!.check = check;
+    if (check.state === "ok" || (check.why !== "verify" && check.why !== "login") || login.cancelled || (!link && login.old)) return { status: "done", account, check };
     if (link) return void this.hold(login, tell, link);
-    login.old = true;
     if (account.email) login.expect = account.email;
-    tell({ status: "browser", ...(login.expect ? { expect: login.expect } : {}) });
-    return void this.signIn(cli, slot, login);
+    return void this.askOld(cli, slot, login, tell);
   }
 
   /** The account has to be verified first: the link waits here, in memory only, until the user goes on, cancels, or it is too old. */
   private hold(login: Login, tell: (ev: LoginStep) => void, link?: string): void {
     delete login.run;
     delete login.url;
+    if (login.saved) login.saved.check = UNVERIFIED;
     const step = (login.verify = {
       ...(link ? { link } : {}),
       opened: false,

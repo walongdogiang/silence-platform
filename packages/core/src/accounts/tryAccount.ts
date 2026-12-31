@@ -20,6 +20,7 @@ const HEARD = 16_000;
  */
 export class Heard {
   private words = "";
+  private errors = "";
   private readonly pids: number[] = [];
 
   add(words: string): void {
@@ -49,7 +50,16 @@ export class Heard {
     const u = m.params?.update;
     // An answer comes in pieces, the link with it.
     if (u?.sessionUpdate === "agent_message_chunk" && typeof u.content?.text === "string") this.add(u.content.text);
-    else if (m.error) this.add(`\n${strings(m.error).join("\n")}\n`);
+    else if (m.error) {
+      const said = strings(m.error).join("\n");
+      this.errors = (this.errors + said).slice(-HEARD);
+      this.add(`\n${said}\n`);
+    }
+  }
+
+  /** It speaks of verifying the account, in whatever words: that counts here, where the account was just signed in to. */
+  get verify(): boolean {
+    return /\bverif(?:y|ication)\b[^.]*\baccount\b|\baccount\b[^.]*\bverif(?:y|ied|ication)\b|\bVALIDATION_REQUIRED\b/i.test(this.errors);
   }
 
   async link(dir: string): Promise<string | undefined> {
@@ -84,8 +94,9 @@ export async function tryAgy(o: { accountsDir: string; coreAgyDir: string; login
     return { check: { state: "refused", why: "failed", detail: (e as NodeJS.ErrnoException).code ?? "its folder could not be made" } };
   }
   const heard = new Heard();
-  const asked = checkAnswers(() => o.ask(o.backend(dir, heard), over)).then(async (check) => {
-    const link = check.state === "refused" && check.why === "verify" ? await heard.link(dir).catch(() => undefined) : undefined;
+  const asked = checkAnswers(() => o.ask(o.backend(dir, heard), over)).then(async (said) => {
+    const check: VerifyCheck = said.state === "refused" && said.why === "failed" && heard.verify ? { state: "refused", why: "verify" } : said;
+    const link = check.state === "refused" && (check.why === "verify" || check.why === "login") ? await heard.link(dir).catch(() => undefined) : undefined;
     return { check, ...(link ? { link } : {}) };
   });
   // Its log is in there too.

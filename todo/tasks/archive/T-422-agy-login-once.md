@@ -30,7 +30,7 @@ updated: 2027-01-01
 1. Đăng nhập bằng `authenticate` của `agy acp`, lưu ngay, rồi hỏi thử như T-421. Bỏ `agy acp --login`: phải dán mã.
 2. Bị đòi xác minh: lấy link từ lời agy nói trong lần hỏi thử (lỗi, câu trả lời, nhật ký). Không có thì chạy `agy login` một lần để lấy link.
 3. **Continue** hỏi thử lại, không mở trình duyệt. Huỷ thì tài khoản vẫn được giữ, Settings nói còn phải xác minh.
-4. agy không có cách này hay không ghi đăng nhập → dùng `agy login`.
+4. Luật chung: cách mới không cho câu trả lời rõ (agy không có cách này, không ghi đăng nhập, câu lạ, đòi xác minh mà không có link, hay đăng nhập vừa lưu mà bảo chưa đăng nhập) → hỏi `agy login` đúng một lần. User bấm từ chối trong trình duyệt thì thôi.
 5. Hai lệnh ghi hai file khác tên: kho nhớ bản nào của file nào, khi đổi tài khoản ghi lại đúng file đó, và chỉ để một file.
 
 ## Tiêu chí xong

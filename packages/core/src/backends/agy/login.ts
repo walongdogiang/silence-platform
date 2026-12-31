@@ -62,15 +62,18 @@ export function agyAcpLogin(env: NodeJS.ProcessEnv, start: typeof spawn = spawn)
     if (gone) return;
     gone = true;
     clearInterval(looking);
-    stdout.end();
-    stderr.end();
-    events.emit("exit", code ?? (c || 1));
+    // Its last words come through `asked`, which its end settles.
+    void asked.then(() => {
+      stdout.end();
+      stderr.end();
+      events.emit("exit", code ?? (c || 1));
+    });
   };
   agy.on("close", end);
   // Something it started may hold its pipes open.
   agy.on("exit", (c) => setTimeout(end, PIPES_MS, c));
   const rpc = new RpcPeer(agy, { onRequest: () => Promise.reject(new RpcError(METHOD_NOT_FOUND, "nothing here")), onNotify: () => {}, onExit: () => {} }, "agy acp");
-  void (async () => {
+  const asked = (async () => {
     const init = await rpc.request<{ authMethods?: Array<{ id?: unknown }> }>("initialize", initializeParams({ name: "silence", title: "5ilence", version: "0.1.0" }));
     if (!init.authMethods?.some((m) => m.id === METHOD)) return over(1, `unknown auth method: ${METHOD}`);
     await rpc.request("authenticate", { methodId: METHOD });

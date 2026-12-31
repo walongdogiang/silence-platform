@@ -61,9 +61,13 @@ async function browserStandIn(accountsDir: string): Promise<string> {
   return file;
 }
 
-const NO_FILE = "the login wrote no";
-/** The command did not do what it is for (another version of the CLI): the one from before may. Not when the user, or Google, said no. */
-export const unfit = (o: LoginOutcome): boolean => !o.ok && o.reason === "failed" && ((o.detail ?? "").startsWith(NO_FILE) || /\b(?:not defined|method not found|(?:unknown|unsupported) (?:flag|command|subcommand|option|auth method))\b/i.test(o.detail ?? ""));
+/** The user, or Google in the browser, said No: another command would only ask the same once more. */
+const SAID_NO = /\b(?:access.denied|denied|cancell?ed|declined)\b/i;
+/**
+ * The new command left it open what is the matter (T-422): another version of the CLI, words nobody knows, or an account to verify without
+ * the page for it. The command from before says that for certain.
+ */
+export const unclear = (o: LoginOutcome): boolean => !o.ok && ((o.reason === "verify" && !o.link) || (o.reason === "failed" && !SAID_NO.test(o.detail ?? "")));
 
 /** First sign-in link in the CLI's output: a page on the web, or the one on this PC that leads there (agy). */
 export function loginUrl(text: string): string | undefined {
@@ -227,10 +231,11 @@ export function runLogin(o: {
       };
       if (outcome.code !== 0) {
         const demand = o.demand?.(said);
-        // Saved all the same: then it need not be chosen in the browser again.
-        const data = demand && !cancelled ? await saved() : null;
+        // Saved all the same (agy): then it need not be chosen in the browser again. Whether it is good for anything, the AI is asked next.
+        const data = o.demand && !cancelled ? await saved() : null;
         if (data) {
           const kept = o.adopt ? await o.adopt(dir, data) : data;
+          if (cancelled) return { ok: false, reason: "cancelled" };
           keep = true;
           return { ok: true, data: kept };
         }
@@ -240,7 +245,7 @@ export function runLogin(o: {
         return { ok: false, reason: /timed out/i.test(words ?? "") ? "timeout" : "failed", detail: words ?? `exit code ${outcome.code}` };
       }
       const data = o.fileName ? await saved() : Buffer.alloc(0);
-      if (!data) return { ok: false, reason: "failed", detail: `${NO_FILE} ${o.fileName}` };
+      if (!data) return { ok: false, reason: "failed", detail: `the login wrote no ${o.fileName}` };
       const kept = o.adopt ? await o.adopt(dir, data) : data;
       if (cancelled) return { ok: false, reason: "cancelled" };
       keep = true;
