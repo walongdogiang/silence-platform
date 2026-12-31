@@ -171,6 +171,9 @@ describe("AccountsView (T-227.2)", () => {
     expect(addedText(A, { state: "ok" }, "Antigravity", t)).toContain("You can chat now");
     expect(addedText(B, { state: "ok" }, "Antigravity", t)).toContain("choose Use");
     expect(addedText(B, { state: "refused", why: "quota" }, "Antigravity", t)).toBe("Home is saved. Antigravity did not answer: this account is out of quota for now.");
+    const missed = addedText(B, { state: "refused", why: "verify" }, "Antigravity", t, "other_account");
+    expect(missed).toBe("Home is saved. You signed in with another Google account, so nothing was changed. Try again and choose b@example.invalid.");
+    expect(addedText(B, { state: "refused", why: "verify" }, "Antigravity", t, "timeout")).toBe("Home is saved. Sign-in took too long and was stopped. Try again.");
     expect(failedText("other_account", "Antigravity", t, "a@x.invalid")).toContain("choose a@x.invalid");
   });
 

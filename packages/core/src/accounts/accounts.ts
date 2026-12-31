@@ -105,7 +105,11 @@ export interface AccountsOptions {
   answers?: (cli: string, login: Buffer) => Promise<{ check: VerifyCheck; /** When the account has to be verified: the page for it. As secret as `Login.verify.link`. */ link?: string }>;
 }
 
-type LoginStep ={ status: "url"; url: string } | { status: "browser"; expect?: string } | { status: "verify"; link: boolean; opened: boolean; saved?: true } | { status: "checking"; account: AccountView } | { status: "done"; account: AccountView; check?: VerifyCheck } | { status: "failed"; reason: string; detail?: string };
+/** Why the browser that opened once more, for the page to verify at, led to nothing: Settings has words of its own for these. */
+const MISSED = ["other_account", "timeout", "not_found"] as const;
+type Missed = (typeof MISSED)[number];
+
+type LoginStep ={ status: "url"; url: string } | { status: "browser"; expect?: string } | { status: "verify"; link: boolean; opened: boolean; saved?: true } | { status: "checking"; account: AccountView } | { status: "done"; account: AccountView; check?: VerifyCheck; missed?: Missed } | { status: "failed"; reason: string; detail?: string };
 export type LoginEvent = { cli: string; login_id: string } & LoginStep;
 
 /** The account was signed in to again, in another folder than the one in use. */
@@ -367,6 +371,9 @@ export class Accounts {
     }
     this.o.host.accountTimes.changed(cli, was, is);
     this.o.host.accountSwitched(cli);
+    // A sign-in may stay open for minutes: what it says at its end is of now.
+    const open = this.logins.get(cli)?.saved;
+    if (open) open.account = { ...open.account, active: open.account.id === id };
     if (id === SHARED) {
       this.lastIn.delete(cli);
       this.o.audit?.("account_switch", { cli, label: SHARED });
@@ -463,7 +470,8 @@ export class Accounts {
   /** The last word on `login`. An account that is saved stays: what did not come about is that it is verified. */
   private finish(cli: string, login: Login, last: LoginStep): void {
     this.logins.delete(cli);
-    const said: LoginStep = last.status === "failed" && login.saved ? { status: "done", account: login.saved.account, check: login.saved.check } : last;
+    const missed = last.status === "failed" ? MISSED.find((r) => r === last.reason) : undefined;
+    const said: LoginStep = last.status === "failed" && login.saved ? { status: "done", account: login.saved.account, check: login.saved.check, ...(missed ? { missed } : {}) } : last;
     login.emit({ cli, login_id: login.id, ...said });
   }
 
@@ -490,7 +498,7 @@ export class Accounts {
       this.fresh.set(cli, account.id);
       await this.switch(cli, account.id).catch(() => undefined);
     }
-    if (check.state === "ok" || (check.why !== "verify" && check.why !== "login") || login.cancelled || (!link && login.old)) return { status: "done", account, check };
+    if (check.state === "ok" || (check.why !== "verify" && check.why !== "login") || login.cancelled || (!link && login.old)) return { status: "done", account: saved.account, check };
     if (link) return void this.hold(login, tell, link);
     if (account.email) login.expect = account.email;
     return void this.askOld(cli, slot, login, tell);

@@ -92,9 +92,9 @@ export function failedText(reason: string, cli: string, t: T, detail?: string): 
   return detail ? t("accounts.login.failedWhy", { cli, detail }) : t("accounts.login.failed", { cli });
 }
 
-/** Where an account just added stands. */
-export function addedText(account: AccountView, check: AccountAnswer | undefined, ai: string, t: T): string {
+/** Where an account just added stands. `missed`: what went wrong in the browser that opened once more, which is what the user can act on. */
+export function addedText(account: AccountView, check: AccountAnswer | undefined, ai: string, t: T, missed?: string): string {
   if (!check) return t("accounts.login.done", { label: account.label });
   if (check.state === "ok") return t(account.active ? "signIn.done.active" : "signIn.done", { label: account.label, ai });
-  return `${t("accounts.login.done", { label: account.label })} ${noAnswer(check, ai, t)}`;
+  return `${t("accounts.login.done", { label: account.label })} ${missed ? failedText(missed, ai, t, account.email) : noAnswer(check, ai, t)}`;
 }

@@ -24,7 +24,7 @@ vi.mock("./slots.js", { spy: true });
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
 const SECRET = "SECRETLINK";
 const DEMAND = (host: string) => `Error: Account verification is required for your personal Antigravity plan. Verify your account to continue. (https://${host}/v3/signin/continue?plt=${SECRET})\n`;
-type Ev = { status: string; login_id: string; reason?: string; link?: boolean; opened?: boolean; check?: unknown; account?: { id: string; email?: string; active: boolean } };
+type Ev = { status: string; login_id: string; reason?: string; link?: boolean; opened?: boolean; check?: unknown; missed?: string; account?: { id: string; email?: string; active: boolean } };
 
 afterEach(() => void vi.restoreAllMocks());
 
@@ -356,6 +356,43 @@ describe("an account to verify, whose login was saved at once (T-422)", () => {
     expect(await t.until("done", 2)).toMatchObject({ check: { why: "verify" } });
     expect(await t.state()).toMatchObject({ accounts: [{ email: "a@x.invalid" }] });
     expect((await t.state()).login).toBeUndefined();
+  });
+
+  it("signed in as someone else in the browser that opened once more: the end says so, and the saved account stays", async () => {
+    const t = setup();
+    t.next({ who: "a" }, { who: "b" });
+    t.trouble(demand);
+    await t.add();
+    expect(await t.until("done")).toMatchObject({ account: { email: "a@x.invalid" }, check: { state: "refused" }, missed: "other_account" });
+    expect((await t.state()).accounts.map((a) => a.email)).toEqual(["a@x.invalid"]);
+    // Cancelled by the user: that is no reason to tell.
+    t.next({ who: "a" }, { hang: true });
+    await t.add();
+    await vi.waitFor(() => expect(t.ran).toEqual(["new", "old", "new", "old"]));
+    await t.studio.call("accounts.add_cancel", { cli: "agy" });
+    expect(await t.until("done", 2)).not.toHaveProperty("missed");
+  });
+
+  it("the end says whether the account is in use then, not when it was saved", async () => {
+    const t = setup();
+    t.next({ who: "a" });
+    t.trouble(demand);
+    t.says(GOOGLE);
+    let id = await t.add();
+    await t.until("verify");
+    const a = (await t.state()).accounts[0]!.id;
+    await t.studio.call("accounts.switch", { cli: "agy", id: a });
+    t.trouble();
+    await t.goOn(id);
+    expect(await t.until("done")).toMatchObject({ check: { state: "ok" }, account: { id: a, active: true } });
+    // The other way round: left while the page to verify at was open.
+    t.trouble(demand);
+    id = await t.add();
+    await t.until("verify", 2);
+    await t.studio.call("accounts.switch", { cli: "agy", id: "shared" });
+    t.trouble();
+    await t.goOn(id);
+    expect(await t.until("done", 2)).toMatchObject({ check: { state: "ok" }, account: { id: a, active: false } });
   });
 
   it("once it is verified, the account in use is no longer marked, whatever was refused meanwhile", async () => {

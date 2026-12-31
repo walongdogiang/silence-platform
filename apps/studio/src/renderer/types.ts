@@ -338,7 +338,7 @@ export type AccountsLoginEvent = { cli: BuiltInCli; login_id: string } & (
   | { status: "verify"; link: boolean; opened: boolean; saved?: true }
   | { status: "browser"; expect?: string }
   | { status: "checking"; account: AccountView }
-  | { status: "done"; account: AccountView; check?: AccountAnswer }
+  | { status: "done"; account: AccountView; check?: AccountAnswer; missed?: "other_account" | "timeout" | "not_found" }
   | { status: "failed"; reason: string; detail?: string }
 );
 
