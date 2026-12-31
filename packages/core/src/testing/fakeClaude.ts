@@ -48,7 +48,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import type { Options, Query, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { ClaudeBackend, type QueryFn } from "../backends/claude/index.js";
-import type { Backend } from "../backends/types.js";
+import { type Backend, VerifyNeeded } from "../backends/types.js";
 import { AGY_FILES } from "../repoConfig/agy.js";
 import { SETTINGS_FILES } from "../repoConfig/review.js";
 import type { CoreOptions } from "../core.js";
@@ -549,6 +549,10 @@ const fakeAgy = (verified: string): Backend => ({
   info: { ...fakeCodex.info, id: "agy", name: "Antigravity", repoConfig: AGY_FILES },
   start: async (start, hooks) => {
     const ok = existsSync(verified);
+    const account = { email: "you@example.invalid" };
+    const why = "Account verification is required for your personal Antigravity plan.";
+    // As agy may: a turn fails the first time, then it does not even open the conversation.
+    if (!ok && start.resume) throw new VerifyNeeded(why, account);
     hooks.emit({ type: "ready", backendSessionId: start.resume?.backendSessionId ?? "fake-agy", model: "fake-agy", tools: [], backendVersion: "fake", auth: { source: "agy" } });
     return {
       send: async () => {
@@ -556,7 +560,7 @@ const fakeAgy = (verified: string): Backend => ({
         if (ok) {
           hooks.emit({ type: "text.delta", text });
           hooks.emit({ type: "message", role: "assistant", content: [{ type: "text", text }], messageId: "m" });
-        } else hooks.emit({ type: "error", code: "verify_required", message: "Account verification is required for your personal Antigravity plan.", retryable: false, account: { email: "you@example.invalid" } });
+        } else hooks.emit({ type: "error", code: "verify_required", message: why, retryable: false, account });
         hooks.emit({ type: "turn.end", stop: ok ? "completed" : "error", durationMs: 1 });
       },
       interrupt: async () => {},

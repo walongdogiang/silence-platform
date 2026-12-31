@@ -971,9 +971,10 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
       const there = runs.own(sid);
       if (there) return { state: "started", run: there };
       const { cwd, run, env, done } = verifyTerminal();
+      let closed = (): void => undefined;
       const onEnd = () => {
         void done();
-        marks.clear("agy");
+        closed();
       };
       let started: Run | null = null;
       try {
@@ -982,7 +983,7 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
         if (!started) void done();
       }
       if (!started) return { state: "too_many" };
-      marks.opened("agy");
+      closed = marks.opened("agy");
       void audit.append({ session: sid, kind: "accounts.verify", detail: { cli: "agy" } }).catch(() => undefined);
       return { state: "started", run: started };
     }),

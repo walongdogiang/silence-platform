@@ -43,9 +43,17 @@ export class VerifyMarks {
     return this.marks.get(cli)?.account;
   }
 
-  opened(cli: string): void {
+  /**
+   * The user opened the terminal for the mark. The answer is to be called when that terminal closes: the account may be verified now, but it
+   * says nothing about a mark that came since, maybe of another account.
+   */
+  opened(cli: string): () => void {
     const m = this.marks.get(cli);
-    if (m) m.opened = true;
+    if (!m) return () => undefined;
+    m.opened = true;
+    return () => {
+      if (this.marks.get(cli) === m) this.clear(cli);
+    };
   }
 
   /** The account may be another one now, or a verified one: processes from before say nothing about it any more. */

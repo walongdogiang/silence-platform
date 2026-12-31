@@ -54,12 +54,15 @@ test("the card opens agy in the terminal, and Retry goes on once the account is 
     await page.locator(".line .go").first().click();
     await page.getByPlaceholder("Message").fill("from the phone");
     await page.getByRole("button", { name: "Send", exact: true }).click();
-    await expect(page.locator(".err")).toContainText("Google wants you to verify you@example.invalid");
-    await expect(page.locator(".err")).toContainText("Do this on your computer");
+    const why = page.locator("main .err");
+    await expect(why).toContainText("Google wants you to verify you@example.invalid");
+    await expect(why).toContainText("Do this on your computer");
     await looks(page, camera(page, info))("phone");
     await page.getByRole("button", { name: "Try again" }).click();
     await expect(cards).toHaveCount(3);
-    await expect(page.locator(".bubble")).toHaveText(["hello", "from the phone", "from the phone"]);
+    // agy did not open the conversation, so the message that failed came back: once, and not the older "hello".
+    await expect(page.getByPlaceholder("Message")).toHaveValue("from the phone");
+    await expect(win.getByRole("main").getByText("from the phone", { exact: true })).toHaveCount(2);
     await page.close();
 
     await card.getByRole("button", { name: "Verify" }).click();

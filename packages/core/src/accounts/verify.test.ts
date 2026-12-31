@@ -112,6 +112,37 @@ describe("VerifyMarks", () => {
   });
 });
 
+describe("the terminal closes", () => {
+  const setup = () => {
+    const m = new VerifyMarks({ changed: () => {}, marked: () => {} });
+    const refuse = (account: AiAccount) => m.call("agy", async () => Promise.reject(new VerifyNeeded("v", account))).catch(() => undefined);
+    return { m, refuse };
+  };
+  it("takes away the mark it was opened for, not that of the account chosen since", async () => {
+    const { m, refuse } = setup();
+    await refuse(A);
+    const closed = m.opened("agy");
+    m.clear("agy"); // another account is chosen
+    await refuse({ email: "b@x.invalid" });
+    closed();
+    expect(m.get("agy")).toEqual({ email: "b@x.invalid" });
+    m.opened("agy")();
+    expect(m.get("agy")).toBeUndefined();
+  });
+  it("with no mark left, a process that is open can still set one", async () => {
+    const { m, refuse } = setup();
+    await refuse(A);
+    const closed = m.opened("agy");
+    m.clear("agy"); // a turn worked meanwhile
+    let fail!: (e: Error) => void;
+    const open = m.call("agy", () => new Promise((_, no) => (fail = no))).catch(() => undefined);
+    closed();
+    fail(new VerifyNeeded("v", A));
+    await open;
+    expect(m.get("agy")).toEqual(A);
+  });
+});
+
 describe("verifyTerminal", () => {
   it("starts agy alone, in a new empty folder that goes again, on the terminal's own login", async () => {
     const v = verifyTerminal({ PATH: "p", [AGY_FILE_LOGIN]: "true" }, "win32");

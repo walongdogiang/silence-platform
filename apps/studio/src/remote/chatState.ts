@@ -81,7 +81,7 @@ export type Line =
   | { kind: "assistant"; text: string; streaming?: boolean }
   | { kind: "tool"; id?: string; name: string; summary: string; ok?: boolean }
   | ({ kind: "edits" } & TurnFiles)
-  | { kind: "error"; text: string; info?: ErrorInfo };
+  | { kind: "error"; text: string; info?: ErrorInfo; /** The message of this phone that it ended. */ again?: string };
 
 type Tool = Extract<Line, { kind: "tool" }>;
 /** Lines as they are drawn: tools that ran one after another are one line that opens (T-327.2). */
@@ -238,14 +238,19 @@ export function fromHistory(h: History, prev: ChatView = EMPTY_VIEW): ChatView {
 }
 
 /**
- * The message to send again once the account is verified (T-417): that of the last turn, when it ended for that. Not one with pictures or
- * a masked secret: the phone has only what it was shown.
+ * The message to send again once the account is verified (T-417), when the chat ended for that. Kept with the error as it came in: one that was
+ * refused before its turn began is not in the history, so the last one on screen may be an older one that was answered.
  */
 export function verifyAgain(lines: Line[]): string | undefined {
   const last = lines.at(-1);
-  if (last?.kind !== "error" || last.info?.code !== "verify_required") return undefined;
-  const asked = lines.filter((l) => l.kind === "user").at(-1);
-  return asked?.kind === "user" && asked.text.trim() && !asked.images && !asked.text.includes("[REDACTED]") ? asked.text : undefined;
+  return last?.kind === "error" && last.info?.code === "verify_required" ? last.again : undefined;
+}
+
+/** What this phone asked for, if it has it whole: no pictures, no masked secret. After a gap it may be another turn that runs. */
+function askedWhole({ asked }: ChatView): string | undefined {
+  if (!asked || asked.gap || asked.line.kind !== "user") return undefined;
+  const { text, images } = asked.line;
+  return text.trim() && !images && !text.includes("[REDACTED]") ? text : undefined;
 }
 
 /** The input box without `sent`, which stands at its top when it came back (`back` in `Chat.tsx`). */
@@ -312,7 +317,8 @@ export function applyEvent(before: ChatView, ev: Ev): ChatView {
       if (ev.event === "dequeued") return { ...view, queued: false };
       return view;
     case "error": {
-      const e: TurnError = { text: String(ev.message ?? ""), ...(ev.error ? { info: ev.error as ErrorInfo } : {}) };
+      const again = askedWhole(view);
+      const e: TurnError = { text: String(ev.message ?? ""), ...(ev.error ? { info: ev.error as ErrorInfo } : {}), ...(again !== undefined ? { again } : {}) };
       const errors = view.running && view.errors ? { ...view.errors, list: [...view.errors.list, e] } : { list: [e] };
       return { ...view, errors, lines: [...view.lines, { kind: "error", ...e }] };
     }

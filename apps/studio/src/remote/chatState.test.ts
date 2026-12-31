@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyEvent, chatName, EMPTY_VIEW, fromHistory, nextLabel, runLine, stepText, toolNow, toolSummary, updatedAgo, verifyAgain, withoutSent, type ChatItem, type ChatView } from "./chatState";
+import { applyEvent, chatName, EMPTY_VIEW, fromHistory, nextLabel, runLine, stepText, toolNow, toolSummary, updatedAgo, verifyAgain, withoutSent, type ChatItem, type ChatView, type History } from "./chatState";
 import { wholePatch } from "./Changes";
 import { stopAllText } from "./Computer";
 import { waitingLine } from "./WaitingList";
@@ -322,14 +322,25 @@ describe("the cache of the chat (T-387)", () => {
 });
 
 describe("verifyAgain (T-417)", () => {
-  const error = { kind: "error" as const, text: "x", info: { code: "verify_required", retryable: false, detail: "" } };
-  it("gives the last message back, not one the phone does not have whole", () => {
-    expect(verifyAgain([{ kind: "user", text: "old" }, { kind: "user", text: "hi" }, error])).toBe("hi");
-    expect(verifyAgain([{ kind: "user", text: "hi" }, error, { kind: "assistant", text: "done" }])).toBeUndefined();
-    expect(verifyAgain([{ kind: "user", text: "hi", images: 1 }, error])).toBeUndefined();
-    expect(verifyAgain([{ kind: "user", text: "key [REDACTED]" }, error])).toBeUndefined();
-    expect(verifyAgain([{ kind: "user", text: "hi" }, { ...error, info: { ...error.info, code: "overloaded" } }])).toBeUndefined();
+  const error = { type: "error", message: "x", error: { code: "verify_required", retryable: false, detail: "" } };
+  const failed = (prompt: object, before: ChatView = EMPTY_VIEW) => applyEvent(applyEvent(before, { type: "user_prompt", request: "r", ...prompt }), error);
+  it("gives back the message this phone sent, not one it does not have whole", () => {
+    expect(verifyAgain(failed({ text: "hi" }).lines)).toBe("hi");
+    expect(verifyAgain(failed({ text: "hi", images: 1 }).lines)).toBeUndefined();
+    expect(verifyAgain(failed({ text: "key [REDACTED]" }).lines)).toBeUndefined();
+    expect(verifyAgain([...failed({ text: "hi" }).lines, { kind: "assistant", text: "done" }])).toBeUndefined();
+    expect(verifyAgain(applyEvent(failed({ text: "hi" }), { ...error, error: { ...error.error, code: "overloaded" } }).lines)).toBeUndefined();
     expect(verifyAgain([])).toBeUndefined();
+  });
+  it("one refused before its turn began is not in the history: never the older one that was answered", () => {
+    const records = [{ type: "user", turn: 1, text: "delete the old files" }, { type: "assistant", turn: 1, text: "Done." }, { type: "turn_end", turn: 1 }];
+    const h = { records, running: false, questions: [], next: null } as unknown as History;
+    const before = fromHistory(h);
+    const mine = fromHistory(h, applyEvent(failed({ text: "run the tests" }, before), { type: "done" }));
+    expect(mine.lines.at(-1)).toMatchObject({ kind: "error" });
+    expect(verifyAgain(mine.lines)).toBe("run the tests");
+    // Sent from Studio while the phone watched: it does not know the message.
+    expect(verifyAgain(fromHistory(h, applyEvent(applyEvent(before, error), { type: "done" })).lines)).toBeUndefined();
   });
   it("sent again it leaves the box, a draft stays", () => {
     expect(withoutSent("hi", "hi")).toBe("");
