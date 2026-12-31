@@ -185,6 +185,8 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     ...(opts.sessions?.snapshot ? { snapshot: opts.sessions.snapshot } : {}),
     ...(opts.sessions?.newId ? { newId: opts.sessions.newId } : {}),
     ...(opts.sessions?.cutMs ? { cutMs: opts.sessions.cutMs } : {}),
+    ...(opts.sessions?.limitClock ? { limitClock: opts.sessions.limitClock } : {}),
+    ...(opts.sessions?.limitMarginMs !== undefined ? { limitMarginMs: opts.sessions.limitMarginMs } : {}),
     ...(opts.sessions?.oneShot ? { oneShot: opts.sessions.oneShot } : {}),
     // Only the real Studio core writes merge commit messages with a model; tests and fake-ai runs do not.
     aiCommitMessage: opts.sessions?.aiCommitMessage ?? opts.host === "electron-utility",
@@ -268,11 +270,12 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   };
   server.register("session.prompt", async (p, ctx) => {
     return chatCall(ctx, async () => {
-      if (ctx.origin !== "remote") return sessions.whenSettled(p, () => sessions.prompt(p, ctx));
+      const id = String(params(p).session_id);
+      if (ctx.origin !== "remote") return sessions.limits.during(id, () => sessions.whenSettled(p, () => sessions.prompt(p, ctx)));
       await mayWrite();
       // Only the text and images: the AI, reviewers and model stay as Studio set them.
       const q = params(p);
-      const res = await sessions.promptFromPhone({ session_id: q.session_id, text: q.text, images: q.images, request_id: q.request_id, reply_to: q.reply_to }, ctx, mayUseFolder);
+      const res = await sessions.limits.during(id, () => sessions.promptFromPhone({ session_id: q.session_id, text: q.text, images: q.images, request_id: q.request_id, reply_to: q.reply_to }, ctx, mayUseFolder));
       remoteAudit("session.prompt", q.session_id, { ...(res.waiting ? { waiting: true } : {}), ...(q.reply_to ? { button: true } : {}) });
       return res;
     });
@@ -280,10 +283,10 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   // Messages of the phone that wait for a turn to end (T-327.6). To send one that was held is writing; to take one away is like Stop.
   server.register("session.waiting_send", (p, ctx) =>
     chatCall(ctx, async () => {
-      if (ctx.origin !== "remote") return sessions.sendWaiting(p, ctx);
+      if (ctx.origin !== "remote") return sessions.limits.during(String(params(p).session_id), () => sessions.sendWaiting(p, ctx));
       await mayWrite();
       remoteAudit("session.waiting_send", params(p).session_id);
-      return sessions.sendWaiting(p, ctx, mayUseFolder);
+      return sessions.limits.during(String(params(p).session_id), () => sessions.sendWaiting(p, ctx, mayUseFolder));
     }),
   );
   server.register("session.waiting_remove", (p, ctx) =>
@@ -292,6 +295,19 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
       return sessions.removeWaiting(p);
     }),
   );
+  // A chat that stopped at a usage limit does not go on by itself (T-415.1). Like Stop, the phone may always do it.
+  server.register("session.limit_cancel", (p, ctx) => {
+    const id = text(params(p).session_id, "session_id");
+    if (ctx.origin === "remote") remoteAudit("session.limit_cancel", id);
+    return { ok: sessions.limits.off(id) };
+  });
+  // The switch in Settings, and what is said in such a chat. Studio only.
+  server.register("core.set_auto_continue", (p, ctx) => {
+    localOnly(ctx);
+    const { on, say } = params(p);
+    sessions.limits.setAuto(on !== false, typeof say === "string" ? say : undefined);
+    return { ok: true };
+  });
   server.register("session.abort", (p, ctx) => {
     if (ctx.origin === "remote") remoteAudit("session.abort", params(p).session_id);
     return sessions.abort(p);
@@ -514,7 +530,7 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     return sessions.whenSettled(p, () => sessions.context(p));
   });
   server.register("models.list", (p) => sessions.models(p));
-  server.register("session.rewind", (p) => sessions.whenSettled(p, () => sessions.rewind(p)));
+  server.register("session.rewind", (p) => sessions.limits.during(String(params(p).session_id), () => sessions.whenSettled(p, () => sessions.rewind(p))));
   server.register("session.rewind_preview", (p) => sessions.rewindPreview(p));
   server.register("session.rewind_undo", (p) => sessions.rewindUndo(p));
   server.register("session.rewind_state", (p) => sessions.rewindState(p));
@@ -910,6 +926,7 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
       closeCli: (cli) => sessions.closeCli(cli),
       accountSwitched: (cli) => {
         sessions.accountSwitched(cli);
+        sessions.limits.account(cli);
         marks.clear(cli);
       },
       accountTimes: sessions.accountTimes,

@@ -478,6 +478,16 @@ describe("ClaudeBackend events", () => {
     expect(events.at(-1)).toMatchObject({ type: "turn.end", stop: "quota" });
   });
 
+  it("two limits reached: the account is back when the later one resets (T-415.1)", async () => {
+    const { events } = await run(async function* ({ input }) {
+      await input.next();
+      yield init;
+      yield { type: "rate_limit_event", rate_limit_info: { status: "rejected", resetsAt: 300, unifiedWindows: { five_hour: { utilization: 1, resetsAt: 300, status: "rejected" }, seven_day: { utilization: 1, resetsAt: 900, status: "rejected" }, seven_day_opus: { utilization: 0.2, resetsAt: 2000 } } } };
+      yield result;
+    }, async () => ({ action: "allow" }));
+    expect(events.find((e) => e.type === "quota")).toMatchObject({ status: "exhausted", resetsAt: 900_000 });
+  });
+
   it("paid extra usage after a rejected limit: a warning, and the turn completes (T-103.7)", async () => {
     const { events } = await run(async function* ({ input }) {
       await input.next();

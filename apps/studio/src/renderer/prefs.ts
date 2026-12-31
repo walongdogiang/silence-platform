@@ -33,6 +33,8 @@ export type Prefs = {
   retentionDays: RetentionDays;
   /** Turns running at once across chats (TS core, roadmap 1.11); more wait in line. */
   maxConcurrent: number;
+  /** A chat that stopped at a usage limit goes on by itself when it resets (T-415.1). The core keeps a copy. */
+  autoContinue: boolean;
   autoReview: AutoReview;
   /** Reviewers a new chat starts with (T-133); empty = new chats are not reviewed. */
   newChatReviewers: ReviewerPick[];
@@ -62,6 +64,7 @@ export const DEFAULT_PREFS: Prefs = {
   keepAwake: false,
   retentionDays: 0,
   maxConcurrent: 2,
+  autoContinue: true,
   autoReview: "large",
   newChatReviewers: [],
   newChatPick: DEFAULT_CHAT_PICK,
@@ -96,6 +99,7 @@ export function normalizePrefs(raw: unknown): Prefs {
     flashTaskbar: bool(p.flashTaskbar, d.flashTaskbar),
     keepAwake: bool(p.keepAwake, d.keepAwake),
     retentionDays: pick(p.retentionDays, RETENTION_DAYS, d.retentionDays),
+    autoContinue: bool(p.autoContinue, d.autoContinue),
     maxConcurrent: pick(p.maxConcurrent, MAX_CONCURRENT as readonly number[], d.maxConcurrent),
     autoReview: pick(p.autoReview, AUTO_REVIEWS, d.autoReview),
     newChatReviewers: normalizeReviewers(p.newChatReviewers),

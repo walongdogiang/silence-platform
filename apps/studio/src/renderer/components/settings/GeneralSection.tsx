@@ -5,7 +5,7 @@ import type { Prefs } from "../../prefs";
 import { Segmented, SettingRow, Switch } from "./SettingRow";
 import { MAX_CONCURRENT } from "../../prefs";
 
-/** Settings → General: turns at once, startup, closing to the tray. Reset lives in Appearance. The UI is English only (T-117). */
+/** Settings → General: turns at once, going on after a usage limit, startup, closing to the tray. Reset lives in Appearance. The UI is English only (T-117). */
 export function GeneralSection(props: {
   appearance: Appearance;
   onAppearance: (next: Appearance) => void;
@@ -22,6 +22,13 @@ export function GeneralSection(props: {
           value={String(props.prefs.maxConcurrent)}
           onChange={(v) => props.onPrefs({ ...props.prefs, maxConcurrent: Number(v) })}
           options={MAX_CONCURRENT.map((n) => ({ id: String(n), label: String(n) }))}
+        />
+      </SettingRow>
+      <SettingRow id="auto-continue" label={t("gen.autoContinue")} desc={t("gen.autoContinue.desc")}>
+        <Switch
+          label={t("gen.autoContinue")}
+          checked={props.prefs.autoContinue}
+          onChange={(autoContinue) => props.onPrefs({ ...props.prefs, autoContinue })}
         />
       </SettingRow>
       <SettingRow id="open-last-chat" label={t("gen.restore")} desc={t("gen.restore.desc")}>

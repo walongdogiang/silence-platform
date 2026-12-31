@@ -4,7 +4,7 @@
 import { formatAgo } from "../renderer/components/MessageTime";
 import { aiName } from "../renderer/ais";
 import { RETRY_LABEL, type Retry } from "../renderer/runStatus";
-import type { CacheState, ErrorInfo, Question, ReplyOffer } from "../renderer/types";
+import type { CacheState, ErrorInfo, LimitWait, Question, ReplyOffer } from "../renderer/types";
 import { type Key, studioT, t } from "./i18n";
 import { TEXT } from "./text";
 
@@ -21,6 +21,8 @@ export type ChatItem = {
   ended?: { at: string; outcome: "done" | "stopped" | "failed"; cut?: true };
   /** Messages from here that did not go out, for another reason than Stop (T-327.6). */
   unsent?: number;
+  /** It stopped at the usage limit of its AI (T-415.1). */
+  limit_wait?: LimitWait;
   prs?: Array<{ url: string; number: number; state: "open" | "merged" | "closed"; draft: boolean; checks: "pass" | "fail" | "pending" | "none" }>;
 };
 
@@ -77,7 +79,7 @@ export interface StepList {
 export const stepText = ({ current, total, text }: { current: number; total: number; text: string }): string => [`${Math.min(current + 1, total)}/${total}`, ...(text ? [text] : [])].join(" · ");
 
 export type Line =
-  | { kind: "user"; text: string; images?: number }
+  | { kind: "user"; text: string; images?: number; auto?: true }
   | { kind: "assistant"; text: string; streaming?: boolean }
   | { kind: "tool"; id?: string; name: string; summary: string; ok?: boolean }
   | ({ kind: "edits" } & TurnFiles)
@@ -156,6 +158,8 @@ export interface ChatView {
   steps?: StepList;
   /** The last turn was cut off when 5ilence went away (T-359). */
   cut?: true;
+  /** It stopped at the usage limit of its AI (T-415.1). */
+  limit?: LimitWait;
   /** Buttons under the last answer (T-390): from the history only, which is read again when a turn ends. */
   offer?: ReplyOffer;
   /** Errors of the last turn: the history does not keep them (T-307). `turn`: its number, once a history named it. */
@@ -173,7 +177,7 @@ export function runLine(v: ChatView): string {
 
 /** `session.history` answer (core `SessionManager.history`). */
 export interface History {
-  records: Array<{ type: string; turn?: number; text?: string; name?: string; summary?: string; ok?: boolean; images?: number; request?: string; replies?: ReplyOffer } & Partial<TurnFiles>>;
+  records: Array<{ type: string; turn?: number; text?: string; name?: string; summary?: string; ok?: boolean; images?: number; request?: string; auto?: true; replies?: ReplyOffer } & Partial<TurnFiles>>;
   running: boolean;
   questions: QuestionReq[];
   /** Permission cards that wait on the computer. */
@@ -186,6 +190,7 @@ export interface History {
   opens_as?: string;
   steps?: StepList;
   cut?: true;
+  limit_wait?: LimitWait;
 }
 
 /** The core's summary has the tool's name first (`toolSummary` in its `chatLog.ts`); the line shows the name itself (T-308). */
@@ -207,7 +212,7 @@ export function fromHistory(h: History, prev: ChatView = EMPTY_VIEW): ChatView {
   const live = seenLive(h, prev);
   const lines: Line[] = [];
   for (const r of live ? h.records.slice(0, live.before) : h.records) {
-    if (r.type === "user" && typeof r.text === "string") lines.push({ kind: "user", text: r.text, ...(r.images ? { images: r.images } : {}) });
+    if (r.type === "user" && typeof r.text === "string") lines.push({ kind: "user", text: r.text, ...(r.images ? { images: r.images } : {}), ...(r.auto ? { auto: true } : {}) });
     else if (r.type === "assistant" && typeof r.text === "string") lines.push({ kind: "assistant", text: r.text });
     else if (r.type === "tool" && typeof r.name === "string") lines.push({ kind: "tool", name: r.name, summary: withoutName(r.name, r.summary ?? ""), ok: r.ok !== false });
     else if (r.type === "turn_files" && r.turn !== undefined && r.files?.length) lines.push({ kind: "edits", turn: r.turn, total: r.total ?? r.files.length, files: r.files, ...(r.added !== undefined ? { added: r.added, removed: r.removed } : {}), ...(r.look ? { look: r.look } : {}) });
@@ -233,6 +238,7 @@ export function fromHistory(h: History, prev: ChatView = EMPTY_VIEW): ChatView {
     opensAs: h.opens_as,
     steps: h.running ? h.steps : undefined,
     cut: h.running ? undefined : h.cut,
+    limit: h.running ? undefined : h.limit_wait,
     offer: h.running ? undefined : h.records.filter((r) => r.type === "user" || r.type === "assistant" || r.type === "turn_end").at(-1)?.replies,
   };
 }
@@ -279,7 +285,7 @@ const RUNS = new Set(["token", "thinking", "tool_start", "permission", "question
 const runs = (ev: Ev) => RUNS.has(ev.type) || (ev.type === "retrying" && ev.retry !== null) || (ev.type === "trace" && (ev.event === "queued" || ev.event === "dequeued"));
 
 export function applyEvent(before: ChatView, ev: Ev): ChatView {
-  const view = runs(ev) && !before.running ? { ...before, running: true, errors: undefined, cut: undefined, offer: undefined } : before;
+  const view = runs(ev) && !before.running ? { ...before, running: true, errors: undefined, cut: undefined, limit: undefined, offer: undefined } : before;
   switch (ev.type) {
     case "token": {
       const text = String(ev.text ?? "");
@@ -309,9 +315,11 @@ export function applyEvent(before: ChatView, ev: Ev): ChatView {
     case "retrying":
       return { ...view, retry: (ev.retry as Retry | null) ?? undefined };
     case "user_prompt": {
-      const line: Line = { kind: "user", text: String(ev.text ?? ""), ...(ev.images ? { images: Number(ev.images) } : {}) };
-      return { ...view, running: true, steps: undefined, errors: undefined, cut: undefined, offer: undefined, lines: [...view.lines, line], asked: typeof ev.request === "string" ? { request: ev.request, line } : undefined };
+      const line: Line = { kind: "user", text: String(ev.text ?? ""), ...(ev.images ? { images: Number(ev.images) } : {}), ...(ev.auto ? { auto: true } : {}) };
+      return { ...view, running: true, steps: undefined, errors: undefined, cut: undefined, limit: undefined, offer: undefined, lines: [...view.lines, line], asked: typeof ev.request === "string" ? { request: ev.request, line } : undefined };
     }
+    case "limit_wait":
+      return { ...view, limit: (ev.wait as LimitWait | null) ?? undefined };
     case "waiting":
       return { ...view, waiting: (ev.messages as WaitingMsg[]) ?? [] };
     case "trace":

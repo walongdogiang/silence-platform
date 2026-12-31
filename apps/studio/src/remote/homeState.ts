@@ -2,6 +2,7 @@
 import { formatAgo } from "../renderer/components/MessageTime";
 import { jobStatus } from "../renderer/jobs";
 import { type ChatItem, chatName, type PermissionReq, type QuestionReq, stepText } from "./chatState";
+import { resetLabel } from "../renderer/quotaState";
 import { studioT, t } from "./i18n";
 import type { PhoneJobSummary } from "./jobTypes";
 
@@ -80,6 +81,8 @@ function chatRow(c: ChatItem, live: States["chats"][number] | undefined, seen: S
   if (unsent) return { ...row, dot: "wait", unsent, line: t(unsent === 1 ? "home.unsent1" : "home.unsent", { n: unsent }) };
   // Said until the user goes on in it, seen or not (T-359).
   if (ended?.cut) return { ...row, dot: "stopped", line: `${t("row.cut")} · ${ago(at, now)}` };
+  // Until it goes on, by itself or with a tap (T-415.1).
+  if (c.limit_wait) return { ...row, dot: "stopped", line: c.limit_wait.at !== undefined ? t("row.limitAt", { time: resetLabel(c.limit_wait.at, now, t("locale")) }) : `${t("row.limit")} · ${ago(at, now)}` };
   const fresh = ended !== undefined && isNew(seen, key, at);
   return { ...row, dot: fresh ? OVER[ended.outcome] : "none", line: [...(fresh ? [t(SAID[ended.outcome])] : []), ago(at, now)].join(" · ") };
 }
@@ -97,8 +100,8 @@ function jobRow(j: PhoneJobSummary, seen: Seen, now: number): Row {
 
 const RANK: Record<Dot, number> = { wait: 0, run: 1, new: 2, failed: 2, stopped: 2, none: 2 };
 
-/** Is it in the list? One that is not open on the computer only while a message from here is stuck in it, or its last turn was cut off. */
-export const listed = (c: ChatItem): boolean => c.live || Boolean(c.unsent) || Boolean(c.ended?.cut);
+/** Is it in the list? One that is not open on the computer only while a message from here is stuck in it, or its last turn was cut off or stopped at a usage limit. */
+export const listed = (c: ChatItem): boolean => c.live || Boolean(c.unsent) || Boolean(c.ended?.cut) || Boolean(c.limit_wait);
 
 /** Those that wait or run first, then the latest. Chats that are not open on the computer are apart. */
 export function homeRows(chats: ChatItem[], jobs: PhoneJobSummary[], states: States | null, seen: Seen, now: number): Row[] {

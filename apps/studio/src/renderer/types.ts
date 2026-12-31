@@ -49,7 +49,7 @@ export type FilePreview = { path: string; before: string; after: string };
 export type Question = { question: string; header: string; options: Array<{ label: string; description: string; recommended?: true }>; multiSelect: boolean };
 
 /** A line of the core's chat log, what Studio reads of it. */
-export type ChatRecordLite = { type: string; ts?: string; text?: string; images?: number; image_from?: number; stop?: string; notice?: true; replies?: ReplyOffer };
+export type ChatRecordLite = { type: string; ts?: string; text?: string; images?: number; image_from?: number; auto?: true; stop?: string; notice?: true; replies?: ReplyOffer };
 
 /** Short replies the AI offers under its last answer (`packages/protocol`, T-390). A click sends one of `items` with `reply_to: id`. */
 export type ReplyOffer = { id: string; items: string[] };
@@ -94,7 +94,8 @@ export type SessionEvent =
   /** A write/edit of `path` (absolute) was refused: hard block, deny rule or the user's Deny (T-218). */
   | { type: "file_blocked"; path: string; reason: string; by: FileBlockedBy }
   /** The phone sent this turn's message (T-015); `images` = count. */
-  | { type: "user_prompt"; text: string; images?: number; image_from?: number; request?: string }
+  | { type: "user_prompt"; text: string; images?: number; image_from?: number; request?: string; auto?: true }
+  | { type: "limit_wait"; wait: LimitWait | null }
   /** The images of the message just sent got other numbers than it showed (T-372.16). */
   | { type: "images_numbered"; text: string; image_from: number }
   /** The phone's messages of this chat that did not go out yet, all of them (T-327.6). */
@@ -377,6 +378,8 @@ export type JobDiffResult = { diff?: string; too_big?: boolean };
 export type JobChangedEvent = { id: string; job?: JobSummary; gone?: boolean };
 
 /** Copy of `WaitingMessage` of `packages/protocol`. */
+/** Copy of `LimitWait` (`packages/protocol`, 0.1.80, T-415.1): a chat that stopped at its AI's usage limit. `at`: it goes on by itself then. */
+export type LimitWait = { cli: string; resets_at?: number; at?: number; off?: "unknown" | "far" | "bypass" | "tries" | "pictures" | "cancelled" | "account" | "failed"; why?: string };
 export type WaitingMessage = { id: string; text: string; images?: number; at: number; held?: { why: "stopped" | "failed" | "plan" | "closed" | "off"; code?: string } };
 
 // Shared MCP servers (T-379.5): as in packages/protocol → "Shared MCP servers".

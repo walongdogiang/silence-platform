@@ -24,6 +24,7 @@
 //            (T-226); says "Fake reply: own chat read, writing it refused, another chat refused." (what each call got);
 //   "signed-out" → fails as not signed in, again and again in the process that said it first (it keeps the old
 //            login); a new process says "Fake reply: signed in now." (T-253);
+//   "limit-20" → the usage limit is reached and resets in 20 s (T-415.1);
 //   "rate-limited" / "overloaded" / "no-network" → that API error ends the turn ("overloaded" after 2 s) (T-253, T-305);
 //   "bad-request" → the API refuses the request (400), which ends the turn (T-307);
 //   "retry-net" / "retry-busy" → Claude tries its API again, 3 times in 2 s: no connection, or overloaded (T-306). The
@@ -249,6 +250,11 @@ export const fakeClaudeQuery: QueryFn = ({ prompt, options }) => {
       if (oldLogin === input) return yield* apiError("authentication_failed", "Please run /login");
       yield* say("Fake reply: signed in now.", `fake-msg-${n}-a`);
       return yield result("end_turn");
+    }
+    const limit = /^limit-(\d+)\b/.exec(text)?.[1];
+    if (limit) {
+      yield { type: "rate_limit_event", rate_limit_info: { status: "rejected", rateLimitType: "five_hour", resetsAt: Math.ceil(Date.now() / 1000) + Number(limit), utilization: 1 } };
+      return yield* apiError("rate_limit", "You've hit your limit");
     }
     if (/\brate-limited\b/i.test(text)) return yield* apiError("rate_limit", "API Error: 429");
     if (/\boverloaded\b/i.test(text)) {
@@ -614,6 +620,7 @@ class FakeClaude extends ClaudeBackend {
 export function fakeAiSessions(): NonNullable<CoreOptions["sessions"]> {
   return {
     backends: { claude: new FakeClaude({ queryFn: fakeClaudeQuery }), codex: fakeCodex, ...(process.env.SILENCE_E2E_AGY ? { agy: fakeAgy(process.env.SILENCE_E2E_AGY) } : {}), ...(process.env.SILENCE_E2E_NO_DEMO === "1" ? {} : { "acp-demo": fakeDemo }) },
+    limitMarginMs: 1000,
     listExternal: async () => [],
     sessionInfo: async () => undefined,
     renameBackend: async () => {},

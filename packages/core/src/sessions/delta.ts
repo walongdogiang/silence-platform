@@ -101,23 +101,65 @@ export function buildDelta(records: ChatRecord[], cli: string, file: string, opt
   return wrap(head, blocks, opts.max ?? DELTA_MAX_CHARS);
 }
 
+/** Turns in which the AI did something: a notice of its CLI, such as "limit reached", is no answer. */
+const answeredIn = (records: ChatRecord[]) => new Set(records.flatMap((r) => ((r.type === "assistant" && !r.notice) || r.type === "tool" ? [r.turn] : [])));
+
+/**
+ * The messages of the user no AI has answered, the last ones of the chat: those of turns that ended as `stops` says, and `last`.
+ * What 5ilence sent by itself (`auto`) asks for nothing new.
+ */
+function unanswered(records: ChatRecord[], last: ChatRecord & { type: "user" }, stops: ReadonlySet<string>): string {
+  const answered = answeredIn(records);
+  const ends = new Map(records.flatMap((r) => (r.type === "turn_end" ? [[r.turn, r.stop] as const] : [])));
+  const out: string[] = [];
+  for (const r of [...records].reverse()) {
+    if (r.type !== "user" || r.turn > last.turn) continue;
+    if (answered.has(r.turn)) break;
+    if (r.auto || (r !== last && !stops.has(ends.get(r.turn) ?? ""))) continue;
+    out.unshift(`${r.text}${r.images ? `\n(with ${r.images} image${r.images > 1 ? "s" : ""} that you may not have: ask for them again)` : ""}`);
+  }
+  return out.join("\n\n");
+}
+
+const LIMIT_STOP: ReadonlySet<string> = new Set(["quota"]);
+
+/** For the first message after a turn that stopped at the usage limit (T-415.1), whoever wrote it and whichever AI gets it. */
+export function limitNote(records: ChatRecord[], now = Date.now()): string {
+  const answered = answeredIn(records);
+  const ends = new Map(records.flatMap((r) => (r.type === "turn_end" ? [[r.turn, r.stop] as const] : [])));
+  // A turn stopped or failed before the AI did anything may never have brought the note.
+  const last = [...records].reverse().find((r) => r.type === "user" && (answered.has(r.turn) || !["interrupted", "error"].includes(ends.get(r.turn) ?? "")));
+  if (last?.type !== "user" || ends.get(last.turn) !== "quota" || now - Date.parse(last.ts) > CUT_OFF_MS) return "";
+  const text = unanswered(records, last, LIMIT_STOP);
+  return [
+    `<${CUT_TAG}>`,
+    "Note from 5ilence, not from the user: the last turn stopped in the middle because the AI's usage limit was reached. Its last command or edit may have run fully, in part or not at all.",
+    LOOK_FIRST,
+    ...(text ? [`Not answered yet, from the user:\n${text}`] : []),
+    `</${CUT_TAG}>`,
+  ].join("\n");
+}
+
+const LOOK_FIRST =
+  "Before you go on, look at the real state (files, git status, what is running). Do not simply repeat a step that must not happen twice, such as a push, a message that was sent, a payment, a migration or another change of data: check first whether it was done.";
+
 /**
  * For the first message after a turn that was cut off (T-359), whoever wrote it: the AI may have started something it does
  * not know the end of. "" when the last turn an AI got came to an end.
  */
 export function cutOffNote(records: ChatRecord[], now = Date.now()): string {
-  const answered = new Set(records.flatMap((r) => (r.type === "assistant" || r.type === "tool" ? [r.turn] : [])));
+  const answered = answeredIn(records);
   // A turn stopped or failed before the AI did anything: it may never have got the message, nor the note with it.
   const idle = new Set(records.flatMap((r) => (r.type === "turn_end" && (r.stop === "interrupted" || r.stop === "error") && !answered.has(r.turn) ? [r.turn] : [])));
   const last = [...records].reverse().find((r) => r.type === "user" && !r.undelivered && !idle.has(r.turn));
   if (last?.type !== "user" || now - Date.parse(last.ts) > CUT_OFF_MS || !records.some((r) => r.type === "turn_end" && r.turn === last.turn && r.stop === "lost")) return "";
   // Cut off before the CLI wrote the message down: it does not know what to go on with.
-  const silent = !answered.has(last.turn);
+  const text = answered.has(last.turn) ? "" : unanswered(records, last, LIMIT_STOP);
   return [
     `<${CUT_TAG}>`,
     "Note from 5ilence, not from the user: the app went away in the middle of your last turn (a power cut, a crash or a quit). The last command or edit of that turn may have run fully, in part or not at all, and commands still running then were ended.",
-    "Before you go on, look at the real state (files, git status, what is running). Do not simply repeat a step that must not happen twice, such as a push, a message that was sent, a payment, a migration or another change of data: check first whether it was done.",
-    ...(silent ? [`You had not answered yet. The user's message of that turn:\n${last.text}${last.images ? `\n(with ${last.images} image${last.images > 1 ? "s" : ""} that you may not have: ask for them again)` : ""}`] : []),
+    LOOK_FIRST,
+    ...(text ? [`You had not answered yet. The user's message of that turn:\n${text}`] : []),
     `</${CUT_TAG}>`,
   ].join("\n");
 }

@@ -101,6 +101,8 @@ export const TEXT = {
   "row.done": ["Done", "Đã xong"],
   "row.failed": ["Failed", "Bị lỗi"],
   "row.cut": ["Interrupted", "Bị ngắt giữa chừng"],
+  "row.limit": ["Usage limit reached", "Đã hết hạn mức"],
+  "row.limitAt": ["Usage limit reached · continues at {time}", "Hết hạn mức · tự chạy tiếp lúc {time}"],
   "row.stopped": ["Stopped", "Đã dừng"],
   "row.job": ["Background · {status}", "Việc nền · {status}"],
   "dot.new": ["Done, not seen yet", "Đã xong, chưa xem"],

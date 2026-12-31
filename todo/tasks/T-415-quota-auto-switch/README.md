@@ -3,15 +3,12 @@ id: T-415
 title: Hết hạn mức thì chat tự chạy tiếp khi hạn mức mở lại, có nút Try again và nút đổi AI xếp theo hạn mức còn lại
 type: feature
 status: todo
-phase:
 area: [core, studio]
-size: M
+size: L
 model:
-effort: high
 depends: []
-branch:
 created: 2026-12-31
-updated: 2026-12-31
+updated: 2027-01-01
 ---
 
 ## Ý bạn
@@ -22,6 +19,7 @@ updated: 2026-12-31
 - 🤖 **Cảnh báo:** tự chạy tiếp có thể lặp lại lệnh đang dở; lời dặn AI kiểm trạng thái trước chỉ giảm rủi ro.
 - 👤 **Chọn:** tự chạy tiếp bật sẵn, có công tắc tắt; bấm nút đổi AI là đổi và làm tiếp luôn trong chat đó; chưa viết code · 2026-12-31
 - Nguồn: phiên `7867a346` · 2026-12-31
+- 👤 **Chọn:** lập kế hoạch bằng Opus · medium thay cho high · 2027-01-01
 
 ## Mục tiêu
 
@@ -49,8 +47,22 @@ Chat dừng vì hết hạn mức thì tự làm tiếp khi hạn mức mở l�
 - Claude trên máy user (nhật ký chat 2026-11-15 → 2026-12-30): desktop tự gửi tin chạy tiếp ~1,5–2 phút sau giờ mở lại ở ít nhất 7 lần, 22 lần chờ user bấm; hạn mức tuần chưa lần nào tự chạy. Vì sao khác nhau: chưa rõ; user gõ `/search-claude auto continue usage limit desktop` nếu cần.
 - ShanFlow 2.9.3 (chỉ lấy ý tưởng): `limit-continue.ts` nhớ giờ mở lại, gửi tiếp sau 1 phút, bỏ nếu app tắt qua giờ đó. Tra bằng skill `tham-khao`.
 
-## Câu hỏi mở
+## Thiết kế chung
 
-- [ ] Nhiều chat cùng chờ một tài khoản: chạy tiếp cùng lúc hay lần lượt, để không hết hạn mức ngay lần nữa?
-- [ ] Chạy tiếp rồi lại hết hạn mức: chờ tiếp tối đa bao nhiêu lần?
-- [ ] Số của Claude và Codex là của lần chạy gần nhất: cũ bao lâu thì coi là chưa rõ?
+- **Tách hai con:** `.1` cho chat tự làm tiếp và nút Try again; `.2` cho nút đổi AI. `.1` tự đứng được: giờ mở lại nằm trong bản ghi của từng chat, không cần bảng hạn mức chung.
+- **Chạy tiếp là một tin user bình thường** (như Continue của T-359), để rewind, fork, đổi AI và điện thoại không cần đường riêng. Lõi kèm lời dặn mà chat không hiện.
+- **Lõi quyết, Studio và điện thoại chỉ hiện:** trang Studio có thể đang đóng khi hạn mức mở lại.
+
+**Ba câu hỏi đã chốt:**
+- Nhiều chat cùng chờ một AI: chat chờ lâu nhất đi trước; AI trả lời được rồi các chat khác mới đi, theo giới hạn số chat chạy cùng lúc.
+- Chạy tiếp rồi lại hết: chờ tiếp tối đa 5 lần liền; hai lần liền chưa làm được gì thì thôi. User gửi tin thì đếm lại từ đầu.
+- Số hạn mức cũ: dùng đúng luật của vòng hạn mức (`quotaUse.ts::ringOf`): tin tới giờ đặt lại; không có giờ thì tin 5 giờ. Một luật cho cả app.
+
+## Việc con
+
+- [x] T-415.1 Chat tự chạy tiếp khi hạn mức mở lại, có nút Try again · [chi tiết](T-415.1-auto-continue.md)
+- [ ] T-415.2 Nút đổi AI xếp theo hạn mức còn lại, bấm là làm tiếp luôn · [chi tiết](T-415.2-switch-by-limit.md) · blocked-by: T-415.1
+
+## Tiêu chí xong
+
+- [ ] (user) Lần hết hạn mức thật kế tiếp: chat tự làm tiếp sau giờ mở lại, không lặp lại lệnh dở

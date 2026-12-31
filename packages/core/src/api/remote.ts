@@ -57,6 +57,7 @@ export const REMOTE_ALLOW: ReadonlySet<string> = new Set([
   "session.prompt",
   "session.waiting_send",
   "session.waiting_remove",
+  "session.limit_cancel",
   "session.abort",
   "core.stop_all",
   "session.answer",

@@ -3,11 +3,11 @@ import { describe, expect, it } from "vitest";
 import { getAis } from "../ais";
 import { LangContext, translator } from "../i18n";
 import type { QuotaMap } from "../quotaState";
-import type { AccountView, CliId } from "../types";
+import type { AccountView, CliId, LimitWait } from "../types";
 import { otherAccounts, QuotaBar } from "./QuotaBar";
 
 const now = new Date(2026, 11, 7, 10, 0).getTime();
-const html = (cli: CliId, quota: QuotaMap, more: { accounts?: AccountView[]; switching?: boolean; error?: string } = {}) =>
+const html = (cli: CliId, quota: QuotaMap, more: { accounts?: AccountView[]; switching?: boolean; error?: string; hidden?: boolean; wait?: LimitWait } = {}) =>
   renderToStaticMarkup(
     <LangContext.Provider value="en">
       <QuotaBar cli={cli} clis={getAis().ais} quota={quota} now={now} onSwitch={() => {}} onDismiss={() => {}} {...more} />
@@ -54,6 +54,23 @@ describe("QuotaBar (T-103.7)", () => {
     expect(at({ active: false }, saved)).toEqual(["b", "c", "shared"]);
     expect(at({ active: true }, saved)).toEqual(["b", "c", "d"]);
     expect(at({ active: false, signedOut: true }, saved)).toEqual(["b", "c", "d"]);
+  });
+
+  it("a chat that waits: Try again always, Cancel while it goes on by itself, and it cannot be hidden (T-415.1)", () => {
+    const at = now + 3600_000;
+    const waits = html("claude", { claude: { at: 0, resetsAt: at } }, { wait: { cli: "claude", resets_at: at, at }, hidden: true });
+    for (const x of ["continues by itself at 11:00 AM", "Try again", "Cancel", "Switch to Codex"]) expect(waits).toContain(x);
+    expect(waits).not.toContain("Hide until");
+    expect(waits, "it would fail before the reset").not.toContain("perm-allow");
+    const reset = html("claude", {}, { wait: { cli: "claude", resets_at: now - 1, off: "cancelled" } });
+    expect(reset).toContain("Try again");
+    expect(reset).toContain("perm-allow");
+    expect(reset).not.toContain("Cancel");
+    // Another AI was picked: it gets the chat.
+    const other = html("codex", {}, { wait: { cli: "claude", resets_at: at } });
+    expect(other).toContain("Claude usage limit reached");
+    expect(other).toContain("Continue with Codex");
+    expect(html("claude", { claude: { at: 0 } }, { hidden: true })).toBe("");
   });
 
   it("says a switch is running or was refused", () => {

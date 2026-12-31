@@ -102,6 +102,8 @@ type Turn = {
   userImageCount?: number;
   /** Number of the first one in the chat (T-372.16). */
   userImageFrom?: number;
+  /** 5ilence sent it itself (T-415.1). */
+  userAuto?: true;
   /** Lúc gửi tin user (ms); tin cũ không có. */
   userAt?: number;
   /** Tên chương nếu lượt này được ghim (lưu trên dòng user). */
@@ -162,6 +164,7 @@ function groupTurns(lines: ChatLine[], busy: boolean): Turn[] {
         userImages: l.images ?? [],
         userImageCount: imageCountOf(l),
         userImageFrom: l.imageFrom,
+        userAuto: l.auto,
         userAt: l.at,
         chapter: l.chapter,
         cli: l.cli,
@@ -1074,6 +1077,7 @@ export function ChatPane(props: {
           );
           return (
             <div key={i} data-turn={i} className={`msg-turn${menu?.turn === i ? " menu-open" : ""}`}>
+              {turn.userAuto ? <div className="msg-user-auto">{t("limit.auto")}</div> : null}
               {turn.user || turn.userImages?.length || turn.userImageCount ? (
                 <UserMessage
                   text={turn.user}
