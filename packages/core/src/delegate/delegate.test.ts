@@ -530,6 +530,13 @@ describe("reading the chat's AI hands over on its own (T-414)", () => {
     expect((await t.call({ goal: "h", role: "research" })).isError).toBeUndefined();
     const log = (await new ChatLog(t.dataDir).read(t.sid)).filter((r) => r.type === "dispatch");
     expect(log.map((r) => (r as { asked?: string }).asked)).toEqual(["self", undefined]);
+    // Manual: the card as always, and then a call the user asked for.
+    const manual = await start({ permission: "manual" });
+    const run = manual.call({ goal: "g", role: "research" });
+    const card = (await manual.waitFor((e) => e.type === "permission")) as Extract<ClientEvent, { type: "permission" }>;
+    await manual.client.call("session.permission", { session_id: manual.sid, request_id: card.request_id, allow: true });
+    expect((await run).text).toContain("in a.ts");
+    expect((await new ChatLog(manual.dataDir).read(manual.sid)).find((r) => r.type === "dispatch")).not.toHaveProperty("asked");
   });
 
   it(`runs ${MAX_RESEARCH_AT_ONCE} at once and ${MAX_DELEGATES_PER_TURN.research} for a message; each gets its own answer, and stopping one leaves the others`, async () => {

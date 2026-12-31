@@ -316,7 +316,8 @@ export class SideRuns {
     await this.m.chatNow(s, { type: "dispatch_end", id, ok, ms, summary: answer.slice(0, 300), ...(stopped ? { stopped: true as const } : {}) });
     this.m.track(this.m.audit.append({ session: s.id, kind: "dispatch_end", detail: { id, ok, ms, ...(stopped ? { stopped } : {}) } }));
     // What came from outside is in the answer, and may be in the error of an AI; 5ilence's own words never taint the chat.
-    const untrusted = outside && (ok || !child.stopped) ? { untrusted: true } : {};
+    // An AI whose adapter does not vouch for what it read counts only here: tainted while it ran, it could not even run `git status`.
+    const untrusted = (outside || !ais.can(a.cli, "tellsOutside")) && (ok || !child.stopped) ? { untrusted: true } : {};
     if (ok) return { text: wrapResult(a.cli, id, answer), ...untrusted };
     return { text: answer === STOPPED_BY_USER ? answer : `delegate ${id} failed: ${answer}${a.self ? `. ${ON_YOUR_OWN}` : a.picked ? `. ${KEEP_PICK}` : ""}`, isError: true, ...untrusted };
   }
@@ -458,8 +459,6 @@ export class SideRuns {
         if (settled) return;
         settled = true;
         if (timer) clearTimeout(timer);
-        // Its adapter does not vouch for what it read. Only now: tainted while it runs, it could not even run `git status`.
-        if (handle && !m.ais.can(o.cli, "tellsOutside")) o.taint();
         // Not installed / not logged in: the next side task skips this CLI for a while (T-173).
         if (err instanceof SideFailure) this.notNow(o.cli, err.reason);
         else if (!err) this.ready(o.cli);

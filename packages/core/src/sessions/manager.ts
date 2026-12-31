@@ -3768,7 +3768,7 @@ export class SessionManager {
 
   private async decideInner(s: Session, call: ToolCall, gen: number, cli: string, asked?: AskedMcp): Promise<Decision> {
     const handsOver = call.kind === "agent" && call.name === "delegate";
-    if (handsOver) this.side.targets.settle(s.id, call.callId, call.args, cli); // the card and the run mean the same AI (T-413)
+    if (handsOver) this.side.targets.settle(s.id, call.callId, call.args, cli, s.permMode === "manual"); // the card and the run mean the same AI (T-413)
     const v = classify(call.name, call.args, { workspace: s.cwd, tainted: s.tainted, mcpReadOnly: call.mcp?.readOnly ?? false, sent: call.raw.input, browserOrigins: s.browserOrigins, appPaths: s.appPaths, chatDir: path.dirname(this.o.chats.file(s.id)), coreDir: this.o.chats.dataDir, skillDirs: skillDirs(cli, { claudeDir: this.o.claudeDir ?? defaultClaudeDir(), home: this.o.home, coreDir: this.o.chats.dataDir }), shell: shellOf(call), ...(call.ownFile ? { ownFile: true } : {}) });
     const level = levelOf(v);
     // An allow rule goes by the name of a server, which another one may have had (T-379.3): "Always allow" for a shared one is kept with it.
@@ -4442,7 +4442,7 @@ export class SessionManager {
     }
     // The findings are text from an AI that read outside content (web, MCP): handing them to the writer
     // takes that content into this chat, so the chat is tainted too (T-185), same as a web read here.
-    if (view.tainted) this.taint(s, "review");
+    if (view.tainted || parts.some((p) => p.findings.length > 0 && !this.ais.can(p.r.cli, "tellsOutside"))) this.taint(s, "review");
     s.review = { id, reviewers: snapshot(), findings };
     s.verifyRound = 0;
     s.verifyFiles = [];
