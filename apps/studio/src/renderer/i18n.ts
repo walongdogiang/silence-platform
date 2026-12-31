@@ -1,5 +1,6 @@
 import { createContext, useContext } from "react";
 import { ROLES_TEXT } from "./i18nRoles";
+import { VERIFY_TEXT } from "./i18nVerify";
 
 /**
  * UI strings. Studio's UI is English only (T-117): every UI string comes from `en` by key, never
@@ -121,11 +122,7 @@ const en = {
   "err.RATE.body": "{cli} limits how many requests it takes in a short time.",
   "err.OVERLOADED.title": "{cli} is overloaded",
   "err.OVERLOADED.body": "The servers behind {cli} are too busy to answer right now.",
-  "err.VERIFY.title": "Verify your {cli} account",
-  "err.VERIFY.body": "Google wants you to verify {account} before {cli} can answer.",
-  "err.VERIFY.account": "the account it uses",
-  "err.VERIFY.hint": "Run `agy` in a terminal and open the link it shows. Then come back and retry.",
-  "err.VERIFY.hint.saved": "Run `agy` in a terminal, sign in there with {account}, and open the link it shows. Then come back and retry.",
+  ...VERIFY_TEXT, // an account Google wants verified (T-417)
   "err.NETWORK.title": "No connection to {cli}",
   "err.NETWORK.body": "5ilence could not reach {cli}. Your internet connection may be down.",
   "err.NETWORK.hint": "Check your connection, then retry.",
@@ -430,6 +427,7 @@ const en = {
   "cmd.blocked": "5ilence does not run this.",
   "cmd.moved": "This chat works in another folder now: {detail}. Click Run again to run it there.",
   "cmd.no_folder": "The folder of this chat is not there any more.",
+  "cmd.other_account": "Another account is in use now.",
   "cmd.too_many": "Four commands of this chat are still running. Stop one first.",
   "cmd.failed": "It did not start: {detail}",
   "cmd.runs": "What the terminal shows",

@@ -35,8 +35,18 @@ export interface Run {
   started_at: number;
   /** Set once it ended. `stopped`: by the user or because the chat closed, so `code` says nothing. */
   ended?: { code: number; ms: number; stopped?: true };
+  /** 5ilence's own command, for an account to verify (T-417): its screen has a link that is the account's, so the AI never gets it. */
+  account?: true;
 }
 export type RunView = Run & { output: string; tail: string[] };
+
+/** A program 5ilence starts itself, instead of a command line. */
+export interface OwnProgram {
+  run: { file: string; args: string[] };
+  env: NodeJS.ProcessEnv;
+  /** It is over, however it ended. */
+  onEnd: () => void;
+}
 
 /** Answer of `terminal.run` (packages/protocol → `TerminalRunResult`). */
 export type RunResult =
@@ -78,14 +88,14 @@ export class Runs {
   ) {}
 
   /** Null: `MAX_RUNNING` run already. */
-  start(sessionId: string, runId: string, command: string, opts: { cwd: string; cols: number; rows: number }, sink: (ev: RunEvent) => void): Run | null {
+  start(sessionId: string, runId: string, command: string, opts: { cwd: string; cols: number; rows: number }, sink: (ev: RunEvent) => void, own?: OwnProgram): Run | null {
     if (this.closing.has(sessionId)) throw new Error("this chat is being closed");
     const runs = this.byChat.get(sessionId) ?? new Map<string, Live>();
     if (runs.has(runId)) throw new Error("this run is known already");
     if ([...runs.values()].filter((r) => !r.ended).length >= MAX_RUNNING) return null;
-    const pty = this.spawn({ ...opts, run: commandLine(command) });
+    const pty = this.spawn({ ...opts, ...(own ? { run: own.run, env: own.env } : { run: commandLine(command) }) });
     let over: () => void = () => undefined;
-    const run: Live = { run_id: runId, command, cwd: opts.cwd, started_at: Date.now(), output: "", pty, stopped: false, over: new Promise((r) => (over = r)) };
+    const run: Live = { run_id: runId, command, cwd: opts.cwd, started_at: Date.now(), ...(own ? { account: true as const } : {}), output: "", pty, stopped: false, over: new Promise((r) => (over = r)) };
     runs.set(runId, run);
     this.byChat.set(sessionId, runs);
     for (const [id, old] of runs) {
@@ -102,8 +112,15 @@ export class Runs {
       run.ended = { code, ms: Date.now() - run.started_at, ...stopped };
       sink({ type: "terminal_exit", run_id: runId, code, ms: run.ended.ms, ...stopped });
       over();
+      own?.onEnd();
     });
     return view(run);
+  }
+
+  /** The program of 5ilence that runs in this chat now. */
+  own(sessionId: string): Run | undefined {
+    const run = [...(this.byChat.get(sessionId)?.values() ?? [])].find((r) => r.account && !r.ended);
+    return run && view(run);
   }
 
   list(sessionId: string): RunView[] {
@@ -112,7 +129,9 @@ export class Runs {
 
   /** What the AI is told of a run: the end of its output, secrets masked. */
   report(sessionId: string, runId: string): string {
-    return redact(plainTail(this.get(sessionId, runId).output, REPORT).join("\n"));
+    const run = this.get(sessionId, runId);
+    if (run.account) throw new Error("what this run shows is not for the AI");
+    return redact(plainTail(run.output, REPORT).join("\n"));
   }
 
   write(sessionId: string, runId: string, data: string): void {
@@ -166,7 +185,7 @@ export class Runs {
   }
 }
 
-const view = ({ run_id, command, cwd, started_at, ended }: Live): Run => ({ run_id, command, cwd, started_at, ...(ended ? { ended } : {}) });
+const view = ({ run_id, command, cwd, started_at, ended, account }: Live): Run => ({ run_id, command, cwd, started_at, ...(ended ? { ended } : {}), ...(account ? { account } : {}) });
 
 /** Commands the user let run once, per project (its main checkout): `first` of `judgeRun` does not ask for them again. Hashes only, as a command can hold a secret. */
 export class KnownCommands {

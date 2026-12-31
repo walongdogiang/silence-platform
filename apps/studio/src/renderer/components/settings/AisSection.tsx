@@ -60,7 +60,7 @@ export function AiListView(props: { added: AddedAi[]; ais: AiInfo[]; checking: (
         {props.ais.filter((x) => !added.some((a) => a.id === x.id)).map((x) => (
           <div key={x.id} className="set-row">
             <div className="set-row-text"><div className="set-row-label">{x.name}</div></div>
-            <div className="set-row-control"><span className="set-status">{t(x.installed ? "ais.here" : "ais.status.missing")}</span></div>
+            <div className="set-row-control"><span className={`set-status${x.needsVerify ? " warn" : ""}`}>{t(!x.installed ? "ais.status.missing" : x.needsVerify ? "verify.needed" : "ais.here")}</span></div>
           </div>
         ))}
       </section>

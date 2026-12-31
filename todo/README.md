@@ -22,7 +22,6 @@ Mã tiếp theo: T-421
 
 <!-- Mỗi việc đang làm do đúng một chat giữ (scripts/todo-claims.mjs). -->
 
-- T-417 Antigravity bắt xác minh tài khoản thì chat báo rõ, có nút Xác minh và Try again · [chi tiết](tasks/T-417-agy-verify-account.md)
 
 ## Next
 

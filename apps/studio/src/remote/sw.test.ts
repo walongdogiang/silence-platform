@@ -45,13 +45,21 @@ describe("service worker of the phone app", () => {
     expect(self.clients.openWindow).toHaveBeenCalledWith("./");
   });
 
-  it.each(["done", "need", "fail", "chat", "test", "new"])("shows a notice for %s in Vietnamese (T-327.3)", async (what) => {
+  it("tells of an account to verify, apart from the jobs, and opens the home screen from it (T-417)", async () => {
+    const { self, fire } = worker();
+    await fire("push", { data: { text: () => "acct" } });
+    expect(self.registration.showNotification).toHaveBeenCalledWith("5ilence", expect.objectContaining({ body: "An AI account has to be verified on your computer.", tag: "chat-acct" }));
+    await fire("notificationclick", { notification: { tag: "chat-acct", close: vi.fn() } });
+    expect(self.clients.openWindow).toHaveBeenCalledWith("./");
+  });
+
+  it.each(["done", "need", "fail", "chat", "acct", "test", "new"])("shows a notice for %s in Vietnamese (T-327.3)", async (what) => {
     const say = async (search: string) => {
       const { self, fire } = worker([], undefined, search);
       await fire("push", { data: { text: () => what } });
       return (self.registration.showNotification.mock.calls as unknown as Array<[string, { body: string }]>)[0]![1].body;
     };
-    expect(await say("?lang=vi")).toMatch(/Việc nền|việc nền|chat đang chờ bạn|thông báo thử/);
+    expect(await say("?lang=vi")).toMatch(/Việc nền|việc nền|chat đang chờ bạn|cần xác minh|thông báo thử/);
     expect(await say(""), "a worker from before").toBe(await say("?lang=en"));
   });
 

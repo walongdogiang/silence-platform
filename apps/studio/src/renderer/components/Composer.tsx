@@ -550,7 +550,7 @@ export function Composer(props: {
                 <>
                   <div className="model-cli" role="group" aria-label={t("cli.pick")} title={t("cli.tip")}>
                     {list.ais.map((c) => {
-                      const limit = props.aiLimit?.(c.id) ?? "";
+                      const limit = c.needsVerify ? t("verify.needed") : (props.aiLimit?.(c.id) ?? "");
                       return (
                       <button
                         key={c.id}
@@ -568,7 +568,7 @@ export function Composer(props: {
                         }}
                       >
                         <span>{c.name}</span>
-                        <small>{limit}</small>
+                        <small className={c.needsVerify ? "warn" : undefined}>{limit}</small>
                         {props.cli === c.id ? <Check size={14} className="mode-check" /> : <span />}
                       </button>
                       );

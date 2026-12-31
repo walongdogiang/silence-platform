@@ -23,7 +23,7 @@ export type CardState =
   | { kind: "starting" }
   | { kind: "ask"; ask: "first" | "always"; codes: string[] }
   | { kind: "blocked"; codes: string[] }
-  | { kind: "note"; note: "moved" | "no_folder" | "too_many" | "failed"; detail?: string }
+  | { kind: "note"; note: "moved" | "no_folder" | "too_many" | "other_account" | "failed"; detail?: string }
   | { kind: "run"; run: CommandRun };
 
 type Answer =
@@ -31,7 +31,7 @@ type Answer =
   | { state: "ask"; ask: "first" | "always"; codes: string[] }
   | { state: "blocked"; codes: string[] }
   | { state: "moved"; cwd: string }
-  | { state: "no_folder" | "too_many" };
+  | { state: "no_folder" | "too_many" | "other_account" };
 
 export type Rpc = (method: string, params: unknown) => Promise<unknown>;
 
@@ -47,6 +47,9 @@ export interface CardId {
   chat: string;
   block: string;
 }
+
+/** One per chat: its error cards are about the same account. */
+export const verifyCard = (chat: string): CardId => ({ chat, block: "verify" });
 
 export class CommandRuns {
   private readonly cards = new Map<string, CardState>();
@@ -77,12 +80,24 @@ export class CommandRuns {
 
   /** `confirmed`: the reasons the user read on the card. */
   async run(id: CardId, command: string, cwd: string | undefined, confirmed?: string[]): Promise<void> {
+    await this.start(id, "terminal.run", { command, ...(cwd ? { cwd } : {}), ...(confirmed ? { confirmed } : {}) });
+  }
+
+  /** `agy` itself, where the user verifies the account of an error card (T-417). The run to show. */
+  async verify(chat: string, cli: string, account: object): Promise<string | undefined> {
+    const id = verifyCard(chat);
+    await this.start(id, "accounts.verify", { cli, account });
+    const s = this.card(id);
+    return s.kind === "run" ? s.run.run_id : undefined;
+  }
+
+  private async start(id: CardId, method: string, params: object): Promise<void> {
     const was = this.card(id);
     if (was.kind === "starting" || (was.kind === "run" && !was.run.ended)) return;
     this.set(id, { kind: "starting" });
     const run_id = `${id.block}${AT}${this.now()}`;
     try {
-      const a = (await this.rpc("terminal.run", { session_id: id.chat, run_id, command, ...(cwd ? { cwd } : {}), ...(confirmed ? { confirmed } : {}) })) as Answer;
+      const a = (await this.rpc(method, { session_id: id.chat, run_id, ...params })) as Answer;
       if (a.state === "started") {
         // Its first output can come before the answer.
         const early = this.byChat.get(id.chat)?.get(run_id);

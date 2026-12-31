@@ -4,6 +4,7 @@ import { LangContext } from "../i18n";
 import type { Diff } from "../models";
 import type { ReviewLine } from "../reviewView";
 import { DiffCard } from "./DiffCard";
+import { CommandContext, CommandRuns } from "../runs";
 import { ErrorCard } from "./ErrorCard";
 import { ReviewCard } from "./ReviewCard";
 
@@ -15,8 +16,18 @@ const diff = { path: "D:/p/a.ts", before: "a\n", after: "b\n" } as Diff;
 const review: ReviewLine = { kind: "review", id: "r1", phase: "done", reviewer: "codex", cross: true, findings: [{ n: 1, level: "bug", file: "a.ts", scenario: "x" }] };
 const count = (html: string, cls: string) => html.split(cls).length - 1;
 
+const verifyCard = (runs: CommandRuns, account: object = { email: "a@x.invalid" }) =>
+  en(
+    <CommandContext.Provider value={{ runs, onShow: noop, onFix: noop }}>
+      <ErrorCard chat="s" message="x" info={{ code: "verify_required", retryable: false, detail: "", cli: "agy", account }} onRetry={noop} />
+    </CommandContext.Provider>,
+  );
+const idle = () => new CommandRuns(async () => ({}));
+
 const cards: { name: string; html: string; main: number; ghost: number }[] = [
   { name: "error with retry", html: en(<ErrorCard message="x" info={{ code: "rate_limited", retryable: true, detail: "rate limited" }} onRetry={noop} />), main: 1, ghost: 0 },
+  { name: "account to verify", html: verifyCard(idle()), main: 1, ghost: 1 },
+  { name: "account of Settings to verify", html: verifyCard(idle(), { email: "a@x.invalid", saved: true }), main: 1, ghost: 0 },
   { name: "diff card (already written: no buttons)", html: en(<DiffCard diff={diff} onShow={noop} />), main: 0, ghost: 0 },
   { name: "review finding", html: en(<ReviewCard line={review} sessionId="s1" />), main: 0, ghost: 2 },
 ];
@@ -36,6 +47,26 @@ describe("card buttons", () => {
       }
     });
   }
+
+  it("Verify comes first; once agy was opened, Retry does (T-417)", async () => {
+    const main = (html: string) => /perm-allow[^>]*>(?:<svg.*?<\/svg>)? ([^<]+)/.exec(html)?.[1];
+    expect(main(verifyCard(idle()))).toBe("Verify");
+    expect(verifyCard(idle())).toContain("a@x.invalid");
+    const saved = verifyCard(idle(), { email: "a@x.invalid", saved: true });
+    expect(main(saved)).toBe("Retry");
+    expect(saved).toContain("sign in there with a@x.invalid");
+    const rpc: Array<[string, unknown]> = [];
+    const runs = new CommandRuns(async (m, p) => (rpc.push([m, p]), { state: "started", run: { run_id: (p as { run_id: string }).run_id, command: "agy", cwd: "C:/t", started_at: 1 } }), () => 1);
+    expect(await runs.verify("s", "agy", { email: "a@x.invalid" })).toBe("verify~1");
+    expect(rpc).toEqual([["accounts.verify", { session_id: "s", run_id: "verify~1", cli: "agy", account: { email: "a@x.invalid" } }]]);
+    expect(main(verifyCard(runs))).toBe("Retry");
+    expect(verifyCard(runs)).toContain("Show terminal");
+    runs.exit("s", "verify~1", { code: 0, ms: 1 });
+    expect(verifyCard(runs)).toContain("</svg> Verify</button>");
+    const other = new CommandRuns(async () => ({ state: "other_account" }));
+    expect(await other.verify("s", "agy", {})).toBeUndefined();
+    expect(verifyCard(other)).toContain("another account now");
+  });
 
   it("Right / Wrong carry a text label next to the icon", () => {
     const html = cards.find((c) => c.name === "review finding")!.html;

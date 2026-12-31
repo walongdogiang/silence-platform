@@ -1168,6 +1168,7 @@ export function ChatPane(props: {
                   info={e.info}
                   note={e.note}
                   retryDisabled={Boolean(props.busy)}
+                  chat={i === turns.length - 1 && props.onRetry ? props.sessionId : undefined}
                   onRetry={i === turns.length - 1 && props.onRetry ? () => props.onRetry?.(turn.user || undefined, turn.userImages) : undefined}
                 />
               ))}

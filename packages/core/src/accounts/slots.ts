@@ -136,7 +136,8 @@ interface AgyLogin {
   token: string;
 }
 
-const SHARED_WHO_MS = 15_000;
+/** How old an answer about who the terminal is may be. */
+export const SHARED_WHO_MS = 15_000;
 
 /** Email agy writes into its token file (`id_token_email`). */
 function agyTokenEmail(token: Buffer): string | undefined {

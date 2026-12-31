@@ -9,6 +9,7 @@ export interface AiInfo {
   name: string;
   installed: boolean;
   features: { images?: true; model?: true };
+  needsVerify?: true;
 }
 
 export interface AiListResult {

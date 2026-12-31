@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyEvent, chatName, EMPTY_VIEW, fromHistory, nextLabel, runLine, stepText, toolNow, toolSummary, updatedAgo, type ChatItem, type ChatView } from "./chatState";
+import { applyEvent, chatName, EMPTY_VIEW, fromHistory, nextLabel, runLine, stepText, toolNow, toolSummary, updatedAgo, verifyAgain, type ChatItem, type ChatView } from "./chatState";
 import { wholePatch } from "./Changes";
 import { stopAllText } from "./Computer";
 import { waitingLine } from "./WaitingList";
@@ -318,5 +318,17 @@ describe("the cache of the chat (T-387)", () => {
     expect(v.cache).toEqual(cache);
     expect(applyEvent(v, { type: "next_turn", cli: "claude", model: "sonnet" }).cache).toEqual(cache);
     expect(applyEvent(v, { type: "next_turn", cli: "codex" }).cache).toBeUndefined();
+  });
+});
+
+describe("verifyAgain (T-417)", () => {
+  const error = { kind: "error" as const, text: "x", info: { code: "verify_required", retryable: false, detail: "" } };
+  it("gives the last message back, not one the phone does not have whole", () => {
+    expect(verifyAgain([{ kind: "user", text: "old" }, { kind: "user", text: "hi" }, error])).toBe("hi");
+    expect(verifyAgain([{ kind: "user", text: "hi" }, error, { kind: "assistant", text: "done" }])).toBeUndefined();
+    expect(verifyAgain([{ kind: "user", text: "hi", images: 1 }, error])).toBeUndefined();
+    expect(verifyAgain([{ kind: "user", text: "key [REDACTED]" }, error])).toBeUndefined();
+    expect(verifyAgain([{ kind: "user", text: "hi" }, { ...error, info: { ...error.info, code: "overloaded" } }])).toBeUndefined();
+    expect(verifyAgain([])).toBeUndefined();
   });
 });

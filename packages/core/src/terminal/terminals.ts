@@ -20,6 +20,8 @@ export interface PtyOptions {
   rows: number;
   /** One command instead of a shell (`runs.ts`). */
   run?: { file: string; args: string[] };
+  /** Instead of the core's own. */
+  env?: NodeJS.ProcessEnv;
 }
 
 export type SpawnPty = (opts: PtyOptions) => Pty;
@@ -39,7 +41,7 @@ export const nodePtySpawn: SpawnPty = (opts) => {
     cwd: opts.cwd,
     cols: opts.cols,
     rows: opts.rows,
-    env: process.env as Record<string, string>,
+    env: (opts.env ?? process.env) as Record<string, string>,
   });
   return {
     write: (d) => p.write(d),

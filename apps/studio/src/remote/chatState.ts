@@ -237,6 +237,17 @@ export function fromHistory(h: History, prev: ChatView = EMPTY_VIEW): ChatView {
   };
 }
 
+/**
+ * The message to send again once the account is verified (T-417): that of the last turn, when it ended for that. Not one with pictures or
+ * a masked secret: the phone has only what it was shown.
+ */
+export function verifyAgain(lines: Line[]): string | undefined {
+  const last = lines.at(-1);
+  if (last?.kind !== "error" || last.info?.code !== "verify_required") return undefined;
+  const asked = lines.filter((l) => l.kind === "user").at(-1);
+  return asked?.kind === "user" && asked.text.trim() && !asked.images && !asked.text.includes("[REDACTED]") ? asked.text : undefined;
+}
+
 const MAX_SUMMARY = 120;
 
 /** One line for a tool call: its command or path when it has one. */

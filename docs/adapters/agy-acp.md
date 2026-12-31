@@ -79,6 +79,8 @@ Quyền và khi nào hỏi: [permissions.md](../security/permissions.md) → C�
   - lượt hay lần mở hỏng mà không rõ lý do (cả 403 "valid license"), hoặc lượt trống trơn, và nhật ký `acp-server-*-<pid>.log` có "Account ineligible: … verification is required" sau lần đăng nhập mới nhất.
   - Câu khác, dù có chữ "verification required", thì hiện như thường, cả link (user chọn 2026-12-31: thà sót còn hơn báo nhầm). "Eligibility check failed" đứng một mình thì không: agy cũng nói vậy khi dịch vụ lỗi tạm. Link của Google gắn với tài khoản nên bị bỏ khỏi mọi sự kiện và lỗi.
   - Chưa thấy thật: câu agy gửi qua ACP, và dòng "Account ineligible" trong `acp-server-*.log` (mới thấy trong `cli-*.log`, 2026-12-31).
+  - **Dấu "cần xác minh"** (`accounts/verify.ts`, trong bộ nhớ, một dấu cho tài khoản đang dùng): lỗi trên đặt dấu, và mọi chat mở lại tiến trình agy ở tin kế. Hết dấu khi một lượt của tiến trình mở **sau** đó chạy xong, khi đổi tài khoản, khi terminal đăng nhập email khác, hoặc khi terminal Verify đóng (lượt kế còn hỏng thì đặt lại). Tiến trình mở trước lần hết dấu gần nhất báo trễ thì không tính.
+  - **Nút Verify** mở `agy` thường (không phải `agy acp`) bằng PowerShell `-NoProfile` trong một thư mục tạm trống, không ở repo vì agy chạy hook của repo. Bỏ biến chọn file token, nên luôn là đăng nhập của terminal. Tài khoản thêm trong Settings không có nút: không chép token đã lưu ra ngoài.
 - **Bước kiểm `strict` không rõ kết quả** (T-417): agy không gọi công cụ nào và câu trả lời không có chữ của file thử thì lần mở đó hỏng, không ghi đã qua, không khoá agy; lần sau kiểm lại. Đọc file mà không hỏi thì vẫn khoá.
 
 ## Việc vắng mặt (T-280.5)

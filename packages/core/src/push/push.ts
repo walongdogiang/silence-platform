@@ -9,7 +9,7 @@ import { newKeys, type Notice, type PushKeys, type PushPhone, readPhone, sendPus
 const WAITS_MS = [10_000, 60_000, 5 * 60_000, 15 * 60_000, 30 * 60_000];
 export const GIVE_UP_MS = 12 * 60 * 60_000;
 
-type JobNotice = Exclude<Notice, "test" | "chat" | "halt">;
+type JobNotice = Exclude<Notice, "test" | "chat" | "halt" | "acct">;
 
 interface Stored {
   keys: PushKeys;
@@ -36,7 +36,7 @@ export class Push {
   private state: Stored | null = null;
   private chain: Promise<unknown> = Promise.resolve();
   private timer: ReturnType<typeof setTimeout> | undefined;
-  private readonly timers: { chat?: ReturnType<typeof setTimeout>; halt?: ReturnType<typeof setTimeout> } = {};
+  private readonly timers: Partial<Record<"chat" | "halt" | "acct", ReturnType<typeof setTimeout>>> = {};
 
   constructor(private readonly o: PushOptions) {
     this.file = path.join(o.dataDir, "push.json");
@@ -112,9 +112,9 @@ export class Push {
 
   /**
    * A chat waits for the user (T-327.4). Asked again before every try whether it still does, and not on the disk: no card
-   * outlives the core. It does not take the place of a notice about a job. `halt` (T-359): chats were cut off. `sent`: called once the push service took it. Never throws.
+   * outlives the core. It does not take the place of a notice about a job. `halt` (T-359): chats were cut off. `acct` (T-417): an account is to be verified. `sent`: called once the push service took it. Never throws.
    */
-  async chat(still: () => boolean | Promise<boolean>, what: "chat" | "halt" = "chat", sent?: () => Promise<void>, tries = 0): Promise<void> {
+  async chat(still: () => boolean | Promise<boolean>, what: "chat" | "halt" | "acct" = "chat", sent?: () => Promise<void>, tries = 0): Promise<void> {
     clearTimeout(this.timers[what]);
     const waits = async () => still();
     if (!this.o.allowed() || !(await waits().catch(() => false))) return;

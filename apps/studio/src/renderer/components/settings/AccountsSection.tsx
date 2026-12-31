@@ -20,7 +20,7 @@ export function loginFailedText(reason: string, cli: string, t: T, detail?: stri
 }
 
 /** A sign-in in the list: a round mark, name and email, "In use", then its buttons. */
-function AccountLine(props: { id: string; mark: ReactNode; label: string; desc?: string; active: boolean; /** Right after the name. */ nameAction?: ReactNode; children?: ReactNode }) {
+function AccountLine(props: { id: string; mark: ReactNode; label: string; desc?: string; active: boolean; /** Google wants it verified (T-417). */ verify?: boolean; /** Right after the name. */ nameAction?: ReactNode; children?: ReactNode }) {
   const t = useT();
   return (
     <div className={`set-row acct${props.active ? " active" : ""}`} data-setting={props.id}>
@@ -35,6 +35,7 @@ function AccountLine(props: { id: string; mark: ReactNode; label: string; desc?:
               {t("accounts.active")}
             </span>
           ) : null}
+          {props.verify ? <span className="acct-verify">{t("verify.needed")}</span> : null}
         </div>
         {props.desc ? <div className="set-row-desc">{props.desc}</div> : null}
       </div>
@@ -47,6 +48,7 @@ function AccountLine(props: { id: string; mark: ReactNode; label: string; desc?:
 function AccountRow(props: {
   account: AccountView;
   busy: number;
+  verify?: boolean;
   /** What Studio runs on once this one, in use now, is removed (Claude, agy). */
   back?: string;
   /** Claude: its sign-in lives in a folder that goes with the account. */
@@ -154,9 +156,9 @@ function AccountRow(props: {
     );
   }
 
-  const desc = [a.email && a.email !== a.label ? a.email : "", a.broken ? t("accounts.broken") : ""].filter(Boolean).join(" · ");
+  const desc = [a.email && a.email !== a.label ? a.email : "", a.broken ? t("accounts.broken") : "", props.verify ? t("verify.account.saved") : ""].filter(Boolean).join(" · ");
   return (
-    <AccountLine id={`account-${a.id}`} mark={mark} label={a.label} desc={desc} active={a.active} nameAction={
+    <AccountLine id={`account-${a.id}`} mark={mark} label={a.label} desc={desc} active={a.active} verify={props.verify} nameAction={
       <button
         ref={renameRef}
         type="button"
@@ -225,7 +227,9 @@ export function AccountsView(props: {
   const mainEmail = main?.email;
   const mainLabel = main?.signedOut ? t("accounts.signedOut") : (mainEmail ?? t("accounts.terminal"));
   const twice = mainEmail !== undefined && s.accounts.some((a) => a.email?.toLowerCase() === mainEmail.toLowerCase());
-  const mainDesc = main?.signedOut ? t(claude ? "accounts.signedOut.claude" : "accounts.signedOut.agy") : twice ? t("accounts.terminal.same") : "";
+  const verify = (active: boolean) => active && s.needsVerify === true;
+  const mainVerify = verify(main?.active === true && !main.signedOut);
+  const mainDesc = mainVerify ? t("verify.account") : main?.signedOut ? t(claude ? "accounts.signedOut.claude" : "accounts.signedOut.agy") : twice ? t("accounts.terminal.same") : "";
   const canSwitch = s.accounts.some((a) => !a.active) || main?.active === false;
   if (!s.supported)
     return (
@@ -246,7 +250,7 @@ export function AccountsView(props: {
         )}
       </div>
       {main ? (
-        <AccountLine id={`account-shared-${s.cli}`} mark={mainEmail ? mainEmail[0]!.toUpperCase() : <User size={15} />} label={mainLabel} desc={mainDesc} active={main.active && !main.signedOut}>
+        <AccountLine id={`account-shared-${s.cli}`} mark={mainEmail ? mainEmail[0]!.toUpperCase() : <User size={15} />} label={mainLabel} desc={mainDesc} active={main.active && !main.signedOut} verify={mainVerify}>
           {main.active ? null : (
             <button type="button" className="btn-strong" aria-label={t("accounts.use.label", { label: twice ? `${mainLabel} (${t("accounts.terminal.same")})` : mainLabel })} disabled={props.working || s.busy > 0} onClick={() => props.onUse("shared")}>
               {t(props.switchingTo === "shared" ? "accounts.using" : "accounts.use")}
@@ -260,6 +264,7 @@ export function AccountsView(props: {
           key={a.id}
           account={a}
           busy={s.busy}
+          verify={verify(a.active)}
           back={s.shared && a.active ? (s.shared.signedOut ? t("accounts.remove.backOut", { cli }) : t("accounts.remove.back", { label: s.shared.email ?? t("accounts.terminal") })) : undefined}
           ownFolder={claude}
           working={props.working}
@@ -376,6 +381,8 @@ export function AccountsSection(props: { onSwitched: (cli: CliId) => void }) {
     live.current = true;
     void load();
     const off = window.silence?.onEvent((payload) => {
+      // An account may need to be verified, or no longer.
+      if ((payload as { ais?: unknown }).ais) void load();
       const ev = (payload as { accounts_login?: AccountsLoginEvent }).accounts_login;
       if (!ev) return;
       const t = tRef.current;

@@ -8,6 +8,7 @@ const TEXTS = {
     need: "Away job needs you.",
     fail: "Away job failed.",
     chat: "A chat is waiting for you.",
+    acct: "An AI account has to be verified on your computer.",
     halt: "A chat was interrupted. Open it to let it go on.",
     test: "This is a test. Notices arrive like this.",
   },
@@ -16,6 +17,7 @@ const TEXTS = {
     need: "Việc nền cần bạn.",
     fail: "Việc nền bị lỗi.",
     chat: "Một chat đang chờ bạn.",
+    acct: "Một tài khoản AI cần xác minh trên máy tính.",
     halt: "Có chat bị ngắt giữa chừng. Mở ra để cho chạy tiếp.",
     test: "Đây là thông báo thử. Thông báo sẽ hiện như thế này.",
   },
@@ -42,7 +44,7 @@ self.addEventListener("push", (e) => {
     // Shown all the same: iPhone takes the permission away from an app that stays silent.
   }
   const body = Object.hasOwn(TEXT, what) ? TEXT[what] : NEWS;
-  e.waitUntil(self.registration.showNotification("5ilence", { body, tag: what === "halt" ? "chat-halt" : what === "chat" ? "chat" : "away-job", renotify: true, icon: "icon-192.png" }));
+  e.waitUntil(self.registration.showNotification("5ilence", { body, tag: what === "halt" ? "chat-halt" : what === "acct" ? "chat-acct" : what === "chat" ? "chat" : "away-job", renotify: true, icon: "icon-192.png" }));
 });
 
 self.addEventListener("notificationclick", (e) => {

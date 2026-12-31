@@ -119,6 +119,16 @@ describe("AccountsView (T-227.2)", () => {
     expect(html({ cli: "agy", shared: { active: true }, accounts: [B] })).not.toContain("No account in use");
   });
 
+  it("an account to verify says so on the row in use only (T-417)", () => {
+    const own = html({ cli: "agy", shared: { active: true, email: "t@x.invalid" }, accounts: [B], needsVerify: true });
+    expect(own.match(/Needs verification/g)).toHaveLength(1);
+    expect(own.indexOf("Needs verification")).toBeLessThan(own.indexOf("Home"));
+    expect(own).toContain("open the link it shows");
+    const saved = html({ cli: "agy", shared: { active: false, email: "t@x.invalid" }, accounts: [A], needsVerify: true });
+    expect(saved).toContain("sign in there with it");
+    expect(html({ cli: "agy", shared: { active: true, email: "t@x.invalid" } })).not.toContain("Needs verification");
+  });
+
   it("rename sits right after the name", () => {
     const out = html({ accounts: [A, B] });
     expect(out).toMatch(/Home<button[^>]*aria-label="Rename Home"/);

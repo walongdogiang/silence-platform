@@ -3654,6 +3654,7 @@ mark.find-cur { background: color-mix(in srgb, var(--warning) 36%, transparent);
 .set-status { font-size: var(--font-size-sm); color: var(--text-muted); }
 .set-status.ok { color: var(--success, #4ccb91); }
 .set-status.down { color: var(--error); }
+.set-status.warn, .model-cli-item small.warn { color: var(--warning); }
 
 .set-seg { display: inline-flex; padding: 2px; border: 1px solid var(--border-subtle); border-radius: 9px; background: var(--surface-2); }
 .set-seg button {
@@ -3777,6 +3778,7 @@ mark.find-cur { background: color-mix(in srgb, var(--warning) 36%, transparent);
 .acct-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
 .accounts .set-notice { padding: 10px 0; margin: 0; }
 .acct-in-use { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; padding: 1px 8px 1px 6px; border-radius: 999px; background: color-mix(in srgb, var(--success) 14%, transparent); color: var(--success); font-size: var(--font-size-xs); font-weight: var(--font-weight-medium); vertical-align: 1px; }
+.acct-verify { margin-left: 8px; padding: 1px 8px; border-radius: 999px; background: color-mix(in srgb, var(--warning) 14%, transparent); color: var(--warning); font-size: var(--font-size-xs); font-weight: var(--font-weight-medium); vertical-align: 1px; }
 .accounts-error { color: var(--error); }
 
 /* Settings → Tools (T-379.5): the shared MCP servers; a list, a page for each, and the form. */
