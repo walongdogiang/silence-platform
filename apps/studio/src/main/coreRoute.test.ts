@@ -113,6 +113,7 @@ describe("role.set (T-413)", () => {
     expect(sent({ cli: "claude", model: "claude-opus@cli", effort: "high" })).toEqual({ to: "core", method: "role.set", params: { role: "review", pick: { cli: "claude", model: "opus", effort: "high" } } });
     expect(sent({ cli: "codex", model: "gpt-x" })).toMatchObject({ params: { pick: { cli: "codex", model: "gpt-x" } } });
     expect(sent({ cli: "claude" })).toEqual({ to: "core", method: "role.set", params: { role: "review", pick: { cli: "claude" } } });
+    expect(sent({ cli: "claude", model: "claude-opus@cli", auto: true })).toMatchObject({ params: { pick: { cli: "claude", model: "opus", auto: true } } });
     expect(sent(null)).toEqual({ to: "core", method: "role.set", params: { role: "review", pick: null } });
   });
 });

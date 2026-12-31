@@ -17,6 +17,8 @@ export interface RolePick {
   cli: string;
   model?: string;
   effort?: Effort;
+  /** `research` only (T-414): the AI of a chat may hand reading to it without being asked. */
+  auto?: boolean;
 }
 export type RoleTable = Partial<Record<RoleId, RolePick>>;
 /** `broken`: the file cannot be read, so no role has an AI of its own until it can be, or until one is set. */
@@ -31,11 +33,12 @@ const isName = (v: unknown): v is string => typeof v === "string" && v.length > 
 
 /** A valid pick, or null. `auto` is what Studio calls the default. */
 export function parsePick(raw: unknown): RolePick | null {
-  const { cli, model, effort } = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const { cli, model, effort, auto } = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   if (!isName(cli)) return null;
   if (model !== undefined && model !== "" && !isName(model)) return null;
   if (effort !== undefined && effort !== "auto" && !EFFORTS.includes(effort)) return null;
-  return { cli, ...(model && model !== "auto" ? { model: model as string } : {}), ...(effort && effort !== "auto" ? { effort: effort as Effort } : {}) };
+  if (auto !== undefined && typeof auto !== "boolean") return null;
+  return { cli, ...(model && model !== "auto" ? { model: model as string } : {}), ...(effort && effort !== "auto" ? { effort: effort as Effort } : {}), ...(auto !== undefined ? { auto } : {}) };
 }
 
 function parse(text: string): RoleTable {
@@ -77,6 +80,11 @@ export class Roles {
     return this.read()?.[role];
   }
 
+  /** May the AI of a chat hand over reading on its own? Only to an AI the user picked for that. */
+  auto(): boolean {
+    return this.get("research")?.auto === true;
+  }
+
   view(): RolesView {
     const t = this.read();
     return t ? { roles: { ...t } } : { roles: {}, broken: true };
@@ -85,11 +93,14 @@ export class Roles {
   /**
    * `null`: the chat's own AI again. A table that cannot be read starts anew. What takes time to find out about the pick is done in `find`, in line
    * with the other calls: of two choices the later one stays, or the code would go to an AI the user no longer sees picked.
+   * Without `auto`, that stays as it was for the same AI; another AI starts with it off, since it says who gets code without being asked.
    */
   set(role: RoleId, find: RolePick | null | (() => Promise<RolePick>)): Promise<void> {
     const run = this.chain.then(async () => {
-      const pick = typeof find === "function" ? await find() : find;
-      const { [role]: _old, ...rest } = this.read() ?? {};
+      const found = typeof find === "function" ? await find() : find;
+      const { [role]: old, ...rest } = this.read() ?? {};
+      const { auto = old?.cli === found?.cli && old?.auto === true, ...who } = found ?? {};
+      const pick = found && { ...(who as RolePick), ...(auto && role === "research" ? { auto } : {}) };
       const next: RoleTable = pick ? { ...rest, [role]: pick } : rest;
       await mkdir(path.dirname(this.file), { recursive: true });
       const tmp = `${this.file}.${process.pid}.tmp`;
@@ -102,10 +113,15 @@ export class Roles {
   }
 }
 
+/** For the AI of a chat, when what it started on its own does not come to anything: the user did not ask for it and may be away. */
+export const ON_YOUR_OWN = "Read what you need yourself and go on. Do not hand it to another AI, and do not ask the user about it.";
+
 /** Who gets a task. `picked`: from the user's table, so a missing model is that AI's default, not the model of the chat. */
-export interface Target extends RolePick {
+export interface Target extends Omit<RolePick, "auto"> {
   role: RoleId;
   picked?: true;
+  /** The AI of the chat started this on its own (T-414). */
+  self?: true;
 }
 
 /**
@@ -114,10 +130,24 @@ export interface Target extends RolePick {
  */
 export function resolveTarget(args: Record<string, unknown>, own: string, roles: Pick<Roles, "get">): Target {
   const role = isRole(args.role) ? args.role : "review";
-  const pick = roles.get(role);
+  const { auto, ...pick }: Partial<RolePick> = roles.get(role) ?? {};
   const named = args.cli ?? undefined;
-  if (pick && (named === undefined || named === pick.cli)) return { role, ...pick, picked: true };
-  return { role, cli: named === undefined ? own : String(named) };
+  // A chat of Codex opened before T-414 has no `asked` to fill in, though it was told of `auto`.
+  const self = args.asked === "self" || (args.asked == null && role === "research" && auto === true) ? { self: true as const } : {};
+  if (pick.cli !== undefined && (named === undefined || named === pick.cli)) return { role, ...(pick as RolePick), picked: true, ...self };
+  return { role, cli: named === undefined ? own : String(named), ...self };
+}
+
+/** Why the AI of a chat may not start this call on its own, or undefined. `asked` is its own word: this keeps quota and cards in check, it is no wall. */
+export function selfRefusal(args: Record<string, unknown>, roles: Pick<Roles, "get">, at: { manual: boolean; nested: boolean }): string | undefined {
+  if (args.asked !== "self") return undefined;
+  const pick = roles.get("research");
+  if (args.role !== "research") return `Only the user starts a review. ${ON_YOUR_OWN}`;
+  if (!pick?.auto) return `The user has not allowed you to hand over reading on your own. ${ON_YOUR_OWN}`;
+  if (args.cli != null && args.cli !== pick.cli) return `On your own you may only use the AI the user set for research: leave \`cli\` out. ${ON_YOUR_OWN}`;
+  if (at.manual) return `In this permission mode the user is asked about each call, so do not hand over reading on your own. ${ON_YOUR_OWN}`;
+  if (at.nested) return `Only the main AI of the chat hands over work. ${ON_YOUR_OWN}`;
+  return undefined;
 }
 
 /**
@@ -144,7 +174,7 @@ interface Call {
 }
 
 /** Only what `delegate` takes: a CLI may drop the rest on the way (Claude's does). */
-const keyOf = ({ goal, scope, done, permission, role, cli }: Record<string, unknown>) => JSON.stringify([goal, scope, done, permission, role, cli].map((v) => v ?? null));
+const keyOf = ({ goal, scope, done, permission, role, cli, asked }: Record<string, unknown>) => JSON.stringify([goal, scope, done, permission, role, cli, asked].map((v) => v ?? null));
 
 /**
  * Who gets each `delegate` call of a turn, found out once, when the call comes to the gate: the user may change the table while the card waits, and

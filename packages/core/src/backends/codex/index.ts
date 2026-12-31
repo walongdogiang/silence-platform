@@ -50,6 +50,7 @@ export const CODEX_CAPABILITIES: Capabilities = {
   searchUnasked: true,
   historyTellsEnd: true,
   sharedMcp: true,
+  tellsOutside: true,
   browserTools: true,
 };
 

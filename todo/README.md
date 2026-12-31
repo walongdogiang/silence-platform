@@ -26,8 +26,8 @@ Mã tiếp theo: T-416
 
 <!-- Có thứ tự, 3–7 việc. Việc tiếp theo = việc đầu tiên không bị blocked-by. -->
 
-- T-414 AI chính tự giao việc đọc cho AI khác · [chi tiết](tasks/T-414-auto-delegate-reading.md)
 - T-415 Hết hạn mức thì chat tự chạy tiếp bằng tài khoản hoặc AI dự phòng · [chi tiết](tasks/T-415-quota-auto-switch.md)
+- T-136 Giao AI khác viết code: xin user một lần trước khi bắt đầu, **luôn** sửa trong thư mục riêng, xem thay đổi trước khi gộp; chạy nền, xong thì đưa kết quả vào lượt đang chạy hoặc tự mở lượt mới (học từ ShanFlow; user chọn đưa lên từ Ideas 2026-12-31; khi thiết kế phải sửa ADR 0007 Decision 4: AI chính tự viết code) · model: opus · [thiết kế sẵn](tasks/archive/T-103-multi-ai/T-103.6-delegate-edit.md)
 
 
 
@@ -86,8 +86,7 @@ Mã tiếp theo: T-416
 <!-- Chưa chắc có làm. Gồm cả Icebox (gọt 2026-12-04): việc cho sau khi Studio dùng được hằng ngày, và kit trùng với việc 5ilence tự làm (điều phối chat, worktree) nên ưu tiên làm trong sản phẩm. -->
 
 - Hook Stop chặn khi tin cuối thiếu dòng 🏁/⏳/⛔ hoặc báo 🏁 mà tiêu chí chưa tick / PR chưa merge (bỏ khỏi T-072 vì tốn usage; đọc `last_assistant_message`, chống lặp bằng `stop_hook_active`)
-- T-186 Taint dễ chịu hơn: chỉ taint chat cha khi AI con của `delegate` thật sự đã đọc nội dung ngoài (giờ câu trả lời `delegate` luôn taint nên chat nhờ review một lần thì mọi lệnh shell sau đều hỏi), và cho user thấy/bỏ trạng thái này (giờ chỉ rewind/fork); sửa `docs/security/` cần user đồng ý; mở lại khi thấy phiền thật (phát sinh T-162)
-- T-136 Giao AI khác viết code (đợt 2 ADR 0007: `delegate` quyền `edit`/`shell`, khoá ghi, cổng kiểm); mở lại khi quota master hết thường xuyên, cần sửa song song theo worktree, hoặc việc dài làm đầy ngữ cảnh master; cây chat cha–con ở lịch sử đã thuộc T-372.3, T-372.7 (ý tưởng ShanFlow) · [thiết kế sẵn](tasks/archive/T-103-multi-ai/T-103.6-delegate-edit.md)
+- T-186 Cho user thấy và bỏ trạng thái "chat đã đọc nội dung ngoài" (giờ chỉ rewind/fork); phần chỉ taint khi AI con thật sự đọc nội dung ngoài đã làm ở T-414. Sửa `docs/security/` cần user đồng ý; mở lại khi thấy phiền thật (phát sinh T-162)
 - T-012 3.4 Quy trình khai báo (plan → làm → kiểm → PR), mỗi bước giao được cho một vai trò/CLI ([ADR 0007](../docs/adr/0007-multi-ai-orchestration.md)); Claude CLI có workflows, tra trước
 - T-019 Bảng "Việc" trong Studio đọc `todo/` (Now/Next, tiến độ tiêu chí, PR/CI) — thay bảng chữ của `/todo` · [chi tiết](tasks/T-019-studio-task-board.md)
 - T-004 Ngôn ngữ đợt 2: file agent đọc mỗi phiên sang tiếng Anh · [chi tiết](tasks/T-004-lang-batch-2.md)

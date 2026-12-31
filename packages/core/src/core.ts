@@ -184,6 +184,7 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     ...(opts.sessions?.turnDiff ? { turnDiff: opts.sessions.turnDiff } : {}),
     ...(opts.sessions?.browser ? { browser: opts.sessions.browser } : {}),
     ...(opts.sessions?.reviewTimeoutMs !== undefined ? { reviewTimeoutMs: opts.sessions.reviewTimeoutMs } : {}),
+    ...(opts.sessions?.selfTimeoutMs !== undefined ? { selfTimeoutMs: opts.sessions.selfTimeoutMs } : {}),
     ...(opts.sessions?.reviewDailyLimit !== undefined ? { reviewDailyLimit: opts.sessions.reviewDailyLimit } : {}),
   });
   server.register("core.ping", () => "pong");
@@ -534,7 +535,7 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     const known = async (p: RolePick) => {
       const ai = (await sessions.aiList()).ais.find((a) => a.id === p.cli);
       if (!ai) throw new RpcFailure(ErrorCodes.InvalidParams, `unknown AI: ${p.cli}`);
-      return ai.features.model ? p : { cli: p.cli };
+      return ai.features.model ? p : { cli: p.cli, ...(p.auto !== undefined ? { auto: p.auto } : {}) };
     };
     await sessions.roles.set(role, pick && (() => known(pick)));
     void audit.append({ session: "", kind: "role.set", detail: { role, pick } }).catch(() => undefined);

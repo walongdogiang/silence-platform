@@ -60,6 +60,9 @@ export function movedReason(from: string, to: string): string {
   return `This chat moved to its own git worktree ${to}. ${from} is the user's main checkout: do not change anything there. Use the same path under ${to} instead.`;
 }
 
+/** A command that only reads. */
+export const onlyReads = (v: Verdict): boolean => v.codes.length > 0 && v.codes.every((c) => policy().read_only_shell.includes(c));
+
 /** In Ask and Plan modes: reading, searching, read-only shell, and the agent's own bookkeeping. */
 export function askModeAllows(call: ToolCall, v: Verdict): boolean {
   switch (call.kind) {
@@ -74,7 +77,7 @@ export function askModeAllows(call: ToolCall, v: Verdict): boolean {
       // The browser runs the user's app, so it is not "reading" (T-152.1). The CLI's own sub-agents (Claude `Task`) stay allowed.
       return !call.raw.tool.startsWith(`mcp__${CORE_TOOL_SERVER}__`) || call.name === "delegate" || call.name === STEPS_TOOL || call.name === REPLIES_TOOL;
     case "shell":
-      return v.codes.length > 0 && v.codes.every((c) => policy().read_only_shell.includes(c));
+      return onlyReads(v);
     default:
       return false;
   }

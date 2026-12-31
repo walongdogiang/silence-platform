@@ -7,7 +7,7 @@ import { AUTO_REVIEWS, type Prefs } from "../../prefs";
 import { isStaleModel } from "../../reviewers";
 import type { CliId, ModelInfo, ReviewStats, RoleId, RoleListResult, RolePick } from "../../types";
 import { ReviewersEditor, useModels } from "../ReviewersEditor";
-import { Segmented, SettingRow } from "./SettingRow";
+import { Segmented, SettingRow, Switch } from "./SettingRow";
 
 const say = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -38,10 +38,21 @@ export function RolesSection(props: { prefs: Prefs; onPrefs: (next: Prefs) => vo
       <SettingRow id="role-research" label={t("roles.research")} desc={t("roles.research.desc")} wide>
         {row("research")}
       </SettingRow>
+      {table?.roles.research ? <AutoResearch pick={table.roles.research} onChange={(pick) => save("research", pick)} /> : null}
       <SettingRow id="chat-review-stats" label={t("chat.review.stats")} desc={t("chat.review.stats.desc")} wide>
         <ReviewStatsView />
       </SettingRow>
     </>
+  );
+}
+
+/** Whether the AI of a chat may use the one for research by itself (T-414). Only with an AI picked: that is who gets the code. */
+export function AutoResearch(props: { pick: RolePick; onChange: (pick: RolePick) => void }) {
+  const t = useT();
+  return (
+    <SettingRow id="role-research-auto" label={t("roles.auto")} desc={t("roles.auto.desc", { ai: aiName(props.pick.cli) })}>
+      <Switch label={t("roles.auto")} checked={props.pick.auto === true} onChange={(auto) => props.onChange({ ...props.pick, auto })} />
+    </SettingRow>
   );
 }
 
@@ -99,7 +110,7 @@ export function RolePicker(props: { role: RoleId; pick?: RolePick; ready: boolea
   const rows = !pick?.model || list.some((m) => m.id === pick.model) ? list : [...list, { id: pick.model, label: pick.model } as ModelInfo];
   const offered = models ? effortOptions(pick?.model ?? "auto", list) : [];
   const efforts = !pick?.effort || offered.includes(pick.effort) ? offered : [...offered, pick.effort];
-  const change = (cli: CliId, model: string, effort: Effort) => props.onChange({ cli, ...(model !== "auto" ? { model } : {}), ...(effort !== "auto" ? { effort } : {}) });
+  const change = (cli: CliId, model: string, effort: Effort) => props.onChange({ cli, ...(model !== "auto" ? { model } : {}), ...(effort !== "auto" ? { effort } : {}), ...(saved?.auto && saved.cli === cli ? { auto: true } : {}) });
   if (!props.ready) return <p className="muted">{t("roles.loading")}</p>;
   return (
     <>

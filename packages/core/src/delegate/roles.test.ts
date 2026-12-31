@@ -24,6 +24,26 @@ describe("Roles", () => {
     expect(new Roles(dir).view()).toEqual({ roles: { research: { cli: "agy" } } });
   });
 
+  it("handing over on its own is off at first, stays with the AI it was allowed for, and is for research only (T-414)", async () => {
+    const dir = tmp();
+    const r = new Roles(dir);
+    await r.set("research", { cli: "codex" });
+    expect(r.auto()).toBe(false);
+    await r.set("research", { cli: "codex", auto: true });
+    expect([r.auto(), new Roles(dir).auto()]).toEqual([true, true]);
+    await r.set("research", CODEX); // another model
+    expect(r.view().roles.research).toEqual({ ...CODEX, auto: true });
+    await r.set("research", { cli: "agy" }); // another company
+    expect(r.view().roles.research).toEqual({ cli: "agy" });
+    await r.set("research", { cli: "agy", auto: true });
+    await r.set("research", { cli: "agy", auto: false });
+    expect(r.view().roles.research).toEqual({ cli: "agy" });
+    await r.set("review", { cli: "agy", auto: true });
+    expect(r.view().roles.review).toEqual({ cli: "agy" });
+    writeFileSync(path.join(dir, "roles.json"), "{");
+    expect(new Roles(dir).auto()).toBe(false);
+  });
+
   it("a table that cannot be read gives no role an AI, says so, and is read once it can be", async () => {
     const dir = tmp();
     const file = path.join(dir, "roles.json");
@@ -46,7 +66,7 @@ describe("Roles", () => {
   it("a pick names an AI; auto and nothing are its defaults", () => {
     expect(parsePick({ cli: "codex", model: "auto", effort: "auto" })).toEqual({ cli: "codex" });
     expect(parsePick({ cli: "codex", model: "", more: 1 })).toEqual({ cli: "codex" });
-    for (const bad of [null, "codex", {}, { cli: "" }, { cli: " x" }, { cli: "codex", model: 3 }, { cli: "codex", effort: "huge" }, { cli: "x".repeat(201) }]) expect(parsePick(bad), JSON.stringify(bad)).toBeNull();
+    for (const bad of [null, "codex", {}, { cli: "" }, { cli: " x" }, { cli: "codex", model: 3 }, { cli: "codex", effort: "huge" }, { cli: "codex", auto: "yes" }, { cli: "x".repeat(201) }]) expect(parsePick(bad), JSON.stringify(bad)).toBeNull();
   });
 });
 
@@ -138,6 +158,8 @@ describe("role.list, role.set", () => {
     await c.call("role.set", { role: "research", pick: { cli: "plain", model: "m" } });
     expect(await c.call("role.list", {})).toMatchObject({ roles: { research: { cli: "plain" } } });
     expect(JSON.parse(readFileSync(path.join(t.dataDir, "roles.json"), "utf8")).research).toEqual({ cli: "plain" });
+    expect(await c.call("role.set", { role: "research", pick: { cli: "plain", model: "m", auto: true } })).toMatchObject({ roles: { research: { cli: "plain", auto: true } } });
+    await c.call("role.set", { role: "research", pick: { cli: "plain", auto: false } });
     for (const bad of [{ role: "boss", pick: null }, { role: "review" }, { role: "review", pick: { cli: "gone" } }, { role: "review", pick: { cli: "constructor" } }]) await expect(c.call("role.set", bad), JSON.stringify(bad)).rejects.toThrow();
     expect(await c.call("role.set", { role: "review", pick: null })).toEqual({ roles: { research: { cli: "plain" } } });
   });

@@ -301,6 +301,19 @@ describe("ClaudeBackend options", () => {
 });
 
 describe("ClaudeBackend decisions", () => {
+  it("the end of a page that was refused has the id the core decided on and is no success: that is how a side run knows it gave nothing (T-414)", async () => {
+    const decided: string[] = [];
+    const { events } = await run(async function* ({ input, hook }) {
+      await input.next();
+      yield init;
+      await hook("WebFetch", { url: "https://example.com" }, "w1");
+      yield { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "w1", content: "no", is_error: true }] } };
+      yield result;
+    }, async (c) => (decided.push(c.callId), { action: "deny", reason: "no" }));
+    expect(decided).toEqual(["w1"]);
+    expect(events.filter((e) => e.type === "tool.end")).toMatchObject([{ callId: "w1", ok: false, untrusted: true }]);
+  });
+
   it("asks the core in the hook, applies allow/modify/deny, and canUseTool reuses the decision", async () => {
     const seen: ToolCall[] = [];
     const decide = async (c: ToolCall): Promise<Decision> => {

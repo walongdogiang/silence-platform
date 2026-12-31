@@ -66,8 +66,8 @@ import { CONTINUE_TAG, splitContinueText, splitTrigger } from "./split.js";
 import { assistantText, oneCall, type OneCall } from "./oneCall.js";
 import { linkPersonalToCli, loadPersonal, personalText, projectName, silenceHome, type Personal } from "./personal.js";
 import { type RepoApprovals, type RepoFiles, type RepoReview, scanForUnknown, scanRepoConfig } from "../repoConfig/review.js";
-import { CHAT_SYSTEM, delegateTool, DIFF_MAX_CHARS, SUMMARY_MAX_CHARS, SUMMARY_SYSTEM, summaryPrompt } from "../delegate/delegate.js";
-import { Roles } from "../delegate/roles.js";
+import { chatSystem, delegateTool, DIFF_MAX_CHARS, SUMMARY_MAX_CHARS, SUMMARY_SYSTEM, summaryPrompt } from "../delegate/delegate.js";
+import { type RoleId, Roles } from "../delegate/roles.js";
 import { catalog, type CatalogModel } from "../models/catalog.js";
 import { BrowserService, type BrowserFrameEvent } from "../browser/tools.js";
 import { playwrightEngine } from "../browser/playwright.js";
@@ -244,6 +244,7 @@ export interface SessionManagerOptions {
   turnDiff?: typeof turnDiff;
   /** Reviewer wall time; default REVIEW_TIMEOUT_MS. Tests shorten it. */
   reviewTimeoutMs?: number;
+  selfTimeoutMs?: number;
   /** Automatic reviews per day; default DAILY_LIMIT. */
   reviewDailyLimit?: number;
   newId?: () => string;
@@ -491,8 +492,8 @@ export interface Session {
   configHash: string;
   /** An AI that can leave its files out at any time (agy) runs without them, for as long as the chat is open (T-326). */
   ownOff?: true;
-  /** `delegate` calls in this user turn (ADR 0007: at most MAX_DELEGATES_PER_TURN). */
-  delegates: number;
+  /** `delegate` calls for this user message, of each role (at most MAX_DELEGATES_PER_TURN). */
+  delegates: Record<RoleId, number>;
   /** AIs that run beside this chat (`delegate`, reviews, a summary), stopped with its turn. */
   children: Set<SideRun>;
   /** Set on the view of a child session: its dispatch id (permission cards show the source). */
@@ -755,6 +756,7 @@ export class SessionManager {
       configApproved: (s, cli) => this.configApproved(s, cli),
       watchedOnly: (s, cli) => this.watchedOnly(s, cli),
       notAllowedHere: (cli, s) => this.notAllowedHere(cli, s),
+      selfMs: o.selfTimeoutMs,
     });
   }
 
@@ -881,7 +883,7 @@ export class SessionManager {
       edits: new Map<string, string[]>(),
       newFiles: new Set<string>(),
       verifyFiles: [],
-      delegates: 0,
+      delegates: { review: 0, research: 0 },
       children: new Set<SideRun>(),
       mcps: new Set<ChatMcp>(),
       planSubmitted: false,
@@ -1103,8 +1105,8 @@ export class SessionManager {
         ...(s.effort ? { effort: s.effort } : {}),
         ...(resume ? { resume } : {}),
         ...(this.loadsConfig(s) ? { repoConfigOk: () => this.configApproved(s, s.backend) } : { projectConfig: false }),
-        coreTools: [delegateTool((args) => this.side.delegate(s, args, cli), this.ais, cli), stepsTool((args) => this.updateSteps(s, args)), repliesTool((args) => this.suggestReplies(s, args)), ...(this.ais.can(cli, "browserTools") ? this.browserTools(s) : [])].map((t) => this.tainting(s, t)),
-        systemAppend: CHAT_SYSTEM,
+        coreTools: [delegateTool((args) => this.side.delegate(s, args, cli), this.ais, cli, this.roles.auto()), stepsTool((args) => this.updateSteps(s, args)), repliesTool((args) => this.suggestReplies(s, args)), ...(this.ais.can(cli, "browserTools") ? this.browserTools(s) : [])].map((t) => this.tainting(s, t)),
+        systemAppend: chatSystem(this.roles.auto()),
         ...(personal ? { personal } : {}),
         // The chat's own mode: the user may change it while the CLI starts. Nobody is there to see a search of an unattended chat.
         webSearch: () => s.mode === "agent" && !s.unattended && !tightensWeb(s.rules),
@@ -2219,7 +2221,7 @@ export class SessionManager {
     if (logged) this.gateChat(s, logged);
     else this.chatUser(s, user);
     s.verifyRound = 0;
-    s.delegates = 0;
+    s.delegates = { review: 0, research: 0 };
     this.side.targets.forget(s.id);
     s.reviewed = false;
     s.review = undefined;
@@ -3783,6 +3785,8 @@ export class SessionManager {
       await this.record(s, call, v, level, "deny", "user", { stopped: true });
       return { action: "deny", reason: STOPPED_REASON, interrupt: true };
     }
+    const noSelf = handsOver ? this.side.refusesSelf(s, call) : undefined; // before a card is shown (T-414)
+    if (noSelf) return deny(noSelf, "policy");
     if (call.kind === "agent" && call.name === STEPS_TOOL && call.parentCallId) return deny(STEPS_MAIN_ONLY, "policy");
     if (call.kind === "agent" && call.name === REPLIES_TOOL) {
       if (call.parentCallId) return deny(REPLIES_MAIN_ONLY, "policy");

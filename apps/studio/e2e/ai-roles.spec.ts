@@ -21,18 +21,33 @@ test("a review goes to the AI and model of its role, and the choice stays", asyn
     const { win } = studio;
     await openRoles(win);
     await expect(box(win, REVIEW, "AI")).toHaveValue("");
-    await expect(box(win, "Looks things up when you ask", "AI")).toHaveValue("");
+    await expect(box(win, "Looks things up", "AI")).toHaveValue("");
     await box(win, REVIEW, "AI").selectOption({ label: "Demo AI" });
     await box(win, REVIEW, "Model").selectOption({ label: "Demo One" });
     await expect(settings(win).getByText("What it needs of your code goes to Demo AI.")).toBeVisible();
     // Claude's models have other ids in the picker than the core keeps (`opus`).
-    const LOOKUP = "Looks things up when you ask";
+    const LOOKUP = "Looks things up";
     await box(win, LOOKUP, "AI").selectOption({ label: "Claude" });
     await box(win, LOOKUP, "Model").selectOption({ label: "Claude Opus" });
     const file = path.join(studio.dataDir, "roles.json");
     const kept = () => (existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as { research?: unknown }).research : undefined);
     await expect.poll(kept).toEqual({ cli: "claude", model: "opus" });
     await expect(box(win, LOOKUP, "Model").locator("option:checked")).toHaveText("Claude Opus");
+    // Handing over by itself (T-414): off at first, kept with another model, off again with another AI.
+    const auto = (w: Page) => settings(w).getByRole("switch", { name: "Look things up without being asked" });
+    await expect(auto(win)).toHaveAttribute("aria-checked", "false");
+    await auto(win).click();
+    await expect.poll(kept).toEqual({ cli: "claude", model: "opus", auto: true });
+    await box(win, LOOKUP, "Model").selectOption({ label: "Default" });
+    await expect.poll(kept).toEqual({ cli: "claude", auto: true });
+    await expect(auto(win)).toHaveAttribute("aria-checked", "true");
+    await box(win, LOOKUP, "AI").selectOption({ label: "Demo AI" });
+    await expect.poll(kept).toEqual({ cli: "acp-demo" });
+    await expect(auto(win)).toHaveAttribute("aria-checked", "false");
+    await box(win, LOOKUP, "AI").selectOption({ label: "Claude" });
+    await box(win, LOOKUP, "Model").selectOption({ label: "Claude Opus" });
+    await auto(win).click();
+    await expect.poll(kept).toEqual({ cli: "claude", model: "opus", auto: true });
     for (const theme of ["dark", "light"]) {
       await win.evaluate((t) => (document.documentElement.dataset.theme = t), theme);
       for (const [name, id] of [["top", "chat-new-pick"], ["roles", "chat-review-stats"]] as const) {
@@ -62,7 +77,8 @@ test("a review goes to the AI and model of its role, and the choice stays", asyn
     await openRoles(again);
     await expect(box(again, REVIEW, "AI")).toHaveValue("acp-demo", { timeout: 30_000 });
     await expect(box(again, REVIEW, "Model")).toHaveValue("demo-1");
-    await expect(box(again, "Looks things up when you ask", "Model").locator("option:checked")).toHaveText("Claude Opus");
+    await expect(box(again, "Looks things up", "Model").locator("option:checked")).toHaveText("Claude Opus");
+    await expect(auto(again)).toHaveAttribute("aria-checked", "true");
     await box(again, REVIEW, "AI").selectOption({ label: "Same AI as the chat" });
     await expect(box(again, REVIEW, "Model")).toHaveCount(0);
     await expect(settings(again).getByText("goes to Demo AI")).toHaveCount(0);

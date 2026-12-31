@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = "0.1.72";
+export const PROTOCOL_VERSION = "0.1.73";
 
 /** Schema version of one line in a session `events.jsonl`. */
 export const EVENT_LOG_VERSION = 1;
@@ -1116,8 +1116,11 @@ export type RemoteAnswerResult = RemoteStatusResult & { answered: boolean };
 
 /** `review`: looks at a change when the user asks; `research`: finds something out. */
 export type RoleId = "review" | "research";
-/** No `model` / `effort`: the default of that AI. */
-export type RolePick = { cli: CliId; model?: string; effort?: "low" | "medium" | "high" | "xhigh" | "max" };
+/**
+ * No `model` / `effort`: the default of that AI. `auto` (0.1.73, T-414), `research` only: the AI of a chat may hand reading to it without being
+ * asked. Left out of `role.set` it stays as it was for the same AI, and is off for another.
+ */
+export type RolePick = { cli: CliId; model?: string; effort?: "low" | "medium" | "high" | "xhigh" | "max"; auto?: boolean };
 /** A role without a pick: the AI of the chat, with the chat's model. `broken`: the table cannot be read, so no role has one until it can be or one is set. */
 export type RoleListResult = { roles: Partial<Record<RoleId, RolePick>>; broken?: true };
 /** `null`: the AI of the chat again. Answers with `RoleListResult`. */

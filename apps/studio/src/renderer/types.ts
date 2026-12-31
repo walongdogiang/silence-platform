@@ -155,7 +155,7 @@ export type ReviewItem = {
 
 /** Who does handed-over work (copy of `@silence/protocol` `RoleId`, `RolePick`, `RoleListResult`, T-413). */
 export type RoleId = "review" | "research";
-export type RolePick = { cli: CliId; model?: string; effort?: "low" | "medium" | "high" | "xhigh" | "max" };
+export type RolePick = { cli: CliId; model?: string; effort?: "low" | "medium" | "high" | "xhigh" | "max"; auto?: boolean };
 export type RoleListResult = { roles: Partial<Record<RoleId, RolePick>>; broken?: true };
 
 /** One reviewer's part of a review (copy of `@silence/protocol` `ReviewerState`, T-133). */

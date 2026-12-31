@@ -229,7 +229,7 @@ export const fakeClaudeQuery: QueryFn = ({ prompt, options }) => {
     if (kinds) {
       const got = await Promise.all(
         kinds.map(async (kind) => {
-          const args = { goal: `Review the login fix (child-${kind})` };
+          const args = { goal: `Review the login fix (child-${kind})`, asked: "user" };
           const { out } = await hook("mcp__silence__delegate", args, { name: "silence", source: "sdk" });
           return denied(out) ? "" : String(((await (await wayTo(mcp.silence!.instance))("tools/call", { name: "delegate", arguments: args })).content as Msg[] | undefined)?.[0]?.text);
         }),

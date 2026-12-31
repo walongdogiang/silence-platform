@@ -89,6 +89,7 @@ export const AGY_CAPABILITIES: Capabilities = {
   externalSessions: false,
   planTool: false,
   sharedMcp: true,
+  tellsOutside: true,
   browserTools: true,
   // Not `historyTellsEnd`: its history does not say why it stopped, and reading it starts agy in a folder whose config the user may not have approved.
 };
