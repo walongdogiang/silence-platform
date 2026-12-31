@@ -51,6 +51,64 @@ test("mode, permission and AI: each says in a line what it does; the AI how much
   await expect(model).toContainText("Codex");
 });
 
+test("Effort and Review open under the pointer, stay while it crosses to them, and close on another row", async ({ studio }, info) => {
+  const { win, app } = studio;
+  await size(app, 1366, 728);
+  const model = win.getByRole("button", { name: "AI, model and effort" });
+  await expect(model).toContainText("Claude", { timeout: 30_000 });
+  await model.click();
+  const effortRow = win.locator(".effort-row", { hasText: "Effort" });
+  const reviewRow = win.locator(".effort-row", { hasText: "Review" });
+  const effort = win.getByRole("menu", { name: "Effort" });
+  const review = win.getByRole("dialog", { name: "Review" });
+
+  await effortRow.hover();
+  await expect(effort).toBeVisible();
+  await look(win, info, "effort-hover");
+  // A click on the row it already opened does not close it.
+  await effortRow.click();
+  await expect(effort).toBeVisible();
+
+  // Across a model row on the way to the submenu: still open.
+  await win.locator(".model-list .model-row").last().hover();
+  await effort.getByRole("menuitemradio", { name: /^Low/ }).hover();
+  await win.waitForTimeout(500);
+  await expect(effort).toBeVisible();
+
+  await reviewRow.hover();
+  await expect(review).toBeVisible();
+  await expect(effort).toHaveCount(0);
+  await look(win, info, "review-hover");
+  await win.locator(".model-list .model-row").first().hover();
+  await expect(review).toHaveCount(0);
+
+  // Reviewers being edited stay, whatever the pointer crosses.
+  await reviewRow.hover();
+  await review.getByRole("button", { name: "Add reviewer" }).click();
+  await win.locator(".model-list .model-row").first().hover();
+  await win.waitForTimeout(500);
+  await expect(review).toBeVisible();
+
+  await effortRow.click();
+  await effort.getByRole("menuitemradio", { name: /^High/ }).click();
+  await expect(win.locator(".model-menu")).toHaveCount(0);
+  await expect(model).toContainText("High");
+
+  // No room beside the menu: hover leaves it closed, a click opens it over the menu.
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setMinimumSize(300, 300));
+  await size(app, 560, 700);
+  await expect.poll(() => win.evaluate(() => window.innerWidth)).toBeLessThan(580);
+  await model.click();
+  const menu = (await win.locator(".model-menu").boundingBox())!;
+  const inner = await win.evaluate(() => window.innerWidth);
+  expect(Math.max(menu.x, inner - menu.x - menu.width)).toBeLessThan(316);
+  await effortRow.hover();
+  await win.waitForTimeout(400);
+  await expect(effort).toHaveCount(0);
+  await effortRow.click();
+  await expect(effort).toBeVisible();
+});
+
 test("a new chat in another project takes two clicks, and what was typed and chosen goes along", async ({ studio }, info) => {
   const { win, app, repo } = studio;
   await size(app, 1366, 728);
