@@ -94,7 +94,7 @@ describe("notices of the core", () => {
     };
     const w = start({ chat });
     await vi.waitFor(() => expect(w.sent).toEqual(["halt"]));
-    expect(JSON.parse(readFileSync(path.join(w.dataDir, "cut-off.json"), "utf8"))).toEqual({ c1: 1 });
+    await vi.waitFor(() => expect(JSON.parse(readFileSync(path.join(w.dataDir, "cut-off.json"), "utf8"))).toEqual({ c1: 1 })); // written once it was sent
     expect(await w.client("local").call("session.cut_off")).toMatchObject({ chats: [{ session_id: "c1", text: "go" }] });
     await expect(w.client("remote").call("session.cut_off")).rejects.toMatchObject({ code: -32011 });
     expect(await w.client("remote").call("session.list", { external: false })).toMatchObject({ sessions: [{ session_id: "c1", ended: { outcome: "stopped", cut: true } }] });

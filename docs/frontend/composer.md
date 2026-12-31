@@ -62,7 +62,7 @@ Gợi ý đổi sang Agent ở Ask do renderer tự hiện (`looksLikeEditReques
 
 ## Chọn AI (T-103.5)
 
-- Chọn AI nằm **trong menu model** (T-139): đầu menu là thanh chọn AI theo danh sách của lõi (`ai.list`, T-367.3; tên sản phẩm, không dịch; ô đang chọn nổi lên; nhiều AI thì xuống dòng), chỉ khi lõi chạy và đã có phiên (`onCli`). Bấm AI khác thì menu **vẫn mở** để chọn model của AI đó. Tooltip: AI trả lời từ tin kế; AI mới nhận các lượt nó chưa thấy.
+- Chọn AI nằm **trong menu model** (T-139): đầu menu là thanh chọn AI theo danh sách của lõi (`ai.list`, T-367.3; tên sản phẩm, không dịch; ô đang chọn nổi lên; nhiều AI thì xuống dòng), chỉ khi lõi chạy và đã có phiên (`onCli`). AI phải xác minh tài khoản có chữ vàng "Needs verification" thay chỗ hạn mức, vẫn chọn được (T-417). Bấm AI khác thì menu **vẫn mở** để chọn model của AI đó. Tooltip: AI trả lời từ tin kế; AI mới nhận các lượt nó chưa thấy.
 - Lựa chọn là của **chat** (`ChatThread.cli`, lưu cùng lịch sử; thiếu = Claude) và áp từ tin kế: Studio gửi `cli` trên mọi `session.prompt`; lõi đổi CLI giữa hai lượt và gửi phần chuyển giao (`docs/adapters/protocol.md` → Đổi AI giữa chat). CLI chưa cài hay không mở được → thẻ lỗi trong chat, lõi giữ CLI cũ.
 - Đổi AI của chat thì model + effort về mặc định của AI mới (T-132, user chọn 2026-12-06): AI trùng với Settings → AI roles → **Writes the code** lấy model + effort ở đó, AI khác dùng model **Default** + Auto. Chat không nhớ lựa chọn cũ của từng AI. Ảnh và `vision`: mục **Paste an image**.
 - **Một nguồn** (T-367.3): `renderer/ais.ts` giữ danh sách và tên cho cả Studio lẫn điện thoại (`aiName`, `aiCan`, `isGone`, `useAis`); không chỗ nào khác hỏi tên AI (`aiNames.test.ts`). Lõi chưa trả lời thì dùng ba AI có sẵn, và không AI nào bị coi là đã bỏ.

@@ -43,12 +43,13 @@
 // T-228: a call soft-stopped because an Auto chat moves to a worktree first ends the turn ("Moving to its
 // own worktree first."); the core's "go on" message (`<silence-continue>`) then runs the same script again.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import type { Options, Query, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { ClaudeBackend, type QueryFn } from "../backends/claude/index.js";
-import type { Backend } from "../backends/types.js";
+import { type Backend, VerifyNeeded } from "../backends/types.js";
+import { AGY_FILES } from "../repoConfig/agy.js";
 import { SETTINGS_FILES } from "../repoConfig/review.js";
 import type { CoreOptions } from "../core.js";
 
@@ -543,6 +544,34 @@ const fakeDemo: Backend = {
   },
 };
 
+/** agy whose account Google wants verified until the file of SILENCE_E2E_AGY is there (T-417). As the real one, a process keeps the login it read. */
+const fakeAgy = (verified: string): Backend => ({
+  info: { ...fakeCodex.info, id: "agy", name: "Antigravity", repoConfig: AGY_FILES },
+  start: async (start, hooks) => {
+    const ok = existsSync(verified);
+    const account = { email: "you@example.invalid" };
+    const why = "Account verification is required for your personal Antigravity plan.";
+    // As agy may: a turn fails the first time, then it does not even open the conversation.
+    if (!ok && start.resume) throw new VerifyNeeded(why, account);
+    hooks.emit({ type: "ready", backendSessionId: start.resume?.backendSessionId ?? "fake-agy", model: "fake-agy", tools: [], backendVersion: "fake", auth: { source: "agy" } });
+    return {
+      send: async () => {
+        const text = "Fake Antigravity reply.";
+        if (ok) {
+          hooks.emit({ type: "text.delta", text });
+          hooks.emit({ type: "message", role: "assistant", content: [{ type: "text", text }], messageId: "m" });
+        } else hooks.emit({ type: "error", code: "verify_required", message: why, retryable: false, account });
+        hooks.emit({ type: "turn.end", stop: ok ? "completed" : "error", durationMs: 1 });
+      },
+      interrupt: async () => {},
+      setMode: async () => {},
+      setModel: async () => {},
+      models: async () => [],
+      close: async () => {},
+    };
+  },
+});
+
 /** Core overrides for SILENCE_E2E_FAKE_AI=1 (SILENCE_E2E_NO_DEMO=1: the third AI was removed): fake AIs, and no reads or writes of real Claude sessions. */
 class FakeClaude extends ClaudeBackend {
   override async start(...args: Parameters<ClaudeBackend["start"]>): ReturnType<ClaudeBackend["start"]> {
@@ -555,7 +584,7 @@ class FakeClaude extends ClaudeBackend {
 
 export function fakeAiSessions(): NonNullable<CoreOptions["sessions"]> {
   return {
-    backends: { claude: new FakeClaude({ queryFn: fakeClaudeQuery }), codex: fakeCodex, ...(process.env.SILENCE_E2E_NO_DEMO === "1" ? {} : { "acp-demo": fakeDemo }) },
+    backends: { claude: new FakeClaude({ queryFn: fakeClaudeQuery }), codex: fakeCodex, ...(process.env.SILENCE_E2E_AGY ? { agy: fakeAgy(process.env.SILENCE_E2E_AGY) } : {}), ...(process.env.SILENCE_E2E_NO_DEMO === "1" ? {} : { "acp-demo": fakeDemo }) },
     listExternal: async () => [],
     sessionInfo: async () => undefined,
     renameBackend: async () => {},

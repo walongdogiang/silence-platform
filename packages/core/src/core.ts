@@ -18,7 +18,7 @@ import { RpcFailure, ErrorCodes } from "./api/jsonrpc.js";
 import * as wsFs from "./fs/workspaceFs.js";
 import { WorkspaceWatcher } from "./fs/watch.js";
 import { judgeRun, runnable } from "./terminal/runRisk.js";
-import { KnownCommands, Runs, type RunResult } from "./terminal/runs.js";
+import { KnownCommands, type Run, Runs, type RunResult } from "./terminal/runs.js";
 import { nodePtySpawn, samePath, Terminals, type SpawnPty } from "./terminal/terminals.js";
 import { REMOTE_ALLOW, RemoteServer } from "./api/remote.js";
 import type { Tailscale } from "./api/tailscale.js";
@@ -27,6 +27,7 @@ import { AccountStore, Vault } from "./accounts/vault.js";
 import { CliGate, gatedBackend, type GateTimings } from "./accounts/gate.js";
 import { ClaudeSlot, defaultSlots, type CredentialSlot } from "./accounts/slots.js";
 import { AccountError, Accounts } from "./accounts/accounts.js";
+import { CHECK, checkAnswers, oneCheck, VerifyMarks, verifyTerminal } from "./accounts/verify.js";
 import { McpServers } from "./mcp/servers.js";
 import { McpError, type McpServerInput } from "./mcp/types.js";
 import { killTree } from "./browser/electron.js";
@@ -133,7 +134,15 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     return { ...(home ? { home } : {}), added: home !== undefined || (await store.list("claude").catch(() => [])).length > 0 };
   };
   const rawBackends = opts.sessions?.backends ?? { claude: new ClaudeBackend({ account: claudeAccount }), codex: new CodexBackend({ spawnFn: codexGate.wrapSpawn(codexSpawn) }), agy: new AgyBackend({ dataDir: join(dataDir, "agy"), spawnFn: agyGate.wrapSpawn(agySpawn) }) };
-  const backends: Record<string, Backend> = { ...rawBackends, ...(rawBackends.claude ? { claude: gatedBackend(rawBackends.claude, claudeGate) } : {}), ...(rawBackends.codex ? { codex: gatedBackend(rawBackends.codex, codexGate) } : {}), ...(rawBackends.agy ? { agy: gatedBackend(rawBackends.agy, agyGate) } : {}) };
+  // Accounts Google wants verified (T-417). Every chat opens agy anew then, and again when that is done: a process keeps the login it read.
+  const marks: VerifyMarks = new VerifyMarks({
+    changed: () => void tellAis().catch(() => undefined),
+    marked: (cli, waits) => {
+      sessions.outdate(cli);
+      tellOfAccount(waits);
+    },
+  });
+  const backends: Record<string, Backend> = { ...rawBackends, ...(rawBackends.claude ? { claude: gatedBackend(rawBackends.claude, claudeGate) } : {}), ...(rawBackends.codex ? { codex: gatedBackend(rawBackends.codex, codexGate) } : {}), ...(rawBackends.agy ? { agy: gatedBackend(rawBackends.agy, agyGate, marks) } : {}) };
   // AIs the user added (T-367.6): those that may be used are put among the backends.
   const added = new AddedAis({
     dataDir,
@@ -364,7 +373,8 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   async function tellAisNow(asking?: (method: string, params?: unknown) => void) {
     // Commands and what a check found: for Studio alone.
     const mine = added.view();
-    const list = { ...(await sessions.aiList()), ...(mine.length ? { added: mine } : {}) };
+    const known = await sessions.aiList();
+    const list = { ...known, ais: known.ais.map((a) => (marks.get(a.id) ? { ...a, needsVerify: true as const } : a)), ...(mine.length ? { added: mine } : {}) };
     const now = JSON.stringify(list);
     if (now !== aisTold) {
       aisTold = now;
@@ -564,6 +574,13 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
       if (!still() || Date.now() - toldOfChat < 5_000) return;
       toldOfChat = Date.now();
       push.chat(any).catch((e: unknown) => console.error(`[core] push: ${e instanceof Error ? e.message : String(e)}`));
+    }, opts.tellPhoneMs ?? 60_000);
+    timer.unref?.();
+  };
+  // An account is to be verified (T-417): once per mark, unless the user is at it already.
+  const tellOfAccount = (waits: () => boolean): void => {
+    const timer = setTimeout(() => {
+      push.chat(waits, "acct").catch((e: unknown) => console.error(`[core] push: ${e instanceof Error ? e.message : String(e)}`));
     }, opts.tellPhoneMs ?? 60_000);
     timer.unref?.();
   };
@@ -887,7 +904,15 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     store,
     slots,
     gates: { claude: claudeGate, codex: codexGate, agy: agyGate },
-    host: sessions,
+    host: {
+      cliBusy: (cli) => sessions.cliBusy(cli),
+      closeCli: (cli) => sessions.closeCli(cli),
+      accountSwitched: (cli) => {
+        sessions.accountSwitched(cli);
+        marks.clear(cli);
+      },
+      accountTimes: sessions.accountTimes,
+    },
     audit: (kind, detail) => void audit.append({ session: "", kind, detail }).catch(() => undefined),
     onTerminalChanged: (cli) => {
       for (const w of contextWatchers) {
@@ -918,7 +943,60 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
       throw e;
     }
   };
-  server.register("accounts.list", (_p, ctx) => accountCall(ctx, () => accounts.list()));
+  server.register("accounts.list", (_p, ctx) =>
+    accountCall(ctx, async () => {
+      const all = await accounts.list();
+      return { ...all, clis: all.clis.map((c) => (marks.get(c.cli) ? { ...c, needsVerify: true as const } : c)) };
+    }),
+  );
+  // Verify on the card of a turn that failed over it (T-417): the user does it in agy's own screen, in a terminal of the chat.
+  server.register("accounts.verify", (p, ctx) =>
+    accountCall(ctx, async () => {
+      const q = params(p);
+      const sid = text(q.session_id, "session_id");
+      const runId = text(q.run_id, "run_id");
+      const slot = slots.agy;
+      if (q.cli !== "agy") throw new RpcFailure(ErrorCodes.InvalidParams, "only for agy");
+      if (!(await sessions.runContext(sid))) return { state: "no_folder" };
+      const { email, saved } = params(q.account);
+      const now = slot?.usesShared && !(await slot.usesShared()) ? undefined : ((askWho ? await slot?.sharedWho?.() : undefined) ?? {});
+      // A terminal knows only its own login, so nothing here helps an account of Settings.
+      if (saved || !now || (typeof email === "string" && now.email && now.email.toLowerCase() !== email.toLowerCase())) return { state: "other_account" };
+      const there = runs.own(sid);
+      if (there) return { state: "started", run: there };
+      const { cwd, run, env, done } = verifyTerminal();
+      const left = marks.attend("agy");
+      const over = () => {
+        left();
+        void done();
+      };
+      let started: Run | null = null;
+      try {
+        started = runs.start(sid, runId, "agy", { cwd, cols: termSize(q.cols, 120), rows: termSize(q.rows, 24) }, (event) => ctx.notify("session.event", { session_id: sid, event }), { run, env, onEnd: over });
+      } finally {
+        if (!started) over();
+      }
+      if (!started) return { state: "too_many" };
+      void audit.append({ session: sid, kind: "accounts.verify", detail: { cli: "agy" } }).catch(() => undefined);
+      return { state: "started", run: started };
+    }),
+  );
+  // Whether the account answers now: one short question, in an empty folder.
+  const check = oneCheck(async () => {
+    const was = marks.get("agy");
+    const left = marks.attend("agy");
+    const r = await checkAnswers(() => sessions.askOnce("agy", CHECK)).finally(left);
+    // Its turn took the mark off: chats opened while it was there hold the login of then. With no mark, those that are open may be fine and at work.
+    if (r.state === "ok" && was && !marks.get("agy")) sessions.outdate("agy");
+    void audit.append({ session: "", kind: "accounts.verify_check", detail: { cli: "agy", ...r, detail: undefined } }).catch(() => undefined);
+    return r;
+  });
+  server.register("accounts.verify_check", (p, ctx) =>
+    accountCall(ctx, () => {
+      if (params(p).cli !== "agy") throw new RpcFailure(ErrorCodes.InvalidParams, "only for agy");
+      return check();
+    }),
+  );
   server.register("accounts.switch", (p, ctx) => accountCall(ctx, () => accounts.switch(text(params(p).cli, "cli"), text(params(p).id, "id"))));
   server.register("accounts.rename", (p, ctx) => accountCall(ctx, () => accounts.rename(text(params(p).cli, "cli"), text(params(p).id, "id"), text(params(p).label, "label"))));
   server.register("accounts.remove", (p, ctx) => accountCall(ctx, () => accounts.remove(text(params(p).cli, "cli"), text(params(p).id, "id"))));

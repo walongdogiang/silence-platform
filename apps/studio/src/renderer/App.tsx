@@ -3,6 +3,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
+import { flushSync } from "react-dom";
 import mountains from "./assets/wallpapers/mountains.webp";
 import { SidePanel } from "./components/SidePanel";
 import { ChangesTab } from "./components/ChangesTab";
@@ -1149,6 +1150,7 @@ export function App() {
       // `gone`: deleted, and Undo can still bring it back: how its turn ends is written into that copy (T-351.5).
       const gone = undoDelRef.current?.thread.sessionId === sid ? undoDelRef.current.thread : undefined;
       const here = !gone && (!sid || sid === sessionIdRef.current);
+      if (sid && ev.type === "error") commandRuns.failed(sid);
       const bg = !here && (Boolean(gone) || threadsRef.current.some((x) => x.sessionId === sid));
       if (!here && !bg) {
         // A chat deleted mid-turn (T-192) is no longer in the list, but its turn can still end: let it end the run.
@@ -1680,7 +1682,9 @@ export function App() {
             runs: commandRuns,
             ...(folders[sessionId] ? { folder: folders[sessionId] } : {}),
             onShow: (run_id) => {
-              showPane("terminal");
+              if (sessionIdRef.current !== sessionId) return; // another chat was opened while the core answered
+              // Drawn at once, also when no click is under way (Verify waits for the core first): a pane that is not there yet takes no focus.
+              flushSync(() => showPane("terminal"));
               // After the pane is there, so the text is laid out at its width.
               requestAnimationFrame(() => latestShowRun.current(run_id));
             },

@@ -148,6 +148,8 @@ export const TEXT = {
   "look.tag.tests": ["Test changed or removed", "Test bị sửa hoặc bỏ"],
   "look.tag.deleted": ["Deleted", "Bị xoá"],
   "chat.error": ["{why}", "Có lỗi: {why}"],
+  "chat.verify": ["Do this on your computer: open this chat there and click Verify. Then try again.", "Làm việc này trên máy tính: mở chat này ở đó rồi bấm Verify. Xong thì thử lại."],
+  "chat.verify.saved": ["Do this on your computer: run `agy` in a terminal, sign in with this account and open the link it shows. Then try again.", "Làm việc này trên máy tính: chạy `agy` trong terminal, đăng nhập tài khoản này rồi mở link nó hiện. Xong thì thử lại."],
   "chat.image": ["image", "ảnh"],
   "chat.images1": ["1 picture", "1 ảnh"],
   "chat.images": ["{n} pictures", "{n} ảnh"],

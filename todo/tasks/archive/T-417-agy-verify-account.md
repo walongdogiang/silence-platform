@@ -2,14 +2,14 @@
 id: T-417
 title: Nhắc xác minh tài khoản khi Antigravity bắt xác minh
 type: feature
-status: in-progress
-phase: build
+status: done
+phase: verify
 area: [core, studio]
 size: M
 model:
 effort: high
 depends: []
-branch: feat/T-417-agy-verify
+branch: feat/T-417-agy-verify-mark
 created: 2026-12-31
 updated: 2026-12-31
 ---
@@ -98,22 +98,22 @@ Hai PR, vì cả việc quá 600 dòng: PR 1 = bước 1–3 (hết khoá nhầm
 1. [x] Test đỏ: `checkStrict` gặp lời đòi xác minh, gặp câu lạ, gặp câu trống thì agy không bị khoá; agy trả nội dung file mà không hỏi thì vẫn khoá; lượt chỉ có lời đòi thì kết thúc `error` · `agy.test.ts`, `failure.test.ts`.
 2. [x] Nhận ra: `failure.ts`, `retryLog.ts`, `agy/index.ts`, `jobs/agy.ts`; mã `verify_required` và `VerifyNeeded` ở `backends/types.ts` · thêm ca câu trả lời thường nhắc "verification required", "Eligibility check failed" tạm thời, 403 không có dòng nhật ký, dòng nhật ký cũ, link sau khi đã chạy công cụ.
 3. [x] Lõi và thẻ: `manager.ts` (`NAMED_ERRORS`, `startError`, `reopen`, `reopenStale`), `sideRuns.ts`, `oneCall.ts`, protocol; `errorCopy.ts`, chữ điện thoại; docs `agy-acp.md`, `protocol.md`, `chat.md` · test resume giữ hội thoại.
-4. [ ] Dấu: file mới `accounts/verify.ts`; `accounts.list`, `ai.list` có `needsVerify`, phát `ai.changed` · test hai chat, kết quả tới trễ, đổi tài khoản, terminal đổi người.
-5. [ ] `accounts.verify` ở `core.ts`, `runs.ts` · test từ chối điện thoại, sai tài khoản, tài khoản đã lưu; bấm hai lần; lệnh, thư mục, biến môi trường, audit.
-6. [ ] Studio: `ErrorCard.tsx` (Verify), `runs.ts`, `AccountsSection.tsx`, chỗ chọn AI · `vitest related`, e2e agy giả, ảnh chụp các trạng thái.
-7. [ ] Điện thoại: Try again, `acct` ở `webPush.ts`, `push.ts`, `sw.js`; docs `phone.md`, codemap.
+4. [x] Dấu: file mới `accounts/verify.ts`; `accounts.list`, `ai.list` có `needsVerify`, phát `ai.changed` · test hai chat, kết quả tới trễ, đổi tài khoản, terminal đổi người.
+5. [x] `accounts.verify` ở `core.ts`, `runs.ts` · test từ chối điện thoại, sai tài khoản, tài khoản đã lưu; bấm hai lần; lệnh, thư mục, biến môi trường, audit.
+6. [x] Studio: `ErrorCard.tsx` (Verify), `runs.ts`, `AccountsSection.tsx`, chỗ chọn AI · `vitest related`, e2e agy giả, ảnh chụp các trạng thái.
+7. [x] Điện thoại: Try again, `acct` ở `webPush.ts`, `push.ts`, `sw.js`; docs `phone.md`, codemap.
 
 ## Tiêu chí xong
 
 - [x] Bước kiểm `strict`: lời đòi xác minh hay câu lạ thì không khoá và không ghi đã qua (đỏ trước, xanh sau); đọc file không hỏi thì vẫn khoá — kiểm: `pnpm --filter @silence/core exec vitest run src/backends/agy` → xanh (6 test mới đỏ trước khi sửa)
 - [x] Lượt bị đòi xác minh kết thúc bằng `verify_required`, không có link trong sự kiện hay hồ sơ việc vắng mặt; câu trả lời thường không bị nhận nhầm; chat giữ hội thoại agy — kiểm: lệnh trên, cùng `src/sessions/errorCards.test.ts`, `src/jobs/agy.test.ts` → xanh
-- [ ] Dấu đúng theo tài khoản, cả khi hai chat cùng chạy; hết sau khi xác minh hay đổi tài khoản; T-415 đọc được từ `ai.list` — kiểm: test của `accounts/verify.ts`
-- [ ] `accounts.verify` chỉ chạy `agy` trong thư mục trống, từ chối điện thoại, sai tài khoản và tài khoản đã lưu — kiểm: test của `core`
-- [ ] Studio: thẻ có email, Verify, gửi lại; Settings và danh sách AI ghi "Needs verification" — kiểm: `vitest related` cho file đã sửa, một e2e với agy giả
-- [ ] Điện thoại: thẻ, Try again (ẩn khi có ảnh hoặc chữ bị che), thông báo `acct` — kiểm: `pnpm --filter @silence/studio exec vitest run src/remote` và test `push`
-- [ ] typecheck lõi và Studio, `check:docs`, `check:long-files` xanh
+- [x] Dấu đúng theo tài khoản, cả khi hai chat cùng chạy; hết sau khi xác minh hay đổi tài khoản; T-415 đọc được từ `ai.list` — kiểm: `pnpm --filter @silence/core exec vitest run src/accounts/verify.test.ts` → xanh
+- [x] `accounts.verify` chỉ chạy `agy` trong thư mục trống, từ chối điện thoại, sai tài khoản và tài khoản đã lưu — kiểm: cùng file test → xanh (12 test)
+- [x] Studio: thẻ có email, Verify, gửi lại; Settings và danh sách AI ghi "Needs verification" — kiểm: `vitest related` cho file đã sửa, một e2e với agy giả → 648 pass; `verify-account.spec.ts` 6/6 lần xanh
+- [x] Điện thoại: thẻ, Try again (ẩn khi có ảnh hoặc chữ bị che), thông báo `acct` — kiểm: `pnpm --filter @silence/studio exec vitest run src/remote` và test `push` → xanh, cùng e2e trên
+- [x] typecheck lõi và Studio, `check:docs`, `check:long-files` xanh → cả bốn xanh
 - [ ] Toàn bộ test lõi, Studio, e2e (CI)
-- [ ] (user) Lần sau Google đòi xác minh: thẻ hiện, bấm Verify thấy link, gửi lại chạy được
+- [ ] (user) Lần sau Google đòi xác minh: thẻ hiện, bấm Verify thấy link, xong thì hiện "Verified", gửi lại chạy được
 
 ## Nhật ký
 
@@ -127,3 +127,30 @@ Hai PR, vì cả việc quá 600 dòng: PR 1 = bước 1–3 (hết khoá nhầm
 - AI soát PR 1: nhận nhầm câu trả lời ngắn chỉ có dòng đầu giống lời đòi → nay cả câu trả lời phải là lời đòi; bấm Stop lúc agy đang đòi làm lộ link → bỏ link ở `flushMessage`.
 - AI soát vòng 2: vẫn nhận nhầm lỗi API khác. **User chọn 2026-12-31:** chỉ nhận đúng câu đã biết nguyên văn (hoặc mã `VALIDATION_REQUIRED` của dịch vụ agy), thà sót còn hơn báo nhầm. Bỏ link ở một chỗ (`safeAnswer`, `safeError`), cả lịch sử và nhật ký nạp lại MCP.
 - Bước kế: bước 4, nhánh mới từ `main` sau khi PR 1 merge.
+
+### 2026-12-31 · bước 4–7 · Opus
+- Quyết định: dấu gắn ở `gatedBackend`, nơi mọi tiến trình agy đi qua (chat, AI phụ, danh sách model), nên không thêm dòng nào vào `manager.ts`.
+- Quyết định: email của terminal chỉ được so khi câu trả lời mới hơn dấu (quá 15 giây), vì `sharedWho` nhớ câu cũ.
+- Phát hiện: mở tab Terminal từ một việc không phải cú bấm thì focus tới trước khi khung được vẽ, phím gõ không tới `agy` → `flushSync` ở `App.tsx`.
+- Chưa kiểm thật: agy thật lúc bị đòi (tiêu chí `(user)`).
+
+### 2026-12-31 22:30 · thiết kế lại sau 2 vòng soát (PR #693) · Opus
+- **User chọn:** bỏ phần đoán lúc gỡ dấu. 5ilence tự kiểm agy; chạy được mới hiện xanh. Được gửi một câu rất ngắn tới agy mỗi lần kiểm (tốn chút hạn mức). Làm trong PR #693, tự merge khi soát và CI đạt.
+- Luồng: vàng "Needs verification" + **Verify** (mở `agy` trong terminal) → "Checking…" khi terminal đó đóng hoặc user bấm **Check** → xanh "Verified" rồi Retry; chưa được thì vẫn vàng, kèm lý do.
+- Kiểm = mở phiên agy (khoảng 1 giây, không tốn hạn mức), mở được thì gửi một câu ngắn trong thư mục tạm trống; có câu trả lời mới tính là được.
+- Dấu: đặt hoặc thay theo lần đòi mới nhất, kể cả email khác. Gỡ khi kiểm đạt, khi một lượt của tiến trình mới hơn chạy xong, khi đổi tài khoản trong Settings. Bỏ: so email terminal (`look`), gỡ khi terminal đóng (`opened` trả hàm gỡ).
+- Vòng soát 3 (đều có thật): (nặng) `mark()` bỏ qua lần đòi của email khác nên `look()` gỡ nhầm; (nhỏ) điện thoại: tin từng xếp hàng rồi bị từ chối có cả Send và Try again → ẩn Try again khi tin đó đang bị giữ; (nhỏ) lượt chạy xong gỡ dấu thì `outdate` mở lại agy vừa chạy tốt, dừng lệnh nền → chỉ `outdate` khi đặt dấu và khi kiểm đạt.
+- Thấy thật (agy 1.6.7): đăng nhập tài khoản cần xác minh thì agy dừng ở "Select plan", đúng câu đã nhận ra, có link hết hạn sau vài phút, và mục `2. Retry` phải chọn **trong agy** sau khi xác minh. Lúc đó tiến trình khác chỉ thấy chưa đăng nhập: `agy login --status` → "not signed in", `agy acp` `session/new` → `-32000 Authentication required`, nhật ký "You are not logged into Antigravity" → chat hiện thẻ `auth_required`.
+- Vì vậy: thẻ `auth_required` của agy (tài khoản của terminal) cũng có nút mở `agy` và Check; lời hướng dẫn nói chọn Retry trong agy trước.
+- Không đổi: tài khoản lưu trong Settings chỉ có hướng dẫn; điện thoại chỉ báo.
+- Chưa kiểm: ca kiểm đạt với agy thật (chờ user xác minh xong).
+- Đã làm theo đúng các dòng trên. Thêm: tiến trình khởi động sau cùng là bên biết đăng nhập mới nhất, nên lần đòi của tiến trình cũ hơn không đổi dấu.
+
+### 2026-12-31 · vòng soát 5 của PR #693 · Opus
+- Bản `c6e7587f` còn 1 lỗi nặng, 1 nhỏ, đều có thật, cùng gốc: lần kiểm đạt gỡ dấu bằng một đường riêng (`marks.clear` ở `core.ts`), không xét dấu đó của tiến trình nào.
+- **User chọn:** một luật cho mọi nguồn, theo thứ tự khởi động tiến trình. Lần đòi thay dấu của tiến trình cũ hơn; lượt xong (kể cả lần kiểm) chỉ gỡ dấu của tiến trình khởi động trước nó. Bỏ `Mark.n`, bỏ `clear` khi lượt xong hay kiểm đạt (chỉ còn khi đổi tài khoản). `outdate` khi lần kiểm thật sự gỡ được dấu.
+- Đổi lại: tiến trình cũ báo trễ sau khi đã đạt có thể đặt dấu nhầm, tới khi lượt kế chạy xong.
+
+## Phát sinh
+
+- Điện thoại chỉ thấy lỗi của lượt nó đang theo dõi: bấm thông báo rồi mở chat đã hỏng từ trước thì không thấy lý do. Có sẵn từ trước, đúng với mọi loại lỗi (`chatState.ts` → `errors`; `session.history` không có lỗi).

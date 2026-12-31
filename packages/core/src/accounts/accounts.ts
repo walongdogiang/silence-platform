@@ -37,6 +37,8 @@ export interface CliAccounts {
   /** The CLI can also run on the login it shares with the terminal (id `SHARED`); `active` = it does now. */
   shared?: { active: boolean; email?: string; signedOut?: boolean };
   busy: number;
+  /** The account in use has to be verified with the provider first (T-417). */
+  needsVerify?: true;
   login?: { login_id: string; url?: string };
 }
 

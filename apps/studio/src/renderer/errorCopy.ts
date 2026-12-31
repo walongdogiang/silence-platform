@@ -65,9 +65,20 @@ function authCopy(info: ErrorInfo, t: T): ErrorCopy {
     };
   }
   const title = t("err.AUTH.title", { cli });
-  if (/Settings → Accounts/.test(info.detail)) return { title, body: t("err.AUTH_ACCOUNT.body", { cli }), hint: t("err.AUTH_ACCOUNT.hint"), canRetry: true };
+  if (OF_SETTINGS.test(info.detail)) return { title, body: t("err.AUTH_ACCOUNT.body", { cli }), hint: t("err.AUTH_ACCOUNT.hint"), canRetry: true };
   const hint = SIGN_IN_HINT[info.cli as keyof typeof SIGN_IN_HINT] ?? "err.AUTH.hint.other";
   return { title, body: t("err.AUTH.body", { cli }), hint: t(hint), canRetry: true };
+}
+
+const OF_SETTINGS = /Settings → Accounts/;
+
+/** AIs that the core can open in a terminal for that, and ask afterwards: what `accounts.verify` takes. */
+const VERIFY_IN_TERMINAL: readonly string[] = ["agy"];
+
+/** An error about the account that the AI uses in a terminal, which the user can put right there (T-417). */
+export function ofTerminal(info: ErrorInfo): boolean {
+  if (!info.cli || !VERIFY_IN_TERMINAL.includes(info.cli)) return false;
+  return (info.code === "verify_required" && !info.account?.saved) || (info.code === "auth_required" && !OF_SETTINGS.test(info.detail));
 }
 
 /** `verify_required` (T-417). A terminal runs on its own login, so an account of Settings has to be signed in there first. */

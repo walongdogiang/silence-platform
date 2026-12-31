@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = "0.1.74";
+export const PROTOCOL_VERSION = "0.1.75";
 
 /** Schema version of one line in a session `events.jsonl`. */
 export const EVENT_LOG_VERSION = 1;
@@ -23,7 +23,7 @@ export type TerminalRunResult =
   | { state: "blocked"; codes: string[] }
   | { state: "moved"; cwd: string }
   | { state: "no_folder" | "too_many" };
-export type TerminalRun = { run_id: string; command: string; cwd: string; started_at: number; ended?: { code: number; ms: number; stopped?: true } };
+export type TerminalRun = { run_id: string; command: string; cwd: string; started_at: number; ended?: { code: number; ms: number; stopped?: true }; /** Started by `accounts.verify`: no `terminal.run_report` for it. */ account?: true };
 /** `terminal.runs`: also what they wrote so far, the last 64 KB of each. */
 export type TerminalRuns = { runs: Array<TerminalRun & { output: string; tail: string[] }> };
 
@@ -56,8 +56,9 @@ export type BuiltInCli = "claude" | "codex" | "agy";
 /**
  * One AI of `ai.list` (0.1.55, T-367.2), also for the phone. `id` = what `cli` takes elsewhere. `installed`: its program is on this PC;
  * whether it is signed in shows only once it is used. `features` hold what it can do in a chat; missing = it cannot.
+ * `needsVerify` (0.1.75, T-417): the provider wants the account in use verified before it answers; it can still be picked.
  */
-export type AiInfo = { id: CliId; name: string; installed: boolean; features: AiFeatures };
+export type AiInfo = { id: CliId; name: string; installed: boolean; features: AiFeatures; needsVerify?: true };
 export type AiFeatures = { /** Takes pictures with a message. */ images?: true; /** The model of a turn can be picked. */ model?: true };
 /** `default`: the AI a new chat gets when nobody picks one. `ai.changed` brings the same to a local client that asked for the list, whenever it changes. */
 export type AiListResult = {
@@ -961,7 +962,7 @@ export type AutoSlot = "small" | "strong" | "frontier";
 /** One saved account; `active` = the CLI's login file holds it now. `broken`: the saved copy cannot be opened (log in again). */
 export type AccountView = { id: string; label: string; email?: string; active: boolean; broken?: boolean };
 /** A CLI's accounts. `supported: false` → `reason`; `busy` = chats using it now (a switch waits for 0); `unsaved` = logged in with an account not saved yet; `shared` = the CLI can also use the login it shares with the terminal (`accounts.switch` with id `"shared"`). */
-export type CliAccounts = { cli: BuiltInCli; supported: boolean; reason?: string; accounts: AccountView[]; unsaved?: { email?: string }; shared?: { active: boolean; email?: string; signedOut?: boolean }; busy: number; login?: { login_id: string; url?: string } };
+export type CliAccounts = { cli: BuiltInCli; supported: boolean; reason?: string; accounts: AccountView[]; unsaved?: { email?: string }; shared?: { active: boolean; email?: string; signedOut?: boolean }; busy: number; /** As in `AiInfo`, of the account in use (0.1.75). */ needsVerify?: true; login?: { login_id: string; url?: string } };
 /** `accounts.list`: `available: false` when the core has no key (outside Studio, safeStorage unavailable). */
 export type AccountsListResult = { available: boolean; clis: CliAccounts[] };
 export type AccountsSwitchParams = { cli: BuiltInCli; id: string };
@@ -973,6 +974,16 @@ export type AccountsRemoveParams = { cli: BuiltInCli; id: string };
 export type AccountsAddParams = { cli: BuiltInCli };
 export type AccountsAddResult = { login_id: string };
 export type AccountsAddCancelParams = { cli: BuiltInCli };
+/**
+ * `accounts.verify` (0.1.75, T-417), of the card of a `verify_required` error with its `account`, or of agy's `auth_required` with `{}` (agy counts as signed out until the account is verified): runs `agy` in a terminal of the chat, where it
+ * shows the link; from there on as a run of `terminal.run`. One per chat: asked again, it is the one that runs. `other_account`: the
+ * terminal is not signed in to that account, or it is one of Settings.
+ */
+export type AccountsVerifyParams = { cli: "agy"; account: { email?: string; saved?: true }; session_id: string; run_id: string; cols?: number; rows?: number };
+export type AccountsVerifyResult = { state: "started"; run: TerminalRun } | { state: "no_folder" | "too_many" | "other_account" };
+/** `accounts.verify_check` (0.1.75, T-417): asks the AI one short question outside every chat (some of its quota, up to 90 s). `ok`: it answered, `needsVerify` is gone (unless an AI process that started later was refused), and if it was there every chat opens the AI anew. */
+export type AccountsVerifyCheckParams = { cli: "agy" };
+export type AccountsVerifyCheckResult = { state: "ok" } | { state: "refused"; /** `verify`: still to be verified. `login`: signed out, as agy also says while its own screen waits for "Retry". */ why: "verify" | "login" | "quota" | "failed"; detail?: string };
 /** `accounts.login` notification (Studio main forwards it to the renderer as `{ accounts_login }`). */
 export type AccountsLoginEvent = { cli: BuiltInCli; login_id: string } & ({ status: "url"; url: string } | { status: "done"; account: AccountView } | { status: "failed"; reason: string; /** The CLI's own words, secrets masked. */ detail?: string });
 /** Error `data.code` of a refused `accounts.*` call. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyEvent, chatName, EMPTY_VIEW, fromHistory, nextLabel, runLine, stepText, toolNow, toolSummary, updatedAgo, type ChatItem, type ChatView } from "./chatState";
+import { applyEvent, chatName, EMPTY_VIEW, fromHistory, nextLabel, runLine, stepText, toolNow, toolSummary, updatedAgo, verifyAgain, withoutSent, type ChatItem, type ChatView, type History } from "./chatState";
 import { wholePatch } from "./Changes";
 import { stopAllText } from "./Computer";
 import { waitingLine } from "./WaitingList";
@@ -318,5 +318,38 @@ describe("the cache of the chat (T-387)", () => {
     expect(v.cache).toEqual(cache);
     expect(applyEvent(v, { type: "next_turn", cli: "claude", model: "sonnet" }).cache).toEqual(cache);
     expect(applyEvent(v, { type: "next_turn", cli: "codex" }).cache).toBeUndefined();
+  });
+});
+
+describe("verifyAgain (T-417)", () => {
+  const error = { type: "error", message: "x", error: { code: "verify_required", retryable: false, detail: "" } };
+  const failed = (prompt: object, before: ChatView = EMPTY_VIEW) => applyEvent(applyEvent(before, { type: "user_prompt", request: "r", ...prompt }), error);
+  it("gives back the message this phone sent, not one it does not have whole", () => {
+    expect(verifyAgain(failed({ text: "hi" }))).toBe("hi");
+    expect(verifyAgain(failed({ text: "hi", images: 1 }))).toBeUndefined();
+    expect(verifyAgain(failed({ text: "key [REDACTED]" }))).toBeUndefined();
+    expect(verifyAgain({ ...failed({ text: "hi" }), lines: [...failed({ text: "hi" }).lines, { kind: "assistant", text: "done" }] })).toBeUndefined();
+    expect(verifyAgain(applyEvent(failed({ text: "hi" }), { ...error, error: { ...error.error, code: "overloaded" } }))).toBeUndefined();
+    expect(verifyAgain(EMPTY_VIEW)).toBeUndefined();
+  });
+  it("one that waits in the list with a Send of its own is not offered twice", () => {
+    const held = { id: "r", text: "hi", held: { why: "failed" as const, code: "verify_required" } };
+    expect(verifyAgain({ ...failed({ text: "hi" }), waiting: [held] })).toBeUndefined();
+    expect(verifyAgain({ ...failed({ text: "hi" }), waiting: [{ ...held, text: "other" }] })).toBe("hi");
+  });
+  it("one refused before its turn began is not in the history: never the older one that was answered", () => {
+    const records = [{ type: "user", turn: 1, text: "delete the old files" }, { type: "assistant", turn: 1, text: "Done." }, { type: "turn_end", turn: 1 }];
+    const h = { records, running: false, questions: [], next: null } as unknown as History;
+    const before = fromHistory(h);
+    const mine = fromHistory(h, applyEvent(failed({ text: "run the tests" }, before), { type: "done" }));
+    expect(mine.lines.at(-1)).toMatchObject({ kind: "error" });
+    expect(verifyAgain(mine)).toBe("run the tests");
+    // Sent from Studio while the phone watched: it does not know the message.
+    expect(verifyAgain(fromHistory(h, applyEvent(applyEvent(before, error), { type: "done" })))).toBeUndefined();
+  });
+  it("sent again it leaves the box, a draft stays", () => {
+    expect(withoutSent("hi", "hi")).toBe("");
+    expect(withoutSent("hi\nmy draft", "hi")).toBe("my draft");
+    expect(withoutSent("high", "hi")).toBe("high");
   });
 });

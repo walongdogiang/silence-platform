@@ -5,7 +5,7 @@ import { aiCan, aiName, useAis, whyNotSend } from "../renderer/ais";
 import { cacheNotice, useCacheNow } from "../renderer/cacheNotice";
 import { fmtTok } from "../renderer/contextUsage";
 import { Add, Thumbs } from "./Add";
-import { applyEvent, blocks, type ChatItem, type ChatView, EMPTY_VIEW, fromHistory, type History, type Line, modeName, nextLabel, runLine, toolNow } from "./chatState";
+import { applyEvent, blocks, type ChatItem, type ChatView, EMPTY_VIEW, fromHistory, type History, type Line, modeName, nextLabel, runLine, toolNow, verifyAgain, withoutSent } from "./chatState";
 import { TurnEdits } from "./Changes";
 import { type ConnState, type RemoteClient, RpcError } from "./client";
 import { loadSay, newRequestId, saveSay } from "./drafts";
@@ -193,6 +193,12 @@ export function Chat({ client, conn, chat, unsent, mayWrite, mayApprove }: { cli
   const now = toolNow(view);
   /** As for the replies: when a message would go out at once. */
   const canSay = !view.running && !tried && !shut && !gone && mayWrite && !off && !view.permissions.length && !view.questions.length && !view.waiting.some((m) => !m.held);
+  const resend = verifyAgain(view);
+  const sendAgain = (msg: string) => {
+    // Refused before it began, it went back into the box: it must not stay there as well.
+    setText((box) => withoutSent(box, msg));
+    order({ text: msg, images: [], request_id: newRequestId() });
+  };
   const runCommand = canSay ? (command: string) => order({ text: t("cmd.say", { command }), images: [], request_id: newRequestId() }) : null;
   return (
     <>
@@ -214,8 +220,16 @@ export function Chat({ client, conn, chat, unsent, mayWrite, mayApprove }: { cli
           ) : (
             <div key={i} className="err">
               {turnError(b)}
+              {b.info?.code === "verify_required" && <p className="muted">{t(b.info.account?.saved ? "chat.verify.saved" : "chat.verify")}</p>}
             </div>
           ),
+        )}
+        {resend && canSay && (
+          <div className="cut">
+            <button className="primary" onClick={() => sendAgain(resend)}>
+              {t("jobs.retry")}
+            </button>
+          </div>
         )}
         {view.permissions.map((p) => (
           <PermissionCard key={p.request_id} req={p} on={conn === "open"} mayApprove={mayApprove} moved={view.permissions.map((x) => x.request_id).join()} onAnswer={(decision, shown) => decide(p.request_id, decision, shown)} />

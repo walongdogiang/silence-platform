@@ -4,6 +4,7 @@
 import type { Backend, BackendModel, HistoryItem, OneShotResult, SessionHandle } from "../backends/types.js";
 import type { RpcProcess } from "../backends/shared/jsonRpc.js";
 import { killTree } from "../browser/electron.js";
+import type { VerifyMarks } from "./verify.js";
 
 export interface GateTimings {
   /** How long `drain` waits for processes to end on their own before killing their tree. */
@@ -153,18 +154,21 @@ export class CliGate {
   }
 }
 
-/** The same backend, each entry point passing through `gate`. */
-export function gatedBackend(b: Backend, gate: CliGate): Backend {
+/** The same backend, each entry point passing through `gate`; `marks` hears which of them meet an account to verify (T-417). */
+export function gatedBackend(b: Backend, gate: CliGate, marks?: VerifyMarks): Backend {
+  const cli = b.info.id;
+  // Inside the gate: a call that waited for an account switch runs on the new account.
+  const through = <T>(fn: () => Promise<T>) => gate.through<T>(() => (marks ? marks.call(cli, fn) : fn()));
   const out: Backend = {
     ...(b.fallbackModels ? { fallbackModels: b.fallbackModels } : {}),
     info: b.info,
-    start: (opts, hooks) => gate.through<SessionHandle>(() => b.start(opts, hooks)),
+    start: (opts, hooks) => gate.through<SessionHandle>(() => (marks ? marks.start(cli, b, opts, hooks) : b.start(opts, hooks))),
   };
-  if (b.oneShot) out.oneShot = (o) => gate.through<OneShotResult>(() => b.oneShot!(o));
-  if (b.history) out.history = (id: string, cwd: string) => gate.through<HistoryItem[]>(() => b.history!(id, cwd));
+  if (b.oneShot) out.oneShot = (o) => through<OneShotResult>(() => b.oneShot!(o));
+  if (b.history) out.history = (id: string, cwd: string) => through<HistoryItem[]>(() => b.history!(id, cwd));
   // These start no process.
   if (b.catalog) out.catalog = (models) => b.catalog!(models);
   if (b.installed) out.installed = () => b.installed!();
-  if (b.listModels) out.listModels = () => gate.through<BackendModel[]>(() => b.listModels!());
+  if (b.listModels) out.listModels = () => through<BackendModel[]>(() => b.listModels!());
   return out;
 }
