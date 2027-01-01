@@ -19,6 +19,8 @@ import { type ChangedFileText, type ChangesScope, type ChatChanges, changedFileO
 import { backfill } from "./backfill.js";
 import { StopTimes } from "../host/stopTimes.js";
 import { numberImages, parseImages, promptText, saidIn } from "./images.js";
+import { toAnswer, toQuestions } from "./cardInput.js";
+import { chatsOff, type LineTurn, type PhoneCall, type PhoneTurn, TurnLine } from "./turnLine.js";
 import { type HeldWhy, type ShownWaiting, Waiting, WAITING_MAX, type WaitingMessage } from "./waiting.js";
 import { aiUnusable, chatBusy, chatGone, idOf, inBypass, limitOver, phoneMessage, type PhoneMessage, phoneMode, replyOver, takenRequests } from "./phoneMessage.js";
 import { HISTORY_TYPES, shownRecords } from "./historyRecords.js";
@@ -675,7 +677,7 @@ export class SessionManager {
   /** Metrics of outside sessions by id + lastModified (transcripts are large; re-read only when changed). */
   private readonly externalCache = new Map<string, { key: number; m: SessionMetrics }>();
   /** Turns waiting for a free slot, oldest first (roadmap 1.11). */
-  private readonly queue: Array<{ s: Session; cli: string; start: () => Promise<void> }> = [];
+  private readonly line = new TurnLine(async () => this.o.phoneMayWrite?.());
   private maxConcurrent: number;
   /** Lesson proposals waiting for review (roadmap 1.9), by id. */
   private readonly lessons = new Map<string, { lesson: string; ctx: LessonContext; proposal: LessonProposal; at: number }>();
@@ -1944,7 +1946,7 @@ export class SessionManager {
   }
 
   /** `line`: a message of the phone whose turn it is (`sendOut`), `auto`: one of 5ilence itself (`goOn`); both have a slot already. */
-  async prompt(params: unknown, ctx?: CallContext, line?: WaitingMessage, auto = false): Promise<{ ok: true; turn: number; queued?: boolean }> {
+  async prompt(params: unknown, ctx?: CallContext, line?: WaitingMessage, auto = false, phone?: PhoneTurn): Promise<{ ok: true; turn: number; queued?: boolean }> {
     const p = obj(params);
     const s = this.get(p.session_id);
     this.join(s, ctx);
@@ -2028,8 +2030,8 @@ export class SessionManager {
     if (full) {
       // No free slot: wait in line; the turn starts when another one finishes.
       s.queued = true;
-      this.queue.push({ s, cli, start: () => this.startTurn(s, text, context, images, cli, pick, request, replyTo) });
-      this.emit(s, { type: "trace", event: "queued", detail: { position: this.queue.length, limit: this.maxConcurrent } });
+      this.line.add({ s, cli, start: () => this.startTurn(s, text, context, images, cli, pick, request, replyTo), ...(remote ? { phone: phone ?? { outs: this.line.outs } } : {}) });
+      this.emit(s, { type: "trace", event: "queued", detail: { position: this.line.size, limit: this.maxConcurrent } });
       return { ok: true, turn: s.turn + 1, queued: true };
     }
     try {
@@ -2058,11 +2060,9 @@ export class SessionManager {
   /** Start queued turns while there are free slots, then what the phone sent meanwhile, the oldest first (T-327.6). */
   private pump(): void {
     if (this.quitting) return;
-    while (this.queue.length && this.activeCount() < this.maxConcurrent) {
-      const next = this.queue.shift()!;
-      next.s.queued = false;
-      this.emit(next.s, { type: "trace", event: "dequeued", detail: {} });
-      void next.start().catch((e) => this.failStart(next.s, next.cli, e, this.startError(next.s, next.cli, e)));
+    for (let next; this.activeCount() < this.maxConcurrent && (next = this.line.next()); ) {
+      if (next.phone) void this.askAgain(next);
+      else this.letOut(next);
     }
     while (this.activeCount() < this.maxConcurrent) {
       const next = [...this.sessions.values()]
@@ -2071,6 +2071,33 @@ export class SessionManager {
       if (!next) return;
       void this.sendOut(next.s, next.m).catch(() => undefined); // it is held then, and says why
     }
+  }
+
+  private letOut(t: LineTurn): void {
+    if (!this.line.take(t)) return;
+    t.s.queued = false;
+    this.emit(t.s, { type: "trace", event: "dequeued", detail: {} });
+    void t.start().catch((e) => this.failStart(t.s, t.cli, e, this.startError(t.s, t.cli, e)));
+  }
+
+  /** One that the phone started (T-429). It stays in line meanwhile, so that Stop ends it there, and has its slot already. */
+  private async askAgain(t: LineTurn): Promise<void> {
+    t.s.draining = true;
+    const why = await this.line.refuses(t);
+    t.s.draining = false;
+    if (why) this.turnAway(t, why);
+    else if (!this.quitting) this.letOut(t);
+    this.pump();
+  }
+
+  /** Ends as with Stop in line, but says why: nothing of it is in the chat, which still waits at its limit if it did. */
+  private turnAway(t: LineTurn, why: RpcFailure): void {
+    if (this.quitting || !this.line.take(t)) return;
+    t.s.queued = false;
+    const code = codeOf(why) ?? "";
+    if ((code === "chats_off" || code === "phone_out") && this.waiting.hold(t.s.id, "off")) this.tellWaiting(t.s.id);
+    this.emit(t.s, { type: "error", message: why.message, error: { code, retryable: false, detail: why.message } });
+    this.finishTurn(t.s, "error");
   }
 
   /** Not while its CLI is still being opened. */
@@ -2687,8 +2714,7 @@ export class SessionManager {
     // Nothing the phone sent before this goes out after it; what it sends from now on does (T-327.6).
     if (this.waiting.hold(s.id, "stopped")) this.tellWaiting(s.id);
     if (s.queued) {
-      const i = this.queue.findIndex((q) => q.s === s);
-      if (i >= 0) this.queue.splice(i, 1);
+      this.line.drop(s);
       s.queued = false;
       this.finishTurn(s, "interrupted");
       return { ok: true };
@@ -3687,7 +3713,7 @@ export class SessionManager {
   async shutdown(times = new StopTimes()): Promise<void> {
     this.quitting = true;
     this.limits.stop();
-    this.queue.length = 0;
+    this.line.clear();
     const closing: Array<Promise<unknown>> = [times.watch("browser", this.browser.shutdown()), this.limits.settle()];
     for (const s of this.sessions.values()) {
       this.denyPending(s);
@@ -5088,17 +5114,17 @@ export class SessionManager {
   async promptFromPhone(p: { session_id: unknown; text: unknown; images?: unknown; request_id?: unknown; reply_to?: unknown }, ctx: CallContext, may: (folder: string) => Promise<void>): Promise<PhoneSent> {
     const id = String(p.session_id);
     const m = phoneMessage(p);
-    const { stops } = this;
+    const call = this.phoneCalls();
     await this.waiting.ready();
-    if (this.isLive(id) && !this.turns.has(id)) return this.say(this.get(id), m, ctx, stops);
+    if (this.isLive(id) && !this.turns.has(id)) return this.say(this.get(id), m, ctx, call);
     return this.inTurn(id, async () => {
-      if (this.isLive(id)) return this.say(this.get(id), m, ctx, stops);
+      if (this.isLive(id)) return this.say(this.get(id), m, ctx, call);
       const was = await this.closedChat(id);
       await may(was.cwd);
       const turn = this.waiting.find(id, m.id) ? undefined : takenRequests(was.chat).get(m.id);
       if (turn !== undefined) return { ok: true, turn };
       if (m.replyTo && offerIn(was.chat)?.id !== m.replyTo) throw replyOver(); // not worth opening the chat for
-      return this.say(await this.reopenForPhone(id, was, m.text, ctx), m, ctx, stops);
+      return this.say(await this.reopenForPhone(id, was, m.text, ctx), m, ctx, call);
     });
   }
 
@@ -5111,7 +5137,7 @@ export class SessionManager {
   async newFromPhone(o: { request_id: string; workspace: string; text: string; images?: unknown }, ctx: CallContext, may: (folder: string) => Promise<void>): Promise<{ session_id: string; sent: boolean; error?: unknown }> {
     const m = phoneMessage(o);
     const id = idOf(o.request_id);
-    const { stops } = this;
+    const call = this.phoneCalls();
     await this.waiting.ready();
     return this.inTurn(id, async () => {
       const live = this.sessions.get(id);
@@ -5139,7 +5165,7 @@ export class SessionManager {
         this.tellPage(s, promptText(m.text, m.images.length));
       }
       try {
-        await this.say(this.get(id), m, ctx, stops);
+        await this.say(this.get(id), m, ctx, call);
         return { session_id: id, sent: true };
       } catch (error) {
         return { session_id: id, sent: false, error };
@@ -5147,13 +5173,15 @@ export class SessionManager {
     });
   }
 
+  private phoneCalls = (): PhoneCall => ({ stops: this.stops, outs: this.line.outs });
+
   // ---- messages of the phone that wait (T-327.6) -------------------------------------------------
 
   /**
    * One message of the phone. It stands in line first, on the disk, and goes out at once when nothing is before it; what goes wrong
-   * then is the answer, and the phone keeps the text. `stops`: as it was when the phone called; "stop everything" since then holds it.
+   * then is the answer, and the phone keeps the text. `call`: as it was when the phone called; "stop everything" since then holds it.
    */
-  private async say(s: Session, m: PhoneMessage, ctx: CallContext, stops: number): Promise<PhoneSent> {
+  private async say(s: Session, m: PhoneMessage, ctx: CallContext, call: PhoneCall): Promise<PhoneSent> {
     this.join(s, ctx);
     s.asked ??= this.chatRecords(s).then(
       (chat) => new Map([...takenRequests(chat)].map(([id, turn]) => [id, Promise.resolve<PhoneSent>({ ok: true, turn })])),
@@ -5165,25 +5193,25 @@ export class SessionManager {
     // 5ilence or the chat was closed before it went out, and the phone sends it again: that is the user's word.
     const again = line?.held?.why === "closed" ? line : undefined;
     if (!again && (before || line)) return before ?? { ok: true, turn: s.turn, waiting: true };
-    const answer = again ? this.release(s, again) : m.replyTo ? this.click(s, m, ctx, stops) : this.lineUp(s, m, ctx, stops);
+    const answer = again ? this.release(s, again) : m.replyTo ? this.click(s, m, ctx, call) : this.lineUp(s, m, ctx, call);
     asked.set(m.id, answer);
     answer.catch(() => asked.delete(m.id));
     return answer;
   }
 
   /** A button under the answer (T-390). It never waits in line: by the time it went out it would answer something else. */
-  private async click(s: Session, m: PhoneMessage, ctx: CallContext, stops: number): Promise<PhoneSent> {
-    if (this.stops !== stops || this.waiting.next(s.id) || !this.mayGo(s) || this.quitting) throw replyOver();
-    const { turn } = await this.prompt({ session_id: s.id, text: m.text, request_id: m.id, reply_to: m.replyTo }, ctx);
+  private async click(s: Session, m: PhoneMessage, ctx: CallContext, call: PhoneCall): Promise<PhoneSent> {
+    if (this.stops !== call.stops || this.waiting.next(s.id) || !this.mayGo(s) || this.quitting) throw replyOver();
+    const { turn } = await this.prompt({ session_id: s.id, text: m.text, request_id: m.id, reply_to: m.replyTo }, ctx, undefined, false, { outs: call.outs });
     return { ok: true, turn };
   }
 
-  private async lineUp(s: Session, { id, text, images }: PhoneMessage, ctx: CallContext, stops: number): Promise<PhoneSent> {
+  private async lineUp(s: Session, { id, text, images }: PhoneMessage, ctx: CallContext, call: PhoneCall): Promise<PhoneSent> {
     if (s.permMode === "bypass") throw inBypass();
     if (this.waiting.of(s.id).length >= WAITING_MAX) throw new RpcFailure(ErrorCodes.InvalidRequest, `${WAITING_MAX} messages wait in this chat already`, { code: "waiting_full" });
     const m = await this.waiting.add(s.id, id, text, images);
     if (this.sessions.get(s.id) !== s) m.held ??= { why: "closed" };
-    else if (this.stops !== stops) m.held ??= { why: "stopped" };
+    else if (this.stops !== call.stops) m.held ??= { why: "stopped" };
     if (this.waiting.next(s.id) === m && this.mayGo(s) && this.activeCount() < this.maxConcurrent) return this.sendOut(s, m, ctx);
     this.tellWaiting(s.id);
     this.pump(); // one that came before it was not on the disk yet
@@ -5207,7 +5235,7 @@ export class SessionManager {
     s.draining = true;
     const later: PhoneSent = { ok: true, turn: s.turn, waiting: true };
     try {
-      if (!from && (await this.o.phoneMayWrite?.()) === false) throw new RpcFailure(ErrorCodes.NotAllowedRemotely, "messages from the phone to chats are off", { code: "chats_off" });
+      if (!from && (await this.o.phoneMayWrite?.()) === false) throw chatsOff();
       const images = m.images ? await this.waiting.images(s.id, m.id) : [];
       // Stopped, removed or closed meanwhile. No wait between this and `prompt`, which from its first line on hears of a Stop itself.
       if (this.quitting || m.held || this.waiting.find(s.id, m.id) !== m || this.sessions.get(s.id) !== s) {
@@ -5258,7 +5286,7 @@ export class SessionManager {
       }
       if (s.turn !== w.turn) return "over";
       if (s.permMode === "bypass") return "bypass";
-      if (!this.mayGo(s) || this.queue.length || this.activeCount() >= this.maxConcurrent || !still()) return "later";
+      if (!this.mayGo(s) || this.line.size || this.activeCount() >= this.maxConcurrent || !still()) return "later";
       s.draining = true;
       try {
         this.track(this.o.audit.append({ session: id, kind: "auto_continue", detail: { cli: w.cli, after_turn: w.turn, tries: w.tries, mode: s.permMode } }));
@@ -5277,7 +5305,7 @@ export class SessionManager {
    * else. Refused, nothing of the chat is changed: also one that was closed is opened with the AI it had. The same `request` is one tap.
    */
   async goOnWith({ id, cli, request }: { id: string; cli: string; request: string }, ctx: CallContext, may: (folder: string) => Promise<void>, usable: () => Promise<boolean>): Promise<PhoneSent> {
-    const { stops } = this;
+    const { stops, outs } = this.phoneCalls();
     await Promise.all([this.waiting.ready(), this.picks.ready()]);
     return this.inTurn(id, async () => {
       let s = this.sessions.get(id);
@@ -5297,9 +5325,9 @@ export class SessionManager {
       if ((s ? s.permMode : lastModes(await this.o.log.read(id))?.permission) === "bypass") throw inBypass();
       await this.picks.begin(id, { cli, request });
       try {
-        s ??= await this.reopenForPhone(id, was!, this.limits.words, ctx);
+        const chat = (s ??= await this.reopenForPhone(id, was!, this.limits.words, ctx));
         check(); // no wait between this and `prompt`
-        const { turn } = await this.prompt({ session_id: id, text: this.limits.words, cli, model: "", request_id: request }, ctx);
+        const { turn } = await this.prompt({ session_id: id, text: this.limits.words, cli, model: "", request_id: request }, ctx, undefined, false, { outs, may: () => may(chat.cwd) });
         return this.picks.answer(id, request, { ok: true, turn });
       } catch (e) {
         this.picks.undo(id, request);
@@ -5341,8 +5369,10 @@ export class SessionManager {
 
   /** The phone may not write any more, or is another one: what it sent before does not go out by itself. */
   async phoneIsOut(): Promise<void> {
+    this.line.outs++;
     await this.waiting.ready();
     for (const id of this.waiting.ids()) if (this.waiting.hold(id, "off")) this.tellWaiting(id);
+    for (const [t, why] of this.line.ofPhone()) this.turnAway(t, why);
   }
 
   /** A turn failed or a plan waits: what is behind it stays. Not after Stop, which held what was there; the rest was sent since then. */
@@ -5436,8 +5466,7 @@ export class SessionManager {
   }
 
   private async closeSession(s: Session, reason: string): Promise<void> {
-    const qi = this.queue.findIndex((q) => q.s === s);
-    if (qi >= 0) this.queue.splice(qi, 1);
+    this.line.drop(s);
     this.denyPending(s);
     this.sessions.delete(s.id);
     if (this.waiting.hold(s.id, "closed")) this.tellWaiting(s.id);
@@ -5481,31 +5510,6 @@ function clampLimit(n: number): number {
 function samePath(a: string, b: string): boolean {
   const n = (x: string) => path.resolve(x).toLowerCase();
   return n(a) === n(b);
-}
-
-/** Questions from a backend call, keeping only well-formed ones (text + at least one labelled option). */
-export function toQuestions(raw: unknown): Question[] {
-  if (!Array.isArray(raw)) return [];
-  const out: Question[] = [];
-  for (const q of raw) {
-    if (!q || typeof q !== "object") continue;
-    const r = q as Record<string, unknown>;
-    if (typeof r.question !== "string" || !r.question.trim() || !Array.isArray(r.options)) continue;
-    const options = r.options
-      .filter((o): o is Record<string, unknown> => !!o && typeof o === "object" && typeof (o as Record<string, unknown>).label === "string")
-      .map((o) => ({ label: String(o.label), description: typeof o.description === "string" ? o.description : "", ...(o.recommended === true ? { recommended: true as const } : {}) }));
-    if (!options.length) continue;
-    out.push({ question: r.question, header: typeof r.header === "string" ? r.header : "", options, multiSelect: r.multiSelect === true });
-  }
-  return out;
-}
-
-/** `session.permission` params -> answer. Legacy `{allow, scope|remember}` still works. */
-function toAnswer(p: Record<string, unknown>): PermAnswer {
-  const d = p.decision;
-  if (d === "allow_once" || d === "allow_always" || d === "deny" || d === "deny_always") return d;
-  if (p.allow !== true) return "deny";
-  return p.scope === "workspace" || p.scope === "session" || p.remember === true ? "allow_always" : "allow_once";
 }
 
 /** The answer to a message of the phone. `waiting`: it is in line, and goes out by itself. */

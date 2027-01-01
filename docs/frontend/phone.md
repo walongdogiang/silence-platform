@@ -169,6 +169,7 @@ Mọi tin từ điện thoại vào hàng của lõi trước (`packages/core/sr
 | Tắt **Messages to chats** hoặc Remote control, ngắt hay ghép điện thoại khác | Giữ; công tắc được hỏi lại đúng lúc tin sắp đi |
 | Chat đang ở Bypass lúc tin sắp đi | Giữ |
 
+- **Nút đổi AI và nút trả lời nhanh không vào hàng này.** Hết chỗ chạy thì lượt chờ trong lõi, tới phiên được xét lại quyền (T-429, [permissions.md](../security/permissions.md)). Bị huỷ thì chat hiện lý do, bấm lại được.
 - **Thẻ quyền, câu hỏi đang chờ:** tin không trả lời thay thẻ; nó chờ hết lượt.
 - **Studio gửi cùng lúc:** một lượt chạy trước, tin của điện thoại đi sau.
 - **Mất mạng lúc gửi:** app tự gửi lại đúng tin đó trong 2 phút (`sendOnce.ts`), sau đó có **Send again**. Tin đang gửi hiện ngay dưới đoạn chat ("Sending…"), ô nhập trống để viết tiếp. Rời chat hay app bị đóng giữa chừng thì tin và chữ trong ô còn nguyên (`drafts.ts` → `SayDraft`), chờ user bấm gửi lại. Cùng `request_id` nên lõi chỉ nhận một lần, cả khi lõi vừa khởi động lại. Sửa chữ hay ảnh thì thành tin khác.

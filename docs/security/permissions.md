@@ -68,7 +68,11 @@ Chế độ quyết định theo mức (`modeAction`):
 - **Điện thoại đổi AI cho chat hết hạn mức** (T-415.5, user duyệt 2027-01-01; `session.go_on_with`, `SessionManager.goOnWith`): nới T-327.5 ở đúng một chỗ. Điện thoại chỉ gửi mã chat và mã AI; lõi đặt câu gửi và dùng model mặc định của AI đó.
   - Chỉ nhận khi chat **đang chờ hạn mức**, **Messages to chats** bật, và dự án nằm trong danh sách cho phép (xét cả với chat đang mở). Từ chối: chat ở Bypass (chat đang đóng thì đọc chế độ đã ghi), AI lạ, chưa cài hay cần xác minh, repo chưa cho AI đó làm việc, còn tin khác đang chờ, vừa **Stop everything**.
   - Bị từ chối hay AI mới không mở được thì chat giữ AI cũ. Quyền của lượt như lượt từ xa: giữ chế độ quyền, thẻ vàng và đỏ vẫn chờ user. Audit `remote` ghi mã AI.
+  - Phải chờ chỗ chạy thì **xét lại khi tới phiên**, mục dưới.
   - `ai.limits` từ điện thoại chỉ đọc số đã có, không làm lõi chạy `agy usage`. `session.pick_taken` chỉ Studio gọi được.
+- **Lượt điện thoại bấm mà phải chờ chỗ** (T-429, user duyệt 2027-01-02; `sessions/turnLine.ts`, `SessionManager.askAgain`): nút đổi AI và nút trả lời nhanh. Tới phiên thì lõi hỏi lại **Messages to chats** và Bypass; nút đổi AI thì cả danh sách dự án. Không còn quyền, hay quá 15 giây chưa hỏi xong → lượt kết thúc kèm lý do, không ghi vào chat; chat chờ hạn mức thì vẫn chờ.
+  - Ngắt hay ghép điện thoại khác, tắt Remote control: huỷ ngay, kể cả lần bấm còn đang mở lại chat. Bật lại cũng không chạy.
+  - Tắt **Messages to chats** rồi bật lại trước khi tới phiên thì vẫn chạy, như tin thường. Nút trả lời nhanh không xét lại dự án, như tin thường đang chờ.
 - **Duyệt thẻ từ điện thoại** (T-327.4, user chọn 2026-12-25; sửa file: T-327.7, user chọn 2026-12-26): chỉ khi bật **Approve commands** (mặc định tắt), một chạm, không PIN, kể cả xoá và push. Lõi quyết lúc tạo thẻ (`permissions/approval.ts::phoneApproval`), không tin lời điện thoại: chỉ lệnh shell, đọc, tìm, tải web, sửa file, và chỉ khi điện thoại hiện trọn. Chặn cứng, Bypass (xét lại lúc trả lời), MCP, trình duyệt, ngoài thư mục của chat, chữ bị che hay có ký tự ẩn: chỉ ở máy. File sửa nằm ngoài thư mục của chat hay đi qua liên kết: nội dung thay đổi không gửi sang điện thoại, dù thẻ bị giữ ở máy vì lý do nào (T-361). Không lưu luật nào từ xa. Từ chối thì luôn được. Mỗi lời trả lời có audit `remote`.
   - **Sửa file:** lõi tự đọc file, tự tính nội dung mới (`permissions/phoneChange.ts`) và gửi thay đổi đã che. Không tính chắc được thì chỉ ở máy. Cũng chỉ ở máy: file tự chạy, khai báo gói cài, cấu hình build và kiểm (`jobs/watch.ts`, thêm `.git`, `node_modules`, `conftest.py`), đường dẫn đi qua liên kết, quá 120 dòng hay 8.000 ký tự. File test thường thì duyệt được, dù lệnh kiểm sau lượt có thể chạy nó.
   - Trang cũ của app không hiện thay đổi thì không cho phép được (`shown`). Đây chỉ là chốt cho bản cũ, không phải bằng chứng user đã đọc.
@@ -396,7 +400,7 @@ Cú pháp Claude Code: `Bash(npm test:*)` (tiền tố), `Bash(git status)` (đ�
 
 `session.abort` (`SessionManager.abort`, T-110):
 
-- Lượt còn trong hàng chờ, chưa chạy → bỏ khỏi hàng, lượt kết thúc `interrupted`.
+- Lượt còn trong hàng chờ, chưa chạy → bỏ khỏi hàng, lượt kết thúc `interrupted`. Lượt của điện thoại đang được hỏi lại quyền (T-429) vẫn nằm trong hàng nên cũng vậy.
 - Lượt đang chạy → lõi từ chối mọi thẻ quyền đang chờ (Studio gỡ thẻ ngay), đóng câu hỏi đang chờ (như user bỏ qua), đánh dấu đã Dừng, ngắt AI con của `delegate`, rồi chỉ ngắt CLI khi tin đã được gửi đi (ngắt CLI đang rảnh chỉ để lại cờ "interrupted" cho lượt sau).
 - Bấm Dừng lúc lượt đang chuẩn bị → CLI không bao giờ nhận tin.
 - Mọi lệnh gọi sau Dừng bị từ chối ngay, không hiện thẻ, model nhận "the user stopped the turn. Do not continue.", audit ghi `stopped: true`. agy sau khi bị ngắt tự trả `CANCELLED` mà không hỏi lõi, nên lượt agy có thể không có dòng audit này. Câu "cho phép" tới sau khi lượt đã kết thúc hoặc bị ngắt cũng thành `CANCELLED` (T-283).

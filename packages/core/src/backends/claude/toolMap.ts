@@ -55,7 +55,7 @@ const RECOMMENDED_SUFFIX = /\s*[(（]\s*(?:recommended|khuyến nghị)\s*[)）]
  * whose label ends in "(Recommended)" / "(Khuyến nghị)" (any case) loses the suffix and gets
  * `recommended: true`. Left as is when the bare label would be empty or equal another option's
  * label (the card tells options apart by label). Malformed input is returned unchanged;
- * `toQuestions` in the session manager validates it.
+ * `toQuestions` (`sessions/cardInput.ts`) validates it.
  */
 export function markRecommended(questions: unknown): unknown {
   if (!Array.isArray(questions)) return questions;
