@@ -57,7 +57,7 @@ describe.skipIf(!live || process.platform !== "win32")("Codex on accounts of the
     const login = (home: string, key: string) => writeFileSync(path.join(home, "auth.json"), JSON.stringify({ auth_mode: "apikey", OPENAI_API_KEY: key }));
     login(main, "key-main");
     // A small Temp: Codex's sandbox gives itself rights on all of it the first time.
-    homes = new CodexHomes("core", { ...process.env, CODEX_HOME: main, SILENCE_CODEX_ACCOUNTS: root, OPENAI_API_KEY: "", TEMP: temp, TMP: temp, NO_PROXY: "127.0.0.1" });
+    homes = new CodexHomes("core", { ...process.env, CODEX_HOME: main, SILENCE_CODEX_ACCOUNTS: root, OPENAI_API_KEY: "key-env", TEMP: temp, TMP: temp, NO_PROXY: "127.0.0.1" });
     b = await homes.create();
     login(homes.dir(b), "key-b");
   });
@@ -109,6 +109,17 @@ describe.skipIf(!live || process.platform !== "win32")("Codex on accounts of the
       await back.h.close();
     }
     expect(readFileSync(path.join(main, "auth.json"), "utf8")).toContain("key-main");
+  });
+
+  it("signed in with ChatGPT: the account's own token goes out, not a key of the environment", async () => {
+    const c = await homes.create();
+    const jwt = (claims: object) => `e30.${Buffer.from(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 86_400, ...claims })).toString("base64url")}.c2ln`;
+    const token = jwt({});
+    const id = jwt({ email: "c@x.invalid", "https://api.openai.com/auth": { chatgpt_plan_type: "pro", chatgpt_account_id: "acc-c" } });
+    writeFileSync(path.join(homes.dir(c), "auth.json"), JSON.stringify({ auth_mode: "chatgpt", OPENAI_API_KEY: null, tokens: { id_token: id, access_token: token, refresh_token: "made-up", account_id: "acc-c" }, last_refresh: new Date().toISOString() }));
+    const x = await chat(c);
+    expect((await x.say("MARK-PLAN")).login).toBe(`Bearer ${token}`);
+    await x.h.close();
   });
 
   it("a command that writes in the workspace ends, in Codex's own sandbox", async () => {

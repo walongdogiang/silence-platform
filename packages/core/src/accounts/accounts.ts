@@ -167,6 +167,10 @@ export class Accounts {
     for (const [cli, slot] of Object.entries(this.o.slots)) {
       if (slot.sweepFolders) {
         await this.locked(cli, async () => {
+          // Saved before accounts had folders, and the terminal's own by now: that row has its place, and adding it again is refused (T-418.1).
+          const old = (await this.o.store.list(cli)).filter((e) => !e.folder);
+          const terminal = old.length ? await slot.sharedKey?.() : undefined;
+          for (const e of old) if (e.key === terminal) await this.o.store.remove(cli, e.id);
           await slot.sweepFolders!(new Set((await this.o.store.list(cli)).flatMap((e) => (e.folder ? [e.folder] : []))));
         }).catch(() => undefined);
         continue;

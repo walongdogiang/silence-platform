@@ -205,6 +205,25 @@ describe.skipIf(process.platform !== "win32")("Codex accounts (T-418.1)", () => 
     await t.use(id);
   });
 
+  it("an older copy of the terminal's own account goes at the next start; the others stay", async () => {
+    const t = setup();
+    for (const who of ["a", "b"]) await t.store.put("codex", { key: `codex:acc-${who}:${who}@x.invalid`, email: `${who}@x.invalid` }, Buffer.from(auth(who)));
+    await t.core.accounts.sweep();
+    expect((await t.list()).accounts.map((a) => a.email)).toEqual(["b@x.invalid"]);
+    expect(readdirSync(path.join(t.dataDir, "accounts", "codex"))).toHaveLength(1);
+    expect(readFileSync(path.join(t.main, "auth.json"), "utf8")).toBe(auth("a"));
+  });
+
+  it("the user's instructions go along, as they are now", async () => {
+    const t = setup();
+    await t.use((await t.add("b")).account!.id);
+    writeFileSync(path.join(t.main, "AGENTS.override.md"), "mine");
+    const at = async () => path.join((await t.slot.account())!.home, "AGENTS.override.md");
+    expect(readFileSync(await at(), "utf8")).toBe("mine");
+    rmSync(path.join(t.main, "AGENTS.override.md"));
+    expect(existsSync(await at())).toBe(false);
+  });
+
   it("the keyring in the user's settings keeps nobody on an account", async () => {
     const t = setup();
     const { account } = await t.add("b");

@@ -78,9 +78,11 @@ export class CodexHomes extends AccountHomes {
     for (const name of [...CHATS, LOCKS]) await this.link(dir, name);
     for (const name of LINKS) await this.link(dir, name).catch((e: unknown) => console.warn(`[core] Codex account: "${name}" is not shared: ${e instanceof Error ? e.message : String(e)}`));
     await this.bringConfig(dir);
-    const rules = await readFile(path.join(this.main, "AGENTS.md"), "utf8").catch(missing);
-    if (rules === null) await rm(path.join(dir, "AGENTS.md"), { force: true });
-    else await keep(path.join(dir, "AGENTS.md"), rules);
+    for (const name of ["AGENTS.md", "AGENTS.override.md"]) {
+      const rules = await readFile(path.join(this.main, name), "utf8").catch(missing);
+      if (rules === null) await rm(path.join(dir, name), { force: true });
+      else await keep(path.join(dir, name), rules);
+    }
     await this.bringSandboxIds(dir).catch((e: unknown) => console.warn(`[core] Codex account: sandbox ids not shared: ${e instanceof Error ? e.message : String(e)}`));
     return dir;
   }
