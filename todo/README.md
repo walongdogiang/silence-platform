@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-428
+Mã tiếp theo: T-429
 
 ## Now
 
@@ -47,6 +47,7 @@ Mã tiếp theo: T-428
 - T-424 AI chưa có tài khoản thì ô chọn AI cảnh báo, chọn vào thì có nút đăng nhập (hoặc dùng tài khoản đã lưu) · model: opus · [chi tiết](tasks/T-424-ai-signed-out-warning.md)
 - T-423 [kit] Bài e2e "Background tasks" (`chat-overview.spec.ts:112`) đỏ thất thường trên CI: mục không mất sau `background([])` (PR #695, ở máy 3/3 đạt)
 - T-208 `gh issue view`, `gh pr view`, `gh api` đưa chữ người lạ viết (issue, PR, bình luận) vào model mà không taint chat (tầng `logged`, tự chạy). Cần quyết định sản phẩm: taint hết thì gần như mọi chat có PR bị hỏi lại; cân nhắc chỉ taint issue/bình luận của người ngoài repo. Phát sinh T-203 · model: opus
+- T-428 Chat agy hết hạn mức mà lần hỏi giờ mở lại bị hỏng thì đứng chờ tới khi user mở Studio: lõi tự hỏi lại sau vài phút khi còn chat chờ ở `unknown` (`packages/core/src/sessions/limitTable.ts` → `UsageReads`, `limitWaits.ts`). Kiểm trước là `agy usage` đọc được với tài khoản thật. Phát sinh T-415.2, user chọn 2027-01-01 · model: opus
 <!-- Không xếp thứ tự. Việc mới mặc định vào đây. Lên Next chỉ khi giải chỗ đau đã gặp khi dùng Studio trong 2 tuần gần nhất. -->
 - T-404 Ảnh trên app điện thoại chưa hiện số (tin đã gửi chỉ ghi "2 pictures"), dù lõi đã đánh số và AI đã được báo: hiện số và bấm để chèn `[Image #n]` như ở Studio (`apps/studio/src/renderer/imageNumbers.ts`, `apps/studio/src/remote/Add.tsx` → `Thumbs`). Phát sinh T-372.16, user chọn 2026-12-30 · model: opus
 - T-403 Kiểm lại agy đúng lúc nó mất đăng nhập thì agy mất kết quả kiểm cũ: agy báo lỗi đăng nhập trong câu trả lời thường nên bài kiểm ghi `not_tried` thay vì `login`. Hướng: `backends/acp/notice.ts` nhận thêm câu báo này; ảnh hưởng việc một AI có được dùng tiếp không nên là mức Rủi ro. Suy từ code, chưa thấy thật. Phát sinh T-386, user chọn 2026-12-30 · model: opus
