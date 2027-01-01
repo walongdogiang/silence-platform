@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-434
+Mã tiếp theo: T-435
 
 ## Now
 
@@ -65,6 +65,7 @@ Mã tiếp theo: T-434
 - T-287 Trang Away jobs: AI đề xuất 1–5 tiêu chí xong từ yêu cầu, user sửa hoặc đồng ý (thiết kế T-280, mục 8, chưa thuộc việc con nào). Phát sinh T-280.9 · model: opus
 - T-364 Cài sandbox khi Studio chạy bằng quyền quản trị (hoặc máy tắt UAC): đóng Studio giữa chừng thì việc cài bị ngắt, mà trang ghi "đóng 5ilence vẫn chạy tiếp"; mở lại thì không thấy tiến độ, bấm cài tiếp có thể báo lỗi đang bận. Do bộ cài khi đó ghi tiến độ ra stdout của Studio, không ra file `progress-<pid>.jsonl` (`native/sandbox/src/win/install.rs` → `ask`, lõi `jobs/setup.ts` → `installUnderWay`). AI soát thấy ở PR 575, chưa tái hiện. Phát sinh T-286, user chọn 2026-12-27 · model: opus
 - T-365 Khi đóng gói Studio phải kèm `silence-sandbox.exe` trong `resources`, nếu không máy mới không có nút cài sandbox: lõi tìm nó ở `process.resourcesPath` (`packages/core/src/jobs/sandbox.ts` → `findInstaller`), chưa thấy cấu hình đóng gói nào chép nó vào. Làm cùng lúc dựng bản đóng gói. Phát sinh T-286, user chọn 2026-12-27 · model: sonnet
+- T-434 Claude chạy bằng cách gọi thẳng CLI trên máy như Codex và agy, thay Agent SDK; thử trước xem CLI có cho 5ilence xét quyền mọi lệnh không, không được thì dừng. User chọn 2027-01-02 · model: opus · [chi tiết](tasks/T-434-claude-direct-cli.md)
 - T-412 Bản cài đặt Windows: cài 5ilence như app bình thường, không cần mã nguồn hay `pnpm`; làm cùng T-365. User chọn 2026-12-31 · model: opus · [chi tiết](tasks/T-412-windows-installer.md)
 - T-188 [điện thoại, tạm ngưng] Đọc file từ điện thoại (`fs.*` từ xa, T-014 khoá): mở lại chỉ khi `workspace` bằng `cwd` của chat đang chạy và đường dẫn không khớp `isSecret`; làm khi app điện thoại có màn hình cần xem file (tách từ T-015, 2026-12-12)
 - T-181 Side chat hỏi nhanh: hỏi về chat đang chạy ở khung bên cạnh, chỉ đọc, không ghi vào chat chính, không ngắt lượt đang chạy; tuỳ chọn "trả lời ngắn, lời thường" (ý tưởng ShanFlow, 2026-12-09)
