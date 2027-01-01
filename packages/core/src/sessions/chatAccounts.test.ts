@@ -752,7 +752,9 @@ describe("a limit belongs to an account (T-418.3)", () => {
       await t.runOut(pinned, T0 + HOUR);
       await t.runOut(other, T0 + HOUR);
       await t.core.accounts.lookAtTerminal("codex");
-      expect(readFileSync(path.join(t.dataDir, "accounts", "terminal.json"), "utf8")).not.toContain("ann");
+      const kept = await vi.waitFor(() => readFileSync(path.join(t.dataDir, "accounts", "terminal.json"), "utf8"));
+      expect(kept).toContain("hash");
+      expect(kept).not.toContain("ann");
       expect(t.waitOf(pinned)?.off).toBeUndefined();
       who.now = "bob";
       const next = closed ? again(t) : t;

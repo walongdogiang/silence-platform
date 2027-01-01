@@ -221,13 +221,15 @@ export class Accounts {
   }
 
   private terminalWrites: Promise<void> = Promise.resolve();
-  private writeTerminal(): Promise<void> {
-    return (this.terminalWrites = this.terminalWrites
+  /** Nobody waits for it: a slow disk must not hold up the next look. `first`: has to be on the disk before. */
+  private writeTerminal(first?: Promise<void>): void {
+    this.terminalWrites = this.terminalWrites
+      .then(() => first)
       .then(async () => {
         await mkdir(this.o.store.dir, { recursive: true });
         await replace(this.terminalFile, JSON.stringify(Object.fromEntries([...this.terminal].map(([cli, { hash, at }]) => [cli, { hash, at }]))));
       })
-      .catch((e: unknown) => console.warn(`[core] terminal.json: ${e instanceof Error ? e.message : String(e)}`)));
+      .catch((e: unknown) => console.warn(`[core] terminal.json: ${e instanceof Error ? e.message : String(e)}`));
   }
 
   private readonly looking = new Set<string>();
@@ -244,15 +246,15 @@ export class Accounts {
     if (!key || (last && at < last.at)) return;
     const hash = createHash("sha256").update(key).digest("hex");
     this.terminal.set(cli, { key, hash, at });
+    let gone: Promise<void> | undefined;
     if (last && last.hash !== hash) {
       if (inUse) this.o.host.accountTimes.changed(cli, last.key, key, last.at);
       this.o.host.accountTimes.changed(keyOf(cli, SHARED), last.key, key, last.at);
       // On the disk before the new name is: cut short here, the next look finds it out again.
-      const gone = this.o.host.terminalChanged(cli);
+      gone = this.o.host.terminalChanged(cli);
       if (inUse || this.o.host.onTerminal(cli)) this.o.onTerminalChanged?.(cli);
-      await gone;
     }
-    await this.writeTerminal();
+    this.writeTerminal(gone);
   }
 
   /** The user may sign in to another account in the terminal while its login is used: no switch tells. Asked after each turn, and before a chat goes on by itself. `anyway`: also when nothing runs on it. */

@@ -177,6 +177,21 @@ describe.skipIf(process.platform !== "win32")("Claude accounts (T-227.3)", () =>
     expect(seen(next)).not.toHaveProperty("lost");
   });
 
+  it("a slow disk does not keep the next change of the terminal from being noticed (T-418.3)", async () => {
+    const t = setup();
+    const made = { type: "cache", turn: 1, cli: "claude", at: Date.now(), read: 1, total: 2, model: "" };
+    const settle = vi.spyOn(t.core.sessions.limits, "settle").mockReturnValue(new Promise(() => {}));
+    const look = async () => (t.core.accounts.lookAtTerminals(), await new Promise((r) => setTimeout(r, 50)));
+    const lost = () => (t.core.sessions as unknown as { cacheOf(r: unknown[], cli: string): { cache: object } }).cacheOf([made], "claude").cache;
+    for (const who of ["c", "d"]) {
+      await look();
+      t.terminalIs(who);
+    }
+    await look();
+    expect(settle).toHaveBeenCalledTimes(2);
+    expect(lost()).toHaveProperty("lost", "account");
+  });
+
   it("session.context does not wait for who is signed in in the terminal; a change is told once it is known (T-387)", async () => {
     const t = setup();
     const look = () => t.client.call("session.context", { session_id: "none" }).catch(() => undefined);
