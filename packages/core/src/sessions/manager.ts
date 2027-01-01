@@ -5113,10 +5113,9 @@ export class SessionManager {
    * A message from the phone; a chat that is not open is reopened with it. `may`: refuses a folder the phone may not use.
    * The same `request_id` is the same message, also after a restart of the core.
    */
-  async promptFromPhone(p: { session_id: unknown; text: unknown; images?: unknown; request_id?: unknown; reply_to?: unknown }, ctx: CallContext, may: (folder: string) => Promise<void>): Promise<PhoneSent> {
+  async promptFromPhone(p: { session_id: unknown; text: unknown; images?: unknown; request_id?: unknown; reply_to?: unknown }, ctx: CallContext, call: PhoneCall, may: (folder: string) => Promise<void>): Promise<PhoneSent> {
     const id = String(p.session_id);
     const m = phoneMessage(p);
-    const call = this.phoneCalls();
     await this.waiting.ready();
     if (this.isLive(id) && !this.turns.has(id)) return this.say(this.get(id), m, ctx, call);
     return this.inTurn(id, async () => {
@@ -5136,10 +5135,9 @@ export class SessionManager {
    * the core: its message is sent once. `sent: false`: the chat is there, but its message did not go out. `may`: as for
    * `promptFromPhone`; the chat of an earlier try may be in another folder than `workspace`.
    */
-  async newFromPhone(o: { request_id: string; workspace: string; text: string; images?: unknown }, ctx: CallContext, may: (folder: string) => Promise<void>): Promise<{ session_id: string; sent: boolean; error?: unknown }> {
+  async newFromPhone(o: { request_id: string; workspace: string; text: string; images?: unknown }, ctx: CallContext, call: PhoneCall, may: (folder: string) => Promise<void>): Promise<{ session_id: string; sent: boolean; error?: unknown }> {
     const m = phoneMessage(o);
     const id = idOf(o.request_id);
-    const call = this.phoneCalls();
     await this.waiting.ready();
     return this.inTurn(id, async () => {
       const live = this.sessions.get(id);
@@ -5154,6 +5152,7 @@ export class SessionManager {
           return { session_id: id, sent: true };
         }
       }
+      if (this.line.outs !== call.outs) throw phoneOut(); // no chat for it either
       if (!live) {
         if (there) await may((await this.closedChat(id)).cwd);
         const { cli: wanted, pick: picked = {} } = this.newChat;
@@ -5175,7 +5174,8 @@ export class SessionManager {
     });
   }
 
-  private phoneCalls = (): PhoneCall => ({ stops: this.stops, outs: this.line.outs });
+  /** Taken as soon as a call comes in (`core.ts`). */
+  phoneCall = (): PhoneCall => ({ stops: this.stops, outs: this.line.outs });
 
   // ---- messages of the phone that wait (T-327.6) -------------------------------------------------
 
@@ -5308,8 +5308,7 @@ export class SessionManager {
    * `session.go_on_with` (T-415.5): a chat that waits at its AI's limit goes on with `cli`, on that AI's default model; the phone picks nothing
    * else. Refused, nothing of the chat is changed: also one that was closed is opened with the AI it had. The same `request` is one tap.
    */
-  async goOnWith({ id, cli, request }: { id: string; cli: string; request: string }, ctx: CallContext, may: (folder: string) => Promise<void>, usable: () => Promise<boolean>): Promise<PhoneSent> {
-    const { stops, outs } = this.phoneCalls();
+  async goOnWith({ id, cli, request }: { id: string; cli: string; request: string }, ctx: CallContext, { stops, outs }: PhoneCall, may: (folder: string) => Promise<void>, usable: () => Promise<boolean>): Promise<PhoneSent> {
     await Promise.all([this.waiting.ready(), this.picks.ready()]);
     return this.inTurn(id, async () => {
       let s = this.sessions.get(id);
@@ -5341,10 +5340,9 @@ export class SessionManager {
   }
 
   /** `session.waiting_send`: one that was held goes out now, or when its turn comes. `false`: it is gone. `may`: as for `promptFromPhone`; Studio has none. */
-  async sendWaiting(params: unknown, ctx: CallContext, may: (folder: string) => Promise<void> = () => Promise.resolve()): Promise<{ ok: boolean }> {
+  async sendWaiting(params: unknown, ctx: CallContext, { outs }: PhoneCall, may: (folder: string) => Promise<void> = () => Promise.resolve()): Promise<{ ok: boolean }> {
     const p = obj(params);
     const [chat, id] = [String(p.session_id), String(p.id)];
-    const { outs } = this.line;
     await this.waiting.ready();
     return this.inTurn(chat, async () => {
       if (!this.waiting.find(chat, id)) return { ok: false };

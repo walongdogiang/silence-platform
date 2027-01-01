@@ -10,6 +10,7 @@ import { REMOTE_ALLOW } from "../api/remote.js";
 import { memoryPair } from "../api/transport.js";
 import { LoginNeeded, OutOfQuota, type Backend, type BackendHooks, type StartOptions } from "../backends/types.js";
 import { createCoreWithSessions } from "../core.js";
+import { PhoneSettings } from "../phone/settings.js";
 import { ChatLog } from "../store/chatLog.js";
 import { fakeInfo } from "../testing/fakeInfo.js";
 
@@ -594,5 +595,39 @@ describe("the phone is thrown out while its call is on its way, and a slot is fr
     await t.quiet();
     expect(t.sent).toHaveLength(1);
     expect((await t.phone.call<{ waiting: unknown[] }>("session.history", { session_id: id })).waiting).toMatchObject([{ text: "mine", held: { why: how === "in the last moment" ? "off" : "closed" } }]);
+  });
+
+  it.each<[string, string]>([["session.new", "phone_out"], ["session.prompt", "ok"], ["a quick reply", "phone_out"], ["session.waiting_send", "phone_out"], ["session.go_on_with", "phone_out"]])("%s, right after it came in, before anything was looked at", async (what, answer) => {
+    const folder = repo();
+    const t = run();
+    const id = await t.stopped(folder);
+    await t.allow(folder);
+    const project = (await t.phone.call<{ projects: Array<{ id: string }> }>("job.projects")).projects[0]!.id;
+    const s = t.core.sessions as unknown as { sessions: Map<string, { offer?: unknown }> };
+    s.sessions.get(id)!.offer = { id: "offer", items: ["mine"] };
+    if (what === "session.waiting_send") {
+      await t.studio.call("session.close", { session_id: id });
+      await t.core.sessions.waiting.add(id, uuid(3), "mine", []);
+      t.core.sessions.waiting.hold(id, "closed");
+    }
+    const chats = (await t.studio.call<{ sessions: unknown[] }>("session.list")).sessions.length;
+    let go: (() => void) | undefined;
+    vi.spyOn(PhoneSettings.prototype, "chats").mockImplementationOnce(() => new Promise((r) => (go = () => r(true))));
+    const say = { session_id: id, text: "mine", request_id: uuid(3) };
+    const calls: Record<string, () => Promise<unknown>> = {
+      "session.new": () => t.phone.call("session.new", { project, text: "mine", request_id: uuid(3) }),
+      "session.prompt": () => t.phone.call("session.prompt", say),
+      "a quick reply": () => t.phone.call("session.prompt", { ...say, reply_to: "offer" }),
+      "session.waiting_send": () => t.phone.call("session.waiting_send", { session_id: id, id: uuid(3) }),
+      "session.go_on_with": () => t.tap(id),
+    };
+    const got = failed(calls[what]!());
+    await vi.waitFor(() => expect(go).toBeDefined());
+    await t.core.sessions.phoneIsOut();
+    go!();
+    expect(await got).toBe(answer);
+    await t.quiet();
+    expect(t.sent).toHaveLength(1);
+    expect((await t.studio.call<{ sessions: unknown[] }>("session.list")).sessions).toHaveLength(chats); // no new chat either
   });
 });
