@@ -30,7 +30,7 @@ import { CLOSE_MS, obj, STOPPED_REASON, str, whyFailed, within } from "./common.
 import { askedCut, type AskedCut, transcriptCut } from "./locate.js";
 import { checkImage, clisOf, cutInCli, type CutPoint, cutPoint, lastSession, sessionStart, startsAlike, turnAfter, wasCompacted } from "./rewind.js";
 import { ChatAccounts } from "./chatAccounts.js";
-import { AccountsInUse, type On } from "./inUse.js";
+import { AccountsInUse, type On, type OnOrCli } from "./inUse.js";
 import { ModelLists } from "./modelLists.js";
 import { ChatRewind, type LiveOrClosed } from "./rewindChat.js";
 import type { RewindPreview } from "./rewindCode.js";
@@ -2693,10 +2693,10 @@ export class SessionManager {
     return this.accounts.closeCli(cli);
   }
 
-  /** After an account switch, once `limits` knows the new one (`LimitWaits.account`). */
-  accountSwitched(cli: string): void {
-    this.side.ready(cli);
-    this.modelLists.forget(cli);
+  /** After an account switch, once `limits` knows the new one (`LimitWaits.account`), and for one that was signed in to anew. */
+  accountSwitched(x: OnOrCli): void {
+    this.side.ready(x);
+    this.modelLists.forget(typeof x === "string" ? x : x.cli);
   }
 
   async abort(params: unknown): Promise<{ ok: true }> {

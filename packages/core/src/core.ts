@@ -1000,11 +1000,16 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
       onTerminal: (cli) => sessions.accounts.onTerminal(cli) || sessions.limits.waitsFor({ cli, account: SHARED }),
       terminalChanged: (cli) => {
         sessions.accounts.terminalChanged(cli);
+        sessions.accountSwitched({ cli, account: SHARED });
         sessions.limits.gone({ cli, account: SHARED });
         return sessions.limits.settle();
       },
       leave: (cli, id) => sessions.accounts.leave(cli, id),
-      renewed: (cli, id) => sessions.accounts.renewed(cli, id),
+      renewed: (cli, id) => {
+        sessions.limits.table.taken({ cli, account: id });
+        sessions.accountSwitched({ cli, account: id });
+        return sessions.accounts.renewed(cli, id);
+      },
       accountTimes: sessions.accountTimes,
     },
     // Claude Code is gone 3.5 s after it was closed (measured, 2.1.358 on Windows), and only then writes no login any more.

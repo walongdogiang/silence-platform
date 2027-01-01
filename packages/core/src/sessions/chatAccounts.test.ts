@@ -684,6 +684,32 @@ describe("a limit belongs to an account (T-418.3)", () => {
     await expect(t.connect("remote").call("accounts.best", { cli: "codex" })).rejects.toThrow();
   });
 
+  it("signed in to again, or somebody else in the terminal: no mark and no model list of before is left", async () => {
+    const t = setup({ now: T0 });
+    const b = await t.save("b");
+    const sid = await t.open();
+    await t.pick(sid, b);
+    t.ctl.fail = () => new LoginNeeded("signed out", "signed out");
+    await t.send(sid);
+    await vi.waitFor(() => expect(t.errors(sid)).toHaveLength(1));
+    const side = t.core.sessions["side"];
+    side.notNow({ cli: "codex", account: b }, "login");
+    expect(await t.client.call("accounts.best", { cli: "codex" })).toEqual({});
+    t.core.accounts["o"].host.renewed("codex", b);
+    expect(side.notReady({ cli: "codex", account: b })).toBeUndefined();
+    expect(await t.client.call("accounts.best", { cli: "codex" })).toMatchObject({ id: b });
+
+    const who = { now: "ann" };
+    t.slots.codex.sharedKey = async () => who.now;
+    await t.core.accounts.lookAtTerminal("codex");
+    const forget = vi.spyOn(t.core.sessions["modelLists"], "forget");
+    await t.core.accounts.lookAtTerminal("codex");
+    expect(forget).not.toHaveBeenCalled();
+    who.now = "bob";
+    await t.core.accounts.lookAtTerminal("codex");
+    expect(forget).toHaveBeenCalledWith("codex");
+  });
+
   it("the best account: a terminal nobody runs on is asked who it is now", async () => {
     const t = setup({ now: T0 });
     const who = { now: "ann" };
