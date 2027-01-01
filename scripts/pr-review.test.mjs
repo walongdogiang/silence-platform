@@ -1,10 +1,11 @@
 // Test cho scripts/pr-review.mjs: không gọi AI thật. Chạy: pnpm test:pr-merge
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
 import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { addDecision, addReply, addRound, buildPrompt, combine, exhausted, MAX_BLOCKING_ROUNDS, readClaude, readCodex, roundsOf, verdict } from "./pr-review.mjs";
+import { addDecision, addReply, addRound, buildPrompt, combine, exhausted, MAX_BLOCKING_ROUNDS, readClaude, readCodex, readCodexUsage, roundsOf, toUsage, usageReminder, verdict } from "./pr-review.mjs";
 
 const bug = (over = {}) => ({ severity: "blocking", file: "a.ts", line: 1, problem: "sai", scenario: "khi", ...over });
 const answer = (over = {}) => ({ summary: "", findings: [], needsUser: [], couldNotCheck: [], ...over });
@@ -106,4 +107,43 @@ test("lời nhắc: có diff; vòng sau có lỗi nặng vòng trước và lờ
   assert.match(again, /đã sửa/);
   assert.doesNotMatch(again, /"nhỏ"/);
   assert.match(buildPrompt({ message: "m", diff: "d", earlier: { findings: [bug()], decision: "giữ giới hạn này" } }), /<user_decision>\ngiữ giới hạn này/);
+});
+
+const limits = (primary, secondary = null) => ({ rateLimits: { primary: { usedPercent: primary, resetsAt: 1801214503 }, secondary } });
+const who = { account: { email: "a@example.com" } };
+
+test("nhắc từ 95%, kèm tên tài khoản; dưới ngưỡng hoặc không đọc được thì im", () => {
+  assert.equal(usageReminder(toUsage(limits(94), who)), null);
+  assert.equal(usageReminder(null), null);
+  assert.match(usageReminder(toUsage(limits(95), who)), /a@example\.com đã dùng 95%.*codex login/);
+  assert.match(usageReminder(toUsage(limits(100), null)), /không rõ tên/);
+});
+
+test("lấy khung giờ dùng nhiều nhất; không có số thì null", () => {
+  assert.equal(toUsage(limits(10, { usedPercent: 97, resetsAt: null }), who).usedPercent, 97);
+  assert.equal(toUsage(limits(100, { usedPercent: 100, resetsAt: 1801300000 }), who).resetsAt, 1801300000000);
+  assert.equal(toUsage({ ...limits(10), rateLimitsByLimitId: { other: limits(100).rateLimits } }, who).usedPercent, 10);
+  assert.equal(toUsage({ rateLimits: null }, who), null);
+  assert.equal(toUsage(null, who), null);
+});
+
+const stop = () => {};
+/** Codex giả: trả lời từng yêu cầu theo `answers`; thiếu thì im. */
+const fake = (answers) => () => {
+  const c = new EventEmitter();
+  c.stdout = new EventEmitter();
+  c.stdin = new EventEmitter();
+  c.stdin.write = (l) => {
+    const { id, method } = JSON.parse(l);
+    if (method in answers) queueMicrotask(() => c.stdout.emit("data", `${JSON.stringify({ id, ...answers[method] })}\n`));
+  };
+  return c;
+};
+
+test("đọc từ Codex; lỗi, im lặng hoặc chưa cài thì null chứ không treo", async () => {
+  const ok = { initialize: { result: {} }, "account/rateLimits/read": { result: limits(96) }, "account/read": { result: who } };
+  assert.deepEqual(await readCodexUsage("codex", { run: fake(ok), stop }), { usedPercent: 96, resetsAt: 1801214503000, account: "a@example.com" });
+  assert.equal(await readCodexUsage("codex", { run: fake({ ...ok, "account/rateLimits/read": { error: { message: "chưa đăng nhập" } } }), stop }), null);
+  assert.equal(await readCodexUsage("codex", { run: fake({}), stop, limitMs: 20 }), null);
+  assert.equal(await readCodexUsage(null), null);
 });
