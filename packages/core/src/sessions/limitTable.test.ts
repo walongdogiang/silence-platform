@@ -157,6 +157,16 @@ describe("asking an AI", () => {
     expect(t.limits.table.get("agy")).toMatchObject({ out: { at: T0 }, use: { at: T0 + FRESH_MS } });
   });
 
+  it("all used up, and it does not say until when: out, and not asked in a loop", async () => {
+    const t = setup();
+    t.limits.fresh(["agy"]);
+    t.asked[0]!.answer([group(1)]);
+    await tick();
+    expect(t.limits.table.get("agy")).toEqual({ out: { at: T0 }, use: { at: T0, used: 1 } });
+    expect(t.limits.isOut("agy")).toBe(true);
+    expect(t.asked).toHaveLength(1);
+  });
+
   it("the answer of the old account is dropped", async () => {
     const t = setup();
     t.over();

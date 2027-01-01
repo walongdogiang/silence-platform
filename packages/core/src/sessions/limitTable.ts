@@ -131,8 +131,8 @@ export interface UsageHost {
   /** Asks the AI itself; undefined: it cannot be asked. */
   read(cli: string): Promise<UsageGroup[]> | undefined;
   now(): number;
-  /** All of its limits are used up, or the one of the model that just ran out is: until when. */
-  out(cli: string, resetsAt: number, since?: number): void;
+  /** All of its limits are used up, or the one of the model that just ran out is: until when, if it said so. */
+  out(cli: string, resetsAt: number | undefined, since?: number): void;
   /** It has quota again. */
   back(cli: string): void;
 }
@@ -189,19 +189,19 @@ export class UsageReads {
     const most = [...groups].sort((a, b) => b.used - a.used)[0];
     if (!most) return;
     const all = gone.length === groups.length;
-    const resets = Math.max(...gone.map((g) => g.resetsAt ?? 0));
+    const resets = gone.flatMap((g) => g.resetsAt ?? []);
     const { out } = this.table.get(cli);
-    if (all) this.out(cli, resets);
+    if (all) this.out(cli, resets.length ? Math.max(...resets) : undefined);
     // A busy minute of one model is no reason to lock the AI for the days another one needs.
     else if (ranOut) {
       const mine = groupOf(groups, ranOut.model);
-      if (mine && mine.used >= 1) this.out(cli, mine.resetsAt ?? 0);
+      if (mine && mine.used >= 1) this.out(cli, mine.resetsAt);
     } else if (!gone.length && out && this.o.now() - out.at >= FRESH_MS) this.o.back(cli);
     this.table.used(cli, most.used, most.resetsAt);
   }
 
-  private out(cli: string, resetsAt: number): void {
+  private out(cli: string, resetsAt: number | undefined): void {
     // No news for somebody who closed the bar: Studio shows it again for a later `at`.
-    if (resetsAt > this.o.now()) this.o.out(cli, resetsAt, this.table.get(cli).out?.at);
+    if (resetsAt === undefined || resetsAt > this.o.now()) this.o.out(cli, resetsAt, this.table.get(cli).out?.at);
   }
 }

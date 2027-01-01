@@ -99,7 +99,7 @@ test("an AI the core lists is offered everywhere and answers; once removed, its 
 test("another AI picked while a turn runs keeps its own usage limit when that turn ends", async ({ studio }) => {
   const { win, app } = studio;
   await app.evaluate(({ BrowserWindow }) => {
-    for (const w of BrowserWindow.getAllWindows()) w.webContents.send("silence-event", { event: { type: "quota", cli: "codex", status: "exhausted" } });
+    for (const w of BrowserWindow.getAllWindows()) w.webContents.send("silence-event", { ai_limits: { limits: { codex: { out: { at: Date.now() } } } } });
   });
   await win.waitForTimeout(100); // before the turn starts, or its report would count as newer
   await studio.send("retry-busy");

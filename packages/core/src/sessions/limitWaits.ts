@@ -143,7 +143,12 @@ export class LimitWaits {
     this.usage = new UsageReads(this.table, {
       read: (cli) => (this.stopped ? undefined : o.usage?.(cli)),
       now,
-      out: (cli, resetsAt, since) => this.note(cli, { type: "quota", status: "exhausted", resetsAt }, undefined, since),
+      out: (cli, resetsAt, since) => {
+        if (resetsAt !== undefined) return this.note(cli, { type: "quota", status: "exhausted", resetsAt }, undefined, since);
+        // Not through `note`, which would ask it again.
+        this.table.report(cli, { type: "quota", status: "exhausted" }, since);
+        this.out.set(cli, now() + QUOTA_HOLD_MS);
+      },
       back: (cli) => this.back(cli),
     });
     this.load();
