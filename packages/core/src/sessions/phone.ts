@@ -8,6 +8,7 @@ import type { PrInfo } from "../github/prs.js";
 import { STEPS_TOOL } from "../steps/steps.js";
 import type { StepsView } from "../steps/track.js";
 import type { ChatRecord, TurnFile } from "../store/chatLog.js";
+import type { ShownLimitWait } from "./limitWaits.js";
 import { REPO_CONFIG_REVIEW, type ClientEvent, type SessionManager } from "./manager.js";
 
 type Permission = Extract<ClientEvent, { type: "permission" }>;
@@ -79,6 +80,8 @@ function phoneSteps({ steps, current, intro, work }: StepsView): Pick<StepsView,
   };
 }
 
+const phoneWait = (w: ShownLimitWait): ShownLimitWait => ({ ...w, ...(w.why ? { why: phoneText(w.why) } : {}) });
+
 /** One event for the phone, or null: it has no use for it. Text that streams goes through `PhoneStream`. */
 export function phoneEvent(ev: ClientEvent): PhoneEvent | null {
   switch (ev.type) {
@@ -94,6 +97,8 @@ export function phoneEvent(ev: ClientEvent): PhoneEvent | null {
       return { ...ev, text: phoneText(ev.text) };
     case "waiting":
       return { type: ev.type, messages: ev.messages.map((m) => ({ ...m, text: phoneText(m.text) })) };
+    case "limit_wait":
+      return { type: ev.type, wait: ev.wait && phoneWait(ev.wait) };
     case "error": {
       const { code, retryable, detail, cli, account } = ev.error ?? {};
       return { type: ev.type, message: phoneText(ev.message), ...(ev.error ? { error: { code, retryable, detail: phoneText(detail ?? ""), ...(cli ? { cli } : {}), ...(account ? { account } : {}) } } : {}) };
@@ -253,7 +258,7 @@ export function phoneRecord(r: ChatRecord): Record<string, unknown> | null {
 }
 
 /** `session.history` for the phone. */
-export function phoneHistory({ records, running, questions, permissions, next, cache, opens_as, waiting, steps, cut }: Awaited<ReturnType<SessionManager["history"]>>) {
+export function phoneHistory({ records, running, questions, permissions, next, cache, opens_as, waiting, limit_wait, steps, cut }: Awaited<ReturnType<SessionManager["history"]>>) {
   return {
     records: records.map(phoneRecord).filter((r) => r !== null),
     running,
@@ -261,6 +266,7 @@ export function phoneHistory({ records, running, questions, permissions, next, c
     permissions: permissions.map(phoneCard),
     next,
     waiting: waiting.map((m) => ({ ...m, text: phoneText(m.text) })),
+    ...(limit_wait ? { limit_wait: phoneWait(limit_wait) } : {}),
     ...(cache ? { cache } : {}),
     ...(opens_as ? { opens_as } : {}),
     ...(cut ? { cut } : {}),
@@ -291,6 +297,7 @@ export function phoneChat(row: Record<string, unknown>, now: ChatNow, prs: PrInf
     state: now,
     ...(row.ended ? { ended: row.ended } : {}),
     ...(unsent ? { unsent } : {}),
+    ...(row.limit_wait ? { limit_wait: row.limit_wait } : {}),
     // Names GitHub gave, and the link must work: not masked, like the link of an away job's pull request.
     prs: prs.filter((p) => p.sessions.includes(String(row.session_id))).map(({ url, number, state, draft, checks }) => ({ url, number, state, draft, checks })),
   };

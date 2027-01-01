@@ -450,8 +450,10 @@ export type SessionEvent =
    * Not sent for Stop, Ask/Plan, an expired card or an unattended chat.
    */
   | { type: "file_blocked"; path: string; reason: string; by: FileBlockedBy }
-  /** A remote client (the phone) sent this turn's message: other clients show it (T-015); `images` = count, `image_from` (0.1.67) = number of the first; `request` (0.1.45) = its `request_id`. */
-  | { type: "user_prompt"; text: string; images?: number; image_from?: number; request?: string }
+  /** A remote client (the phone) sent this turn's message: other clients show it (T-015); `images` = count, `image_from` (0.1.67) = number of the first; `request` (0.1.45) = its `request_id`; `auto` (0.1.80) = 5ilence sent it itself, when a usage limit reset. */
+  | { type: "user_prompt"; text: string; images?: number; image_from?: number; request?: string; auto?: true }
+  /** 0.1.80 (T-415.1): the chat stopped at its AI's usage limit; `null` = that is over. */
+  | { type: "limit_wait"; wait: LimitWait | null }
   /** 0.1.67: the images of the message this client just sent got these numbers, not the ones it showed; `text`: the message with them. */
   | { type: "images_numbered"; text: string; image_from: number }
   /** 0.1.45 (T-327.6): the phone's messages of this chat that did not go out yet, all of them, whenever one comes, goes or is held. */
@@ -514,6 +516,17 @@ export type SessionEvent =
  * Both answer `{ ok }`; `false`: it went out already, or is gone.
  */
 export type WaitingMessage = { id: string; text: string; images?: number; at: number; held?: { why: "stopped" | "failed" | "plan" | "closed" | "off"; code?: string } };
+
+/**
+ * 0.1.80 (T-415.1): a chat that stopped at its AI's usage limit. Also `limit_wait` of `session.history` and of the chats of `session.list`,
+ * and `limit_waits` (`{ session_id, wait }[]`) of `session.pending`. `resets_at`, `at` in ms; `at`: 5ilence sends "Continue where you
+ * stopped." itself then. `off`: it waits for the user, because the AI did not say when its limit resets (`unknown`); that is more than a
+ * day away (`far`); the chat is in Bypass (`bypass`); it stopped at the limit too often in a row (`tries`); no AI got its message, which had
+ * pictures (`pictures`); the user said so (`cancelled`: `session.limit_cancel { session_id }`, "Stop everything"); the AI runs on another
+ * account (`account`); it could not go on (`failed`, `why`). Neither `at` nor `off`: automatic continuing is off (`core.set_auto_continue
+ * { on, say? }`, local clients only), or another AI is picked. Any message of the user ends it.
+ */
+export type LimitWait = { cli: string; resets_at?: number; at?: number; off?: "unknown" | "far" | "bypass" | "tries" | "pictures" | "cancelled" | "account" | "failed"; why?: string };
 /** `core.stop_all` (0.1.45): ends every turn and the away job that runs. `failed`: chats still running after 10 s. `held`: messages of the phone kept back by it. */
 export type StopAllResult = { chats: { stopped: number; failed: string[] }; job: "none" | "stopped" | "failed"; held: number };
 

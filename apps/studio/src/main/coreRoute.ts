@@ -30,6 +30,7 @@ const PASS = new Set([
   "ai.list",
   "ai.remove",
   "core.data_dir",
+  "core.set_auto_continue",
   "core.set_limit",
   // Remote control and Settings → Phone (T-015.3, T-345): the core refuses them to remote clients.
   "remote.answer",
@@ -126,6 +127,7 @@ const PASS = new Set([
   // What the page missed or had not saved (T-381).
   "session.sync",
   // The phone's messages that wait (T-327.6).
+  "session.limit_cancel",
   "session.waiting_remove",
   "session.waiting_send",
   "terminal.resize",

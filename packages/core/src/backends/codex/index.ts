@@ -714,12 +714,14 @@ class CodexSession implements SessionHandle {
     const worst = windows.sort((a, b) => (b.usedPercent ?? 0) - (a.usedPercent ?? 0))[0];
     const reached = typeof r.rateLimitReachedType === "string";
     const used = worst?.usedPercent;
+    // Both reached: the one that resets last keeps the account out.
+    const resetsAt = Math.max(0, ...windows.filter((w) => w === worst || (w.usedPercent ?? 0) >= 100).map((w) => w.resetsAt ?? 0));
     const mins = worst?.windowDurationMins ?? undefined;
     this.emit({
       type: "quota",
       status: reached || (used ?? 0) >= 100 ? "exhausted" : (used ?? 0) >= 80 ? "warning" : "ok",
       ...(used !== undefined ? { utilization: used / 100 } : {}),
-      ...(worst?.resetsAt ? { resetsAt: worst.resetsAt * 1000 } : {}),
+      ...(resetsAt ? { resetsAt: resetsAt * 1000 } : {}),
       ...(mins ? { window: mins % 1440 === 0 ? `${mins / 1440}d` : mins % 60 === 0 ? `${mins / 60}h` : `${mins}m` } : {}),
     });
   }

@@ -2,6 +2,7 @@
 import { ArrowUp, ChevronRight, Square } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { aiCan, aiName, useAis, whyNotSend } from "../renderer/ais";
+import { waitText, worthTrying } from "../renderer/limitText";
 import { cacheNotice, useCacheNow } from "../renderer/cacheNotice";
 import { fmtTok } from "../renderer/contextUsage";
 import { Add, Thumbs } from "./Add";
@@ -10,7 +11,7 @@ import { TurnEdits } from "./Changes";
 import { type ConnState, type RemoteClient, RpcError } from "./client";
 import { loadSay, newRequestId, saveSay } from "./drafts";
 import { GrowingText } from "./GrowingText";
-import { t } from "./i18n";
+import { studioT, t } from "./i18n";
 import { errorText, turnError } from "./jobErrors";
 import { Dot } from "./marks";
 import { RunContext } from "./CommandCard";
@@ -190,6 +191,15 @@ export function Chat({ client, conn, chat, unsent, mayWrite, mayApprove }: { cli
     }
   };
 
+  const notByItself = async () => {
+    try {
+      await client.call("session.limit_cancel", { session_id: id });
+    } catch (e) {
+      setError(errorText(e));
+    }
+    await refresh();
+  };
+
   const now = toolNow(view);
   /** As for the replies: when a message would go out at once. */
   const canSay = !view.running && !tried && !shut && !gone && mayWrite && !off && !view.permissions.length && !view.questions.length && !view.waiting.some((m) => !m.held);
@@ -208,6 +218,7 @@ export function Chat({ client, conn, chat, unsent, mayWrite, mayApprove }: { cli
             <div key={i} className="bubble">
               {b.text}
               {b.images ? <span className="with-images">{imagesText(b.images)}</span> : null}
+              {b.auto ? <span className="with-images">{t("limit.auto")}</span> : null}
             </div>
           ) : b.kind === "assistant" ? (
             <RunContext.Provider key={i} value={runCommand}>
@@ -253,6 +264,22 @@ export function Chat({ client, conn, chat, unsent, mayWrite, mayApprove }: { cli
             {mayWrite && (
               <button className="primary" disabled={off || gone} onClick={() => order({ text: t("chat.cutSay"), images: [], request_id: newRequestId() })}>
                 {t("chat.cutGo")}
+              </button>
+            )}
+          </div>
+        )}
+        {view.limit && !view.running && !tried && !shut && (
+          <div className="cut" role="status">
+            <Dot kind="stopped" />
+            <p>{waitText(view.limit, Date.now(), studioT, t("locale"))}</p>
+            {mayWrite && (
+              <button className={worthTrying(view.limit, Date.now()) ? "primary" : undefined} disabled={off || gone} onClick={() => order({ text: t("chat.cutSay"), images: [], request_id: newRequestId() })}>
+                {t("limit.again")}
+              </button>
+            )}
+            {view.limit.at !== undefined && (
+              <button disabled={conn !== "open"} onClick={() => void notByItself()}>
+                {t("limit.cancel")}
               </button>
             )}
           </div>

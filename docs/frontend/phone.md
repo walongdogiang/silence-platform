@@ -144,6 +144,7 @@ Chỉ trong dự án đã cho phép, và khi **Messages to chats** bật. Quyề
   - Mất kết nối giữa lúc gửi: như giao việc nền (`sendOnce.ts` dùng chung): tự gửi lại trong 2 phút, ngoài ra thì **Send again**; cùng `request_id` nên không thành hai chat. Chữ đang gõ còn nguyên khi iPhone đóng app.
   - Chat đã tạo mà tin đầu không chạy được: mở chat đó, chữ nằm sẵn trong ô, kèm lý do.
 - **Chat bị ngắt giữa chừng (T-359):** 5ilence biến mất giữa lượt thì chat nằm ở danh sách chính, kể cả khi chưa mở trên máy tính, với chữ "Bị ngắt giữa chừng", tới khi có tin mới (tối đa 14 ngày). Trong chat có nút **Chạy tiếp**: gửi tin "Làm tiếp từ chỗ bị ngắt." như một tin bình thường, nên mở lại chat ở đúng chế độ ghi trên ô nhập. Tắt **Messages to chats** thì chỉ còn chữ, không có nút.
+- **Chat dừng vì hết hạn mức (T-415.1):** nằm ở danh sách chính, kể cả khi chưa mở trên máy tính: "Hết hạn mức · tự chạy tiếp lúc 15:02". Trong chat có nút **Chạy tiếp** (gửi tin như nút của chat bị ngắt, theo **Messages to chats**) và **Không tự chạy** (luôn bấm được, như Stop).
 - **Chat cũ:** mở ra thì đọc lịch sử, chưa có gì chạy. Trên ô nhập ghi tin gửi đi sẽ mở lại nó ở chế độ nào: đúng chế độ quyền và chế độ làm việc cũ; cũ là Bypass hoặc không rõ thì Manual. Dự án không còn được phép, hoặc thư mục không còn: chỉ có lý do, không có ô.
 - Chat có từ trước khi lõi ghi `chat.jsonl` thì lịch sử trống, vẫn mở lại được.
 - AI, model và effort: theo mặc định của Studio. Đổi trong Studio.

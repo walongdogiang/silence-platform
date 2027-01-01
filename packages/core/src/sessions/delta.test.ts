@@ -1,11 +1,39 @@
 import { describe, expect, it } from "vitest";
 import type { ChatBody, ChatRecord } from "../store/chatLog.js";
 import { LOST_DISPATCH } from "./backfill.js";
-import { activeSummaries, buildDelta, cutOffNote, lostWorkNote, summaryInput } from "./delta.js";
+import { activeSummaries, buildDelta, cutOffNote, limitNote, lostWorkNote, summaryInput } from "./delta.js";
 
 const FILE = "C:/data/chats/c1/chat.jsonl";
 const recs = (...bodies: ChatBody[]): ChatRecord[] => bodies.map((b, i) => ({ v: 1, seq: i + 1, ts: "2026-12-05T00:00:00Z", ...b }) as ChatRecord);
 const start: ChatBody = { type: "chat.start", cwd: "D:/x", backend: "claude", mode: "agent" };
+
+describe("limitNote (T-415.1)", () => {
+  const at = Date.parse("2026-12-05T00:00:00Z");
+  const note = (...b: ChatBody[]) => limitNote(recs(start, ...b), at);
+  const user = (turn: number, more: object = {}): ChatBody => ({ type: "user", turn, text: `q${turn}`, ...more }) as ChatBody;
+  const answer = (turn: number, notice?: true): ChatBody => ({ type: "assistant", turn, cli: "claude", text: "ok", ...(notice ? { notice } : {}) });
+  const end = (turn: number, stop = "quota"): ChatBody => ({ type: "turn_end", turn, stop });
+  it("after a turn that stopped at the limit, with the user's words when no AI answered them", () => {
+    expect(note(user(1), answer(1), end(1))).toContain("check first whether it was done");
+    expect(note(user(1), answer(1), end(1))).not.toContain("q1");
+    expect(note(user(1), answer(1, true), end(1)), "a limit notice is no answer").toContain("from the user:\nq1");
+    expect(note(user(1), answer(1), end(1, "completed"))).toBe("");
+    expect(note(user(1), answer(1), end(1), user(2), answer(2), end(2, "completed"))).toBe("");
+    expect(note()).toBe("");
+  });
+  it("walks past what 5ilence sent itself, and past a turn that failed before the AI did anything", () => {
+    const text = note(user(1), end(1), user(2, { auto: true, undelivered: true }), end(2), user(3, { auto: true }), end(3));
+    expect(text).toContain("from the user:\nq1");
+    expect(text).not.toMatch(/q2|q3/);
+    expect(note(user(1), end(1), user(2), end(2, "error"))).toContain("from the user:\nq1");
+    expect(note(user(1), answer(1), end(1), user(2, { auto: true }), end(2)), "the AI had begun").not.toContain("Not answered yet");
+  });
+  it("a turn 5ilence sent itself and that was cut off: the note has the user's words", () => {
+    const cut = cutOffNote(recs(start, user(1), end(1), user(2, { auto: true }), end(2, "lost")), at);
+    expect(cut).toContain("turn:\nq1");
+    expect(cut).not.toContain("q2");
+  });
+});
 
 describe("cutOffNote (T-359)", () => {
   const cut: ChatBody = { type: "turn_end", turn: 1, stop: "lost", backfilled: true };

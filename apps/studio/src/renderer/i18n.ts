@@ -1,5 +1,6 @@
 import { createContext, useContext } from "react";
 import { ROLES_TEXT } from "./i18nRoles";
+import { LIMIT_TEXT } from "./i18nLimit";
 import { VERIFY_TEXT } from "./i18nVerify";
 
 /**
@@ -122,6 +123,7 @@ const en = {
   "err.RATE.body": "{cli} limits how many requests it takes in a short time.",
   "err.OVERLOADED.title": "{cli} is overloaded",
   "err.OVERLOADED.body": "The servers behind {cli} are too busy to answer right now.",
+  ...LIMIT_TEXT, // a chat that waits for a usage limit (T-415.1)
   ...VERIFY_TEXT, // an account Google wants verified (T-417)
   "err.NETWORK.title": "No connection to {cli}",
   "err.NETWORK.body": "5ilence could not reach {cli}. Your internet connection may be down.",

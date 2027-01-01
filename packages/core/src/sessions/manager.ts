@@ -11,7 +11,7 @@ import { RpcFailure, ErrorCodes, type CallContext } from "../api/jsonrpc.js";
 import type { Backend, BackendEvent, BackendModel, BackgroundTask, Connector, ContextRow, ContextSnapshot, CoreTool, Decision, Effort, Mode, OneShotResult, SessionHandle, ToolCall, UserMessage } from "../backends/types.js";
 import { CannotResume, LoginNeeded, OutOfQuota, VerifyNeeded, type AiAccount } from "../backends/types.js";
 import { changedSince, deleteSnapshots, dropSnapshot, fileAt, fileDiff, listSnapshots, takeSnapshot, turnDiff, type SnapshotName } from "../git/snapshot.js";
-import { AUTO_REVIEW_SETTINGS, DAILY_LIMIT, forUser, mergeFindings, parseDecisions, parseFindings, parseReviewers, QUOTA_HOLD_MS, REVIEW_TIMEOUT_MS, REVIEWER_SYSTEM, reviewPrompt, shouldReview, testTampered, writerPrompt, type AutoReviewSetting, type Finding, type Reviewer, type WriterDecision } from "../review/auto.js";
+import { AUTO_REVIEW_SETTINGS, DAILY_LIMIT, forUser, mergeFindings, parseDecisions, parseFindings, parseReviewers, REVIEW_TIMEOUT_MS, REVIEWER_SYSTEM, reviewPrompt, shouldReview, testTampered, writerPrompt, type AutoReviewSetting, type Finding, type Reviewer, type WriterDecision } from "../review/auto.js";
 import { changedPaths, changedReason, watchFiles, type FileChange } from "./fileState.js";
 import { PHONE_FILES } from "../jobs/publish.js";
 import { turnFiles } from "./turnFiles.js";
@@ -21,6 +21,7 @@ import { backfill } from "./backfill.js";
 import { StopTimes } from "../host/stopTimes.js";
 import { numberImages, parseImages, PHONE_MAX_IMAGES, promptText, saidIn } from "./images.js";
 import { type HeldWhy, REQUEST_ID, type ShownWaiting, Waiting, WAITING_MAX, type WaitingMessage } from "./waiting.js";
+import { goesOnWith, type LimitClock, type LimitSent, type LimitWait, LimitWaits, type ShownLimitWait } from "./limitWaits.js";
 import { CLOSE_MS, obj, STOPPED_REASON, str, whyFailed, within } from "./common.js";
 import { askedCut, type AskedCut, transcriptCut } from "./locate.js";
 import { checkImage, clisOf, cutInCli, type CutPoint, cutPoint, lastSession, sessionStart, startsAlike, turnAfter, wasCompacted } from "./rewind.js";
@@ -33,7 +34,8 @@ import { canSplitAt, createWorktree, dirtyFiles, discardWorktree, findWorktree, 
 import { COMMIT_TIMEOUT_MS } from "../worktrees/commitMessage.js";
 import type { AddedAis } from "../ais/added.js";
 import { AiList, type AiListResult } from "../ais/list.js";
-import { coreSessionMetrics, externalSessionMetrics, isLegacyLog, localDay, summarize, transcriptLines, type MetricsSummary, type SessionMetrics, type TranscriptMessage } from "../metrics/metrics.js";
+import { localDay, type SessionMetrics, transcriptLines, type MetricsSummary, type TranscriptMessage } from "../metrics/metrics.js";
+import { readMetrics } from "../metrics/read.js";
 import { applyLesson, LESSON_SYSTEM, lessonPrompt, lessonTargets, parseProposal, type LessonContext, type LessonProposal } from "../lessons/lessons.js";
 import { fixPrompt, loadVerify, MAX_FIX_ROUNDS, planChecks, runCheck, type CheckResult, type VerifyApprovals } from "../verify/verify.js";
 import { appKey, classify, localOrigin, shellPattern, type Verdict } from "../risk/classify.js";
@@ -61,7 +63,7 @@ import { type ChatNow, type PhoneEvent, PhoneStream } from "./phone.js";
 import { AccountTimes, type CacheMeasure, cacheRecord, type CacheState, latestCache, measureCache, type NoCache, shownCache } from "./cacheMeter.js";
 import { estTokens, latestContexts, type Measured, rowsOf } from "./contextMeter.js";
 import { type CutOff, CutOffs } from "./cutOff.js";
-import { activeSummaries, buildDelta, cutOffNote, lostWorkNote, summaryInput } from "./delta.js";
+import { activeSummaries, buildDelta, cutOffNote, limitNote, lostWorkNote, summaryInput } from "./delta.js";
 import { CONTINUE_TAG, splitContinueText, splitTrigger } from "./split.js";
 import { assistantText, oneCall, type OneCall } from "./oneCall.js";
 import { linkPersonalToCli, loadPersonal, personalText, projectName, silenceHome, type Personal } from "./personal.js";
@@ -84,8 +86,6 @@ const HISTORY_DEFAULT_RECORDS = 200;
 const HISTORY_MAX_RECORDS = 1000;
 /** …and at most ~1 MiB of JSON, far below the 8 MiB a remote client may lag behind (api/remote.ts). */
 const HISTORY_MAX_CHARS = 1024 * 1024;
-/** Outside transcripts read at once when building the metrics page. */
-const EXTERNAL_READ_CONCURRENCY = 8;
 /** How long an AI may take to compact its session (T-344). */
 const COMPACT_MS = 5 * 60_000;
 /** How long Claude may take to say how full its context is. */
@@ -128,7 +128,9 @@ export type ClientEvent =
   /** A write/edit was refused by a hard block, a deny rule or the user's Deny (T-218); `path` is absolute. */
   | { type: "file_blocked"; path: string; reason: string; by: "policy" | "rule" | "user" | "changed" }
   /** A remote client (the phone) sent this turn's message: other clients show it (T-015); `images` = count, `request` = its `request_id`. */
-  | { type: "user_prompt"; text: string; images?: number; image_from?: number; request?: string }
+  | { type: "user_prompt"; text: string; images?: number; image_from?: number; request?: string; auto?: true }
+  /** The chat stopped at its AI's usage limit (T-415.1): when it goes on by itself, or why not; `null` = that is over. */
+  | { type: "limit_wait"; wait: ShownLimitWait | null }
   /** The images of the message Studio just sent got other numbers than it showed (T-372.16); `text`: with them. */
   | { type: "images_numbered"; text: string; image_from: number }
   /** The children of `delegate` that run in this chat (T-372.7), always all of them; `ended`: the one that just went. Studio only. */
@@ -194,6 +196,9 @@ export interface SessionManagerOptions {
   mcp?: McpServers;
   /** May the phone write in chats now (T-327.6)? Asked again when a message of it that waited goes out. */
   phoneMayWrite?: () => Promise<boolean>;
+  /** Tests: the clock of `limits`. */
+  limitClock?: LimitClock;
+  limitMarginMs?: number;
   /** A card or a plan waits for the user (T-327.4); `still`: it does so now. */
   onWaiting?: (still: () => boolean) => void;
   /** Called after a chat is closed (any reason), e.g. to stop its terminal (roadmap 2.1b). */
@@ -429,6 +434,13 @@ export interface Session {
    * Studio turns Bypass on while it runs. Set by every `prompt`, so the next local prompt clears it.
    */
   remoteTurn?: boolean;
+  /** 5ilence started this turn itself, after a usage limit (T-415.1). `lostImages`: no AI got its message, and that had some. */
+  auto?: boolean;
+  lostImages?: boolean;
+  /** Model and effort the turn asked for; its AI may not have started. */
+  askedPick?: TurnPick | null;
+  /** What Studio showed when the turn began: a choice made since then is another. */
+  shownBefore?: TurnDefaults;
   /**
    * A `prompt` passed the "already running?" check and is preparing the turn (awaits before `running`):
    * a second prompt (Studio and the phone at once, T-015) must be refused, not start a second turn.
@@ -671,8 +683,8 @@ export class SessionManager {
   private readonly importing = new Map<string, Promise<void>>();
   /** Serializes `takeDailyReview` so chats ending together cannot both pass the limit. */
   private dailyReviews: Promise<unknown> = Promise.resolve();
-  /** CLIs out of quota → until when (ms): left out of automatic reviews (T-133). */
-  private quotaUntil = new Map<string, number>();
+  /** Which AIs are out of quota (T-133), and the chats that wait for one (T-415.1). */
+  readonly limits: LimitWaits;
   /** Account epoch per CLI (T-227): bumped by `closeCli`. */
   private readonly cliEpochs = new Map<string, number>();
   readonly accountTimes = new AccountTimes();
@@ -712,6 +724,7 @@ export class SessionManager {
     this.roles = new Roles(o.chats.dataDir);
     this.maxConcurrent = clampLimit(o.maxConcurrent ?? 2);
     this.waiting = new Waiting(o.chats.dataDir);
+    this.limits = new LimitWaits({ dataDir: o.chats.dataDir, ...(o.limitClock ? { clock: o.limitClock } : {}), marginMs: o.limitMarginMs, send: (...a) => this.goOn(...a), tell: (id, wait) => this.tellChat(id, { type: "limit_wait", wait }) });
     this.cuts = new CutOffs({ chats: o.chats, ais: this.ais, list: () => o.log.list() });
     this.browser = o.browser ?? new BrowserService(playwrightEngine({ appsDir: path.join(o.chats.dataDir, "apps") }));
     this.rewinds = new ChatRewind({
@@ -749,9 +762,9 @@ export class SessionManager {
       decide: (s, call, cli) => this.decide(s, call, cli),
       denyChild: (s, child) => this.announceClosed(s, this.cancelPending(s, child)),
       unasked: (s, calls, cli, how, off) => this.unasked(s, calls, cli, how, off),
-      outOfQuota: (cli) => this.outOfQuota(cli),
-      quotaUntil: (cli) => this.quotaUntil.get(cli),
-      noteQuota: (cli, ev) => this.noteQuota(cli, ev),
+      outOfQuota: (cli) => this.limits.isOut(cli),
+      quotaUntil: (cli) => this.limits.until(cli),
+      noteQuota: (cli, ev) => this.limits.note(cli, ev),
       spent: (s, cli, e) => this.spent(s, cli, e),
       startError: (s, cli, e) => this.startError(s, cli, e),
       repoFiles: (cli) => this.repoFiles(cli),
@@ -1203,7 +1216,7 @@ export class SessionManager {
   /** `cli` could not start for its quota (T-347): the same report as one in a turn. */
   private spent(s: Session, cli: string, { resetsAt }: OutOfQuota): void {
     const ev = { type: "quota" as const, status: "exhausted" as const, ...(resetsAt !== undefined ? { resetsAt } : {}) };
-    this.noteQuota(cli, ev);
+    this.limits.note(cli, ev);
     this.emit(s, quotaEvent(cli, ev));
   }
 
@@ -1380,8 +1393,10 @@ export class SessionManager {
   }
 
   /** `session.rewind`: `ChatRewind.rewind`. */
-  rewind(params: unknown): Promise<{ ok: true; restored?: number; removed?: number; skipped?: string[]; ai_lost?: string }> {
-    return this.rewinds.rewind(params);
+  async rewind(params: unknown): ReturnType<ChatRewind["rewind"]> {
+    const done = await this.rewinds.rewind(params);
+    this.limits.drop(String(obj(params).session_id));
+    return done;
   }
 
   /** Rewinds and forks of one chat run one after the other; its next message and `sync` wait for them. */
@@ -1916,8 +1931,8 @@ export class SessionManager {
     }
   }
 
-  /** `line`: a message of the phone whose turn it is (`sendOut`), which has a slot already. */
-  async prompt(params: unknown, ctx?: CallContext, line?: WaitingMessage): Promise<{ ok: true; turn: number; queued?: boolean }> {
+  /** `line`: a message of the phone whose turn it is (`sendOut`), `auto`: one of 5ilence itself (`goOn`); both have a slot already. */
+  async prompt(params: unknown, ctx?: CallContext, line?: WaitingMessage, auto = false): Promise<{ ok: true; turn: number; queued?: boolean }> {
     const p = obj(params);
     const s = this.get(p.session_id);
     this.join(s, ctx);
@@ -1927,11 +1942,11 @@ export class SessionManager {
     if (!text.trim() && !context && !(Array.isArray(p.images) && p.images.length)) throw new RpcFailure(ErrorCodes.InvalidParams, "text is required");
     const replyTo = str(p.reply_to);
     if (replyTo) await this.readOffer(s);
-    if (s.running || s.starting || (line && this.busy(s))) throw replyTo ? replyOver("a turn is already running") : new RpcFailure(ErrorCodes.InvalidRequest, "a turn is already running", { code: "chat_busy" });
+    if (s.running || s.starting || ((line || auto) && this.busy(s))) throw replyTo ? replyOver("a turn is already running") : new RpcFailure(ErrorCodes.InvalidRequest, "a turn is already running", { code: "chat_busy" });
     // No wait since the check above: the answer the button stood under is still the last one.
     if (replyTo && (s.offer?.id !== replyTo || !s.offer.items.includes(text))) throw replyOver();
     // Bypass lifts hard blocks; only the user at the machine may run a turn in it (T-014).
-    const remote = line !== undefined || ctx?.origin === "remote";
+    const remote = line !== undefined || auto || ctx?.origin === "remote";
     if (remote && s.permMode === "bypass") throw inBypass();
     // Claimed before the first await, so a prompt from another client in the meantime is refused (T-015).
     s.starting = true;
@@ -1941,6 +1956,9 @@ export class SessionManager {
     let full: boolean;
     try {
       s.remoteTurn = remote;
+      s.auto = auto;
+      s.lostImages = false;
+      s.shownBefore = s.defaults;
       // Reset before the first await: a Stop pressed while the turn is being prepared must stick (T-110).
       s.aborted = false;
       // The AI that takes this turn (T-103.5); missing = what Studio's picker shows (`turn_defaults`), else the chat's current one.
@@ -1964,6 +1982,7 @@ export class SessionManager {
         if (s.defaults?.reviewers) s.reviewers = s.defaults.reviewers;
       }
       pick = turnPick(p) ?? next.pick;
+      s.askedPick = pick;
       images = parseImages(p.images);
       s.userImageFrom = undefined;
       if (images.length) {
@@ -1978,7 +1997,7 @@ export class SessionManager {
       await this.reviewRepo(s, cli, p.repo_config === "ignore");
       s.rules = await this.rulesFor(s.project, s.cwd, this.localDir(s));
       // Count before marking this session as running, or it would take its own slot.
-      full = !line && this.activeCount() >= this.maxConcurrent;
+      full = !line && !auto && this.activeCount() >= this.maxConcurrent;
       s.running = true;
       s.turnAt = Date.now();
       s.plan = undefined;
@@ -1992,7 +2011,7 @@ export class SessionManager {
     if (line?.told) this.tellWaiting(s.id);
     // Studio did not type this message: show it there (and on other phones) like its own (T-015).
     const request = line?.id ?? (remote ? str(p.request_id) : undefined);
-    if (remote) this.emit(s, { type: "user_prompt", text, ...sentImages(s), ...(request ? { request } : {}) });
+    if (remote) this.emit(s, { type: "user_prompt", text, ...sentImages(s), ...(request ? { request } : {}), ...(auto ? { auto } : {}) });
     if (full) {
       // No free slot: wait in line; the turn starts when another one finishes.
       s.queued = true;
@@ -2068,6 +2087,7 @@ export class SessionManager {
     modes: Array<{ session_id: string; mode: Mode }>;
     opened: Array<{ session_id: string } & OpenedChat>;
     waiting: Array<{ session_id: string; messages: ShownWaiting[] }>;
+    limit_waits: Array<{ session_id: string; wait: ShownLimitWait }>;
     background: Array<{ session_id: string; background: ChatBackground }>;
     children: Array<{ session_id: string; children: ChildAi[] }>;
   } {
@@ -2093,7 +2113,7 @@ export class SessionManager {
     cards.sort((a, b) => a.at - b.at);
     // Also of chats that are not open: the core was started again, and they did not go out.
     const waiting = this.waiting.ids().map((id) => ({ session_id: id, messages: this.waiting.shown(id) }));
-    return { seq: this.eventSeq, running, cards: cards.map(({ session_id, event }) => ({ session_id, event })), plans, modes, opened, waiting, background, children };
+    return { seq: this.eventSeq, running, cards: cards.map(({ session_id, event }) => ({ session_id, event })), plans, modes, opened, waiting, limit_waits: this.limits.all(), background, children };
   }
 
   /** The cards of a chat that wait for the user; a countdown card has the seconds it has left. */
@@ -2156,7 +2176,7 @@ export class SessionManager {
     // Same CLI, same session that took the last turn: no delta, so the message need not wait for that
     // turn's end (T-178, ~1–3 s on a quick send). Its `user` record and start snapshot still do, below.
     // A new model or effort keeps the CLI session (`setModel`), so it does not need the wait either.
-    const quick = closing !== undefined && s.inSync === true && cli === s.backend && !s.historyBroken && !this.stale(s) && !s.handle.outdated?.();
+    const quick = closing !== undefined && s.inSync === true && !s.quotaOut && cli === s.backend && !s.historyBroken && !this.stale(s) && !s.handle.outdated?.();
     if (!quick) await closing;
     let closingWait = Math.round(performance.now() - t0);
     let delta = "";
@@ -2179,7 +2199,7 @@ export class SessionManager {
         const records = await this.chatRecords(s);
         delta = buildDelta(records, s.backend, this.o.chats.file(s.id), { fresh: s.fresh });
         // Work this CLI handed off that died with the core (T-122); a fresh session reads it in the delta.
-        notes = [cutOffNote(records), s.fresh ? "" : lostWorkNote(records, s.backend)].filter(Boolean).join("\n\n");
+        notes = [cutOffNote(records), limitNote(records), s.fresh ? "" : lostWorkNote(records, s.backend)].filter(Boolean).join("\n\n");
       }
     } catch (e) {
       // The client shows this message and counts it, so the chat keeps it, marked as never received (T-269).
@@ -2187,8 +2207,9 @@ export class SessionManager {
       // Not in a chat closed or deleted meanwhile: that would bring its folder back.
       if (this.sessions.get(s.id) === s) {
         this.countTurn(s);
-        this.chatUser(s, { type: "user", turn: s.turn, text, cli, ...sentImages(s), ...(context ? { context_chars: context.length } : {}), undelivered: true });
-        this.chat(s, { type: "turn_end", turn: s.turn, stop: "error" });
+        this.chatUser(s, { type: "user", turn: s.turn, text, cli, ...sentImages(s), ...(context ? { context_chars: context.length } : {}), ...(s.auto ? { auto: true as const } : {}), undelivered: true });
+        this.chat(s, { type: "turn_end", turn: s.turn, stop: e instanceof OutOfQuota ? "quota" : "error" });
+        s.lostImages = images.length > 0;
       }
       s.running = false;
       s.turnAt = undefined;
@@ -2210,6 +2231,7 @@ export class SessionManager {
       ...(s.pick.effort ? { effort: s.pick.effort } : {}),
       ...sentImages(s),
       ...(request ? { request } : {}),
+      ...(s.auto ? { auto: true as const } : {}),
       ...(replyTo ? { reply_to: replyTo } : {}),
       ...(context ? { context_chars: context.length } : {}),
       ...(delta ? { delta_chars: delta.length } : {}),
@@ -2640,7 +2662,7 @@ export class SessionManager {
 
   /** After an account switch: the new account has its own quota and login state. */
   accountSwitched(cli: string): void {
-    this.quotaUntil.delete(cli);
+    this.limits.back(cli);
     this.side.ready(cli);
     this.cliModels.delete(cli);
   }
@@ -2861,11 +2883,11 @@ export class SessionManager {
     const backend = o.on?.backend ?? this.known(cli);
     // A merge goes on without it. Who asks by hand may just have signed in, so that is tried.
     const why = s && this.side.notReady(cli);
-    if (why) throw new RpcFailure(ErrorCodes.InvalidRequest, notReadyText(this.ais.name(cli), why, this.quotaUntil.get(cli), true));
+    if (why) throw new RpcFailure(ErrorCodes.InvalidRequest, notReadyText(this.ais.name(cli), why, this.limits.until(cli), true));
     let noted = false;
     const note = (ev: Extract<BackendEvent, { type: "quota" }>) => {
       if (ev.status === "exhausted") noted = true;
-      if (!o.on) this.noteQuota(cli, ev);
+      if (!o.on) this.limits.note(cli, ev);
       if (s) this.emit(s, quotaEvent(cli, ev));
     };
     const call = oneCall(backend, o, {
@@ -2885,7 +2907,7 @@ export class SessionManager {
     } catch (e) {
       if (e instanceof OutOfQuota) {
         if (!noted) note({ type: "quota", status: "exhausted", ...(e.resetsAt !== undefined ? { resetsAt: e.resetsAt } : {}) });
-        throw new RpcFailure(ErrorCodes.InvalidRequest, notReadyText(this.ais.name(cli), "quota", this.quotaUntil.get(cli), true), { code: "quota" });
+        throw new RpcFailure(ErrorCodes.InvalidRequest, notReadyText(this.ais.name(cli), "quota", this.limits.until(cli), true), { code: "quota" });
       }
       const reason: Unready | undefined = e instanceof LoginNeeded ? "login" : e instanceof VerifyNeeded ? "verify" : (e as { code?: unknown }).code === "backend_not_found" ? "not_installed" : undefined;
       if (reason && !o.on) this.side.notNow(cli, reason);
@@ -3037,6 +3059,7 @@ export class SessionManager {
    */
   turnDefaults(params: unknown): { ok: true } {
     const p = obj(params);
+    if (p.session_id !== undefined) this.limits.picked(String(p.session_id), str(p.cli), turnPick(p)); // also of a chat that is not open here
     const s = p.session_id === undefined ? null : this.get(p.session_id);
     const next: TurnDefaults = { ...(s ? s.defaults : this.newChat) };
     const cli = str(p.cli);
@@ -3087,7 +3110,7 @@ export class SessionManager {
     const records = p.all === true && ctx?.origin !== "remote" ? chat.filter((r) => HISTORY_TYPES.has(r.type)) : shownRecords(chat, p.limit, ctx?.origin === "remote");
     const questions = [...s.questions].map(([request_id, q]) => ({ request_id, questions: q.questions }));
     const permissions = this.cardsOf(s, Date.now()).flatMap((c) => (c.event.type === "permission" ? [c.event] : []));
-    return { records, running: s.running || s.starting === true, questions, permissions, next: this.shownNext(s), ...this.cacheOf(chat, this.shownNext(s).cli, s), waiting: this.waiting.shown(s.id), ...(s.running && s.steps?.list ? { steps: s.steps.view()! } : {}), ...(this.inUse(s.id) ? {} : cut) };
+    return { records, running: s.running || s.starting === true, questions, permissions, next: this.shownNext(s), ...this.cacheOf(chat, this.shownNext(s).cli, s), waiting: this.waiting.shown(s.id), ...this.limitOf(s.id), ...(s.running && s.steps?.list ? { steps: s.steps.view()! } : {}), ...(this.inUse(s.id) ? {} : cut) };
   }
 
   /**
@@ -3304,6 +3327,7 @@ export class SessionManager {
           updated_at: updated,
           archived: st?.archived ?? false,
           live: live.has(r.id),
+          ...this.limitOf(r.id, mask),
           ...(r.backendSessionId ? { backend_session_id: r.backendSessionId } : {}),
         };
       })
@@ -3422,7 +3446,7 @@ export class SessionManager {
    */
   private async unfinished(id: string): Promise<boolean> {
     await this.waiting.ready();
-    if ((await this.cutHere(id)).cut) return true;
+    if ((await this.cutHere(id)).cut || this.limits.goesOn(id)) return true;
     const now = this.states().chats.find((c) => c.session_id === id)?.state ?? "idle";
     const s = this.sessions.get(id);
     return now !== "idle" || this.waiting.of(id).length > 0 || Boolean(s && (this.busy(s) || s.background?.running.length));
@@ -3446,6 +3470,8 @@ export class SessionManager {
     const was = known && ifIdle ? (await this.chatState(id))?.archived === true : false;
     if (known && ifIdle && (await unfinished(id))) return { ok: true, synced: false, busy: true };
     if (known) await this.chatRecord(id, { type: "archived", value: archived });
+    // By hand it is put away from here on, also when the CLI's own list refuses below (T-415.1).
+    if (archived && !ifIdle) this.limits.drop(id);
     const backend = known?.backendSessionId;
     let synced = false;
     const tell = async (value: boolean) => {
@@ -3459,6 +3485,7 @@ export class SessionManager {
       await tell(was).catch(() => undefined);
       return { ok: true, synced: false, busy: true };
     }
+    if (archived) this.limits.drop(id);
     return { ok: true, synced };
   }
 
@@ -3504,6 +3531,7 @@ export class SessionManager {
     await this.o.log.remove(id);
     await this.o.chats.remove(id);
     this.deleted.add(id);
+    this.limits.drop(id);
     await this.waiting.ready();
     await this.waiting.clear(id);
     await this.o.audit.append({ session: id, kind: "session.delete" }).catch(() => undefined);
@@ -3617,61 +3645,14 @@ export class SessionManager {
     const p = (typeof params === "object" && params !== null ? params : {}) as Record<string, unknown>;
     const days = typeof p.days === "number" && p.days >= 1 ? Math.min(Math.floor(p.days), 365) : 30;
     await this.settle();
-    const cutoff = Date.now() - days * 86_400_000;
-    const read = this.o.externalMessages;
-    // Transcript reads, a few at a time: reading hundreds one by one took ~10s on a cold cache.
-    const jobs: Array<() => Promise<void>> = [];
-    const core: SessionMetrics[] = [];
-    // Since T-032.6 a core chat's cost estimate is only in the audit log.
-    const usd = new Map<string, number>();
-    for (const e of await this.o.audit.query(undefined, Number.MAX_SAFE_INTEGER).catch(() => [])) {
-      if (e.kind === "usage" && e.session) usd.set(e.session, (usd.get(e.session) ?? 0) + (Number(e.usd) || 0));
-    }
-    for (const s of await this.chatsLogged()) {
-      const recs = await this.o.log.read(s.id);
-      const own = { usd: usd.get(s.id) ?? 0 };
-      // Chat content is in Claude's transcript; read it only for chats the summary can show.
-      if (read && s.backendSessionId && !isLegacyLog(recs) && localDay(s.startedAt) >= localDay(cutoff)) {
-        const bid = s.backendSessionId;
-        jobs.push(async () => {
-          const messages = await read(bid, s.cwd).catch(() => undefined);
-          const m = coreSessionMetrics(s.id, recs, { ...own, ...(messages ? { messages } : {}) });
-          if (m) core.push(m);
-        });
-      } else {
-        const m = coreSessionMetrics(s.id, recs, own);
-        if (m) core.push(m);
-      }
-    }
-    const external: SessionMetrics[] = [];
-    if (read) {
-      const { sessions } = await this.externalSessions({ limit: 500 });
-      for (const x of sessions) {
-        const modified = Date.parse(x.updated_at);
-        if (modified < cutoff) continue;
-        const hit = this.externalCache.get(x.backend_session_id);
-        if (hit && hit.key === modified) {
-          external.push(hit.m);
-          continue;
-        }
-        jobs.push(async () => {
-          try {
-            const msgs = await read(x.backend_session_id, x.workspace || undefined);
-            const m = externalSessionMetrics(x.backend_session_id, x.workspace, Date.parse(x.created_at ?? x.updated_at), msgs);
-            this.externalCache.set(x.backend_session_id, { key: modified, m });
-            external.push(m);
-          } catch {
-            /* unreadable transcript: leave it out */
-          }
-        });
-      }
-    }
-    let next = 0;
-    const worker = async (): Promise<void> => {
-      while (next < jobs.length) await jobs[next++]!();
-    };
-    await Promise.all(Array.from({ length: Math.min(EXTERNAL_READ_CONCURRENCY, jobs.length) }, worker));
-    return summarize(core, external, days);
+    return readMetrics(days, {
+      audit: this.o.audit,
+      log: this.o.log,
+      chats: () => this.chatsLogged(),
+      outside: async () => (await this.externalSessions({ limit: 500 })).sessions,
+      ...(this.o.externalMessages ? { read: this.o.externalMessages } : {}),
+      cache: this.externalCache,
+    });
   }
 
   /** Studio quits: `shutdown` ran, nothing starts, runs or is written for a turn any more. */
@@ -3690,8 +3671,9 @@ export class SessionManager {
    */
   async shutdown(times = new StopTimes()): Promise<void> {
     this.quitting = true;
+    this.limits.stop();
     this.queue.length = 0;
-    const closing: Array<Promise<unknown>> = [times.watch("browser", this.browser.shutdown())];
+    const closing: Array<Promise<unknown>> = [times.watch("browser", this.browser.shutdown()), this.limits.settle()];
     for (const s of this.sessions.values()) {
       this.denyPending(s);
       // Stopped by the user, and its CLI has not said so yet: that turn was not cut off (T-359).
@@ -4224,6 +4206,7 @@ export class SessionManager {
     s.verifyFiles = [];
     s.userImages = undefined;
     const closed = this.cancelPending(s);
+    this.limits.ended(s.id, { quota: stop === "quota" && !s.aborted && !s.unattended, turn: s.turn, cli: turnCli, ...goesOnWith(s, turnCli), bypass: s.permMode === "bypass", pictures: s.lostImages === true, auto: s.auto === true });
     if (steps) this.emit(s, { type: "steps", ...steps, clock: true });
     this.emit(s, { type: "done", stop, ...(offer ? { replies: offer } : {}) });
     this.announceClosed(s, closed);
@@ -4487,20 +4470,6 @@ export class SessionManager {
     this.emit(s, { type: "review", id: r.id, phase: "done", reviewers: r.reviewers, findings: items.filter((it) => shown.has(r.findings[it.n - 1]!)) });
   }
 
-  /** Remembers that `cli` is out of quota (until its reset, or QUOTA_HOLD_MS) or back (T-133). */
-  private noteQuota(cli: string, ev: Extract<BackendEvent, { type: "quota" }>): void {
-    if (ev.status === "exhausted") this.quotaUntil.set(cli, typeof ev.resetsAt === "number" && ev.resetsAt > Date.now() ? ev.resetsAt : Date.now() + QUOTA_HOLD_MS);
-    else if (ev.status === "ok") this.quotaUntil.delete(cli);
-  }
-
-  private outOfQuota(cli: string): boolean {
-    const until = this.quotaUntil.get(cli);
-    if (until === undefined) return false;
-    if (until > Date.now()) return true;
-    this.quotaUntil.delete(cli);
-    return false;
-  }
-
   /** `review.feedback {session_id, review_id, n, verdict}`: the user marks a finding right or wrong. */
   async reviewFeedback(params: unknown): Promise<{ ok: true }> {
     const p = obj(params);
@@ -4721,6 +4690,7 @@ export class SessionManager {
     // The phone's rest of a message goes before the message is in the history, or it would show twice.
     if ((ev.type === "message" && ev.role === "assistant") || ev.type === "turn.end") this.endPhoneText(s);
     this.toChat(s, ev);
+    if (ev.type === "tool.start" || (ev.type === "message" && ev.role === "assistant" && !ev.notice && !s.quotaOut && assistantText(ev.content))) this.limits.answered(s.id);
     const out = this.toClient(s, ev);
     if (out) this.emit(s, out);
     if (ev.type === "ready") s.backendSessionId = ev.backendSessionId;
@@ -4799,10 +4769,11 @@ export class SessionManager {
     else this.track(this.chatNow(s, body));
   }
 
-  /** A message of the user; whoever counts the images of the chat waits for it (T-372.16). No gate: a `turn_end` does not stand behind one. */
-  private chatUser(s: Session, body: ChatBody): void {
-    if (s.chatGate) this.chat(s, body);
-    else this.track((s.userLogged = this.chatNow(s, body)));
+  /** A message of the user; whoever counts the images of the chat waits for it (T-372.16). No gate: a `turn_end` does not stand behind one. In the chat, it ends the wait of an older turn (T-415.1). */
+  private chatUser(s: Session, body: Extract<ChatBody, { type: "user" }>): void {
+    const log = () => this.chatNow(s, body).then(() => this.limits.moved(s.id, body.turn, body.auto));
+    if (s.chatGate) this.gateChat(s, s.chatGate.then(log));
+    else this.track((s.userLogged = log()));
   }
 
   /** Records of `s` wait for `p` (and so stay after it); the gate goes once the last write in line is done (T-178). */
@@ -4888,7 +4859,7 @@ export class SessionManager {
         // This CLI just ran a turn: installed and logged in after all (T-173).
         if (stop === "completed") this.side.ready(s.backend);
         // And it has quota again, unless it said otherwise during the turn: agy never reports that it is back (T-347).
-        if (stop === "completed" && !s.quotaOut) this.quotaUntil.delete(s.backend);
+        if (stop === "completed" && !s.quotaOut) this.limits.back(s.backend);
         if (stop === "quota" && !s.turnError) {
           s.turnError = true;
           const message = `${this.ais.name(s.backend)} usage limit reached`;
@@ -4925,7 +4896,7 @@ export class SessionManager {
         return { type: "trace", event: "ready", detail: { model: ev.model, backend_version: ev.backendVersion, auth: ev.auth.source } };
       case "quota":
         if (ev.status === "exhausted" && s.running) s.quotaOut = true;
-        this.noteQuota(s.backend, ev);
+        this.limits.note(s.backend, ev);
         return quotaEvent(s.backend, ev);
       case "retrying":
         return ev;
@@ -5080,12 +5051,12 @@ export class SessionManager {
     const cut = await this.cutHere(String(id));
     const { chat, next, permission } = await this.closedChat(String(id));
     const { model, effort } = next.pick;
-    return { records: shownRecords(chat, undefined, true), running: false, questions: [], permissions: [], next: { cli: next.cli, ...(model ? { model } : {}), ...(effort ? { effort } : {}) }, opens_as: permission, ...this.cacheOf(chat, next.cli), waiting: this.waiting.shown(String(id)), ...cut };
+    return { records: shownRecords(chat, undefined, true), running: false, questions: [], permissions: [], next: { cli: next.cli, ...(model ? { model } : {}), ...(effort ? { effort } : {}) }, opens_as: permission, ...this.cacheOf(chat, next.cli), waiting: this.waiting.shown(String(id)), ...this.limitOf(String(id)), ...cut };
   }
 
   /** A chat for the phone to write in. One that is not open is reopened, in the modes it was in (Bypass, or not known: Manual) and on the AI and model of its last message. Inside `inTurn`. */
   private async reopenForPhone(id: string, was: ClosedChat, title: string, ctx: CallContext | undefined): Promise<Session> {
-    await this.open({ workspace: was.cwd, reopen_session_id: id, backend: was.next.cli, mode: was.mode, permission: was.permission, ...was.next.pick }, ctx, { onlyReopen: true });
+    await this.open({ workspace: was.cwd, reopen_session_id: id, backend: was.next.cli, cli: was.next.cli, mode: was.mode, permission: was.permission, ...was.next.pick }, ctx, { onlyReopen: true });
     const s = this.get(id);
     s.defaults = { ...reviewOf(this.newChat), cli: was.next.cli, pick: was.next.pick };
     const st = await this.chatState(id);
@@ -5251,6 +5222,39 @@ export class SessionManager {
     }
   }
 
+  private limitOf = (id: string, mask = (text: string) => text): { limit_wait?: ShownLimitWait } => {
+    const wait = this.limits.shown(id);
+    return wait ? { limit_wait: { ...wait, ...(wait.why ? { why: mask(wait.why) } : {}) } } : {};
+  };
+
+  /** The limit of a chat's AI is open again (T-415.1). Its turn has the rights of one from the phone: nobody may be there, so never Bypass. */
+  private goOn(id: string, w: Readonly<LimitWait>, say: string, still: () => boolean): Promise<LimitSent> {
+    return this.inTurn(id, async () => {
+      let s = this.sessions.get(id);
+      if (!s) {
+        const st = await this.chatState(id);
+        if (!st || st.archived || st.turns !== w.turn) return "over";
+        // `closedChat` would say Manual.
+        if (lastModes(await this.o.log.read(id))?.permission === "bypass") return "bypass";
+        if (this.activeCount() >= this.maxConcurrent || !still()) return "later";
+        s = await this.reopenForPhone(id, { ...(await this.closedChat(id)), next: { cli: w.cli, pick: (w.pick ?? {}) as TurnPick } }, say, undefined);
+      }
+      if (s.turn !== w.turn) return "over";
+      if (s.permMode === "bypass") return "bypass";
+      if (!this.mayGo(s) || this.queue.length || this.activeCount() >= this.maxConcurrent || !still()) return "later";
+      s.draining = true;
+      try {
+        this.track(this.o.audit.append({ session: id, kind: "auto_continue", detail: { cli: w.cli, after_turn: w.turn, tries: w.tries, mode: s.permMode } }));
+        await this.prompt({ session_id: id, text: say, cli: w.cli, ...w.pick }, undefined, undefined, true);
+        await Promise.all([s.chatGate, s.userLogged]);
+        return "sent";
+      } finally {
+        s.draining = false;
+        queueMicrotask(() => this.pump()); // a turn that did not start gave its slot back while this chat still held it
+      }
+    });
+  }
+
   /** `session.waiting_send`: one that was held goes out now, or when its turn comes. `false`: it is gone. `may`: as for `promptFromPhone`; Studio has none. */
   async sendWaiting(params: unknown, ctx: CallContext, may: (folder: string) => Promise<void> = () => Promise.resolve()): Promise<{ ok: boolean }> {
     const p = obj(params);
@@ -5293,10 +5297,13 @@ export class SessionManager {
     if (!s.aborted && this.waiting.hold(s.id, why)) this.tellWaiting(s.id);
   }
 
-  /** A chat that is not open has no clients: Studio's page is told all the same. */
   private tellWaiting(id: string): void {
-    const event: ClientEvent = { type: "waiting", messages: this.waiting.shown(id) };
     for (const m of this.waiting.of(id)) m.told = true;
+    this.tellChat(id, { type: "waiting", messages: this.waiting.shown(id) });
+  }
+
+  /** A chat that is not open has no clients: Studio's page is told all the same. */
+  private tellChat(id: string, event: ClientEvent): void {
     const s = this.sessions.get(id);
     if (s) return this.emit(s, event);
     try {
@@ -5312,6 +5319,7 @@ export class SessionManager {
    */
   async stopAll(patience: number): Promise<{ stopped: number; failed: string[]; held: number }> {
     this.stops++;
+    this.limits.offAll();
     await this.waiting.ready();
     let held = 0;
     for (const id of this.waiting.ids()) {
@@ -5382,6 +5390,7 @@ export class SessionManager {
     if (this.waiting.hold(s.id, "closed")) this.tellWaiting(s.id);
     s.compacting?.end(new Error("the chat was closed"));
     this.side.closed(s);
+    this.limits.closed(s.id);
     void this.browser.close(s.id).catch(() => undefined);
     try {
       await s.handle?.close();
@@ -5483,6 +5492,7 @@ export interface ChatHistory {
   cache?: CacheState;
   /** Messages of the phone that did not go out yet (T-327.6). */
   waiting: ShownWaiting[];
+  limit_wait?: ShownLimitWait;
   /** The chat is not open: the permission mode a message from the phone reopens it in. */
   opens_as?: PermMode;
   /** What the AI works through in the turn that runs (T-348). */

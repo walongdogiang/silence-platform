@@ -4,7 +4,7 @@
 // (seq ≤ the answer's) changes nothing, a newer one wins over the answer.
 
 import type { SessionMode } from "./modes";
-import type { ChatBackground, WaitingMessage } from "./types";
+import type { ChatBackground, LimitWait, WaitingMessage } from "./types";
 
 /** `session.pending` answer (core `SessionManager.pending`). */
 export interface PendingSnapshot {
@@ -17,6 +17,8 @@ export interface PendingSnapshot {
   plans?: Array<{ session_id: string; markdown: string }>;
   /** What the phone sent and has not gone out (T-327.6), also in chats that are not open in the core. */
   waiting?: Array<{ session_id: string; messages: WaitingMessage[] }>;
+  /** Chats that stopped at a usage limit (T-415.1), also those that are not open in the core; missing from an older core. */
+  limit_waits?: Array<{ session_id: string; wait: LimitWait }>;
   /** What runs in the background (T-351.5); missing from an older core. */
   background?: Array<{ session_id: string; background: ChatBackground }>;
 }
@@ -31,6 +33,14 @@ export function restoreWaiting(snap: Pick<PendingSnapshot, "seq" | "waiting">, l
   const newer = new Set(live.flatMap((m) => (m.type === "waiting" && m.seq > snap.seq ? [m.session_id] : [])));
   const out = Object.fromEntries((snap.waiting ?? []).map((w) => [w.session_id, w.messages]));
   for (const id of newer) out[id] = now[id] ?? [];
+  return out;
+}
+
+/** The same for the chats that wait for a usage limit. */
+export function restoreLimits(snap: Pick<PendingSnapshot, "seq" | "limit_waits">, live: LiveMark[], now: Record<string, LimitWait>): Record<string, LimitWait> {
+  const newer = new Set(live.flatMap((m) => (m.type === "limit_wait" && m.seq > snap.seq ? [m.session_id] : [])));
+  const out = Object.fromEntries((snap.limit_waits ?? []).flatMap((w) => (newer.has(w.session_id) ? [] : [[w.session_id, w.wait]])));
+  for (const id of newer) if (now[id]) out[id] = now[id];
   return out;
 }
 

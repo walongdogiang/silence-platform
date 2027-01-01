@@ -121,6 +121,12 @@ describe("next turn, names and times (T-191)", () => {
     // Interrupted (T-359): until something runs in it.
     const cut = fromHistory({ records: [], running: false, questions: [], cut: true });
     expect([cut.cut, applyEvent(cut, { type: "user_prompt", text: "go on" }).cut, applyEvent(cut, { type: "token", text: "x" }).cut]).toEqual([true, undefined, undefined]);
+    // At the usage limit (T-415.1): the same, and the core may take it back.
+    const limit = fromHistory({ records: [], running: false, questions: [], limit_wait: { cli: "claude", at: 5 } });
+    expect(limit.limit).toEqual({ cli: "claude", at: 5 });
+    expect([applyEvent(limit, { type: "limit_wait", wait: null }).limit, applyEvent(limit, { type: "token", text: "x" }).limit]).toEqual([undefined, undefined]);
+    const auto = applyEvent(limit, { type: "user_prompt", text: "go on", auto: true });
+    expect([auto.limit, auto.lines.at(-1)]).toEqual([undefined, { kind: "user", text: "go on", auto: true }]);
     for (const ev of [{ type: "token", text: "a" }, { type: "thinking", text: "a" }, { type: "tool_start", name: "Read" }, { type: "permission", name: "Bash" }, { type: "question", request_id: "r", questions: Q }, { type: "trace", event: "queued" }, { type: "trace", event: "dequeued" }])
       expect(applyEvent(idle, ev).running, ev.type).toBe(true);
     for (const ev of [{ type: "trace", event: "compact" }, { type: "tool_end", call_id: "x" }, { type: "next_turn", cli: "codex" }]) expect(applyEvent(idle, ev).running, ev.type).toBe(false);

@@ -82,6 +82,19 @@ Gợi ý đổi sang Agent ở Ask do renderer tự hiện (`looksLikeEditReques
   - Đăng nhập của terminal (agy, Claude) cũng là một nút khi không phải nó đang dùng, đứng cuối trong 3 nút (T-227.3, `otherAccounts`).
 - Trong lúc AI của chat đang hết, thẻ lỗi không có nút Retry.
 
+### Chat dừng vì hết hạn mức (T-415.1)
+
+- Lõi quyết khi nào chạy tiếp (`limit_wait`, [protocol.md](../adapters/protocol.md)); Studio chỉ hiện. Dải `QuotaBar` của chat đó, khi không có lượt nào chạy:
+  - Đang hẹn: **Claude usage limit reached · continues by itself at 3:02 PM**, nút **Try again**, **Cancel**, rồi các nút tài khoản và đổi AI như trên. Không có ×.
+  - Không tự chạy: ghi giờ mở lại, kèm lý do nếu là Bypass, quá một ngày, hết nhiều lần liền hoặc tin có ảnh chưa tới AI. Không mở lại được chat: **Claude could not continue by itself: …**.
+  - Hạn mức đã mở lại mà chat chưa chạy tiếp: **Claude stopped at its usage limit, which has reset since**.
+  - Đã chọn AI khác: nút thành **Continue with Codex**.
+- **Try again** gửi "Continue where you stopped." như một tin bình thường, bản nháp giữ nguyên. Chỉ nổi bật khi hạn mức đã mở lại hoặc không rõ giờ (`limitText.ts::worthTrying`).
+- Câu vừa gửi không nằm lại trong ô nhập (gửi lại là làm hai lần), trừ tin có ảnh mà AI chưa nhận.
+- Tin 5ilence tự gửi có dòng nhỏ phía trên: **Sent by 5ilence when the usage limit reset**.
+- Công tắc: Settings → General → **Continue by itself when a usage limit resets**, bật sẵn.
+- Xoá chat thì hẹn bị huỷ ngay, không đợi hết giờ Undo.
+
 ### Vòng hạn mức (T-372.15)
 
 - Ở đáy cột chat, cạnh Settings (`QuotaRing.tsx`, `renderer/quotaUse.ts`): phần trăm đã dùng của AI ở chat đang mở, theo **lần báo gần nhất** của nó; chú thích kèm giờ đặt lại. Bấm ra danh sách mọi AI.

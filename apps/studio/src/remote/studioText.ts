@@ -11,6 +11,9 @@ type Kind =
   | `run.retry.${string}`
   | `effort.${string}`
   | `err.${string}.${"title" | "body" | "bodyReset" | "bodyUnknown"}`
+  | `limit.${"at" | "open" | "account" | "failed" | "again" | "cancel" | "auto"}`
+  | `limit.off.${string}`
+  | `quota.${"out" | "outReset"}`
   | "err.thisAi"
   | "err.VERIFY.account"
   | "run.workingDots"
@@ -41,6 +44,19 @@ export const STUDIO_VI: Record<StudioKey, string> = {
   "code.removed": "bỏ",
 
   "err.thisAi": "AI này",
+  "quota.out": "{cli} đã hết hạn mức",
+  "quota.outReset": "{cli} đã hết hạn mức · có lại lúc {time}",
+  "limit.at": "{cli} đã hết hạn mức · tự chạy tiếp lúc {time}",
+  "limit.open": "Chat đã dừng vì {cli} hết hạn mức, nay đã có lại",
+  "limit.account": "Chat đã dừng vì {cli} hết hạn mức, nay {cli} dùng tài khoản khác",
+  "limit.failed": "{cli} không tự chạy tiếp được: {why}",
+  "limit.off.bypass": "không tự chạy tiếp ở chế độ Bypass",
+  "limit.off.far": "không tự chạy tiếp sau hơn một ngày",
+  "limit.off.tries": "thôi tự chạy tiếp vì hết hạn mức nhiều lần liền",
+  "limit.off.pictures": "tin có ảnh của bạn chưa tới AI, hãy gửi lại",
+  "limit.again": "Chạy tiếp",
+  "limit.cancel": "Không tự chạy",
+  "limit.auto": "5ilence tự gửi khi có lại hạn mức",
   "err.QUOTA.title": "{cli} đã hết hạn mức",
   "err.QUOTA.body": "{cli} không còn lượt dùng trong khoảng thời gian này.",
   "err.QUOTA.bodyReset": "{cli} không còn lượt dùng. Có lại lúc {reset}.",

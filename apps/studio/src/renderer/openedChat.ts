@@ -17,7 +17,7 @@ export function linesOfRecords(records: ChatRecordLite[]): ChatLine[] {
     if (r.type === "user") {
       reply = null;
       asked = at;
-      lines.push({ kind: "user", text: r.text ?? "", ...(at ? { at } : {}), ...(r.images ? { imageCount: r.images, ...(r.image_from ? { imageFrom: r.image_from } : {}) } : {}) });
+      lines.push({ kind: "user", text: r.text ?? "", ...(at ? { at } : {}), ...(r.auto ? { auto: true as const } : {}), ...(r.images ? { imageCount: r.images, ...(r.image_from ? { imageFrom: r.image_from } : {}) } : {}) });
     } else if (r.type === "assistant" && r.text) {
       if (reply) reply.text += `\n\n${r.text}`;
       else {

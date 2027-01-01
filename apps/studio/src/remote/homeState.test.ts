@@ -44,6 +44,10 @@ describe("home list (T-327.2)", () => {
     expect(row({ since: 0, at: {} })).toEqual([["stopped", "Interrupted"]]);
     expect(row({ since: NOW, at: {} })).toEqual([["stopped", "Interrupted"]]);
     expect(row(s, states({ chats: [{ session_id: "c", state: "running" }] }))[0]![0]).toBe("run");
+    // Stopped at a usage limit (T-415.1), also when it is not open on the computer.
+    const limited = (w: ChatItem["limit_wait"]) => homeRows([chat("l", { live: false, limit_wait: w })], [], null, s, NOW).map((r) => r.line);
+    expect(limited({ cli: "claude", at: NOW + 60_000 })[0]).toMatch(/^Usage limit reached · continues at \d/);
+    expect(limited({ cli: "claude", off: "bypass" })[0]).toMatch(/^Usage limit reached · /);
     expect(homeRows([chat("a")], [], states({ chats: [{ session_id: "a", state: "idle", ended: { at: new Date(NOW + 1000).toISOString(), outcome: "stopped" } }] }), s, NOW)[0]!.dot).toBe("stopped");
   });
 

@@ -13,7 +13,7 @@ import { PreviewPane } from "./components/PreviewPane";
 import { Explorer, type ExplorerBadge } from "./components/Explorer";
 import { shownPath } from "./components/DiffCard";
 import { DiffPane } from "./components/DiffPane";
-import { restoreBackground, restorePlan, restoreWaiting, type LiveMark, type PendingSnapshot } from "./pendingRestore";
+import { restoreBackground, restoreLimits, restorePlan, restoreWaiting, type LiveMark, type PendingSnapshot } from "./pendingRestore";
 import { chatFolder, folderKey, inRoots, readRoot, sameSpelling } from "./chatFolder";
 import { useChatOverview } from "./chatOverview";
 import { showsInApp } from "./outputs";
@@ -55,17 +55,18 @@ import { GoneAiBar } from "./components/GoneAiBar";
 import { BusyVeil } from "./components/BusyVeil";
 import { GoneFolderBar } from "./components/GoneFolderBar";
 import { CacheBar } from "./components/CacheBar";
-import { otherAccounts, QuotaBar } from "./components/QuotaBar";
+import { QuotaBar } from "./components/QuotaBar";
 import { WaitingMessages } from "./components/WaitingMessages";
 import { CoreBanner, type CoreDown } from "./components/CoreBanner";
 import { CutOffBar } from "./components/CutOffBar";
 import { withMissing } from "./cutOff";
-import { applyQuota, clearCli, clearOnTurn, loadQuota, nextReset, outNow, saveQuota, type QuotaMap } from "./quotaState";
+import { outNow } from "./quotaState";
+import { useQuota } from "./useQuota";
 import { folderGone } from "./folderGone";
 import { terminalTheme } from "./terminalTheme";
 import { ProjectMenu } from "./components/ProjectMenu";
 import { projectsOf } from "./projects";
-import { applyUse, loadUse, nextExpiry, ringOf, saveUse, usedOnTurn, type UseMap } from "./quotaUse";
+import { ringOf } from "./quotaUse";
 import { ImageLightbox, type LightboxState } from "./components/ImageLightbox";
 import { TooltipLayer } from "./components/TooltipLayer";
 import { UndoToast } from "./components/UndoToast";
@@ -584,31 +585,6 @@ export function App() {
   function setEffort(e: Effort) {
     setPick({ ...pick, effort: e });
   }
-  /** Which AI is out of quota, for the whole app (T-103.7); `quotaNow` moves on at each reset time. */
-  const [quota, setQuota] = useState<QuotaMap>(() => loadQuota());
-  /** How much each AI has used, for the ring under the chat list (T-372.15). */
-  const [quotaUse, setQuotaUse] = useState<UseMap>(loadUse);
-  const [quotaNow, setQuotaNow] = useState(() => Date.now());
-  /** Bars the user closed: AI → `at` of the report it closed (a newer report shows the bar again). */
-  const [quotaHidden, setQuotaHidden] = useState<Record<string, number>>({});
-  useEffect(() => {
-    saveQuota(quota);
-    saveUse(quotaUse);
-    setQuotaNow(Date.now());
-  }, [quota, quotaUse]);
-  // One reset after the other: each time it fires, the next one is planned (`quotaNow`).
-  useEffect(() => {
-    const now = Date.now();
-    const next = Math.min(nextReset(quota, now) ?? Infinity, nextExpiry(quotaUse, now) ?? Infinity);
-    if (next === Infinity) return;
-    // setTimeout overflows past ~24.8 days; a later reset is checked again then.
-    const id = window.setTimeout(() => setQuotaNow(Date.now()), Math.min(next - now + 500, 2 ** 31 - 1));
-    return () => window.clearTimeout(id);
-  }, [quota, quotaUse, quotaNow]);
-  /** The open chat's AI is out: its other saved accounts, offered in the bar (T-227.2). */
-  const [quotaAccounts, setQuotaAccounts] = useState<{ cli: CliId; list: AccountView[] } | null>(null);
-  const [accountSwitch, setAccountSwitch] = useState<{ cli: CliId; busy: boolean; error: string } | null>(null);
-  const activeOutAt = coreOn ? outNow(quota, activeCli, quotaNow)?.at : undefined;
   const settingsOpen = settings !== null;
   /** Bumped when an added account is saved, which can be after Settings closed. */
   const [accountsAdded, setAccountsAdded] = useState(0);
@@ -631,38 +607,10 @@ export function App() {
   useEffect(() => {
     if (coreOn) void window.silence?.rpc("ai.list").then(setAis, () => undefined);
   }, [coreOn]);
-  useEffect(() => {
-    setQuotaAccounts(null);
-    setAccountSwitch((s) => (s?.busy ? s : null));
-    // Read again when Settings closes: an account may have been added there.
-    if (activeOutAt === undefined || settingsOpen) return;
-    let live = true;
-    window.silence
-      ?.rpc("accounts.list")
-      .then((r) => {
-        const c = (r as AccountsListResult).clis.find((x) => x.cli === activeCli);
-        if (live && c?.supported) setQuotaAccounts({ cli: activeCli, list: otherAccounts(c, t) });
-      })
-      .catch(() => undefined);
-    return () => {
-      live = false;
-    };
-  }, [activeCli, activeOutAt, settingsOpen, accountsAdded]);
-  const onAccountSwitched = (cli: CliId) => {
-    setQuota((m) => clearCli(m, cli));
-    setQuotaUse((m) => clearCli(m, cli));
-    setContextTick((n) => n + 1);
-  };
-  async function applyAccount(cli: CliId, id: string) {
-    setAccountSwitch({ cli, busy: true, error: "" });
-    try {
-      await window.silence.rpc("accounts.switch", { cli, id });
-      onAccountSwitched(cli);
-      setAccountSwitch(null);
-    } catch (e) {
-      setAccountSwitch({ cli, busy: false, error: e instanceof Error ? e.message : String(e) });
-    }
-  }
+  const limits = useQuota({ coreOn, activeCli, settingsOpen, accountsAdded, autoContinue: prefs.autoContinue, say: t("cut.say"), t, onSwitched: () => setContextTick((n) => n + 1) });
+  const { quota, use: quotaUse, now: quotaNow } = limits;
+  const limitsRef = useRef(limits);
+  limitsRef.current = limits;
   /** Sửa `lines` của thread có session `sid`: thread đang mở → state `lines`; thread nền → bản lưu trong `threads`. */
   const linesFor = (sid: string, fn: (xs: ChatLine[]) => ChatLine[]) => {
     if (!sid || sid === sessionIdRef.current) setLines(fn);
@@ -1122,8 +1070,19 @@ export function App() {
       }
       // Quota belongs to the account, not the chat: every chat's report counts, side runs included (T-103.7).
       if (ev.type === "quota") {
-        setQuota((m) => applyQuota(m, ev, Date.now()));
-        setQuotaUse((m) => applyUse(m, ev, Date.now()));
+        limitsRef.current.report(ev);
+        return;
+      }
+      if (ev.type === "limit_wait") {
+        if (!p.session_id) return;
+        limitsRef.current.waitOf(p.session_id, ev.wait);
+        // The chat goes on from there: its message, which the error put back in the box, would do the work twice. Pictures no AI got have to be sent again.
+        const given = givenBackRef.current;
+        if (ev.wait && ev.wait.off !== "pictures" && given?.sid === p.session_id) {
+          givenBackRef.current = null;
+          setPrompt((x) => (x === given.text ? "" : x));
+          setImages((xs) => (xs.length === given.images.length && xs.every((x, i) => x === given.images[i]) ? [] : xs));
+        }
         return;
       }
       // Terminal output is kept per chat, background chats included (T-099); only the open chat's is drawn.
@@ -1247,8 +1206,8 @@ export function App() {
       } else if (ev.type === "user_prompt") {
         // The phone sent this turn (T-015): show its message and the running state as if typed here.
         const at = Date.now();
-        Object.assign(tr, { startedAt: at, files: [], thoughtAt: at, prompt: ev.request ? "" : ev.text, images: [], cli: threadCli(sid) }); // one with a request stays with the phone, or waits, when it fails
-        setLines((xs) => [...xs, { kind: "user", text: ev.text, at, ...(ev.images ? { imageCount: ev.images, imageFrom: ev.image_from } : {}) }]);
+        Object.assign(tr, { startedAt: at, files: [], thoughtAt: at, prompt: ev.request || ev.auto ? "" : ev.text, images: [], cli: threadCli(sid) }); // one with a request stays with the phone, or waits, when it fails
+        setLines((xs) => [...xs, { kind: "user", text: ev.text, at, ...(ev.auto ? { auto: true } : {}), ...(ev.images ? { imageCount: ev.images, imageFrom: ev.image_from } : {}) }]);
         setPlanFor(sid, null);
         startRunFor(sid, at);
       } else if (ev.type === "images_numbered") {
@@ -1345,11 +1304,8 @@ export function App() {
         // Automatic review (T-103.8): one card per review id, updated as it moves on.
         setLines((xs) => mergeReview(xs, { kind: "review", id: ev.id, phase: ev.phase, reviewers: ev.reviewers, reviewer: ev.reviewer, cross: ev.cross, fallback: ev.fallback, reason: ev.reason, findings: ev.findings, raw: ev.raw }));
       } else if (ev.type === "done") {
-        // A turn that ended normally: that AI has quota again (agy sends no quota reports).
         const turnCli = tr.cli ?? threadCli(sid);
-        const quotaTurnStart = tr.startedAt;
-        setQuota((m) => clearOnTurn(m, turnCli, ev.stop, quotaTurnStart));
-        setQuotaUse((m) => usedOnTurn(m, turnCli, ev.stop, quotaTurnStart));
+        limitsRef.current.turnEnded(turnCli, ev.stop, tr.startedAt);
         setGitTick((n) => n + 1);
         const { files, thoughtAt: thoughtStart, startedAt: turnStart } = tr;
         setLines((xs) => {
@@ -1445,6 +1401,7 @@ export function App() {
       try {
         const snap = (await window.silence.rpc("session.pending")) as PendingSnapshot & { opened?: Array<{ session_id: string } & OpenedChat> };
         setWaiting((now) => restoreWaiting(snap, seen, now));
+        limitsRef.current.setWaits((now) => restoreLimits(snap, seen, now));
         if (withRuns) for (const o of snap.opened ?? []) addOpened(o.session_id, o);
         const plan = restorePlan(snap, seen, {
           known: (sid) => sid === sessionIdRef.current || threadsRef.current.some((x) => x.sessionId === sid),
@@ -2732,6 +2689,7 @@ export function App() {
       // It runs: the AI stops now, not when the notice goes away. Undo gives the chat back, not the turn (T-351.5).
       const sending = sendingRef.current.get(old.sessionId);
       const halt = old.sessionId && chatRuns(id) ? haltChat(old.sessionId) : undefined;
+      if (limits.waits[old.sessionId]) void window.silence.rpc("session.limit_cancel", { session_id: old.sessionId }).catch(logRpcError);
       void halt?.then((ok) => {
         setUndoDel((u) => (u?.halt === halt ? { ...u, halt: undefined } : u));
         // Not when the phone wrote to it, or it was undone: then the chat is there and shows what runs.
@@ -3575,18 +3533,15 @@ export function App() {
             {folderIsGone ? <GoneFolderBar path={goneFolder} onCheck={() => setFolderTick((n) => n + 1)} /> : null}
             {coreOn && goneAi ? <GoneAiBar cli={activeCli} onSwitch={setThreadCli} onSettings={() => openSettings("ais", activeCli)} onFocusLost={focusComposer} /> : null}
             {coreOn && !goneAi && !busyHere && cuts[sessionId] && !waiting[sessionId]?.some((m) => !m.held) ? <CutOffBar cli={cuts[sessionId]!.cli} onContinue={() => void send(t("cut.say"), undefined, [])} /> : null}
-            {coreOn && sessionId && !goneAi && quotaHidden[activeCli] !== quota[activeCli]?.at ? (
+            {coreOn && sessionId && !goneAi ? (
               <QuotaBar
                 cli={activeCli}
                 clis={getAis().ais}
-                quota={quota}
-                now={quotaNow}
+                {...limits.bar}
+                wait={busyHere || folderIsGone ? undefined : limits.waits[sessionId]}
                 onSwitch={setThreadCli}
-                accounts={quotaAccounts?.cli === activeCli ? quotaAccounts.list : []}
-                onUseAccount={(id) => void applyAccount(activeCli, id)}
-                switching={accountSwitch?.cli === activeCli && accountSwitch.busy}
-                error={accountSwitch?.cli === activeCli ? accountSwitch.error : ""}
-                onDismiss={() => setQuotaHidden((h) => ({ ...h, [activeCli]: quota[activeCli]?.at ?? 0 }))}
+                onContinue={() => void send(t("cut.say"), undefined, [])}
+                onCancel={() => void window.silence.rpc("session.limit_cancel", { session_id: sessionId }).catch(logRpcError)}
               />
             ) : null}
             {coreOn && sessionId && !goneAi && !busyHere ? (
@@ -4095,7 +4050,7 @@ export function App() {
               if (!document.activeElement || document.activeElement === document.body) focusComposer();
             });
           }}
-          onAccountSwitched={onAccountSwitched}
+          onAccountSwitched={limits.switched}
           appearance={appearance}
           onAppearance={setAppearance}
           prefs={prefs}

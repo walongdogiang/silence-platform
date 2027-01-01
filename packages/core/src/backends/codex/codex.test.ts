@@ -379,10 +379,13 @@ describe("CodexBackend events", () => {
     const { srv, events } = await open();
     srv.notify("account/rateLimits/updated", { rateLimits: { primary: { usedPercent: 85, resetsAt: 1_800_000_000, windowDurationMins: 300 }, secondary: { usedPercent: 10, windowDurationMins: 10080 } } });
     srv.notify("account/rateLimits/updated", { rateLimits: { primary: { usedPercent: 100 }, rateLimitReachedType: "rate_limit_reached" } });
+    srv.notify("account/rateLimits/updated", { rateLimits: { primary: { usedPercent: 100, resetsAt: 1_800_000_000 }, secondary: { usedPercent: 100, resetsAt: 1_800_500_000 } } });
     await tick();
     expect(events.filter((e) => e.type === "quota")).toEqual([
       { type: "quota", status: "warning", utilization: 0.85, resetsAt: 1_800_000_000_000, window: "5h" },
       { type: "quota", status: "exhausted", utilization: 1 },
+      // Both reached: the later one keeps the account out (T-415.1).
+      { type: "quota", status: "exhausted", utilization: 1, resetsAt: 1_800_500_000_000 },
     ]);
   });
 
