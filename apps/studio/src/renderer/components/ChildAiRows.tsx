@@ -65,7 +65,7 @@ function ChildAiRow(props: { session: string; ai: ChildAi; over: boolean; deep: 
         </span>
       ) : (
         <span className="history-slot">
-          <ChatDot quiet dot={over ? undefined : ai.waiting ? { state: "waiting", label: "history.waiting" } : { state: "running", label: "history.running" }} />
+          <ChatDot quiet dot={over ? undefined : { state: "running", label: "history.running" }} />
         </span>
       )}
       <span className="history-acts">

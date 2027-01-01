@@ -9,6 +9,7 @@ import { memoryPair } from "../api/transport.js";
 import type { Backend, BackendHooks, Decision, StartOptions, ToolCall } from "../backends/types.js";
 import { createCoreWithSessions } from "../core.js";
 import { STOPPED_BY_USER } from "../delegate/delegate.js";
+import { CHILD_NEEDS_USER } from "../delegate/refused.js";
 import { ChatLog } from "../store/chatLog.js";
 import { fakeInfo } from "../testing/fakeInfo.js";
 import { CHARS_MAX, ChildLog, EVENTS_MAX, PIECE_MAX } from "./childLog.js";
@@ -188,38 +189,35 @@ describe("Stop of one child", () => {
     expect(ends).toMatchObject([{ id: a!.id, ok: false, stopped: true }, { id: b!.id, ok: true }]);
   }, 15_000);
 
-  it("while its card waits: that card goes, those of the chat and of the other child stay", async () => {
+  it("has no card of its own; the one of the chat stays when a child is stopped (T-416)", async () => {
     const t = await chat();
     const [one, two] = [t.delegate("one"), t.delegate("two")];
     await until(() => t.codex.children().filter((c) => c.sent.length).length === 2);
     const [a, b] = t.now()!.children;
     const [first, second] = [a, b].map((x) => t.codex.children().find((c) => c.opts.sessionId.endsWith(x!.id))!);
-    const got = first!.hooks.decide(read("c1"));
-    const other = second!.hooks.decide(read("c2"));
     const own = t.parent.hooks.decide(read("p1"));
-    await until(() => t.studio.of("permission").length === 3);
-    const card = (child?: string) => t.studio.of("permission").find((c) => c.child === child)!.request_id;
-    expect(t.now()!.children).toMatchObject([{ id: a!.id, waiting: true }, { id: b!.id, waiting: true }]);
+    const card = await until(() => t.studio.of("permission")[0]);
+    for (const c of [first!, second!]) expect(await c.hooks.decide(read("c1"))).toEqual({ action: "deny", reason: CHILD_NEEDS_USER });
     await t.stop(a!.id);
-    expect(await got).toMatchObject({ action: "deny", interrupt: true });
-    expect((await one).isError).toBe(true);
-    expect(t.studio.of("permission_expired").map((e) => e.request_id)).toEqual([card(a!.id)]);
-    for (const id of [card(b!.id), card()]) expect(await t.studio.call("session.permission", { session_id: t.sid, request_id: id, decision: "allow_once" })).toEqual({ ok: true });
-    expect([await other, await own]).toEqual([{ action: "allow" }, { action: "allow" }]);
-    expect(t.now()!.children).toEqual([{ ...b, waiting: undefined }].map(({ waiting: _, ...x }) => x));
+    expect(await one).toEqual({ text: STOPPED_BY_USER, isError: true });
+    expect([t.studio.of("permission").length, t.studio.of("permission_expired").length]).toEqual([1, 0]);
+    expect(await t.studio.call("session.permission", { session_id: t.sid, request_id: card.request_id, decision: "allow_once" })).toEqual({ ok: true });
+    expect(await own).toEqual({ action: "allow" });
+    expect(t.now()!.children).toEqual([b]);
     finish(second!, "fine");
-    await two;
+    expect((await two).text).toContain(".ssh");
   });
 
-  it("right after Allow: the call is not allowed any more", async () => {
+  it("while a call of it is judged: the call is not allowed any more", async () => {
     const t = await chat();
     const run = t.delegate("r");
     const child = await until(() => t.codex.children().find((c) => c.sent.length));
-    const got: Promise<Decision> = child.hooks.decide(read("c1"));
-    const card = await until(() => t.studio.of("permission")[0]);
     const [id] = t.now()!.children.map((c) => c.id);
-    await Promise.all([t.studio.call("session.permission", { session_id: t.sid, request_id: card.request_id, decision: "allow_once" }), t.stop(id!)]);
-    expect(await got).toMatchObject({ action: "deny" });
+    const file = { path: "a.ts" };
+    const call = (callId: string): ToolCall => ({ callId, kind: "read", name: "read", args: file, raw: { tool: "Read", input: file }, cwd: "" });
+    expect(await child.hooks.decide(call("c1"))).toEqual({ action: "allow" });
+    const [got] = await Promise.all([child.hooks.decide(call("c2")), t.stop(id!)]);
+    expect(got).toMatchObject({ action: "deny", interrupt: true });
     await run;
   });
 

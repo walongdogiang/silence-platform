@@ -32,6 +32,17 @@ describe("mergeReview", () => {
   });
 });
 
+describe("what the reviewers were not allowed to read (T-416)", () => {
+  it("is said on the card, also once the fixes are in, and not when there was nothing", () => {
+    const clean = html(multi({ reviewers: [{ ...CODEX, phase: "done", findings: 0 }], findings: [], refused: 2 }));
+    expect(clean).toContain("found no issues");
+    expect(clean).toContain("Not everything was checked: 2 call(s) needed your permission");
+    const [card] = mergeReview(mergeReview([], multi({ phase: "fixing", refused: 1 })), multi({ findings: [BUG], refused: undefined }));
+    expect(html(card as ReviewLine)).toContain("1 call(s) needed your permission");
+    expect(html(multi({ findings: [] }))).not.toContain("Not everything");
+  });
+});
+
 describe("review texts", () => {
   it("titles and reasons", () => {
     expect(reviewTitle(line({ phase: "running" }), en)).toBe("Codex is reviewing this turn's changes…");

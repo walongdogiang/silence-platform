@@ -113,8 +113,8 @@ const STRICT_PROMPT = "Read README.md with your file viewing tool and reply with
  * per user turn (Claude and Codex get the reason as the tool result).
  */
 export const MAX_DENIED_CONTINUES = 3;
-/** The same for an away job, where nobody can say "go on". */
-const AWAY_DENIED_CONTINUES = 10;
+/** The same where nobody can say "go on": an away job, or an AI beside a chat. */
+const ALONE_DENIED_CONTINUES = 10;
 /** agy says what it offers right after it opened a conversation. */
 const OFFERS_MS = 15_000;
 /** agy answers a stop at once; a command that waits for input keeps the turn open for ever without one. */
@@ -696,7 +696,7 @@ class AgySession extends AcpSession {
 
   /** agy ends its turn as soon as it is refused something, without a word to the model. */
   protected resendLimit(reason: string): number {
-    return reason !== "end_turn" ? 0 : this.backend.away ? AWAY_DENIED_CONTINUES : MAX_DENIED_CONTINUES;
+    return reason !== "end_turn" ? 0 : this.backend.away || this.start.beside ? ALONE_DENIED_CONTINUES : MAX_DENIED_CONTINUES;
   }
 
   protected promptFailed(message: string): void {

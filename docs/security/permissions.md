@@ -149,12 +149,13 @@ Cả ba adapter khai `Capabilities.decide = "callback"`: CLI hỏi lõi **trư�
 2. Đã Dừng → từ chối, không hiện thẻ (mục **Dừng**). Sau đó, `update_steps` do AI con của CLI gọi (`parentCallId`) → từ chối, không thẻ: danh sách bước là của AI chính (T-348). `suggest_replies` cũng vậy (T-390). Claude và Codex cho biết AI con gọi, agy thì không.
 3. Luật deny khớp → từ chối. Deny thắng tất cả, kể cả Bypass.
 4. Plan + Claude ghi file plan của nó → cho phép (mục **Work mode Ask và Plan**).
-5. Ask/Plan mà lệnh không phải đọc → từ chối.
+5. Ask/Plan mà lệnh không phải đọc → từ chối. AI con do lõi mở (`delegate`, review) đưa kế hoạch (`submit_plan`) → từ chối: thẻ kế hoạch là của chat, bấm duyệt là AI của chat làm theo (T-416).
 6. Chat đã tách sang worktree (T-228) mà lệnh ghi/sửa vào checkout chính, hoặc lệnh shell có đường dẫn checkout chính → từ chối, không thẻ (`quiet`, lý do `movedReason`), ở mọi chế độ kể cả Bypass (lịch sử phiên còn đầy đường dẫn cũ).
 7. Chat Agent, công tắc Worktree = Auto, chưa ở worktree nào, repo git có commit, không phải AI con, mà lệnh sẽ đổi checkout (write/edit có đường dẫn thật trong repo; shell có mã ngoài `read_only_shell` và `GH_READ`) → **dừng mềm**: từ chối kèm `SPLIT_STOP_REASON` và `quiet` (agy không tự gửi "làm tiếp khi thiếu lệnh đó"), không thẻ, audit `split: true`; lần thứ 6 trong lượt thì kèm ngắt CLI. MCP, `fetch`, công cụ của lõi, kind `other`, ghi ra ngoài repo không dừng mềm. Hết lượt (hoàn tất, hoặc chính lõi ngắt) lõi tách worktree, mở lại phiên CLI ở đó và làm tiếp trong cùng lượt (`SessionManager.splitAndContinue`, `docs/adapters/protocol.md` → worktree); Dừng, lỗi, hết quota thì không tách. Đứng trước chặn cứng và Bypass vì worktree là chuyện cách ly, không phải quyền.
 8. Chặn cứng (ngoài Bypass) hoặc ngoại lệ của Bypass → theo bảng chế độ.
 9. Luật ask khớp, hoặc luật deny có đường dẫn mà lệnh shell không nói rõ file nào (T-295) → hỏi; thẻ nói vì luật nào và không có "Luôn cho phép" (T-297, mục **Thẻ hỏi**). Luật allow khớp → cho phép, trừ lệnh đỏ và lệnh có mã `never_remember` (T-161); lệnh cài gói nằm bên trong phải được luật viết rõ (T-316).
 10. Còn lại → theo bảng chế độ. Ở Manual, `delegate` luôn hỏi (Decision 6), trừ khi một luật allow đã khớp.
+11. Kết quả là "hỏi" mà người gọi là AI con do lõi mở → từ chối, không thẻ, ở mọi chế độ (T-416, mục **AI con**).
 11. Cần hỏi mà phiên không người trông → từ chối (mục **Không người trông**); có người → thẻ hỏi. Chỉ "Cho phép" rõ ràng mới chạy; mọi câu trả lời khác là từ chối.
 12. User bấm Cho phép mà file của lệnh ghi/sửa đã khác lúc lõi dựng thẻ → từ chối, không ghi (T-274, mục **Thẻ hỏi** → File đổi trong lúc thẻ chờ).
 
@@ -404,7 +405,7 @@ Cú pháp Claude Code: `Bash(npm test:*)` (tiền tố), `Bash(git status)` (đ�
 - Lượt đang chạy → lõi từ chối mọi thẻ quyền đang chờ (Studio gỡ thẻ ngay), đóng câu hỏi đang chờ (như user bỏ qua), đánh dấu đã Dừng, ngắt AI con của `delegate`, rồi chỉ ngắt CLI khi tin đã được gửi đi (ngắt CLI đang rảnh chỉ để lại cờ "interrupted" cho lượt sau).
 - Bấm Dừng lúc lượt đang chuẩn bị → CLI không bao giờ nhận tin.
 - Mọi lệnh gọi sau Dừng bị từ chối ngay, không hiện thẻ, model nhận "the user stopped the turn. Do not continue.", audit ghi `stopped: true`. agy sau khi bị ngắt tự trả `CANCELLED` mà không hỏi lõi, nên lượt agy có thể không có dòng audit này. Câu "cho phép" tới sau khi lượt đã kết thúc hoặc bị ngắt cũng thành `CANCELLED` (T-283).
-- AI con (`delegate`, review tự động) cũng vậy (T-205): thẻ đang chờ của con thành "stopped", lệnh sau của con bị từ chối không thẻ, con đang khởi động thì bị dừng luôn. Con đọc cờ Dừng và lượt của thẻ thẳng từ chat cha (`SessionManager.sideView`).
+- AI con (`delegate`, review tự động) cũng vậy (T-205): lệnh sau của con bị từ chối, con đang khởi động thì bị dừng luôn. Con đọc cờ Dừng thẳng từ chat cha (`SessionManager.sideView`).
 
 ## Lệnh user chạy từ thẻ (T-394)
 
@@ -437,8 +438,11 @@ Chat bị **taint** khi model đã đọc nội dung có thể chứa prompt inj
 [ADR 0007](../adr/0007-multi-ai-orchestration.md) Decision 4 và 6:
 
 - Hiện chỉ giao được quyền `read` (review, tìm hiểu): lõi từ chối `permission` khác (`delegate/delegate.ts::parseDelegateArgs`). Con chạy work mode Ask nên không sửa được file, dù CLI nào.
-- Mỗi lệnh của con vẫn qua `decide` như chat cha (cùng chế độ quyền, luật và client), nên thẻ quyền của con hiện trong chat cha. Không AI nào duyệt thay AI khác; chỉ user duyệt.
-- Con đọc thẳng từ chat cha ở mỗi lệnh (T-209, `SessionManager.sideView`): chế độ quyền (đổi Bypass → Manual khi con đang chạy thì lệnh kế của con đã hỏi), lượt từ xa, luật (luật lưu từ thẻ của con áp ngay cho chat cha, không chờ lượt sau) và taint (chat cha bị taint khi con đang chạy thì con cũng bị siết).
+- Mỗi lệnh của con vẫn qua `decide` như chat cha (cùng chế độ quyền và luật). **Con không có thẻ** (T-416, user chốt 2026-12-31): lệnh phải hỏi user (đọc ngoài repo, file bí mật, luật ask, ngoại lệ của Bypass) thì bị từ chối ngay, audit `needs_user: true`. Đọc trong repo và lệnh chỉ đọc vẫn tự chạy, cả ở Manual.
+  - **AI của chat được báo:** lõi nối danh sách các lệnh đó vào câu trả lời của con, cả khi con lỗi (`delegate/refused.ts::RefusedCalls`: bỏ trùng, tối đa 5, mỗi mục một dòng trong ngoặc kép, mục nào trông có khoá thì chỉ còn tên công cụ). Nó nằm trong khối dữ liệu của con; con bị dừng thì không có. Review tự động: đi kèm phát hiện gửi AI viết; không có phát hiện thì thẻ review nói còn bao nhiêu lệnh bị từ chối (`refused`).
+  - **Không AI nào duyệt thay AI khác; chỉ user duyệt.** AI của chat bỏ qua, tìm cách khác, hoặc tự gọi, khi đó lệnh được xét như mọi lệnh của nó và user được hỏi. Danh sách không cho phép trước điều gì.
+  - **Không phủ:** AI con của chính CLI (Claude `Task`, Codex `spawn_agent`) làm thẳng trong chat và vẫn hiện thẻ (user chốt 2027-01-01). Bypass vẫn cho con đọc ngoài repo và file bí mật. Lệnh CLI tự chạy mà không hỏi lõi (Codex ngoài Windows, AI thêm có `readsUnasked`) thì như mục của CLI đó.
+- Con đọc thẳng từ chat cha ở mỗi lệnh (T-209, `SessionManager.sideView`): chế độ quyền (đổi Bypass → Manual khi con đang chạy thì lệnh kế của con đã theo Manual), lượt từ xa, luật (luật user vừa lưu từ thẻ của chat áp ngay cho con) và taint (chat cha bị taint khi con đang chạy thì con cũng bị siết).
 - Ở Manual, mỗi lần gọi `delegate` đều hỏi, trừ khi luật allow khớp; chế độ khác tự chạy.
 - **Tự giao việc đọc** (T-414): user đặt AI cho vai tìm hiểu và bật công tắc ở Settings → AI roles (mặc định tắt; đổi sang AI khác thì về tắt) thì AI của chat được tự gọi `delegate` vai `research`. Nó khai `asked: "self"`; lõi từ chối trước khi hiện thẻ (`delegate/roles.ts::selfRefusal`, `SideRuns.refusesSelf`) khi công tắc tắt lúc gọi, vai là `review`, nêu AI khác, đang ở Manual, gọi từ AI phụ riêng của CLI, hoặc quá giới hạn. `asked` là lời AI tự khai: để giữ hạn mức và số thẻ hỏi, không phải hàng rào bảo mật; quyền của lời gọi và của con không đổi.
 - Kết quả của con là dữ liệu chưa tin, luôn được gắn nhãn; nó taint chat cha khi con đã nhận nội dung ngoài hoặc lõi không biết chắc (mục dưới).

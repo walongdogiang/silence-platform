@@ -73,6 +73,7 @@ import { assistantText, oneCall, type OneCall } from "./oneCall.js";
 import { linkPersonalToCli, loadPersonal, personalText, projectName, silenceHome, type Personal } from "./personal.js";
 import { type RepoApprovals, type RepoFiles, type RepoReview, scanForUnknown, scanRepoConfig } from "../repoConfig/review.js";
 import { chatSystem, delegateTool, DIFF_MAX_CHARS, SUMMARY_MAX_CHARS, SUMMARY_SYSTEM, summaryPrompt } from "../delegate/delegate.js";
+import { CHILD_NEEDS_USER, NO_PLAN, type RefusedCalls } from "../delegate/refused.js";
 import { type RoleId, Roles } from "../delegate/roles.js";
 import { catalog, type CatalogModel } from "../models/catalog.js";
 import { BrowserService, type BrowserFrameEvent } from "../browser/tools.js";
@@ -113,7 +114,7 @@ export type ClientEvent =
   | { type: "tool_start"; call_id: string; name: string; input: unknown }
   | { type: "tool_end"; call_id: string; name: string; ok: boolean; output: string }
   /** `edit_path`: the file of a write/edit card, with or without a preview (T-276, see `packages/protocol`). `phone`: what the phone shows of it and may do (T-327.4). */
-  | { type: "permission"; request_id: string; name: string; input: unknown; reason: string; risk?: ReturnType<Verdict["toRisk"]>; preview?: FilePreview; edit_path?: string; phone?: PhoneApproval; /** The child of `delegate` that asks (T-372.7). */ child?: string }
+  | { type: "permission"; request_id: string; name: string; input: unknown; reason: string; risk?: ReturnType<Verdict["toRisk"]>; preview?: FilePreview; edit_path?: string; phone?: PhoneApproval }
   | { type: "plan"; markdown: string }
   /** The steps the AI works through (T-348), always the whole list; `current` = index of the one it is on, `steps.length` = all done. `clock`: only its times are new; it may come in the middle of a word (T-396). */
   | ({ type: "steps"; clock?: true } & StepsView)
@@ -165,7 +166,7 @@ export type ClientEvent =
    * `done`; or `skipped` / `failed` with `reason`. `findings` = what reaches the user's card; `reviewers` =
    * each reviewer's state (`reviewer` / `cross` / `fallback`: one-reviewer reviews before T-133).
    */
-  | { type: "review"; id: string; phase: "running" | "fixing" | "done" | "skipped" | "failed"; reviewers?: ReviewerState[]; reviewer?: string; cross?: boolean; fallback?: string; reason?: string; findings?: ReviewItem[]; raw?: string }
+  | { type: "review"; id: string; phase: "running" | "fixing" | "done" | "skipped" | "failed"; reviewers?: ReviewerState[]; reviewer?: string; cross?: boolean; fallback?: string; reason?: string; findings?: ReviewItem[]; raw?: string; /** Calls of the reviewers that needed the user and were refused (T-416). */ refused?: number }
   /** The agent's headless browser (T-152.2, Studio Browser tab); empty `url` = closed. Not logged. */
   | BrowserFrameEvent
   | { type: "error"; message: string; error?: ErrorInfo };
@@ -510,8 +511,9 @@ export interface Session {
   delegates: Record<RoleId, number>;
   /** AIs that run beside this chat (`delegate`, reviews, a summary), stopped with its turn. */
   children: Set<SideRun>;
-  /** Set on the view of a child session: its dispatch id (permission cards show the source). */
+  /** Set on the view of a child session: its dispatch id, and what it was refused because only the user could allow it (T-416). */
   delegateOf?: string;
+  refused?: RefusedCalls;
   /** A plan was handed in (`submit_plan`) this turn. */
   planSubmitted: boolean;
   /** The last plan shown and not yet answered: Studio's page asks for it again after a reload (T-214). */
@@ -772,7 +774,6 @@ export class SessionManager {
       chatNow: (s, body) => this.chatNow(s, body),
       track: (p) => this.track(p),
       decide: (s, call, cli) => this.decide(s, call, cli),
-      denyChild: (s, child) => this.announceClosed(s, this.cancelPending(s, child)),
       unasked: (s, calls, cli, how, off) => this.unasked(s, calls, cli, how, off),
       outOfQuota: (cli) => this.limits.isOut(cli),
       quotaUntil: (cli) => this.limits.until(cli),
@@ -3838,6 +3839,7 @@ export class SessionManager {
     // 2. The Ask and Plan work modes only offer reading; nothing (not even an allow rule or Bypass)
     //    widens them. The core enforces both, whatever the CLI does on its side (T-103.9).
     if (s.mode === "ask" && !askModeAllows(call, v)) return deny(ASK_MODE_REASON, "policy");
+    if (s.delegateOf && call.kind === "plan") return deny(NO_PLAN, "policy");
     if (s.mode === "plan" && !askModeAllows(call, v)) return deny(PLAN_MODE_REASON, "policy");
     const noMcp = shared ? (asked && !s.unattended && !s.delegateOf ? asked.refusal() : MCP_NOT_HERE) : undefined;
     if (noMcp) return deny(noMcp, "policy");
@@ -3881,6 +3883,11 @@ export class SessionManager {
       return deny(action.reason, "policy");
     }
     if (action.kind === "ask") {
+      // A side AI has no card: its chat's AI is told, and is asked about when it makes the call itself (T-416).
+      if (s.delegateOf) {
+        s.refused?.add(call);
+        return deny(CHILD_NEEDS_USER, "policy", { needs_user: true });
+      }
       if (s.unattended) return deny(UNATTENDED_REASON, "unattended");
       const answer = await this.askUser(s, call, v, level, action.countdownSec, gen, rule?.behavior === "ask" ? (rule.maybeDeny ?? rule) : undefined, asked);
       if (answer === "expired") {
@@ -4046,7 +4053,7 @@ export class SessionManager {
           }
         : {}),
       impact: impactOf(v, call, s.snapshotTurn === s.turn),
-      source: call.origin ?? (s.delegateOf ? "delegate" : call.parentCallId ? "subagent" : "agent"),
+      source: call.origin ?? (call.parentCallId ? "subagent" : "agent"),
       tainted: s.tainted,
       mode: this.modeOf(s),
       ...(always ? { allow_rule: always } : {}),
@@ -4072,7 +4079,7 @@ export class SessionManager {
           }
         }, countdownSec * 1000);
       }
-      const event = { type: "permission" as const, request_id: requestId, name: call.mcp && call.name.startsWith("mcp__") ? call.name : call.raw.tool, input: this.side.withTarget(s, call.callId, call.name, call.args, call.raw.input), reason: v.title(), risk, ...(preview ? { preview } : {}), ...(editPath ? { edit_path: editPath } : {}), ...(s.delegateOf ? { child: s.delegateOf } : {}), phone: phoneApproval(call, { cwd: s.cwd, level, countdown: !!countdownSec, bypass: s.permMode === "bypass", secret: v.secretArgs.length > 0, change: forPhone }) };
+      const event = { type: "permission" as const, request_id: requestId, name: call.mcp && call.name.startsWith("mcp__") ? call.name : call.raw.tool, input: this.side.withTarget(s, call.callId, call.name, call.args, call.raw.input), reason: v.title(), risk, ...(preview ? { preview } : {}), ...(editPath ? { edit_path: editPath } : {}), phone: phoneApproval(call, { cwd: s.cwd, level, countdown: !!countdownSec, bypass: s.permMode === "bypass", secret: v.secretArgs.length > 0, change: forPhone }) };
       s.pending.set(requestId, { resolve: done, callId: call.callId, event, at: ++this.cardOrder, ...(countdownSec ? { expiresAt: Date.now() + countdownSec * 1000 } : {}) });
       this.emit(s, event);
       this.o.onWaiting?.(() => s.pending.has(requestId));
@@ -4451,6 +4458,8 @@ export class SessionManager {
     const findings = mergeFindings(parts.filter((p) => p.ok).map((p) => ({ by: { cli: p.r.cli, model: p.r.model }, findings: p.findings })));
     const answered = parts.some((p) => p.ok || p.raw !== undefined);
     const firstRaw = parts.find((p) => p.raw !== undefined)?.raw;
+    const refused = view.refused!;
+    const unread = refused.size ? { refused: refused.size } : {};
     const failure = parts.find((p) => p.reason)?.reason;
     await this.chatNow(s, {
       type: "review",
@@ -4468,20 +4477,20 @@ export class SessionManager {
       return false;
     }
     if (!findings.length || s.aborted) {
-      this.emit(s, { type: "review", id, phase: "done", reviewers: snapshot(), findings: [], ...(firstRaw ? { raw: firstRaw.slice(0, 4000) } : {}) });
+      this.emit(s, { type: "review", id, phase: "done", reviewers: snapshot(), findings: [], ...unread, ...(firstRaw ? { raw: firstRaw.slice(0, 4000) } : {}) });
       return false;
     }
     // The findings are text from an AI that read outside content (web, MCP): handing them to the writer
     // takes that content into this chat, so the chat is tainted too (T-185), same as a web read here.
-    if (view.tainted || parts.some((p) => p.findings.length > 0 && !this.ais.can(p.r.cli, "tellsOutside"))) this.taint(s, "review");
+    if (view.tainted || parts.some((p) => (p.findings.length > 0 || refused.size > 0) && !this.ais.can(p.r.cli, "tellsOutside"))) this.taint(s, "review");
     s.review = { id, reviewers: snapshot(), findings };
     s.verifyRound = 0;
     s.verifyFiles = [];
-    this.emit(s, { type: "review", id, phase: "fixing", reviewers: snapshot(), findings: forUser(findings).map((f) => ({ ...f, n: findings.indexOf(f) + 1 })) });
+    this.emit(s, { type: "review", id, phase: "fixing", reviewers: snapshot(), ...unread, findings: forUser(findings).map((f) => ({ ...f, n: findings.indexOf(f) + 1 })) });
     // The writer's reply to the review is read from lastAnswer; an old answer must not stand in for it.
     s.lastAnswer = "";
     s.sent = true;
-    await s.handle.send({ text: `${writerPrompt(id, findings, (cli) => this.ais.name(cli))}${this.dropReplies(s)}` });
+    await s.handle.send({ text: `${writerPrompt(id, findings, (cli) => this.ais.name(cli), refused.text())}${this.dropReplies(s)}` });
     return true;
   }
 
@@ -4642,16 +4651,8 @@ export class SessionManager {
     this.announceClosed(s, this.cancelPending(s));
   }
 
-  /** The cancelling half of `denyPending`: every waiting card is denied, or those of one child AI; returns the ids to announce. */
-  private cancelPending(s: Session, child?: string): { perms: string[]; questions: string[] } {
-    if (child) {
-      const own = [...s.pending].filter(([, p]) => p.event.child === child);
-      for (const [id, p] of own) {
-        s.pending.delete(id);
-        p.resolve("expired");
-      }
-      return { perms: own.map(([id]) => id), questions: [] };
-    }
+  /** The cancelling half of `denyPending`: every waiting card is denied; returns the ids to announce. */
+  private cancelPending(s: Session): { perms: string[]; questions: string[] } {
     s.cardGen++;
     const perms = [...s.pending.keys()];
     const questions = [...s.questions.keys()];
@@ -4986,7 +4987,6 @@ export class SessionManager {
 
   /** The clock of the step it is on stands still while a card waits for the user; the clients run their own from what they were told last. */
   private noteWait(s: Session): void {
-    this.side.noteCards(s);
     const steps = s.steps?.waiting(s.pending.size > 0 || s.questions.size > 0 || s.plan !== undefined);
     if (steps && s.running && !s.aborted) this.emit(s, { type: "steps", ...steps, clock: true });
   }

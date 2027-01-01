@@ -88,7 +88,7 @@ code:
 
 Luật ở mọi chế độ:
 - Con **thừa hưởng** chế độ và phạm vi của cha, không bao giờ cao hơn. Mỗi lệnh của con vẫn qua `decide` của lõi.
-- **Chỉ user duyệt.** Không AI nào duyệt thay AI khác; yêu cầu quyền của con đi lên user.
+- **Chỉ user duyệt.** Không AI nào duyệt thay AI khác. Con cần quyền vượt phạm vi thì bị từ chối và lõi báo về AI của chat, không hiện thẻ cho user; AI của chat bỏ qua, tìm cách khác, hoặc tự gọi và tự xin user (T-416, user chốt 2026-12-31; trước đó yêu cầu của con đi lên user). Để AI của chat duyệt thay thì nó chỉ cần nhờ con làm điều chính nó phải hỏi.
 - Giao `edit`/`shell` cho CLI không gửi được yêu cầu duyệt (Decision 1) chỉ khi chế độ đang là Accept edits hoặc Bypass; ở Manual/Auto thì `delegate` trả lỗi kèm lý do, cha chọn CLI khác hoặc chỉ giao `read`.
 - AI không đề xuất luật "luôn cho phép"; chỉ user tự tạo. Chặn cứng hiện có (`POLICY_TAMPER`…) giữ nguyên.
 - Kết quả của con là dữ liệu chưa tin. Worktree chỉ để đỡ đụng file, không phải lớp an toàn.

@@ -83,6 +83,8 @@ export interface StartOptions {
   webSearch?: () => boolean;
   /** The user's shared MCP servers (T-379.3). Missing: nobody is there to be asked, or the AI does not take them. */
   mcp?: SharedMcp;
+  /** It works beside a chat (`runSide`): once its turn is over nobody tells it to go on (T-416). */
+  beside?: true;
   /** Aborted when the core no longer waits for the start (T-381): what was started for it has to end. */
   signal?: AbortSignal;
 }

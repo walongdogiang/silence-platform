@@ -214,7 +214,7 @@ Như menu `/rewind` của Claude CLI ([checkpointing#rewind-and-summarize](https
 | Writing plan | Wrote plan | `submit_plan` |
 | Using tool | Used tool | MCP / tool khác |
 
-**Xem một AI con** (`ChildAiView.tsx`, `childAis.ts`, T-372.7): mở từ dòng dưới chat cha ở cột chat ([layout.md](layout.md) → History). Thay chỗ hội thoại, chỉ đọc, không có ô nhập; vẽ bằng `ChatPane` nên các bước trông như trong chat. Đầu trang: nút về chat, tên AI, một dòng trạng thái (đang chạy · Finished · Stopped · Failed kèm lý do), Stop. Mở muộn vẫn thấy phần trước (lõi giữ trong bộ nhớ, có giới hạn; bị cắt thì trang nói); xong việc rồi thì không mở lại được, câu trả lời nằm ở bước "Requested review" của chat. Gửi tin từ chỗ khác khi trang đang mở (**Explain simply**, **Ask the AI to fix it**) thì về chat, để thấy câu trả lời. Chat cha thành chat đang mở, và thẻ xin phép của AI con vẫn là thẻ của chat cha: khi có thẻ hay câu hỏi chờ, trang có dải "«chat» is waiting for you" với **Open chat**; Esc ở đây không trả lời thẻ nào. Hai AI con cùng chờ thì chat hiện từng thẻ một: thẻ đang hiện đóng (trả lời, hết giờ, dừng AI con) thì thẻ kia hiện ra.
+**Xem một AI con** (`ChildAiView.tsx`, `childAis.ts`, T-372.7): mở từ dòng dưới chat cha ở cột chat ([layout.md](layout.md) → History). Thay chỗ hội thoại, chỉ đọc, không có ô nhập; vẽ bằng `ChatPane` nên các bước trông như trong chat. Đầu trang: nút về chat, tên AI, một dòng trạng thái (đang chạy · Finished · Stopped · Failed kèm lý do), Stop. Mở muộn vẫn thấy phần trước (lõi giữ trong bộ nhớ, có giới hạn; bị cắt thì trang nói); xong việc rồi thì không mở lại được, câu trả lời nằm ở bước "Requested review" của chat. Gửi tin từ chỗ khác khi trang đang mở (**Explain simply**, **Ask the AI to fix it**) thì về chat, để thấy câu trả lời. Chat cha thành chat đang mở; AI con không có thẻ xin phép (T-416), nhưng khi chat cha có thẻ hay câu hỏi chờ, trang có dải "«chat» is waiting for you" với **Open chat**; Esc ở đây không trả lời thẻ nào.
 
 Bước `Running`/`Ran` của lệnh chạy trong sandbox (Tự chủ) có thêm badge **sandbox** (`.msg-step-sbx`, `NarrateStep.sandboxed`).
 
@@ -295,6 +295,7 @@ Esc / bấm nền / Huỷ đóng hộp (trừ lúc đang đề xuất hoặc đa
 - Không còn câu hỏi đồng ý gửi code (T-133): chọn AI làm reviewer là đồng ý.
 
 Ai review: mỗi chat tự chọn trong menu AI · model · effort → **Review** (`docs/frontend/composer.md`). Settings → AI roles: **When changes are reviewed** (When much changes / Every edit turn, mặc định When much changes; không còn Off, `off` cũ đọc thành When much changes), **Reviews changes by itself** (`ReviewersEditor`, `prefs.newChatReviewers`, mặc định trống = chat mới không review), **Review stats** (`review.stats`: số lần, số phát hiện, sửa / bỏ, đúng / sai theo từng chiều).
+- **Chỗ chưa kiểm được** (T-416): reviewer bị từ chối lệnh cần quyền của user thì thẻ có thêm dòng "Not everything was checked: n call(s) needed your permission and were refused", cả khi không tìm thấy lỗi nào.
 
 ## Nút trong thẻ
 

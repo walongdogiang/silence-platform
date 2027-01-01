@@ -1300,7 +1300,7 @@ export function App() {
         if (ev.final && !ev.ok) flagBg();
       } else if (ev.type === "review") {
         // Automatic review (T-103.8): one card per review id, updated as it moves on.
-        setLines((xs) => mergeReview(xs, { kind: "review", id: ev.id, phase: ev.phase, reviewers: ev.reviewers, reviewer: ev.reviewer, cross: ev.cross, fallback: ev.fallback, reason: ev.reason, findings: ev.findings, raw: ev.raw }));
+        setLines((xs) => mergeReview(xs, { kind: "review", id: ev.id, phase: ev.phase, reviewers: ev.reviewers, reviewer: ev.reviewer, cross: ev.cross, fallback: ev.fallback, reason: ev.reason, findings: ev.findings, raw: ev.raw, refused: ev.refused }));
       } else if (ev.type === "done") {
         const turnCli = tr.cli ?? threadCli(sid);
         setGitTick((n) => n + 1);

@@ -36,6 +36,7 @@ export function ReviewCard(props: { line: ReviewLine; sessionId: string }) {
         </ul>
       ) : null}
       {l.fallback && l.reviewer ? <p className="review-note">{t("review.sameCli", { who: aiName(l.reviewer), why: t(`review.fallback.${l.fallback}` as never) })}</p> : null}
+      {l.refused ? <p className="review-note">{t("review.refused", { n: l.refused })}</p> : null}
       {l.findings?.length ? (
         <ul className="review-findings">
           {l.findings.map((f) => (
