@@ -17,7 +17,7 @@ const HOUR = 3600_000;
 type Event = { type: string; [k: string]: unknown };
 /** `limit`: the turn stops at the limit, after a command when `work`. `open`: it runs on. */
 type Turn = "limit" | "work-limit" | "done" | "open";
-type World = { turns: Turn[]; resets: number; failStart?: (cli: string) => Error | undefined | Promise<Error> };
+type World = { turns: Turn[]; resets: number; failStart?: (cli: string) => Error | undefined | Promise<Error>; archiveFails?: true };
 
 function run(world: World, o: { dataDir?: string; now?: number; max?: number } = {}) {
   const dataDir = o.dataDir ?? tmp("limit-data-");
@@ -61,7 +61,9 @@ function run(world: World, o: { dataDir?: string; now?: number; max?: number } =
       backends: { claude: backend("claude"), codex: backend("codex") },
       listExternal: async () => [],
       deleteBackend: async () => {},
-      archiveBackend: async () => {},
+      archiveBackend: async () => {
+        if (world.archiveFails) throw new Error("locked");
+      },
       snapshot: async () => null,
       claudeDir: tmp("limit-claude-"),
       maxConcurrent: o.max ?? 4,
@@ -221,6 +223,17 @@ describe("a chat at its limit", () => {
     await t.studio.call("session.delete", { session_ids: [ids[3]] });
     const left = (await t.studio.call<{ limit_waits: Array<{ session_id: string }> }>("session.pending")).limit_waits.map((w) => w.session_id);
     expect(left).toEqual([]);
+  });
+
+  it("is over with an archive by hand that the AI's own list refuses", async () => {
+    const world: World = { turns: ["limit"], resets: Date.now() + HOUR, archiveFails: true };
+    const t = run(world);
+    const id = await t.create();
+    await t.say(id, "x");
+    await expect(t.studio.call("session.archive", { session_id: id, archived: true })).rejects.toThrow("locked");
+    expect(await t.waitOf(id)).toBeUndefined();
+    await t.go(world.resets + HOUR);
+    expect(t.sent).toHaveLength(1);
   });
 
   it("is not archived by Studio itself while it waits", async () => {

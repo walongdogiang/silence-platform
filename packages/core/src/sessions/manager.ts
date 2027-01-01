@@ -3470,6 +3470,8 @@ export class SessionManager {
     const was = known && ifIdle ? (await this.chatState(id))?.archived === true : false;
     if (known && ifIdle && (await unfinished(id))) return { ok: true, synced: false, busy: true };
     if (known) await this.chatRecord(id, { type: "archived", value: archived });
+    // By hand it is put away from here on, also when the CLI's own list refuses below (T-415.1).
+    if (archived && !ifIdle) this.limits.drop(id);
     const backend = known?.backendSessionId;
     let synced = false;
     const tell = async (value: boolean) => {
