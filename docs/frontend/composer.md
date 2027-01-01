@@ -78,7 +78,7 @@ Gợi ý đổi sang Agent ở Ask do renderer tự hiện (`looksLikeEditReques
 
 - Quota là của tài khoản, không phải của chat: lõi giữ một bảng cho **cả app** (`ai.limits`, [protocol.md](../adapters/protocol.md); T-415.2), từ báo cáo của mọi chat và AI phụ; Studio chỉ vẽ (`renderer/quotaState.ts`, `quotaUse.ts`, đọc qua `switchOrder.ts::readLimits`). `exhausted` bật dấu hết; `ok`/`warning` tắt; qua `resets_at` thì tắt (hẹn giờ); một lượt của AI đó kết thúc `completed` tắt báo cáo cũ hơn lượt.
 - AI của chat đang hết → dải `QuotaBar` ngay trên ô nhập (cùng khổ với dải worktree): **Claude usage limit reached · resets 3:00 PM** (không có giờ thì bỏ phần sau; quá 24 giờ thì kèm thứ), mỗi AI khác một nút, nút × ẩn tới báo cáo mới. Không chặn gửi, không tự đổi AI.
-  - **Thứ tự nút** (T-415.2, `switchOrder.ts`): còn nhiều hạn mức đứng trước, ghi số còn lại (**Switch to Codex · 62% left**); rồi AI chưa rõ số; cuối cùng AI cũng đang hết, vẫn bấm được, ghi thêm `(also out · resets …)` / `(also out)`. Bỏ AI chưa cài, cần xác minh, hoặc vừa không mở được trong 5 phút qua.
+  - **Thứ tự nút** (T-415.2, `switchOrder.ts`): còn nhiều hạn mức đứng trước, ghi số còn lại (**Switch to Codex · 62% left**); rồi AI chưa rõ số; cuối cùng AI cũng đang hết, vẫn bấm được, ghi thêm `(also out · resets …)` / `(also out)`. Bỏ AI chưa cài, cần xác minh, hoặc vừa báo chưa đăng nhập hay không mở được trong 5 phút qua.
   - **Bấm:** chat đang chờ hạn mức (mục dưới) thì nút ghi **Continue with Codex · 62% left**: đổi AI và gửi "Continue where you stopped." ngay, bản nháp giữ nguyên. Chat không có lượt dở thì chỉ đổi AI như menu Chọn AI, không gửi.
 - AI đang hết có tài khoản khác đã cất (T-227.2, `accounts.list`, đọc lại khi đóng Settings) → tối đa 3 nút **Use <nhãn>** đứng trước các nút đổi AI. Bấm → `accounts.switch`: trong lúc đổi các nút đó tắt và ghi "Switching account…"; xong thì bỏ cờ hết quota của AI đó nên dải ẩn, user gửi lại; bị từ chối (vd chat khác đang chạy) thì ghi lý do ngay trong dải. Đổi trong Settings cũng bỏ cờ. Không tự đổi tài khoản.
   - Đăng nhập của terminal (agy, Claude) cũng là một nút khi không phải nó đang dùng, đứng cuối trong 3 nút (T-227.3, `otherAccounts`).
@@ -91,7 +91,7 @@ Gợi ý đổi sang Agent ở Ask do renderer tự hiện (`looksLikeEditReques
   - Không tự chạy: ghi giờ mở lại, kèm lý do nếu là Bypass, quá một ngày, hết nhiều lần liền hoặc tin có ảnh chưa tới AI. Không mở lại được chat: **Claude could not continue by itself: …**.
   - Hạn mức đã mở lại mà chat chưa chạy tiếp: **Claude stopped at its usage limit, which has reset since**.
   - Đã chọn AI khác: nút thành **Continue with Codex**.
-  - AI vừa chọn không mở được (chưa đăng nhập, chưa cài…): chat lại chờ AI cũ và vẫn tự chạy tiếp bằng AI cũ (T-415.2).
+  - AI vừa chọn không mở được (chưa đăng nhập, chưa cài…): hẹn hết như với mọi tin mới; thẻ lỗi nói lý do, user chọn lại AI.
 - **Try again** gửi "Continue where you stopped." như một tin bình thường, bản nháp giữ nguyên. Chỉ nổi bật khi hạn mức đã mở lại hoặc không rõ giờ (`limitText.ts::worthTrying`).
 - Câu vừa gửi không nằm lại trong ô nhập (gửi lại là làm hai lần), trừ tin có ảnh mà AI chưa nhận.
 - Tin 5ilence tự gửi có dòng nhỏ phía trên: **Sent by 5ilence when the usage limit reset**.

@@ -51,7 +51,9 @@ describe("the table", () => {
     t.table.worked("claude", T0 + 5);
     expect(t.table.all()).toEqual({});
     t.table.report("claude", { type: "quota", status: "ok", utilization: 0.5 });
+    t.table.notReady("claude");
     t.table.worked("claude", T0 + 5);
+    expect(t.table.get("claude").not_ready_until).toBeUndefined();
     expect(t.table.get("claude").use).toMatchObject({ used: 0.5 });
   });
 
@@ -187,75 +189,5 @@ describe("asking an AI", () => {
     await tick();
     expect(t.limits.table.get("agy").out).toBeUndefined();
     expect(t.limits.isOut("agy")).toBe(false);
-  });
-});
-
-describe("another AI that could not start", () => {
-  const wait = (limits: LimitWaits) => {
-    limits.note("claude", { type: "quota", status: "exhausted", resetsAt: Date.now() + HOUR });
-    limits.ended("a", { quota: true, turn: 1, cli: "claude", bypass: false, pictures: false, auto: false });
-  };
-  const make = () => new LimitWaits({ dataDir: dirOf(), send: async () => "later", tell: () => {} });
-  const turn = (limits: LimitWaits, n: number, failed: boolean) => limits.ended("a", { quota: false, turn: n, cli: "codex", bypass: false, pictures: false, auto: false, failed });
-
-  it("gives the chat back to the one it waited for, and is left out for a while", () => {
-    const limits = make();
-    wait(limits);
-    limits.picked("a", "codex", {});
-    limits.moved("a", 2);
-    expect(limits.shown("a")).toBeUndefined();
-    turn(limits, 2, true);
-    expect(limits.shown("a")).toMatchObject({ cli: "claude", at: expect.any(Number) });
-    expect(limits.table.get("codex").not_ready_until).toBeGreaterThan(Date.now());
-  });
-
-  it("still goes on by itself when Studio says again which AI it shows, not when another is picked", () => {
-    const limits = make();
-    wait(limits);
-    limits.picked("a", "codex", {});
-    limits.fell("a", 2, "codex");
-    limits.picked("a", "codex", {});
-    expect(limits.goesOn("a")).toBe(true);
-    limits.picked("a", "agy", {});
-    expect(limits.goesOn("a")).toBe(false);
-    limits.picked("a", "codex", {});
-    expect(limits.goesOn("a"), "picked anew").toBe(false);
-  });
-
-  it("is out from the start: the chat waits for its own, unless that one does not open by itself", () => {
-    const out = (limits: LimitWaits) => {
-      limits.note("codex", { type: "quota", status: "exhausted", resetsAt: Date.now() + 5 * 24 * HOUR });
-      limits.moved("a", 2);
-      limits.ended("a", { quota: true, turn: 2, cli: "codex", bypass: false, pictures: false, auto: false });
-    };
-    const limits = make();
-    wait(limits);
-    out(limits);
-    expect(limits.shown("a")).toMatchObject({ cli: "claude", at: expect.any(Number) });
-    expect(limits.table.get("codex").not_ready_until).toBeUndefined();
-    const off = make();
-    wait(off);
-    off.off("a");
-    out(off);
-    expect(off.shown("a")).toMatchObject({ cli: "codex", off: "far" });
-  });
-
-  it("refused before its message was written: the same, whichever comes first", () => {
-    const limits = make();
-    wait(limits);
-    limits.fell("a", 2, "codex");
-    limits.moved("a", 2);
-    expect(limits.goesOn("a")).toBe(true);
-  });
-
-  it("not once it did something, and not for an old wait", () => {
-    const limits = make();
-    wait(limits);
-    limits.moved("a", 2);
-    limits.answered("a");
-    turn(limits, 2, true);
-    expect(limits.shown("a")).toBeUndefined();
-    turn(limits, 3, true);
-    expect(limits.shown("a")).toBeUndefined();
   });
 });

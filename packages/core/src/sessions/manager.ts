@@ -1209,6 +1209,7 @@ export class SessionManager {
   /** Ends a turn whose AI could not start. */
   private failStart(s: Session, cli: string, e: unknown, error: ErrorInfo | undefined): void {
     if (e instanceof OutOfQuota) this.spent(s, cli, e);
+    else if (error) this.limits.table.notReady(cli);
     this.emit(s, { type: "error", message: e instanceof Error ? e.message : String(e), ...(error ? { error } : {}) });
     this.finishTurn(s, e instanceof OutOfQuota ? "quota" : "error");
   }
@@ -2210,8 +2211,6 @@ export class SessionManager {
         this.chatUser(s, { type: "user", turn: s.turn, text, cli, ...sentImages(s), ...(context ? { context_chars: context.length } : {}), ...(s.auto ? { auto: true as const } : {}), undelivered: true });
         this.chat(s, { type: "turn_end", turn: s.turn, stop: e instanceof OutOfQuota ? "quota" : "error" });
         s.lostImages = images.length > 0;
-        if (s.aborted) this.limits.drop(s.id);
-        else if (!(e instanceof OutOfQuota)) this.limits.fell(s.id, s.turn, cli);
       }
       s.running = false;
       s.turnAt = undefined;
@@ -4208,7 +4207,7 @@ export class SessionManager {
     s.verifyFiles = [];
     s.userImages = undefined;
     const closed = this.cancelPending(s);
-    this.limits.ended(s.id, { quota: stop === "quota" && !s.aborted && !s.unattended, turn: s.turn, cli: turnCli, ...goesOnWith(s, turnCli), bypass: s.permMode === "bypass", pictures: s.lostImages === true, auto: s.auto === true, failed: stop === "error" && !s.aborted });
+    this.limits.ended(s.id, { quota: stop === "quota" && !s.aborted && !s.unattended, turn: s.turn, cli: turnCli, ...goesOnWith(s, turnCli), bypass: s.permMode === "bypass", pictures: s.lostImages === true, auto: s.auto === true });
     if (steps) this.emit(s, { type: "steps", ...steps, clock: true });
     this.emit(s, { type: "done", stop, ...(offer ? { replies: offer } : {}) });
     this.announceClosed(s, closed);
@@ -4892,6 +4891,7 @@ export class SessionManager {
         s.turnError = true;
         // The user signs in and retries: that turn needs a CLI process that reads the new login (T-253).
         if (NEEDS_USER.has(ev.code)) s.reopen = true;
+        if (NEEDS_USER.has(ev.code)) this.limits.table.notReady(s.backend);
         return { type: "error", message: ev.message, error: { code: ev.code, retryable: ev.retryable && !s.quotaOut, detail: ev.message, ...(NAMED_ERRORS.has(ev.code) ? { cli: s.backend } : {}), ...(ev.account ? { account: ev.account } : {}) } };
       case "ready":
         if (!s.model && ev.model) s.model = ev.model;

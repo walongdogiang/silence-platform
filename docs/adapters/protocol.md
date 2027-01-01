@@ -292,7 +292,6 @@ Sau `turn.end{completed}` có file đổi, lõi chạy lệnh trong `verify.yaml
   - **Nhiều chat một AI:** chat chờ lâu nhất đi trước, các chat khác đi khi AI đã trả lời; lại hết thì tất cả dời giờ. Tối đa 5 lần liền, 2 lần liền nếu AI chưa làm được gì.
   - Tin đầu tiên sau lượt đó, dù ai gửi, mang lời dặn `limitNote` (như `cutOffNote`), kèm câu của user mà chưa AI nào trả lời.
 - **Hạn mức của từng AI (0.1.82, T-415.2; chỉ client cục bộ):** `ai.limits { fresh? }` → `{ limits: { [cli]: AiLimit } }`, và sự kiện `ai.limits_changed` với cùng nội dung. `use` = số gần nhất AI báo, `out` = AI đã báo hết, `not_ready_until` = một chat vừa không mở được AI đó. Ghi ở `<dữ liệu lõi>/limits.json` (`sessions/limitTable.ts`); đổi tài khoản thì xoá mục của AI đó. `fresh`: AI không tự báo số (agy) được hỏi lại nếu số cũ hơn 5 phút, kết quả tới qua sự kiện.
-  - Lượt dùng AI khác mà AI đó chưa làm được gì đã lỗi thì chat lại chờ AI cũ (`LimitWaits.fell`).
 - **Không người trông:** lệnh Risk Engine xếp `ask` thành `deny` với lý do "cần người duyệt, đã ghi lại"; UI liệt kê để duyệt và chạy lại.
 - `quota{exhausted}`: dừng nhận job mới tới `resetsAt` (không có thì hỏi người dùng); job đang chạy bị cắt đánh dấu "dở".
 - `rate_limited` có `retryAfterMs`: thử lại tối đa 3 lần, lùi dần.
