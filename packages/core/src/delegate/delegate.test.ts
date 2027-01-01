@@ -276,6 +276,21 @@ describe("delegate in a chat", () => {
     }
   }, 30_000);
 
+  it("a child that reads with commands, as Codex does, is told of too; a command that does more than read is only refused (T-416)", async () => {
+    const shell = (id: string, command: string): ToolCall => ({ callId: id, kind: "shell", name: "shell", args: { command }, raw: { tool: "PowerShell", input: { command } }, cwd: "" });
+    const got: Decision[] = [];
+    const t = await setup("auto", async (hooks) => {
+      for (const c of [`Get-Content "${OUTSIDE}"`, "Get-Content .env", "npm install left-pad", `Remove-Item "${OUTSIDE}"`]) got.push(await hooks.decide(shell(`c${got.length}`, c)));
+      answer(hooks, "done");
+    });
+    const { text } = await t.tool.run({ goal: "r" });
+    expect(got.map((d) => d.action === "deny" && d.reason === CHILD_NEEDS_USER)).toEqual([true, true, false, false]);
+    expect(got.every((d) => d.action === "deny")).toBe(true);
+    expect(text.match(/^- "shell Get-Content/gm)).toHaveLength(2);
+    expect(text).not.toMatch(/left-pad|Remove-Item/);
+    expect(t.events.filter((e) => e.type === "permission")).toEqual([]);
+  });
+
   it("a child of a chat nobody watches is told the same, and so is the chat's AI (T-416)", async () => {
     const t = await setup("auto", async (hooks) => {
       await hooks.decide(readCall("c1", OUTSIDE));

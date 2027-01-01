@@ -73,7 +73,7 @@ import { assistantText, oneCall, type OneCall } from "./oneCall.js";
 import { linkPersonalToCli, loadPersonal, personalText, projectName, silenceHome, type Personal } from "./personal.js";
 import { type RepoApprovals, type RepoFiles, type RepoReview, scanForUnknown, scanRepoConfig } from "../repoConfig/review.js";
 import { chatSystem, delegateTool, DIFF_MAX_CHARS, SUMMARY_MAX_CHARS, SUMMARY_SYSTEM, summaryPrompt } from "../delegate/delegate.js";
-import { CHILD_NEEDS_USER, NO_PLAN, type RefusedCalls } from "../delegate/refused.js";
+import { CHILD_NEEDS_USER, NO_PLAN, readsWithUser, type RefusedCalls } from "../delegate/refused.js";
 import { type RoleId, Roles } from "../delegate/roles.js";
 import { catalog, type CatalogModel } from "../models/catalog.js";
 import { BrowserService, type BrowserFrameEvent } from "../browser/tools.js";
@@ -3838,7 +3838,9 @@ export class SessionManager {
     }
     // 2. The Ask and Plan work modes only offer reading; nothing (not even an allow rule or Bypass)
     //    widens them. The core enforces both, whatever the CLI does on its side (T-103.9).
-    if (s.mode === "ask" && !askModeAllows(call, v)) return deny(ASK_MODE_REASON, "policy");
+    // A side AI has no card: its chat's AI is told, and is asked about when it makes the call itself (T-416).
+    const needsUser = () => (s.refused?.add(call), deny(CHILD_NEEDS_USER, "policy", { needs_user: true }));
+    if (s.mode === "ask" && !askModeAllows(call, v)) return s.delegateOf && readsWithUser(call, v.codes) ? needsUser() : deny(ASK_MODE_REASON, "policy");
     if (s.delegateOf && call.kind === "plan") return deny(NO_PLAN, "policy");
     if (s.mode === "plan" && !askModeAllows(call, v)) return deny(PLAN_MODE_REASON, "policy");
     const noMcp = shared ? (asked && !s.unattended && !s.delegateOf ? asked.refusal() : MCP_NOT_HERE) : undefined;
@@ -3883,11 +3885,7 @@ export class SessionManager {
       return deny(action.reason, "policy");
     }
     if (action.kind === "ask") {
-      // A side AI has no card: its chat's AI is told, and is asked about when it makes the call itself (T-416).
-      if (s.delegateOf) {
-        s.refused?.add(call);
-        return deny(CHILD_NEEDS_USER, "policy", { needs_user: true });
-      }
+      if (s.delegateOf) return needsUser();
       if (s.unattended) return deny(UNATTENDED_REASON, "unattended");
       const answer = await this.askUser(s, call, v, level, action.countdownSec, gen, rule?.behavior === "ask" ? (rule.maybeDeny ?? rule) : undefined, asked);
       if (answer === "expired") {
@@ -4459,7 +4457,7 @@ export class SessionManager {
     const answered = parts.some((p) => p.ok || p.raw !== undefined);
     const firstRaw = parts.find((p) => p.raw !== undefined)?.raw;
     const refused = view.refused!;
-    const unread = refused.size ? { refused: refused.size } : {};
+    const unread = refused.count ? { refused: refused.count } : {};
     const failure = parts.find((p) => p.reason)?.reason;
     await this.chatNow(s, {
       type: "review",
@@ -4482,7 +4480,7 @@ export class SessionManager {
     }
     // The findings are text from an AI that read outside content (web, MCP): handing them to the writer
     // takes that content into this chat, so the chat is tainted too (T-185), same as a web read here.
-    if (view.tainted || parts.some((p) => (p.findings.length > 0 || refused.size > 0) && !this.ais.can(p.r.cli, "tellsOutside"))) this.taint(s, "review");
+    if (view.tainted || parts.some((p) => (p.findings.length > 0 || refused.count > 0) && !this.ais.can(p.r.cli, "tellsOutside"))) this.taint(s, "review");
     s.review = { id, reviewers: snapshot(), findings };
     s.verifyRound = 0;
     s.verifyFiles = [];

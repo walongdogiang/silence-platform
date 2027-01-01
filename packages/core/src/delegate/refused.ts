@@ -2,7 +2,17 @@
 // It never gets a card of its own: the AI of the chat is told, and is asked about as ever when it makes the call itself.
 import type { ToolCall } from "../backends/types.js";
 import { hitsIn } from "../jobs/leaks.js";
+import { policy } from "../risk/policy.js";
 import { toolSummary } from "../store/chatLog.js";
+
+/** What makes a command that only reads one to ask about. */
+const ASKS = new Set(["FS_OUTSIDE_WS", "SECRET_READ", "TAINTED_CONTEXT"]);
+
+/** A command that only reads, and that the user would be asked about in the chat. Ask mode refuses it before that, and Codex reads every file with one. */
+export function readsWithUser(call: ToolCall, codes: readonly string[]): boolean {
+  const reads = policy().read_only_shell;
+  return call.kind === "shell" && codes.some((c) => reads.includes(c)) && codes.every((c) => reads.includes(c) || ASKS.has(c));
+}
 
 export const CHILD_NEEDS_USER =
   "this call needs the user's permission, and the user is not asked for an AI that works beside the chat. Do not try it again or reach the same thing another way. Go on without it, and say in your answer what you could not see.";
@@ -24,11 +34,11 @@ const KEPT_MAX = 100;
 export class RefusedCalls {
   private readonly items = new Set<string>();
 
-  get size(): number {
-    return this.items.size;
-  }
+  /** Every one, also those the list shows once. */
+  count = 0;
 
   add(call: ToolCall): void {
+    this.count++;
     if (this.items.size < KEPT_MAX) this.items.add(entry(call));
   }
 

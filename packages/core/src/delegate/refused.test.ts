@@ -17,6 +17,13 @@ describe("what a side AI was refused, as its chat's AI is told (T-416)", () => {
     expect(text.split("\n").slice(1)).toEqual([1, 2, 3, 4, 5].map((n) => expect.stringContaining(`type f${n}`)).concat("- and 2 more"));
   });
 
+  it("counts every refused call, also those that look the same in the list", () => {
+    const r = new RefusedCalls();
+    const key = `ghp_${"a1B2c3D4e5".repeat(4).slice(0, 36)}`;
+    for (const c of ["type a", "type a", `type ${key}`, `type ${key}x`]) r.add(shell(c));
+    expect([r.count, r.text().split("\n").length]).toEqual([4, 3]);
+  });
+
   it("keeps a key out, also in a command and where the entry would be cut", () => {
     const key = `ghp_${"a1B2c3D4e5".repeat(4).slice(0, 36)}`;
     for (const c of [`git log --grep=${key}`, `git log ${"x".repeat(180)} ${key}`]) expect(of(shell(c)).split("\n")[1]).toBe('- "shell"');
