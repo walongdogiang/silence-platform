@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-426
+Mã tiếp theo: T-428
 
 ## Now
 
@@ -42,6 +42,8 @@ Mã tiếp theo: T-426
 
 
 
+- T-426 AI có thể thiếu lời nhắc kiểm tra lệnh dở sau khi hết hạn mức: bấm Try again, bấm Stop lúc tin chưa kịp gửi, rồi gửi tin khác thì tin đó đi đường gửi nhanh, không kèm `limitNote`. Nguyên nhân: `startTurn` xoá `s.quotaOut` trước khi tin được gửi (`packages/core/src/sessions/manager.ts`, `quick`). Hiếm; AI soát PR 701 nêu, chưa tái hiện. Phát sinh T-415.1, user chọn 2027-01-01 · model: opus
+- T-427 Tin từ điện thoại đang chờ lúc chat hết hạn mức vẫn phải bấm **Send now**, kể cả sau khi chat đã tự chạy tiếp (`holdWaiting` ở `packages/core/src/sessions/manager.ts`). Cần quyết định sản phẩm: có tự gửi sau khi chat chạy tiếp xong không. Phát sinh T-415.1, user chọn 2027-01-01 · model: opus
 - T-424 AI chưa có tài khoản thì ô chọn AI cảnh báo, chọn vào thì có nút đăng nhập (hoặc dùng tài khoản đã lưu) · model: opus · [chi tiết](tasks/T-424-ai-signed-out-warning.md)
 - T-423 [kit] Bài e2e "Background tasks" (`chat-overview.spec.ts:112`) đỏ thất thường trên CI: mục không mất sau `background([])` (PR #695, ở máy 3/3 đạt)
 - T-208 `gh issue view`, `gh pr view`, `gh api` đưa chữ người lạ viết (issue, PR, bình luận) vào model mà không taint chat (tầng `logged`, tự chạy). Cần quyết định sản phẩm: taint hết thì gần như mọi chat có PR bị hỏi lại; cân nhắc chỉ taint issue/bình luận của người ngoài repo. Phát sinh T-203 · model: opus
