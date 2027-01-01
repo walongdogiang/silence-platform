@@ -47,6 +47,7 @@ export function splitContinueText(o: { from: string; to: string; dirty: string[]
     lines.push(`The worktree starts from the last commit, so the user's uncommitted changes in the main checkout are not in it. These files differ:\n${shown.join("\n")}`);
   }
   lines.push("Dependencies (node_modules and the like) are not installed in the worktree: install them yourself if you need to build or run something.");
-  lines.push("Now go on with the change you were about to make.");
+  // Some CLIs report the stop as "the user denied it" (agy), and the AI then gives the call up.
+  lines.push("The edit or command that was stopped right before this move was stopped by 5ilence, for the move only. The user did not decline it, whatever the tool result said: make it again now, in the new folder, and go on with the user's request. Do not tell the user it was denied. This is about that stop alone: what the user declined before stays declined.");
   return lines.join("\n\n");
 }

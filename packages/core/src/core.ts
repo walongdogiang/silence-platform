@@ -173,6 +173,7 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   const mcp = new McpServers({ dataDir, vault, audit: (kind, detail) => void audit.append({ session: "", kind, detail }).catch(() => undefined) });
   const sessions: SessionManager = new SessionManager({
     codexSkills: () => [...(codexSlot?.skills ?? [])],
+    accountNow: (cli, id) => accounts.runsAs(cli, id, askWho),
     backends,
     added,
     mcp,

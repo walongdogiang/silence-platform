@@ -69,6 +69,7 @@ import { type CacheMeasure, cacheRecord, type CacheState, latestCache, measureCa
 import { estTokens, latestContexts, type Measured, rowsOf } from "./contextMeter.js";
 import { type CutOff, CutOffs } from "./cutOff.js";
 import { activeSummaries, buildDelta, cutOffNote, limitNote, lostWorkNote, summaryInput } from "./delta.js";
+import { accountTool, type AccountNow } from "../accounts/accountTool.js";
 import { CONTINUE_TAG, splitContinueText, splitTrigger } from "./split.js";
 import { assistantText, oneCall, type OneCall } from "./oneCall.js";
 import { linkPersonalToCli, loadPersonal, personalText, projectName, silenceHome, type Personal } from "./personal.js";
@@ -215,6 +216,8 @@ export interface SessionManagerOptions {
   claudeDir?: string;
   /** Skills folder of the added Codex account in use (T-418.1). */
   codexSkills?: () => string[];
+  /** The account a chat of `cli` runs on, `id` = its own choice. */
+  accountNow?: (cli: string, id?: string) => Promise<AccountNow | undefined>;
   /** Lists the backend's own sessions (Claude: SDK `listSessions`). */
   listExternal?: (opts: { dir?: string; limit?: number }) => Promise<ExternalSession[]>;
   /** Approved repo-config hashes (roadmap 1.6). */
@@ -1146,7 +1149,7 @@ export class SessionManager {
         ...(s.effort ? { effort: s.effort } : {}),
         ...(resume ? { resume } : {}),
         ...(this.loadsConfig(s) ? { repoConfigOk: () => this.configApproved(s, s.backend) } : { projectConfig: false }),
-        coreTools: [delegateTool((args) => this.side.delegate(s, args, cli), this.ais, cli, this.roles.auto()), stepsTool((args) => this.updateSteps(s, args)), repliesTool((args) => this.suggestReplies(s, args)), ...(this.ais.can(cli, "browserTools") ? this.browserTools(s) : [])].map((t) => this.tainting(s, t)),
+        coreTools: [delegateTool((args) => this.side.delegate(s, args, cli), this.ais, cli, this.roles.auto()), stepsTool((args) => this.updateSteps(s, args)), repliesTool((args) => this.suggestReplies(s, args)), accountTool(this.ais.name(cli), async () => this.o.accountNow?.(cli, s.accounts.get(cli))), ...(this.ais.can(cli, "browserTools") ? this.browserTools(s) : [])].map((t) => this.tainting(s, t)),
         systemAppend: chatSystem(this.roles.auto()),
         ...(personal ? { personal } : {}),
         // The chat's own mode: the user may change it while the CLI starts. Nobody is there to see a search of an unattended chat.
