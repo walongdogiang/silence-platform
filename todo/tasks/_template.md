@@ -8,7 +8,7 @@ area: []               # studio | core | engine | docs | ci | agent-kit
 size: M                # S (<1 phiên) | M (1–3 phiên) | L (nên tách)
 model:                 # opus | sonnet — tối thiểu cho design/plan; trống = opus (skill todo → Model và effort)
 model-build:           # tuỳ chọn, model tối thiểu cho build/verify; trống = như model
-effort:                # low | medium | high — tối thiểu cho design/plan; trống = medium, việc rủi ro ghi high (skill giao-viec)
+effort:                # low | medium | high — tối thiểu cho design/plan; trống = medium, chỉ ghi high khi user bảo (skill todo)
 effort-build:          # tuỳ chọn, effort tối thiểu cho build/verify; trống = medium
 depends: []            # vd [T-012]
 branch:                # <type>/T-000-slug — điền khi bắt đầu

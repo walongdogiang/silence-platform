@@ -15,7 +15,7 @@ Việc: $ARGUMENTS (trống → tự đề xuất 2–4 việc từ Next rồi L
 ## 1. Chuẩn bị
 
 - Cần `mcp__ccd_session__start_session` (app desktop). Không có → nói một dòng, đề nghị làm từng việc bằng `/todo`.
-- `get_session "self"`: model phải là Opus. Chat con không mở được ở effort cao hơn chat này: đợt có việc mức Rủi ro mà đang thấp hơn `high` thì nâng lên `high` (`set_session_effort`, `"self"`) trước khi mở, mở xong về `medium`.
+- `get_session "self"`: model phải là Opus. Chat con không mở được ở effort cao hơn chat này: đang thấp hơn `medium` thì nâng lên `medium` (`set_session_effort`, `"self"`) trước khi mở.
 - `get_usage`: khung 5 giờ ≥ 70% hoặc tuần ≥ 90% → mở tối đa 1–2 chat hoặc đề nghị chờ, nói rõ giờ reset.
 - Tối đa **4 chat đang chạy**, tính cả chat không thuộc đợt (máy 4 nhân, 16 GB).
 - `git fetch origin main`, rồi `node scripts/todo-claims.mjs list`: bỏ việc chat khác giữ, việc `blocked-by` mã còn mở, `size: L` chưa tách con, `type: research`.
@@ -41,7 +41,7 @@ User duyệt = cổng duyệt của `todo` cho **mọi việc trong bảng**, g�
 
 ## 4. Mở chat con
 
-`start_session` với `initiation: "user_asked"`, `context: "fresh"`, `use_worktree: true`, `effort` là `high` cho mức Rủi ro, còn lại `medium`, không truyền `model` (kế thừa Opus), tiêu đề `T-xxx <lời thường>`. `prompt` gồm: việc, mức, vùng file, tiêu chí xong, câu trả lời của user ở cổng, đường dẫn rủi ro cao đã duyệt (hoặc "không có"), và nguyên văn khối này:
+`start_session` với `initiation: "user_asked"`, `context: "fresh"`, `use_worktree: true`, `effort: "medium"` cho mọi mức, không truyền `model` (kế thừa Opus), tiêu đề `T-xxx <lời thường>`. `prompt` gồm: việc, mức, vùng file, tiêu chí xong, câu trả lời của user ở cổng, đường dẫn rủi ro cao đã duyệt (hoặc "không có"), và nguyên văn khối này:
 
 ```
 Bạn là chat con của một đợt /sprint. User đã duyệt việc này ở chat điều phối; đừng xin duyệt lại kế hoạch.

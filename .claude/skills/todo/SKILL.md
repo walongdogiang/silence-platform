@@ -117,14 +117,14 @@ Mọi thứ khác (việc ngoài phạm vi, ý tưởng, nợ kỹ thuật) ghi 
 
 ## Model và effort
 
-Mức kiểm, effort từng pha, khi nào cần AI riêng: skill `giao-viec`, đọc khi vào `design`/`plan` và trước khi commit. Mặc định là **Opus · medium**; chỉ việc mức Rủi ro lập kế hoạch ở `high`. Không dùng `xhigh`.
+Mức kiểm, effort từng pha, khi nào cần AI riêng: skill `giao-viec`, đọc khi vào `design`/`plan` và trước khi commit. Mặc định là **Opus · medium** cho mọi pha, kể cả việc mức Rủi ro. `high` chỉ khi user bảo. Không dùng `xhigh`.
 
 **Field trong file task**, để trống nếu khớp mặc định (ghi họ model, không ghi phiên bản). Hook in sẵn thành `model: Opus/medium`, hoặc `Opus/high, build Opus/medium` khi hai pha khác nhau:
-- `model:` / `effort:` — tối thiểu cho `design`/`plan`. Trống → Opus / `medium`. Việc mức Rủi ro thì ghi `effort: high`, lý do một dòng trong Mục tiêu.
+- `model:` / `effort:` — tối thiểu cho `design`/`plan`. Trống → Opus / `medium`. Chỉ ghi `effort: high` khi user bảo, lý do một dòng trong Mục tiêu.
 - `model-build:` / `effort-build:` — tối thiểu cho `build`/`verify`. Trống → như `model` / `medium`.
 - File việc cũ còn `high` / `xhigh` theo mặc định cũ: mức xếp theo `giao-viec` thắng.
 
-- **Đề xuất việc** (thẻ việc, cổng duyệt, dòng ➡️ Tiếp): ghi cả hai pha, vd `Đề xuất: Opus · high — Code: Opus · medium`.
+- **Đề xuất việc** (thẻ việc, cổng duyệt, dòng ➡️ Tiếp): ghi cả hai pha, vd `Đề xuất: Opus · medium — Code: Opus · medium`.
 - **Tự kiểm model** khi bắt đầu việc, khi vào `design`/`plan`, và khi nhận chuyển giao. Agent không tự đổi model của chat; user đổi bằng `/model`.
   - Pha `design`/`plan` mà đang chạy yếu hơn (Opus > Sonnet > Haiku) → **dừng trước khi làm**, một tin: việc gì, cần model nào, vì sao; "đổi bằng `/model …` rồi nhắn tiếp, hay vẫn làm bằng model này?". Chỉ làm tiếp khi user trả lời rõ. Việc mức Nhỏ thì chỉ cảnh báo một dòng, làm tiếp.
   - Pha `build`/`verify` yếu hơn → cảnh báo một dòng, làm tiếp.
@@ -188,7 +188,7 @@ Thêm vào cuối **Nhật ký**, cập nhật `updated`. Chỉ ghi điều mà 
 1. Lấy mã bằng `node scripts/todo-claims.mjs reserve-id --session <id>` (chạy trong worktree của nhánh; giữ chỗ trong sổ chung nên hai phiên không trùng mã), rồi ghi bộ đếm `Mã tiếp theo` như script in ra. Không tự đọc bộ đếm trong README: thư mục có thể đang sau `main`.
 2. Việc cần hơn ~5 dòng → tạo `todo/tasks/T-xxx-slug.md` từ mẫu, chỉ điền frontmatter + Mục tiêu + Phạm vi; slug ngắn, tiếng Anh không dấu. Việc nhỏ → chỉ một dòng.
 3. Mặc định thêm vào **Later**. Thấy nên vào **Next** → một dòng gợi ý vị trí và lý do, không đặt câu hỏi; chỉ chuyển khi user nói. Ý tưởng chưa chắc → **Ideas**.
-4. Ghi `blocked-by:` (trong dòng) và `depends:` (trong file) nếu phụ thuộc việc khác. Việc mức Rủi ro thì điền `effort: high` (mục **Model và effort**).
+4. Ghi `blocked-by:` (trong dòng) và `depends:` (trong file) nếu phụ thuộc việc khác.
 5. Mục lấy từ backlog theo mảng (`docs/security/backlog.md`, …) thì link ngược về mục đó.
 
 ## Đóng việc
