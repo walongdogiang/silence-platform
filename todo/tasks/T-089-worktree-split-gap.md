@@ -12,7 +12,7 @@ depends: []
 branch:
 pr:
 created: 2026-11-30
-updated: 2026-12-28
+updated: 2027-01-02
 ---
 
 ## Ý bạn
@@ -23,6 +23,8 @@ updated: 2026-12-28
 - Nguồn: chat làm T-032.2 · 2026-11-30
 
 - 👤 **Chọn (2026-12-09, chat T-166):** viết lại việc này theo một luồng duy nhất do lõi quản lý (phản biện: dòng nhắc PR trên thẻ gộp là vá sai tầng; luật tách "auto" là gốc sinh lỗi). Nguồn: chat làm T-166.
+
+- 👤 **Chọn (2027-01-02):** lúc nào tách worktree, đặt ở đâu, tên gì chuyển sang [T-435](T-435-worktree-by-project-rules.md); **bước 1 dưới đây không còn áp dụng**, các bước 2–6 giữ nguyên.
 
 ## Mục tiêu
 
