@@ -1166,6 +1166,7 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
       ...(q.unpair === true ? { unpair: true } : {}),
       ...(q.connect === true ? { connect: true } : {}),
     });
+    if (q.enabled === false) await sessions.phoneIsOut(); // what it still started while it was being cut off
     if (q.open_tailscale === true) remote.openTailscale();
     if (q.unpair === true) remoteAudit("unpair", "");
     return remoteView();

@@ -96,6 +96,7 @@ describe("in Vietnamese", () => {
     expect(problemText("toString")).toBe("Có lỗi trên máy tính. Xem thêm trong Studio.");
     expect(turnError({ text: "usage limit reached", info: { code: "quota_exhausted", retryable: false, detail: "", cli: "claude" } })).toBe("Claude đã hết hạn mức. Claude không còn lượt dùng trong khoảng thời gian này.");
     expect(turnError({ text: "verify failed" })).toBe("Có lỗi: verify failed");
+    expect(turnError({ text: "messages from the phone to chats are off", info: { code: "chats_off", retryable: false, detail: "" } })).toBe("Đang tắt nhắn tin vào chat từ điện thoại. Bật trong Studio: Settings, Phone.");
   });
 
   it("puts an element into a sentence", () => {

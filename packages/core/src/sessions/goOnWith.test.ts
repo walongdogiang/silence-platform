@@ -366,3 +366,139 @@ describe("session.go_on_with", () => {
     expect(await failed(t.phone.call("session.pick_taken", { session_id: "x", request: uuid(1) }))).not.toBe("ok");
   });
 });
+
+/** One slot, which another chat has: the tap stands in line. `free` ends that other turn. */
+describe("a tap in line, and the phone lost its rights meanwhile (T-429)", () => {
+  async function inLine(max = 1) {
+    const folder = repo();
+    const t = run({ open: true, max });
+    const id = await t.stopped(folder);
+    await t.allow(folder);
+    const others: string[] = [];
+    for (let i = 0; i < max; i++) {
+      const { session_id } = await t.studio.call<{ session_id: string }>("session.create", { workspace: folder });
+      await t.studio.call("session.prompt", { session_id, text: "long", cli: "codex" });
+      others.push(session_id);
+    }
+    await t.tap(id);
+    const before = t.sent.length;
+    const free = async (i = 0) => {
+      await t.studio.call("session.abort", { session_id: others[i] });
+      await t.quiet();
+    };
+    const errors = () => t.phone.events.flatMap((e) => (e.session_id === id && e.event.type === "error" ? [(e.event.error as { code?: string } | undefined)?.code] : []));
+    /** Nothing went out, and the chat is as it was before the tap. */
+    const refused = async (why: string) => {
+      await vi.waitFor(() => expect(errors()).toEqual([why]), { timeout: 5000 });
+      await t.quiet();
+      expect(t.sent).toHaveLength(before);
+      expect(await t.waits()).toEqual([id]);
+      expect(await t.picks()).toEqual([]);
+      expect(await t.next(id)).toMatchObject({ cli: "claude" });
+      expect(await t.said(id)).toHaveLength(1);
+    };
+    const o = (t.core.sessions as unknown as { o: { phoneMayWrite: () => Promise<boolean> } }).o;
+    return { ...t, id, folder, others, before, free, errors, refused, o };
+  }
+  const project = async (t: { phone: { call: <T>(m: string) => Promise<T> } }) => (await t.phone.call<{ projects: Array<{ id: string }> }>("job.projects")).projects[0]!.id;
+
+  it.each<[string, (t: Awaited<ReturnType<typeof inLine>>) => Promise<unknown>, (t: Awaited<ReturnType<typeof inLine>>) => Promise<unknown>]>([
+    ["chats_off", (t) => t.studio.call("phone.set", { chats: false }), (t) => t.studio.call("phone.set", { chats: true })],
+    ["chat_bypass", (t) => t.studio.call("session.set_permission", { session_id: t.id, permission: "bypass" }), (t) => t.studio.call("session.set_permission", { session_id: t.id, permission: "auto" })],
+    ["not_allowed", async (t) => t.studio.call("phone.set", { remove: await project(t) }), (t) => t.allow(t.folder)],
+  ])("%s: it does not go out when its turn comes; a new tap does once the right is back", async (why, take, give) => {
+    const t = await inLine();
+    await take(t);
+    expect(t.errors()).toEqual([]);
+    await t.free();
+    await t.refused(why);
+    await give(t);
+    await t.tap(t.id); // the same one is over
+    await t.quiet();
+    expect(t.sent).toHaveLength(t.before);
+    await t.tap(t.id, 2);
+    await vi.waitFor(() => expect(t.sent).toHaveLength(t.before + 1), { timeout: 5000 });
+  });
+
+  it("goes out as before when nothing was taken away, asked once, also with more than one slot", async () => {
+    const t = await inLine(2);
+    const ask = vi.fn(async () => true);
+    t.o.phoneMayWrite = ask;
+    await t.free(0);
+    await t.free(1);
+    await vi.waitFor(() => expect(t.sent).toHaveLength(t.before + 1), { timeout: 5000 });
+    await t.quiet();
+    expect([ask.mock.calls.length, t.sent.length, t.errors()]).toEqual([1, t.before + 1, []]);
+  });
+
+  it("the phone is thrown out: it ends at once, and does not come back with the next phone", async () => {
+    const t = await inLine();
+    await t.core.sessions.phoneIsOut();
+    await t.refused("phone_out");
+    await t.free();
+    expect(t.sent).toHaveLength(t.before);
+  });
+
+  it("Remote control goes off: also what the phone started while it was being cut off", async () => {
+    const t = await inLine();
+    vi.spyOn(t.core.sessions, "phoneIsOut").mockImplementationOnce(async () => undefined); // the tap came right after this one
+    await t.studio.call("remote.set", { enabled: false });
+    await t.refused("phone_out");
+  });
+
+  it("the phone is thrown out while the chat is still on its way into the line", async () => {
+    const t = await inLine();
+    await t.studio.call("session.abort", { session_id: t.id });
+    let go!: () => void;
+    const list = t.core.sessions.aiList.bind(t.core.sessions);
+    const slow = vi.spyOn(t.core.sessions, "aiList").mockImplementation(async () => (await new Promise<void>((r) => (go = r)), list()));
+    const tap = t.tap(t.id, 2);
+    await vi.waitFor(() => expect(go).toBeDefined());
+    await t.core.sessions.phoneIsOut();
+    go();
+    await tap;
+    slow.mockRestore();
+    await t.free();
+    await t.refused("phone_out");
+  });
+
+  it.each(["session.abort", "core.stop_all", "session.close", "phoneIsOut"])("%s while it is being asked: it does not go out, and the slot is free again", async (stop) => {
+    const t = await inLine();
+    let go!: (v: boolean) => void;
+    t.o.phoneMayWrite = () => new Promise((r) => (go = r));
+    await t.free();
+    await vi.waitFor(() => expect(go).toBeDefined());
+    const next = (await t.studio.call<{ session_id: string }>("session.create", { workspace: t.folder })).session_id;
+    await t.studio.call("session.prompt", { session_id: next, text: "mine", cli: "codex" });
+    expect(t.sent).toHaveLength(t.before); // the slot is taken while it is asked
+    if (stop === "phoneIsOut") await t.core.sessions.phoneIsOut();
+    else await t.studio.call(stop, { session_id: t.id });
+    go(true);
+    await t.quiet();
+    expect(t.sent.slice(t.before).map((s) => s.text)).toEqual(stop === "core.stop_all" ? [] : ["mine"]);
+    if (stop === "core.stop_all") {
+      await t.studio.call("session.prompt", { session_id: next, text: "mine", cli: "codex" });
+      await vi.waitFor(() => expect(t.sent.slice(t.before).map((s) => s.text)).toEqual(["mine"]), { timeout: 5000 });
+    }
+  });
+
+  it("no answer in time is a no, and the slot goes to the next", async () => {
+    const t = await inLine();
+    (t.core.sessions as unknown as { line: { askMs: number } }).line.askMs = 50;
+    t.o.phoneMayWrite = () => new Promise(() => undefined);
+    const next = (await t.studio.call<{ session_id: string }>("session.create", { workspace: t.folder })).session_id;
+    await t.studio.call("session.prompt", { session_id: next, text: "mine", cli: "codex" });
+    await t.free();
+    await vi.waitFor(() => expect(t.errors()).toEqual(["phone_unchecked"]), { timeout: 5000 });
+    await vi.waitFor(() => expect(t.sent.slice(t.before).map((s) => s.text)).toEqual(["mine"]), { timeout: 5000 });
+  });
+
+  it("messages behind it are held as the phone's, not as after a failed turn", async () => {
+    const t = await inLine();
+    await t.phone.call("session.prompt", { session_id: t.id, text: "and then this", request_id: uuid(5) });
+    await t.studio.call("phone.set", { chats: false });
+    await t.free();
+    await t.refused("chats_off");
+    expect((await t.phone.call<{ waiting: Array<{ held?: { why: string } }> }>("session.history", { session_id: t.id })).waiting).toMatchObject([{ held: { why: "off" } }]);
+  });
+});

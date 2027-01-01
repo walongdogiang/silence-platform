@@ -5,7 +5,7 @@ import type { BackendEvent, CoreTool, Decision, ToolCall } from "../types.js";
 import { ClaudeBackend, CLOSE_INTERRUPT_MS, toSdkMode, type QueryFn } from "./index.js";
 import { AUTH_VARS, claudeEnv } from "./env.js";
 import { DISALLOWED, KNOWN_TOOLS, disallowedReason, isUntrustedOutput, markRecommended, toToolCall } from "./toolMap.js";
-import { toQuestions } from "../../sessions/manager.js";
+import { toQuestions } from "../../sessions/cardInput.js";
 
 type Script = (ctx: { options: Options; input: AsyncIterator<SDKUserMessage>; hook: (name: string, input: Record<string, unknown>, id: string) => Promise<unknown> }) => AsyncGenerator<Record<string, unknown>>;
 

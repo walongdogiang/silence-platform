@@ -21,5 +21,7 @@ export function errorText(e: unknown, ai?: string): string {
 /** Why a turn failed: Studio's words for the kinds it knows (`errorCopy.ts`), without what to press there; else the core's. */
 export function turnError({ text, info }: TurnError): string {
   const { title, body } = errorCopy(info, studioT, text);
-  return title === studioT("err.GENERIC.title") ? t("chat.error", { why: text }) : `${title}. ${body}`;
+  if (title !== studioT("err.GENERIC.title")) return `${title}. ${body}`;
+  // The phone's own turn was turned away while it waited for a slot (T-429).
+  return info && Object.hasOwn(TEXT, `no.${info.code}`) ? problemText(info.code) : t("chat.error", { why: text });
 }

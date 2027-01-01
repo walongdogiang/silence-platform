@@ -424,5 +424,7 @@ export const TEXT = {
   "no.no_images": ["The AI of this chat takes no pictures. Send it without them, or pick another AI in Studio.", "AI của chat này không nhận ảnh. Gửi không kèm ảnh, hoặc chọn AI khác trong Studio."],
   "no.waiting_full": ["10 messages wait in this chat already. Remove one, or wait until the turn is over.", "Đã có 10 tin chờ trong chat này. Bỏ bớt một tin, hoặc chờ lượt này xong."],
   "no.chat_bypass": ["This chat is in Bypass permissions on the computer. Nothing can be sent to it from the phone.", "Chat này đang ở chế độ Bypass permissions trên máy tính. Điện thoại không gửi tin vào được."],
+  "no.phone_out": ["This was not sent: the phone was disconnected from 5ilence while it waited. Send it again.", "Chưa gửi: điện thoại bị ngắt khỏi 5ilence lúc đang chờ. Hãy gửi lại."],
+  "no.phone_unchecked": ["This was not sent: 5ilence could not check in time whether the phone may still do it. Try again.", "Chưa gửi: 5ilence không kiểm tra kịp điện thoại còn được phép không. Hãy thử lại."],
   "no.chats_off": ["Messages from the phone to chats are off. Turn them on in Studio: Settings, Phone.", "Đang tắt nhắn tin vào chat từ điện thoại. Bật trong Studio: Settings, Phone."],
 } as const satisfies Record<string, readonly [en: string, vi: string]>;

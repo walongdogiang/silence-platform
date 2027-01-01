@@ -354,3 +354,22 @@ describe("a click (T-390)", () => {
     expect(await failed(t.say(id, "Merge", { reply_to: first.id }))).toBe("ok");
   });
 });
+
+describe("a reply clicked on the phone that stands in line for a slot (T-429)", () => {
+  it("does not go out when the phone may not write any more; clicked again once it may, it does", async () => {
+    const t = run({ max: 1 });
+    const [id, other] = [await t.create(), await t.create()];
+    const { id: reply_to } = await t.asks(id);
+    await t.say(other, "long");
+    const click = (n: number) => t.phone.call("session.prompt", { session_id: id, text: "Merge", request_id: uuid(n), reply_to });
+    await click(1);
+    await t.studio.call("phone.set", { chats: false });
+    await t.end(other);
+    await vi.waitFor(() => expect(t.phone.events.filter((e) => e.session_id === id && e.event.type === "error").map((e) => e.event.error)).toMatchObject([{ code: "chats_off" }]));
+    expect(t.sent).toEqual(["do it", "long"]);
+    expect(await t.users(id)).toEqual(["do it"]);
+    await t.studio.call("phone.set", { chats: true });
+    await click(2);
+    await vi.waitFor(() => expect(t.sent).toEqual(["do it", "long", "Merge"]));
+  });
+});
