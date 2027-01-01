@@ -435,6 +435,9 @@ export interface OneShotResult {
   model: string;
 }
 
+/** The usage limit that a group of models shares. `used`: 0 to 1. `models`: as the AI calls them. Times in ms. */
+export type UsageGroup = { name: string; models: string[]; used: number; resetsAt?: number };
+
 export interface Backend {
   /**
    * `name`: what the user sees. `about`: whose AI it is, for another AI that may pick it (`delegate`). `repoConfig`: the files of a repository
@@ -460,4 +463,6 @@ export interface Backend {
   catalog?(models: readonly BackendModel[]): CatalogModel[];
   /** Is its program on this PC? Starts nothing, so it does not tell whether it is signed in. Missing = yes. */
   installed?(): Promise<boolean>;
+  /** How much of its usage limit is used, for an AI that does not report it during a turn (agy, T-415.2). Costs no tokens. */
+  usage?(): Promise<UsageGroup[]>;
 }

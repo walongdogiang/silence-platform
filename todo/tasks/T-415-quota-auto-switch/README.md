@@ -49,7 +49,7 @@ Chat dừng vì hết hạn mức thì tự làm tiếp khi hạn mức mở l�
 
 ## Thiết kế chung
 
-- **Tách hai con:** `.1` cho chat tự làm tiếp và nút Try again; `.2` cho nút đổi AI. `.1` tự đứng được: giờ mở lại nằm trong bản ghi của từng chat, không cần bảng hạn mức chung.
+- **Tách ba con:** `.1` cho chat tự làm tiếp và nút Try again; `.2` cho nút đổi AI ở Studio, `.5` cho điện thoại (tách 2027-01-01: chỉ phần này nới quyền). `.1` tự đứng được: giờ mở lại nằm trong bản ghi của từng chat, không cần bảng hạn mức chung.
 - **Chạy tiếp là một tin user bình thường** (như Continue của T-359), để rewind, fork, đổi AI và điện thoại không cần đường riêng. Lõi kèm lời dặn mà chat không hiện.
 - **Lõi quyết, Studio và điện thoại chỉ hiện:** trang Studio có thể đang đóng khi hạn mức mở lại.
 
@@ -61,7 +61,8 @@ Chat dừng vì hết hạn mức thì tự làm tiếp khi hạn mức mở l�
 ## Việc con
 
 - [x] T-415.1 Chat tự chạy tiếp khi hạn mức mở lại, có nút Try again · [chi tiết](T-415.1-auto-continue.md)
-- [ ] T-415.2 Nút đổi AI xếp theo hạn mức còn lại, bấm là làm tiếp luôn · [chi tiết](T-415.2-switch-by-limit.md) · blocked-by: T-415.1
+- [x] T-415.2 Nút đổi AI xếp theo hạn mức còn lại ở Studio, bấm là làm tiếp luôn; đọc hạn mức của agy · [chi tiết](T-415.2-switch-by-limit.md) · blocked-by: T-415.1
+- [ ] T-415.5 Điện thoại đổi AI khi chat hết hạn mức, bấm là làm tiếp luôn · [chi tiết](T-415.5-phone-switch.md) · blocked-by: T-415.2
 
 ## Tiêu chí xong
 

@@ -724,7 +724,7 @@ export class SessionManager {
     this.roles = new Roles(o.chats.dataDir);
     this.maxConcurrent = clampLimit(o.maxConcurrent ?? 2);
     this.waiting = new Waiting(o.chats.dataDir);
-    this.limits = new LimitWaits({ dataDir: o.chats.dataDir, ...(o.limitClock ? { clock: o.limitClock } : {}), marginMs: o.limitMarginMs, send: (...a) => this.goOn(...a), tell: (id, wait) => this.tellChat(id, { type: "limit_wait", wait }) });
+    this.limits = new LimitWaits({ dataDir: o.chats.dataDir, ...(o.limitClock ? { clock: o.limitClock } : {}), marginMs: o.limitMarginMs, send: (...a) => this.goOn(...a), tell: (id, wait) => this.tellChat(id, { type: "limit_wait", wait }), usage: (cli) => o.backends[cli]?.usage?.() });
     this.cuts = new CutOffs({ chats: o.chats, ais: this.ais, list: () => o.log.list() });
     this.browser = o.browser ?? new BrowserService(playwrightEngine({ appsDir: path.join(o.chats.dataDir, "apps") }));
     this.rewinds = new ChatRewind({
@@ -2210,6 +2210,7 @@ export class SessionManager {
         this.chatUser(s, { type: "user", turn: s.turn, text, cli, ...sentImages(s), ...(context ? { context_chars: context.length } : {}), ...(s.auto ? { auto: true as const } : {}), undelivered: true });
         this.chat(s, { type: "turn_end", turn: s.turn, stop: e instanceof OutOfQuota ? "quota" : "error" });
         s.lostImages = images.length > 0;
+        this.limits.fell(s.id, s.turn, cli);
       }
       s.running = false;
       s.turnAt = undefined;
@@ -4206,7 +4207,7 @@ export class SessionManager {
     s.verifyFiles = [];
     s.userImages = undefined;
     const closed = this.cancelPending(s);
-    this.limits.ended(s.id, { quota: stop === "quota" && !s.aborted && !s.unattended, turn: s.turn, cli: turnCli, ...goesOnWith(s, turnCli), bypass: s.permMode === "bypass", pictures: s.lostImages === true, auto: s.auto === true });
+    this.limits.ended(s.id, { quota: stop === "quota" && !s.aborted && !s.unattended, turn: s.turn, cli: turnCli, ...goesOnWith(s, turnCli), bypass: s.permMode === "bypass", pictures: s.lostImages === true, auto: s.auto === true, failed: stop === "error" });
     if (steps) this.emit(s, { type: "steps", ...steps, clock: true });
     this.emit(s, { type: "done", stop, ...(offer ? { replies: offer } : {}) });
     this.announceClosed(s, closed);
@@ -4859,7 +4860,7 @@ export class SessionManager {
         // This CLI just ran a turn: installed and logged in after all (T-173).
         if (stop === "completed") this.side.ready(s.backend);
         // And it has quota again, unless it said otherwise during the turn: agy never reports that it is back (T-347).
-        if (stop === "completed" && !s.quotaOut) this.limits.back(s.backend);
+        if (stop === "completed" && !s.quotaOut) this.limits.back(s.backend, s.turnAt);
         if (stop === "quota" && !s.turnError) {
           s.turnError = true;
           const message = `${this.ais.name(s.backend)} usage limit reached`;
@@ -4896,7 +4897,7 @@ export class SessionManager {
         return { type: "trace", event: "ready", detail: { model: ev.model, backend_version: ev.backendVersion, auth: ev.auth.source } };
       case "quota":
         if (ev.status === "exhausted" && s.running) s.quotaOut = true;
-        this.limits.note(s.backend, ev);
+        this.limits.note(s.backend, ev, s.model);
         return quotaEvent(s.backend, ev);
       case "retrying":
         return ev;

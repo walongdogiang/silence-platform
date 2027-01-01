@@ -27,6 +27,7 @@ const PASS = new Set([
   "ai.add",
   "ai.check",
   "ai.check_cancel",
+  "ai.limits",
   "ai.list",
   "ai.remove",
   "core.data_dir",

@@ -3,9 +3,10 @@
 import { readFileSync } from "node:fs";
 import { mkdir, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
-import type { BackendEvent } from "../backends/types.js";
+import type { BackendEvent, UsageGroup } from "../backends/types.js";
 import { QUOTA_HOLD_MS } from "../review/auto.js";
 import { whyFailed } from "./common.js";
+import { LimitTable, UsageReads } from "./limitTable.js";
 import type { Session } from "./manager.js";
 
 /** After the reset: the provider's clock and this one differ. */
@@ -78,6 +79,8 @@ export interface LimitHost {
   send(chat: string, w: Readonly<LimitWait>, say: string, still: () => boolean): Promise<LimitSent>;
   /** Tell the clients of the chat. */
   tell(chat: string, w: ShownLimitWait | null): void;
+  /** Asks an AI how much it has left; undefined: it cannot be asked. */
+  usage?(cli: string): Promise<UsageGroup[]> | undefined;
 }
 
 export interface TurnOver {
@@ -93,6 +96,8 @@ export interface TurnOver {
   pictures: boolean;
   /** This was a turn 5ilence started here. */
   auto: boolean;
+  /** It ended with an error. */
+  failed?: boolean;
 }
 
 /** What a chat that stopped at its limit goes on with; `next`: the user picked another AI while the turn ran. */
@@ -120,6 +125,10 @@ export class LimitWaits {
   private readonly open = new Set<string>();
   /** Chats whose AI did something in the turn that runs. */
   private readonly worked = new Set<string>();
+  /** The last wait of a chat that a newer message ended: back when the AI of that message could not even start. */
+  private readonly before = new Map<string, LimitWait>();
+  readonly table: LimitTable;
+  private readonly usage: UsageReads;
   private readonly streak = new Map<string, { tries: number; empty: number }>();
   private readonly clock: LimitClock;
   private readonly margin: number;
@@ -133,6 +142,14 @@ export class LimitWaits {
     this.clock = o.clock ?? CLOCK;
     this.margin = o.marginMs ?? MARGIN_MS;
     this.file = path.join(o.dataDir, "limit-waits.json");
+    const now = () => this.clock.now();
+    this.table = new LimitTable(o.dataDir, now);
+    this.usage = new UsageReads(this.table, {
+      read: (cli) => (this.stopped ? undefined : o.usage?.(cli)),
+      now,
+      out: (cli, resetsAt) => this.note(cli, { type: "quota", status: "exhausted", resetsAt }),
+      back: (cli) => this.back(cli),
+    });
     this.load();
   }
 
@@ -167,12 +184,14 @@ export class LimitWaits {
 
   /** Everything written so far is on the disk. */
   settle(): Promise<void> {
-    return this.writing.catch(() => undefined);
+    return Promise.all([this.writing.catch(() => undefined), this.table.settle()]).then(() => undefined);
   }
 
   /** From now on chats go on by themselves: the core is up. */
   start(): void {
     this.started = true;
+    // 5ilence may have ended before the AI said until when.
+    for (const w of this.waits.values()) if (w.off === "unknown") this.usage.ranOut(w.cli, w.pick?.model);
     this.look();
   }
 
@@ -184,28 +203,41 @@ export class LimitWaits {
   // ---- which AI is out ----
 
   /** A report of an AI's limit, of any chat or side run. */
-  note(cli: string, ev: Extract<BackendEvent, { type: "quota" }>): void {
+  note(cli: string, ev: Extract<BackendEvent, { type: "quota" }>, model?: string): void {
     const now = this.clock.now();
+    this.table.report(cli, ev);
     if (ev.status === "exhausted") {
       const known = typeof ev.resetsAt === "number" && ev.resetsAt > now ? ev.resetsAt : undefined;
       this.out.set(cli, known ?? now + QUOTA_HOLD_MS);
       this.open.delete(cli);
-      if (known === undefined) return;
+      if (known === undefined) return this.usage.ranOut(cli, model);
       this.resets.set(cli, known);
       // Codex may say it only after the turn is over.
       for (const [chat, w] of this.waits) if (w.cli === cli && w.off === "unknown") this.plan(chat, w, known);
-    } else if (ev.status === "ok") this.back(cli);
+    } else if (ev.status === "ok") this.free(cli);
   }
 
-  /** It has quota. */
-  back(cli: string): void {
+  /** It has quota: a turn that began at `since` ended well, or it said so when asked. */
+  back(cli: string, since?: number): void {
+    this.table.worked(cli, since);
+    this.free(cli);
+  }
+
+  /** For somebody who looks at the numbers: an AI that can be asked is, when its number is old. */
+  fresh(clis: Iterable<string>): void {
+    this.usage.look(clis);
+  }
+
+  private free(cli: string): void {
     this.out.delete(cli);
     this.resets.delete(cli);
   }
 
   /** It runs on another account: what was known is about the old one, and its chats go on when the user says so. */
   account(cli: string): void {
-    this.back(cli);
+    this.table.forget(cli);
+    this.usage.switched(cli);
+    this.free(cli);
     this.open.delete(cli);
     this.each((w) => w.cli === cli, "account");
   }
@@ -250,7 +282,26 @@ export class LimitWaits {
       this.plan(chat, w, resets);
       // The limit is not open after all, for none of them.
       for (const [id, x] of this.waits) if (id !== chat && x.cli === t.cli && !x.off && !x.sending && (x.at ?? 0) <= (w.resets_at ?? this.clock.now()) + this.margin) this.plan(id, x, resets);
-    } else this.moved(chat, t.turn, t.auto);
+    } else {
+      this.moved(chat, t.turn, t.auto);
+      if (t.failed && !worked) this.fell(chat, t.turn, t.cli);
+    }
+    this.before.delete(chat);
+    if (this.started) this.usage.look([t.cli]);
+    this.look();
+  }
+
+  /** `cli` did nothing in turn `turn`. A chat that was to go on with it after another AI ran out waits for that one again. */
+  fell(chat: string, turn: number, cli: string): void {
+    const w = this.waits.get(chat) ?? this.before.get(chat);
+    if (!w || w.cli === cli || w.turn >= turn) return;
+    this.before.delete(chat);
+    this.table.notReady(cli);
+    w.turn = turn;
+    delete w.next;
+    delete w.sending;
+    this.waits.set(chat, w);
+    this.changed(chat);
     this.look();
   }
 
@@ -308,6 +359,7 @@ export class LimitWaits {
   /** The chat is deleted, archived or cut. */
   drop(chat: string): void {
     this.streak.delete(chat);
+    this.before.delete(chat);
     this.remove(chat);
   }
 
@@ -429,7 +481,10 @@ export class LimitWaits {
   /** Turn `turn` is in the chat: the wait of an older one is over. How often in a row it went on by itself counts on only when this one is `auto`. */
   moved(chat: string, turn: number, auto = false): void {
     if (!auto) this.streak.delete(chat);
-    if ((this.waits.get(chat)?.turn ?? turn) < turn) this.remove(chat);
+    const w = this.waits.get(chat);
+    if ((w?.turn ?? turn) >= turn) return;
+    this.before.set(chat, w!);
+    this.remove(chat);
   }
 
   private remove(chat: string): void {

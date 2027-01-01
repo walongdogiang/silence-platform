@@ -1068,11 +1068,7 @@ export function App() {
         if (p.session_id) overview.noteBackground(p.session_id, ev.background);
         return;
       }
-      // Quota belongs to the account, not the chat: every chat's report counts, side runs included (T-103.7).
-      if (ev.type === "quota") {
-        limitsRef.current.report(ev);
-        return;
-      }
+      if (ev.type === "quota") return; // the core keeps it for every chat (`ai.limits`)
       if (ev.type === "limit_wait") {
         if (!p.session_id) return;
         limitsRef.current.waitOf(p.session_id, ev.wait);
@@ -1305,7 +1301,6 @@ export function App() {
         setLines((xs) => mergeReview(xs, { kind: "review", id: ev.id, phase: ev.phase, reviewers: ev.reviewers, reviewer: ev.reviewer, cross: ev.cross, fallback: ev.fallback, reason: ev.reason, findings: ev.findings, raw: ev.raw }));
       } else if (ev.type === "done") {
         const turnCli = tr.cli ?? threadCli(sid);
-        limitsRef.current.turnEnded(turnCli, ev.stop, tr.startedAt);
         setGitTick((n) => n + 1);
         const { files, thoughtAt: thoughtStart, startedAt: turnStart } = tr;
         setLines((xs) => {
@@ -2347,7 +2342,9 @@ export function App() {
 
   /** AI of the open chat (T-103.5); applies from its next message. Another AI starts on its default (T-132). */
   function setThreadCli(cli: CliId) {
-    setPick(withCli(pick, cli, usualPick(prefsRef.current.newChatPick)));
+    const next = withCli(pick, cli, usualPick(prefsRef.current.newChatPick));
+    setPick(next);
+    return next;
   }
 
   /** Lõi bật: lưu trữ / bỏ lưu trữ cả phiên Claude (T-032.5); lõi tắt thì main trả lời tại chỗ. */
@@ -2783,14 +2780,15 @@ export function App() {
   }
 
   /** `replyTo`: `retryText` is a button under the last answer (T-390). */
-  async function send(retryText?: string, modeOverride?: SessionMode, retryImages?: string[], replyTo?: string, imageFrom = imageNext) {
+  /** `on`: the AI and model of this message, where the chat was only just switched to them. */
+  async function send(retryText?: string, modeOverride?: SessionMode, retryImages?: string[], replyTo?: string, imageFrom = imageNext, on = pick) {
     const text = (retryText ?? prompt).trim();
     // Thử lại (retry): ảnh do nơi gọi đưa vào (Retry trong menu tin nhắn); không thì chỉ gửi lại chữ.
     const turnImages = retryText === undefined ? images : (retryImages ?? []);
     if (!sessionId || (!text && turnImages.length === 0) || busy || wtChanging) return;
     // Sent from beside a child AI that is open: the message, and the answer or why it was not sent, are in the chat.
     setChildOpen(null);
-    if (folderIsGone || whyNotSend(activeCli, turnImages.length)) {
+    if (folderIsGone || whyNotSend(on.cli, turnImages.length)) {
       // The box or the bar above it says why. What was written elsewhere (the note on a card) must not be lost.
       if (retryText !== undefined) giveBack({ prompt: text, images: turnImages, imageFrom }, true);
       return;
@@ -2810,10 +2808,10 @@ export function App() {
     // A new turn answers the plan card in words ("go ahead", feedback): close it (T-177).
     setPlanFor(sessionId, null);
     const startedAt = Date.now();
-    tracksRef.current.set(sessionId, { startedAt, files: [], thoughtAt: startedAt, prompt: text, images: turnImages, imageFrom, mode: turnMode, cli: activeCli });
+    tracksRef.current.set(sessionId, { startedAt, files: [], thoughtAt: startedAt, prompt: text, images: turnImages, imageFrom, mode: turnMode, cli: on.cli });
     const track = tracksRef.current.get(sessionId)!;
     const plan = planningStep();
-    const said: ChatLine = { kind: "user", text, ...(turnImages.length ? { images: turnImages, imageFrom } : {}), at: Date.now(), ...(coreOn ? { cli: activeCli } : {}) };
+    const said: ChatLine = { kind: "user", text, ...(turnImages.length ? { images: turnImages, imageFrom } : {}), at: Date.now(), ...(coreOn ? { cli: on.cli } : {}) };
     setLines((xs) => [
       ...xs,
       said,
@@ -2842,7 +2840,7 @@ export function App() {
         if (!/unknown session/i.test(e instanceof Error ? e.message : String(e)) || !workspace) throw e;
         const old = sid;
         // Lõi: mở lại đúng chat cũ (cùng id, Claude nối tiếp phiên cũ); không được thì là phiên mới.
-        sid = await createLiveSession(workspace, { reopen_session_id: old }, pick);
+        sid = await createLiveSession(workspace, { reopen_session_id: old }, on);
         // User có thể đã đổi tab trong lúc chờ: gắn session mới vào đúng thread đã gửi, không kéo khung chat theo.
         if (sessionIdRef.current === old) switchSession(sid);
         else setThreads((xs) => xs.map((x) => (x.sessionId === old ? { ...x, sessionId: sid } : x)));
@@ -2870,7 +2868,7 @@ export function App() {
         session_id: sid,
         text,
         // The chat's AI (T-103.5) and its model + effort (T-132): the core hands the turn to it, with the turns it has not seen.
-        ...(coreOn ? { cli: activeCli, ...promptPick(pick) } : {}),
+        ...(coreOn ? { cli: on.cli, ...promptPick(on) } : {}),
         // Automatic review (T-103.8, T-133): when (Settings) and who (this chat's reviewers; none = no review).
         ...(coreOn ? { auto_review: prefsRef.current.autoReview, reviewers } : {}),
         ...(turnImages.length ? { images: turnImages, image_from: imageFrom } : {}),
@@ -3539,7 +3537,10 @@ export function App() {
                 clis={getAis().ais}
                 {...limits.bar}
                 wait={busyHere || folderIsGone ? undefined : limits.waits[sessionId]}
-                onSwitch={setThreadCli}
+                onSwitch={(cli) => {
+                  const next = setThreadCli(cli);
+                  if (limits.waits[sessionId] && !busyHere && !folderIsGone) void send(t("cut.say"), undefined, [], undefined, undefined, next);
+                }}
                 onContinue={() => void send(t("cut.say"), undefined, [])}
                 onCancel={() => void window.silence.rpc("session.limit_cancel", { session_id: sessionId }).catch(logRpcError)}
               />

@@ -333,13 +333,18 @@ describe("a chat at its limit", () => {
     await vi.waitFor(() => expect(t.sent.at(-1)).toMatchObject({ text: "in line" }));
   });
 
-  it("a message whose AI could not start ends the wait: the chat has a newer turn", async () => {
+  it("another AI that could not start: the chat still goes on with its own at the reset (T-415.2)", async () => {
     const world: World = { turns: ["limit"], resets: Date.now() + HOUR, failStart: (cli) => (cli === "codex" ? new Error("hangs") : undefined) };
     const t = run(world);
     const id = await t.create();
     await t.say(id, "x");
     await expect(t.studio.call("session.prompt", { session_id: id, text: "y", cli: "codex" })).rejects.toThrow("hangs");
-    await vi.waitFor(async () => expect(await t.waitOf(id)).toBeUndefined());
+    await t.go(Date.now());
+    expect(await t.waitOf(id)).toMatchObject({ cli: "claude", at: world.resets + 90_000 });
+    expect(await t.studio.call("ai.limits")).toMatchObject({ limits: { claude: { out: { resets_at: world.resets } }, codex: { not_ready_until: expect.any(Number) } } });
+    await expect(t.phone.call("ai.limits")).rejects.toThrow();
+    await t.go(world.resets + HOUR);
+    expect(t.sent.map((x) => x.cli)).toEqual(["claude", "claude"]);
   });
 
   it("pictures that reached no AI: it waits for the user", async () => {

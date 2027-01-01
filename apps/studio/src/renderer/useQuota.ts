@@ -1,11 +1,12 @@
 // What Studio keeps about the usage limits of the AIs, for the whole app: which is out (T-103.7), how much each has used
 // (T-372.15), the other accounts of the open chat's AI (T-227.2), and the chats that wait for a limit (T-415.1).
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { otherAccounts } from "./components/QuotaBar";
 import type { T } from "./i18n";
-import { applyQuota, clearCli, clearOnTurn, loadQuota, nextReset, outNow, saveQuota, type QuotaMap } from "./quotaState";
-import { applyUse, loadUse, nextExpiry, saveUse, usedOnTurn, type UseMap } from "./quotaUse";
-import type { AccountsListResult, AccountView, CliId, LimitWait, SessionEvent } from "./types";
+import { nextReset, outNow } from "./quotaState";
+import { nextExpiry } from "./quotaUse";
+import { readLimits } from "./switchOrder";
+import type { AccountsListResult, AccountView, AiLimits, CliId, LimitWait } from "./types";
 
 export function useQuota(o: {
   coreOn: boolean;
@@ -21,29 +22,33 @@ export function useQuota(o: {
 }) {
   const { coreOn, activeCli, settingsOpen, accountsAdded, autoContinue, say, t } = o;
   /** Which AI is out; `now` moves on at each reset time. */
-  const [quota, setQuota] = useState<QuotaMap>(() => loadQuota());
-  /** How much each AI has used, for the ring under the chat list. */
-  const [use, setUse] = useState<UseMap>(loadUse);
+  const [limits, setLimits] = useState<AiLimits>({});
+  const { quota, use } = useMemo(() => readLimits(limits), [limits]);
   const [now, setNow] = useState(() => Date.now());
   /** Bars the user closed: AI → `at` of the report it closed (a newer report shows the bar again). */
   const [hidden, setHidden] = useState<Record<string, number>>({});
   /** Chats that stopped at a limit, by session. */
   const [waits, setWaits] = useState<Record<string, LimitWait>>({});
-  useEffect(() => {
-    saveQuota(quota);
-    saveUse(use);
-    setNow(Date.now());
-  }, [quota, use]);
+  useEffect(
+    () =>
+      window.silence?.onEvent((payload) => {
+        const next = (payload as { ai_limits?: { limits?: AiLimits } }).ai_limits?.limits;
+        if (next) setLimits(next);
+      }),
+    [],
+  );
+  useEffect(() => setNow(Date.now()), [limits]);
   // One reset after the other: each time it fires, the next one is planned (`now`).
   useEffect(() => {
     const at = Date.now();
     const resets = Object.values(waits).flatMap((w) => (w.resets_at !== undefined && w.resets_at > at ? [w.resets_at] : []));
-    const next = Math.min(nextReset(quota, at) ?? Infinity, nextExpiry(use, at) ?? Infinity, ...resets);
+    const back = Object.values(limits).flatMap((l) => (l.not_ready_until !== undefined && l.not_ready_until > at ? [l.not_ready_until] : []));
+    const next = Math.min(nextReset(quota, at) ?? Infinity, nextExpiry(use, at) ?? Infinity, ...resets, ...back);
     if (next === Infinity) return;
     // setTimeout overflows past ~24.8 days; a later reset is checked again then.
     const id = window.setTimeout(() => setNow(Date.now()), Math.min(next - at + 500, 2 ** 31 - 1));
     return () => window.clearTimeout(id);
-  }, [quota, use, now, waits]);
+  }, [limits, now, waits]);
   useEffect(() => {
     if (coreOn) void window.silence?.rpc("core.set_auto_continue", { on: autoContinue, say }).catch(() => undefined); // an older core
   }, [coreOn, autoContinue, say]);
@@ -52,6 +57,18 @@ export function useQuota(o: {
   const [accounts, setAccounts] = useState<{ cli: CliId; list: AccountView[] } | null>(null);
   const [switching, setSwitching] = useState<{ cli: CliId; busy: boolean; error: string } | null>(null);
   const outAt = coreOn ? outNow(quota, activeCli, now)?.at : undefined;
+  useEffect(() => {
+    if (!coreOn) return;
+    window.silence
+      ?.rpc("ai.limits", { fresh: true })
+      .then((r) => setLimits((r as { limits?: AiLimits } | null)?.limits ?? {}))
+      .catch(() => undefined); // an older core
+  }, [coreOn]);
+  // The bar comes up: the numbers on its buttons should be new. What changes comes as an event.
+  const barUp = outAt !== undefined;
+  useEffect(() => {
+    if (barUp) void window.silence?.rpc("ai.limits", { fresh: true }).catch(() => undefined);
+  }, [barUp]);
   useEffect(() => {
     setAccounts(null);
     setSwitching((s) => (s?.busy ? s : null));
@@ -70,8 +87,7 @@ export function useQuota(o: {
     };
   }, [activeCli, outAt, settingsOpen, accountsAdded]);
   const switched = (cli: CliId) => {
-    setQuota((m) => clearCli(m, cli));
-    setUse((m) => clearCli(m, cli));
+    setLimits(({ [cli]: _old, ...rest }) => rest);
     o.onSwitched();
   };
   async function useAccount(cli: CliId, id: string) {
@@ -93,22 +109,12 @@ export function useQuota(o: {
     waits,
     setWaits,
     switched,
-    /** A `quota` event, of any chat. */
-    report(ev: Extract<SessionEvent, { type: "quota" }>) {
-      setQuota((m) => applyQuota(m, ev, Date.now()));
-      setUse((m) => applyUse(m, ev, Date.now()));
-    },
-    /** A turn that ended normally: that AI has quota again (agy sends no quota reports). */
-    turnEnded(cli: CliId, stop: string, startedAt: number) {
-      setQuota((m) => clearOnTurn(m, cli, stop, startedAt));
-      setUse((m) => usedOnTurn(m, cli, stop, startedAt));
-    },
     waitOf(sid: string, wait: LimitWait | null) {
       setWaits(({ [sid]: _old, ...rest }) => (wait ? { ...rest, [sid]: wait } : rest));
     },
     /** The part of `QuotaBar` that is about the AI of the open chat. */
     bar: {
-      quota,
+      limits,
       now,
       hidden: hidden[activeCli] !== undefined && hidden[activeCli] === quota[activeCli]?.at,
       onDismiss: () => setHidden((h) => ({ ...h, [activeCli]: quota[activeCli]?.at ?? 0 })),
