@@ -684,6 +684,18 @@ describe("a limit belongs to an account (T-418.3)", () => {
     await expect(t.connect("remote").call("accounts.best", { cli: "codex" })).rejects.toThrow();
   });
 
+  it("the best account: a terminal nobody runs on is asked who it is now", async () => {
+    const t = setup({ now: T0 });
+    const who = { now: "ann" };
+    t.slots.codex.sharedKey = async () => who.now;
+    await t.core.accounts.lookAtTerminal("codex");
+    t.limits.note("codex", { type: "quota", status: "ok", utilization: 0.1, resetsAt: T0 + HOUR });
+    await t.use(await t.save("a"));
+    expect(await t.client.call("accounts.best", { cli: "codex" })).toEqual({ id: "shared", left: 90 });
+    who.now = "bob";
+    expect(await t.client.call("accounts.best", { cli: "codex" })).toEqual({ id: "shared" });
+  });
+
   it("another AI that cannot start for its quota: the chat waits for the account of that AI", async () => {
     const t = setup({ now: T0 });
     const [a, x] = [await t.save("a", "claude"), await t.save("x")];

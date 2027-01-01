@@ -17,9 +17,13 @@ export class ModelLists {
   /** A failure of `listModels` is retried after a minute. */
   private readonly lists = new Map<string, { at: number; list: BackendModel[] | null }>();
 
+  /** Times an AI was forgotten: a list asked for before the last one may be of another account. */
+  private readonly forgotten = new Map<string, number>();
+
   constructor(private readonly m: ModelHost) {}
 
   forget(cli: string): void {
+    this.forgotten.set(cli, (this.forgotten.get(cli) ?? 0) + 1);
     for (const key of this.lists.keys()) if (key.startsWith(`${cli}:`)) this.lists.delete(key);
   }
 
@@ -29,6 +33,7 @@ export class ModelLists {
     const key = this.m.inUse.key(x);
     const known = this.lists.get(key);
     if (known && (known.list || Date.now() - known.at < 60_000)) return known.list;
+    const before = this.forgotten.get(cli);
     let list: BackendModel[] | null = null;
     // Why each source gave nothing (T-141); logged once when none worked, so an empty picker has a cause.
     let fromBackend = "not supported";
@@ -55,11 +60,11 @@ export class ModelLists {
       }
       fromSessions.push(why);
     }
+    if (this.forgotten.get(cli) !== before) return this.get(x, backend);
     // The picker has something to show meanwhile: nothing is wrong, and the next session that opens is asked at once.
     if (!list && backend.fallbackModels) return null;
     if (!list) console.warn(`[core] models.list ${cli}: no models (listModels: ${fromBackend}; live session: ${fromSessions.join(", ") || "none"})`);
-    // Read again: a call that waited for a switch in Settings answered for the new account.
-    this.lists.set(this.m.inUse.key(x), { at: Date.now(), list });
+    this.lists.set(key, { at: Date.now(), list });
     return list;
   }
 }

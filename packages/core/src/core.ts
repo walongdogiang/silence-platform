@@ -1129,6 +1129,8 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   server.register("accounts.best", (p, ctx) =>
     accountCall(ctx, async () => {
       const cli = text(params(p).cli, "cli");
+      // Its number may be of whoever was signed in there before.
+      if (askWho) await accounts.lookAtTerminal(cli, true).catch(() => undefined);
       return mostLeft(await accounts.others(cli), sessions.limits.table.byAccount().accounts[cli] ?? {}, sessions.limits.now()) ?? {};
     }),
   );

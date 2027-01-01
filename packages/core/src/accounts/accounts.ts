@@ -255,13 +255,13 @@ export class Accounts {
     await this.writeTerminal();
   }
 
-  /** The user may sign in to another account in the terminal while its login is used: no switch tells. Asked after each turn, and before a chat goes on by itself. */
-  async lookAtTerminal(cli: string): Promise<void> {
+  /** The user may sign in to another account in the terminal while its login is used: no switch tells. Asked after each turn, and before a chat goes on by itself. `anyway`: also when nothing runs on it. */
+  async lookAtTerminal(cli: string, anyway = false): Promise<void> {
     const slot = this.o.slots[cli];
     if (!slot?.sharedKey || slot.unsupported || this.switching.has(cli)) return;
     const at = Date.now();
     const inUse = (await slot.usesShared?.()) === true;
-    if (!inUse && !this.o.host.onTerminal(cli)) return;
+    if (!inUse && !anyway && !this.o.host.onTerminal(cli)) return;
     await this.sawTerminal(cli, await this.askTerminal(slot), at, inUse);
   }
 

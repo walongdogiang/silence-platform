@@ -29,3 +29,20 @@ it("a live session answers for its own account only", async () => {
   expect((await lists.get({ cli: "claude", account: "b" }, backend))?.map((m) => m.id)).toEqual(["of-b"]);
   expect(await lists.get("claude", backend)).toBeNull();
 });
+
+it("a switch while the list is on its way: the answer of the old account is neither kept nor given for the new one", async () => {
+  const inUse = new AccountsInUse();
+  inUse.switched("codex", "a");
+  const lists = new ModelLists({ inUse, open: () => [], stale: () => false, on: () => ({ cli: "codex", account: "a" }) });
+  const answers: Array<() => void> = [];
+  const backend = { listModels: () => { const of = inUse.of("codex"); return new Promise<BackendModel[]>((r) => answers.push(() => r([model(of)]))); } } as unknown as Backend;
+  const asked = lists.get("codex", backend);
+  inUse.switched("codex", "b");
+  lists.forget("codex");
+  answers[0]!();
+  await new Promise((r) => setTimeout(r, 5));
+  answers[1]?.();
+  expect((await asked)?.map((m) => m.id)).toEqual(["b"]);
+  expect((await lists.get("codex", backend))?.map((m) => m.id)).toEqual(["b"]);
+  expect(answers).toHaveLength(2);
+});
