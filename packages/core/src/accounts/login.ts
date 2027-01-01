@@ -9,6 +9,7 @@ import { claudeEnv } from "../backends/claude/env.js";
 import { signInPage } from "../jobs/signIn.js";
 import { findTools } from "../jobs/tools.js";
 import { removeTemp } from "./slots.js";
+import type { LoginFolder } from "./slots.js";
 
 export interface LoginProcess {
   stdout: NodeJS.ReadableStream | null;
@@ -111,8 +112,8 @@ export function runLogin(o: {
   fileName?: string;
   /** Others it may write in its place. */
   otherFiles?: readonly string[];
-  /** Sign in here instead, and keep it (Claude); `drop` removes it when the login fails. */
-  folder?: { dir: string; drop: () => Promise<void> };
+  /** Sign in here instead, and keep it (Claude, Codex); `drop` removes it when the login fails. */
+  folder?: LoginFolder;
   /** More environment for the command, given its temp folder. */
   loginEnv?: (dir: string) => Record<string, string>;
   /** What to keep of the login file, while its folder still exists. */
@@ -148,7 +149,7 @@ export function runLogin(o: {
           return;
         }
         try {
-          proc = (o.spawnFn ?? defaultLoginSpawn)(o.cli, { ...(o.env ?? process.env), [o.homeVar]: dir, ...o.loginEnv?.(dir), ...browser });
+          proc = (o.spawnFn ?? defaultLoginSpawn)(o.cli, { ...(o.env ?? process.env), [o.homeVar]: dir, ...o.folder?.env, ...o.loginEnv?.(dir), ...browser });
         } catch (e) {
           resolve({ code: null, error: e as Error });
           return;

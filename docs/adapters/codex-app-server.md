@@ -115,6 +115,21 @@ Chưa đo được: gõ vào terminal ở sandbox `workspace-write` khi **chưa*
 
 Không có `submit_plan`; `thread/resume` gửi `excludeTurns: true`; `ready.auth.account` = email từ `account/read` (chờ tối đa 5 giây). Lỗi `internal` thành `api_error` để việc hỏi lại một lần như với Claude (T-307). Các công tắc `-c` khác (agent con, hook, plugin, app, ảnh): `CODEX_AWAY_CONFIG`. Bản Codex không biết công tắc nào thì bỏ qua nó, còn lưới dừng lượt.
 
+## Nhiều tài khoản (T-418.1)
+
+Mỗi tài khoản thêm là một `CODEX_HOME` riêng (`accounts/codexHome.ts`; an toàn: [accounts.md](../security/accounts.md) → Codex). Đo trên Codex 0.178.0, Windows, API giả (`accounts/codexHome.live.test.ts`); cập nhật Codex thì chạy lại file đó.
+
+| Codex làm gì | Vì vậy |
+| --- | --- |
+| Cơ sở dữ liệu theo `CODEX_SQLITE_HOME`; hai tiến trình cùng ghi được, 60 lượt song song không hỏng | trỏ về thư mục chính, mọi tài khoản thấy cùng danh sách chat |
+| `sqlite_home` trong `config.toml` thắng biến đó, đường tương đối tính từ `CODEX_HOME`, `~` là thư mục user của Windows | bỏ khỏi bản chép, đưa đường đầy đủ vào biến |
+| Cơ sở dữ liệu có ngay khi trả lời `initialize`, trước mọi chat | kiểm `state_*.sqlite` trong thư mục tài khoản ở đó, rồi mới mở chat |
+| Khoá người ghi của từng chat là file trong `thread-writer-locks`. Không chung thư mục đó thì hai tài khoản cùng ghi vào một chat | junction về thư mục chính, không nối được thì không mở |
+| Chat đang có người ghi: `thread/resume` trả `already has an active writer` | `close()` chờ tiến trình thoát (tối đa 3 giây); mở lại thì thử tới 5 giây rồi `SessionBusy` |
+| `state_5.sqlite` lưu đường dẫn chat qua thư mục tài khoản; thư mục mất thì `no rollout found`, kèm `path` cũng bị từ chối | bỏ tài khoản vẫn để lại junction `sessions`, `archived_sessions` |
+| Ảnh do Codex tạo nằm ở `$CODEX_HOME/generated_images` (chữ trong `codex.exe` 0.178.0, chưa tạo thử) | nối về thư mục chính, và để lại junction khi bỏ tài khoản |
+| Sandbox được ghi: mỗi `CODEX_HOME` có mã riêng trong `cap_sid`, và lần đầu Codex cấp quyền cho mã đó trên cả thư mục Temp. Temp nhiều file thì lệnh đầu đứng hàng phút, như bị treo | gộp `cap_sid` của thư mục chính vào trước mỗi lần mở: lệnh đầu dưới 1 giây |
+
 ## Tìm web (T-334)
 
 Codex không hỏi trước khi tìm, nên lõi chỉ chọn được **có công cụ đó hay không**. Bật ở chat Agent; quy tắc và rủi ro: [permissions.md](../security/permissions.md) → CLI gửi yêu cầu duyệt về lõi. Đo trên Codex 0.178.0 với API giả:
@@ -146,4 +161,5 @@ Codex không hỏi trước khi tìm, nên lõi chỉ chọn được **có côn
 - `away.live.test.ts` (T-280.5): Codex thật, API giả ở máy, `CODEX_HOME` mới: `SILENCE_LIVE_CODEX_AWAY=1 pnpm exec vitest run away.live`, ~1–2 phút, không tốn quota.
 - `chat.live.test.ts` (T-321): cùng cách, với cấu hình của chat, kèm tìm web bật/tắt theo chế độ (T-334): `SILENCE_LIVE_CODEX_CHAT=1 pnpm exec vitest run codex/chat.live`, ~1 phút.
 - `../background.live.test.ts` (T-351.3): lệnh nền của Claude và Codex thật, dừng được: `SILENCE_LIVE_BACKGROUND=claude,codex pnpm exec vitest run background.live`, ~1,5 phút, một lượt ngắn mỗi CLI.
+- `../../accounts/codexHome.live.test.ts` (T-418.1): hai tài khoản cùng lúc, chuyển chat qua lại, xoá tài khoản, ghi trong sandbox: `SILENCE_LIVE_CODEX_ACCOUNTS=1 pnpm exec vitest run accounts/codexHome.live`, ~20 giây, không tốn quota.
 - `shellHang.live.test.ts` (T-145): một lệnh `Get-Content README.md` đi qua cả lõi (session manager → Risk Engine → adapter → `codex app-server` thật), kiểm lệnh xong và lượt `done`. Chạy: `SILENCE_LIVE_CODEX=1 pnpm exec vitest run shellHang.live` (tuỳ chọn `WS=<thư mục>`, `MODEL=<model>`).

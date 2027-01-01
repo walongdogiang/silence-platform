@@ -93,35 +93,35 @@ test("add an account, switch in Settings, switch back from the quota bar", async
     expect(who(authFile)).toBe("acc-a");
 
     await dialog.getByRole("button", { name: "Use b@example.invalid" }).click();
-    // The login that was in use is saved, so it can be used again.
+    // The terminal's own account stays in the list, and keeps its login (T-418.1).
     await expect(dialog.getByRole("button", { name: "Use a@example.invalid" })).toBeVisible();
-    await expect(dialog.getByText("also changes Codex in a terminal")).toBeVisible();
     await shot(win, "accounts-two");
-    expect(who(authFile)).toBe("acc-b");
+    expect(who(authFile)).toBe("acc-a");
+    await expect(dialog.getByRole("button", { name: "Rename a@example.invalid" })).toHaveCount(0);
 
-    await dialog.getByRole("button", { name: "Rename a@example.invalid" }).click();
-    const name = dialog.getByRole("textbox", { name: "New name for a@example.invalid" });
+    await dialog.getByRole("button", { name: "Rename b@example.invalid" }).click();
+    const name = dialog.getByRole("textbox", { name: "New name for b@example.invalid" });
     // Esc leaves the name box only.
     await name.press("Escape");
     await expect(name).toHaveCount(0);
     await expect(dialog).toBeVisible();
-    await dialog.getByRole("button", { name: "Rename a@example.invalid" }).click();
+    await dialog.getByRole("button", { name: "Rename b@example.invalid" }).click();
     // The buttons end where the name box ends.
     const box = (await name.boundingBox())!;
     const main = (await dialog.getByRole("button", { name: "Rename", exact: true }).boundingBox())!;
     expect(Math.round(box.width)).toBe(340);
     expect(Math.abs(box.x + box.width - (main.x + main.width))).toBeLessThan(2);
-    // Cancel keeps the name; the row's Use button is away while naming.
-    await expect(dialog.getByRole("button", { name: "Use a@example.invalid" })).toHaveCount(0);
+    // Cancel keeps the name; the row's other buttons are away while naming.
+    await expect(dialog.getByRole("button", { name: "Remove b@example.invalid from Studio" })).toHaveCount(0);
     await name.fill("Nope");
     await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
-    await dialog.getByRole("button", { name: "Rename a@example.invalid" }).click();
-    await expect(name).toHaveValue("a@example.invalid");
+    await dialog.getByRole("button", { name: "Rename b@example.invalid" }).click();
+    await expect(name).toHaveValue("b@example.invalid");
     await name.fill(" ");
     await expect(dialog.getByRole("button", { name: "Rename", exact: true })).toBeDisabled();
     await name.fill("Work");
     await dialog.getByRole("button", { name: "Rename", exact: true }).click();
-    await expect(dialog.getByRole("button", { name: "Use Work" })).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Rename Work" })).toBeVisible();
 
     // Removing asks in place; Esc backs out of the question only.
     const remove = dialog.getByRole("button", { name: "Remove Work from Studio" });
@@ -132,7 +132,7 @@ test("add an account, switch in Settings, switch back from the quota bar", async
     await expect(dialog.getByText("Remove Work from Studio?")).toHaveCount(0);
     await expect(remove).toBeFocused();
 
-    // Only encrypted copies and labels on disk, and no temp login folder left.
+    // No login in the core's data, only who and which folder, and no temp login folder left.
     const store = path.join(studio.dataDir, "accounts");
     const files = readdirSync(store, { recursive: true, withFileTypes: true }).filter((f) => f.isFile());
     expect(files.length).toBeGreaterThan(2);
@@ -150,16 +150,16 @@ test("add an account, switch in Settings, switch back from the quota bar", async
       for (const w of BrowserWindow.getAllWindows()) w.webContents.send("silence-event", { ai_limits: { limits: { codex: { out: { at: Date.now() } } } } });
     });
     const bar = win.locator(".quota-bar").filter({ hasText: "Codex usage limit reached" });
-    await bar.getByRole("button", { name: "Use Work" }).click();
+    await bar.getByRole("button", { name: "Use a@example.invalid" }).click();
     await expect(bar).toHaveCount(0);
     expect(who(authFile)).toBe("acc-a");
 
     // Removing for real: the other account goes, the one in use stays.
     await win.getByRole("button", { name: "Settings", exact: true }).click();
     await dialog.getByRole("button", { name: "Accounts" }).click();
-    await dialog.getByRole("button", { name: "Remove b@example.invalid from Studio" }).click();
+    await dialog.getByRole("button", { name: "Remove Work from Studio" }).click();
     await dialog.getByRole("button", { name: "Remove", exact: true }).click();
-    await expect(dialog.getByText("b@example.invalid")).toHaveCount(0);
+    await expect(dialog.getByText("Work", { exact: true })).toHaveCount(0);
     await expect(dialog.getByRole("region", { name: "Codex", exact: true }).getByText("In use")).toHaveCount(1);
     expect(who(authFile)).toBe("acc-a");
   });

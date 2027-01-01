@@ -520,6 +520,9 @@ const policyNames = (): Array<Array<string | null>> => [
   [".claude", "settings.local.json"],
   // An added Claude account's copy of the user's settings (T-227.3).
   [".claude-accounts", null, "settings.json"],
+  // An added Codex account's copy of the user's settings (T-418.1).
+  [".codex-accounts", null, "config.toml"],
+  [".codex-accounts", null, "hooks.json"],
   [".silence", "projects", null, "permissions.yaml"],
   [".silence", "projects", null, "verify.yaml"],
   ...policy().policy_files.map((f) => f.split("/")),
@@ -826,6 +829,7 @@ function isClaudeRulesFile(raw: string, norm: string, ws: string): boolean {
   if (norm === ".claude/settings.local.json" || norm.endsWith("/.claude/settings.local.json")) return true;
   // The same rules in the folder of an added account (T-227.3), also as Claude's own shell knows it.
   if (/(?:^|\/)\.claude-accounts\/[^/]+\/settings\.json$/.test(norm) || /^(?:\$(?:env:)?claude_config_dir|\$\{(?:env:)?claude_config_dir\}|%claude_config_dir%)\/settings(?:\.local)?\.json$/.test(norm)) return true;
+  if (/(?:(?:^|\/)\.codex-accounts\/[^/]+|^(?:\$(?:env:)?codex_home|\$\{(?:env:)?codex_home\}|%codex_home%))\/(?:config\.toml$|hooks\.json$|rules(?:\/|$))/.test(norm)) return true;
   const configDir = process.env.CLAUDE_CONFIG_DIR;
   const abs = resolvePath(raw, ws);
   if (configDir && abs !== null && abs === normalize(path.join(configDir, "settings.json"))) return true;
@@ -890,9 +894,26 @@ function mayReach(abs: string, root: string): boolean {
   return withinDir(abs, root) || (hasWildcard(abs) && canName(abs.split("/").slice(0, names.length), names));
 }
 
-/** A path with a segment matching the policy's `secret_patterns` (`.env`, keys…). */
+/** Codex's login, in the main folder or an added account's (T-418.1). By its folder: a project may well have an `auth.json` of its own. */
+const CODEX_LOGIN = /(?:^|\/)(?:\.codex|\.codex-accounts\/[^/]+|\$(?:env:)?codex_home|\$\{(?:env:)?codex_home\}|%codex_home%)\/+(?:\.\/+)*auth\.json$/;
+
+/** Where the user put Codex's folder, when it is not `~/.codex`. */
+const codexHome = (): string | undefined => (process.env.CODEX_HOME ? normalize(process.env.CODEX_HOME) : undefined);
+
+/** A command that names `auth.json` and, in another word, a folder of Codex: `cd ~/.codex && cat auth.json`. The name alone is no secret. */
+function namesCodexLogin(command: string): boolean {
+  const text = command.replace(/\\/g, "/").toLowerCase();
+  if (!/(?:^|[\s"'@=/<])auth\.json(?![\w.-])/.test(text)) return false;
+  const home = codexHome();
+  return /(?:^|[\s"'=/])\.codex(?:-accounts)?(?=[/\s"';&|)]|$)|codex_home/.test(text) || (home !== undefined && (text.includes(home) || text.includes(home.replace(/^([a-z]):/, "/$1"))));
+}
+
+/** A path with a segment matching the policy's `secret_patterns` (`.env`, keys…), or Codex's login. */
 export function isSecret(p: string): boolean {
   const norm = p.replace(/\\/g, "/").toLowerCase();
+  if (CODEX_LOGIN.test(norm)) return true;
+  const home = codexHome();
+  if (home && normalize(p.replace(/^[\\/]([A-Za-z])(?=[\\/])/, "$1:")) === `${home}/auth.json`) return true;
   return norm
     .split("/")
     .filter((s) => s !== "")
@@ -1822,6 +1843,7 @@ function classifyCommand(cmd: string, cx: Judging, headRead = false, shell?: She
   // A download hidden in inline code or dynamic syntax: taint only, the tier comes from those codes (T-203).
   if (v.codes.some((c) => OPAQUE_CODES.includes(c)) && (anyDownloader || namesDownloader(lower))) v.fetchHidden = true;
 
+  if (namesCodexLogin(cmd)) v.add("SECRET_READ");
   // Secrets sent over the network.
   if (hasNetwork && v.codes.includes("SECRET_READ")) {
     const uploads = parsed.segments.some((s) => hasFlag(s.tokens, p.upload_flags)) || parsed.segments.some((s) => s.tokens.some((t) => t.startsWith("@") || /^-[A-Za-z]+@/.test(t)));

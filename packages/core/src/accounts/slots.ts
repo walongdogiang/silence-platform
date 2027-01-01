@@ -1,7 +1,7 @@
 // Where each CLI keeps its login (T-227), and who that login is. A slot never returns a token to a
 // caller that shows or logs it: `read` feeds the store, `identity` returns labels only.
 import { execFile } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, rm, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -12,6 +12,7 @@ import { LoginNeeded } from "../backends/types.js";
 import { findTools } from "../jobs/tools.js";
 import { retry } from "../store/retry.js";
 import { ClaudeHomes } from "./claudeHome.js";
+import { type CodexAccount, CodexHomes } from "./codexHome.js";
 import { LoginRefused } from "./login.js";
 import { replace } from "./vault.js";
 
@@ -20,6 +21,12 @@ export interface Identity {
   key: string;
   email?: string;
   folder?: string;
+}
+
+export interface LoginFolder {
+  dir: string;
+  drop: () => Promise<void>;
+  env?: Record<string, string | undefined>;
 }
 
 export interface CredentialSlot {
@@ -41,16 +48,16 @@ export interface CredentialSlot {
   readonly otherFiles?: readonly string[];
   /** The login file (for the startup sweep of temp files next to it). */
   readonly file?: string;
-  /** Why the CLI's config keeps its login elsewhere (no file to swap), or null. */
-  configBlock?(): Promise<string | null>;
   /** More environment for the login command, whose own folder is `dir`. */
   loginEnv?(dir: string): Record<string, string>;
   /** Turns the login file a login wrote in `dir` into what the store keeps (runs before `dir` is removed). */
   adopt?(dir: string, data: Buffer): Promise<Buffer>;
   /** What a login that failed printed says that the provider wants the account verified first; `link` = the page for it, a secret of the account. */
   demand?(said: string): { link?: string } | undefined;
-  /** The CLI keeps each login in a folder of its own (Claude): a new one to sign in to. */
-  newFolder?(): Promise<{ dir: string; drop: () => Promise<void> }>;
+  /** The CLI keeps each login in a folder of its own (Claude, Codex): a new one to sign in to, `env` = what the login command needs there. */
+  newFolder?(): Promise<LoginFolder>;
+  /** Whether a saved login can still be used; else the user signs in again. */
+  usable?(data: Buffer): boolean;
   /** Studio let go of this folder: no saved account names it any more. */
   dropFolder?(folder: string): Promise<void>;
   /** The account of folder `old` was signed in to again in `next`: its own settings go along. */
@@ -84,55 +91,22 @@ export function jwtPayload(token: unknown): Record<string, unknown> | null {
 
 const str = (v: unknown): string | undefined => (typeof v === "string" && v ? v : undefined);
 
-/** Codex: `$CODEX_HOME/auth.json`, else `~/.codex/auth.json` (checked on Codex 0.178, 2026-12-18). */
-export class CodexSlot implements CredentialSlot {
-  readonly cli = "codex";
-  readonly unsupported = null;
-  readonly homeVar = "CODEX_HOME";
-  readonly fileName = "auth.json";
-
-  constructor(private readonly env: NodeJS.ProcessEnv = process.env) {}
-
-  private get home(): string {
-    return this.env.CODEX_HOME || path.join(os.homedir(), ".codex");
+/** Who an `auth.json` of Codex is signed in as (checked on Codex 0.178, 2026-12-18). An API key has no name: a hash tells it from others. */
+export function codexWho(data: Buffer): Identity | null {
+  let j: Record<string, unknown>;
+  try {
+    j = JSON.parse(data.toString("utf8")) as Record<string, unknown>;
+  } catch {
+    return null;
   }
-
-  get file(): string {
-    return path.join(this.home, "auth.json");
-  }
-
-  configBlock(): Promise<string | null> {
-    return codexConfigBlock(path.join(this.home, "config.toml"));
-  }
-
-  async read(): Promise<Buffer | null> {
-    return readFile(this.file).catch((e: NodeJS.ErrnoException) => {
-      if (e.code === "ENOENT") return null;
-      throw e;
-    });
-  }
-
-  async write(data: Buffer): Promise<void> {
-    await retry(() => replace(this.file, data));
-  }
-
-  identity(data: Buffer, fingerprint: (secret: string) => string): Identity | null {
-    let j: Record<string, unknown>;
-    try {
-      j = JSON.parse(data.toString("utf8")) as Record<string, unknown>;
-    } catch {
-      return null;
-    }
-    const tokens = (j.tokens && typeof j.tokens === "object" ? j.tokens : {}) as Record<string, unknown>;
-    const claims = jwtPayload(tokens.id_token);
-    const auth = (claims?.["https://api.openai.com/auth"] ?? {}) as Record<string, unknown>;
-    const email = str(claims?.email);
-    const account = str(tokens.account_id) ?? str(auth.chatgpt_account_id);
-    if (email || account) return { key: `codex:${account ?? "-"}:${email ?? "-"}`, ...(email ? { email } : {}) };
-    // An API-key login: no id, so a keyed hash of the key itself (fixed, unlike a refresh token that rotates).
-    const secret = str(j.OPENAI_API_KEY);
-    return secret ? { key: `codex:fp:${fingerprint(secret)}` } : null;
-  }
+  const tokens = (j?.tokens && typeof j.tokens === "object" ? j.tokens : {}) as Record<string, unknown>;
+  const claims = jwtPayload(tokens.id_token);
+  const auth = (claims?.["https://api.openai.com/auth"] ?? {}) as Record<string, unknown>;
+  const email = str(claims?.email);
+  const account = str(tokens.account_id) ?? str(auth.chatgpt_account_id);
+  if (email || account) return { key: `codex:${account ?? "-"}:${email ?? "-"}`, ...(email ? { email } : {}) };
+  const secret = str(j?.OPENAI_API_KEY);
+  return secret ? { key: `codex:key:${createHash("sha256").update(secret).digest("hex").slice(0, 24)}` } : null;
 }
 
 /** What the store keeps for agy: its token file plus who it is. */
@@ -331,8 +305,8 @@ export class AgySlot implements CredentialSlot {
   }
 }
 
-/** What the store keeps for Claude: who, and which folder. Not a secret: the login stays with Claude Code. */
-interface ClaudeLogin {
+/** What the store keeps for an account with a folder of its own (Claude, Codex): who, and which folder. Not a secret: the login stays with the CLI. */
+interface FolderLogin {
   key: string;
   email?: string;
   folder: string;
@@ -408,13 +382,13 @@ export class ClaudeSlot implements CredentialSlot {
   }
 
   /** The added account in use, or null on the terminal's login. */
-  private async active(): Promise<ClaudeLogin | null> {
+  private async active(): Promise<FolderLogin | null> {
     const text = await readFile(this.activeFile, "utf8").catch((e: NodeJS.ErrnoException) => {
       if (e.code === "ENOENT") return null;
       throw e;
     });
     if (text === null) return null;
-    const l = unpackClaude(Buffer.from(text));
+    const l = unpackFolder(Buffer.from(text));
     // Damaged: never a quiet return to the other account.
     if (!l) throw new LoginNeeded("the chosen Claude account cannot be read", "the chosen Claude account cannot be read: choose one again in Settings → Accounts");
     return l;
@@ -453,7 +427,7 @@ export class ClaudeSlot implements CredentialSlot {
   }
 
   async write(data: Buffer): Promise<void> {
-    const l = unpackClaude(data);
+    const l = unpackFolder(data);
     if (!l) throw new Error("the saved Claude account cannot be read");
     // A folder that cannot be used fails the switch, not the next message.
     await this.homes.prepare(l.folder);
@@ -462,18 +436,126 @@ export class ClaudeSlot implements CredentialSlot {
   }
 
   identity(data: Buffer): Identity | null {
-    return unpackClaude(data);
+    return unpackFolder(data);
   }
 }
 
-const pack = (l: ClaudeLogin): Buffer => Buffer.from(JSON.stringify(l));
+const pack = (l: FolderLogin): Buffer => Buffer.from(JSON.stringify(l));
 
-function unpackClaude(data: Buffer): ClaudeLogin | null {
+function unpackFolder(data: Buffer): FolderLogin | null {
   try {
-    const j = JSON.parse(data.toString("utf8")) as Partial<ClaudeLogin>;
+    const j = JSON.parse(data.toString("utf8")) as Partial<FolderLogin>;
     return str(j.key) && str(j.folder) ? { key: j.key!, folder: j.folder!, ...(str(j.email) ? { email: j.email! } : {}) } : null;
   } catch {
     return null;
+  }
+}
+
+/**
+ * Codex (T-418.1): like Claude, each added account is a folder in which Codex signed in by itself (`codexHome.ts`), and switching only
+ * picks the folder. `auth.json` is read for its labels, never kept or written; the terminal's own login stays as it is.
+ */
+export class CodexSlot implements CredentialSlot {
+  readonly cli = "codex";
+  readonly unsupported = null;
+  readonly homeVar = "CODEX_HOME";
+  readonly fileName = "auth.json";
+  private readonly activeFile: string;
+  /** Skills folder of the account in use, as its Codex names it. */
+  skills: string | undefined;
+
+  constructor(
+    coreDir: string,
+    readonly homes: CodexHomes,
+  ) {
+    this.activeFile = path.join(coreDir, "accounts", "codex-active.json");
+  }
+
+  async newFolder(): Promise<LoginFolder> {
+    const { folder, env } = await this.homes.signInFolder();
+    return { dir: this.homes.dir(folder), drop: () => this.homes.remove(folder), env };
+  }
+
+  dropFolder(folder: string): Promise<void> {
+    return this.homes.remove(folder);
+  }
+
+  async sweepFolders(used: ReadonlySet<string>): Promise<void> {
+    const now = await this.active();
+    await this.homes.sweep(now ? new Set([...used, now.folder]) : used);
+  }
+
+  async adopt(dir: string, data: Buffer): Promise<Buffer> {
+    const who = codexWho(data);
+    if (!who) throw new LoginRefused("failed", "Codex does not say which account signed in");
+    if ((await this.sharedKey()) === who.key) throw new LoginRefused("same_account", "this account is the terminal's own");
+    return pack({ ...who, folder: path.basename(dir) });
+  }
+
+  private async active(): Promise<FolderLogin | null> {
+    const text = await readFile(this.activeFile, "utf8").catch((e: NodeJS.ErrnoException) => {
+      if (e.code === "ENOENT") return null;
+      throw e;
+    });
+    if (text === null) return null;
+    const l = unpackFolder(Buffer.from(text));
+    if (!l) throw new LoginNeeded("the chosen Codex account cannot be read", "the chosen Codex account cannot be read: choose one again in Settings → Accounts");
+    return l;
+  }
+
+  /** What Codex has to run with; undefined = the terminal's login. */
+  async account(): Promise<CodexAccount | undefined> {
+    const l = await this.active();
+    const at = l ? await this.homes.open(l.folder) : undefined;
+    this.skills = at && path.join(at.home, "skills");
+    return at;
+  }
+
+  async usesShared(): Promise<boolean> {
+    return (await stat(this.activeFile).catch(() => null)) === null;
+  }
+
+  /** The terminal's login file; null = signed out, undefined = Codex keeps it elsewhere, or it cannot be read now. */
+  private async terminal(): Promise<Buffer | null | undefined> {
+    if (await inKeyring(path.join(this.homes.main, "config.toml"))) return undefined;
+    return readFile(path.join(this.homes.main, "auth.json")).catch((e: NodeJS.ErrnoException) => (e.code === "ENOENT" ? null : undefined));
+  }
+
+  async sharedWho(): Promise<{ email?: string; signedOut?: boolean }> {
+    const data = await this.terminal();
+    const email = data ? codexWho(data)?.email : undefined;
+    return data === null ? { signedOut: true } : email ? { email } : {};
+  }
+
+  async sharedKey(): Promise<string | undefined> {
+    const data = await this.terminal();
+    return data ? codexWho(data)?.key : undefined;
+  }
+
+  async useShared(): Promise<void> {
+    await retry(() => rm(this.activeFile, { force: true }));
+  }
+
+  async read(): Promise<Buffer | null> {
+    const l = await this.active().catch(() => null);
+    return l ? pack(l) : null;
+  }
+
+  async write(data: Buffer): Promise<void> {
+    const l = unpackFolder(data);
+    if (!l) throw new Error("the saved Codex account cannot be read");
+    await this.homes.prepare(l.folder);
+    await mkdir(path.dirname(this.activeFile), { recursive: true });
+    await retry(() => replace(this.activeFile, pack(l)));
+  }
+
+  /** A copy of the login from before T-418.1 names no folder. */
+  usable(data: Buffer): boolean {
+    return unpackFolder(data) !== null;
+  }
+
+  identity(data: Buffer): Identity | null {
+    return unpackFolder(data);
   }
 }
 
@@ -499,7 +581,7 @@ export function defaultSlots(coreDir: string, env: NodeJS.ProcessEnv = process.e
   const notWin = "only Windows is supported for now";
   return {
     claude: win ? new ClaudeSlot(coreDir, new ClaudeHomes(coreDir, env), env) : new Unsupported("claude", notWin),
-    codex: win ? new CodexSlot(env) : new Unsupported("codex", notWin),
+    codex: win ? new CodexSlot(coreDir, new CodexHomes(coreDir, env)) : new Unsupported("codex", notWin),
     agy: win ? new AgySlot(path.join(coreDir, "agy"), env) : new Unsupported("agy", notWin),
   };
 }
@@ -509,9 +591,8 @@ export async function removeTemp(dir: string): Promise<void> {
   await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }
 
-/** Codex keeps its login in the OS keyring when `cli_auth_credentials_store` says so: no file to swap. */
-export async function codexConfigBlock(configFile: string): Promise<string | null> {
-  const text = await readFile(configFile, "utf8").catch(() => "");
-  const m = text.match(/^\s*cli_auth_credentials_store\s*=\s*["']?([a-z]+)/m);
-  return m && m[1] !== "file" ? `Codex keeps its login in the system keyring (cli_auth_credentials_store = "${m[1]}"): not supported` : null;
+/** Codex keeps its login in the OS keyring, not in `auth.json`: `cli_auth_credentials_store` says so. */
+async function inKeyring(configFile: string): Promise<boolean> {
+  const m = (await readFile(configFile, "utf8").catch(() => "")).match(/^\s*cli_auth_credentials_store\s*=\s*["']?([a-z]+)/m);
+  return m !== null && m[1] !== "file";
 }

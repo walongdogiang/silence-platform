@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import { RpcClient } from "../api/jsonrpc.js";
 import { memoryPair } from "../api/transport.js";
 import type { Backend, BackendHooks, Decision, StartOptions, ToolCall } from "../backends/types.js";
+import { SessionBusy } from "../backends/types.js";
 import { createCoreWithSessions } from "../core.js";
 import type { TranscriptMessage } from "../metrics/metrics.js";
 import { SPLIT_STOP_REASON } from "../permissions/modes.js";
@@ -54,11 +55,12 @@ type Ev = { sid: string; ev: Record<string, unknown> };
 
 function setup(opts: { realSnapshots?: boolean; base?: string } = {}) {
   const starts: Start[] = [];
-  const ctl: { fail?: (o: StartOptions) => boolean; gate?: Promise<void> } = {};
+  const ctl: { busy?: boolean; fail?: (o: StartOptions) => boolean; gate?: Promise<void> } = {};
   const fake: Backend = {
     info: fakeInfo("claude", { decide: "callback" }),
     start: async (o, h) => {
       if (o.resume && ctl.gate) await ctl.gate;
+      if (ctl.busy && o.resume) throw new SessionBusy("open elsewhere");
       if (ctl.fail?.(o)) throw new Error("the CLI did not start");
       const e: Start = { o, h, sent: [], closed: false };
       starts.push(e);
@@ -234,6 +236,26 @@ describe("split on first write (T-228)", { timeout: TEST_TIMEOUT_MS }, () => {
     t2.ctl.fail = undefined;
     await t2.client.call("session.prompt", { session_id: c.session_id, text: "again" });
     expect(await t2.starts.at(-1)!.h.decide(edit(root2, "a.txt"))).toMatchObject({ reason: SPLIT_STOP_REASON });
+  });
+
+  it("another process has the conversation → no new one: the turn ends with the error, where it was (T-418.1)", async () => {
+    const t = setup();
+    const root = repo();
+    const c = await t.client.call<Created>("session.create", { workspace: root });
+    await t.client.call("session.prompt", { session_id: c.session_id, text: "x" });
+    const s = t.starts.at(-1)!;
+    await s.h.decide(edit(root, "a.txt"));
+    t.ctl.busy = true;
+    t.end(s);
+    await t.until(() => t.of(c.session_id, "done").length > 0, "done");
+    expect(t.starts).toHaveLength(1);
+    expect(t.of(c.session_id, "error")[0]).toMatchObject({ error: { code: "worktree_split_failed" } });
+    // Free again: the next message opens the same conversation, not the closed process.
+    t.ctl.busy = false;
+    await t.client.call("session.prompt", { session_id: c.session_id, text: "again" });
+    expect(t.starts).toHaveLength(2);
+    expect(t.starts[1]!.o.resume?.backendSessionId).toBe("b-1");
+    expect(t.starts[1]!.sent).toHaveLength(1);
   });
 
   it("git failing to make the worktree ends the turn with an error and keeps the CLI", async () => {

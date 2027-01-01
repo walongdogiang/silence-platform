@@ -7,7 +7,7 @@ import { readdir } from "node:fs/promises";
 import path from "node:path";
 import { AccountStore, AccountsUnavailable, type AccountEntry } from "./vault.js";
 import type { CliGate } from "./gate.js";
-import { removeTemp, type CredentialSlot, type Identity } from "./slots.js";
+import { removeTemp, type CredentialSlot, type Identity, type LoginFolder } from "./slots.js";
 import type { VerifyCheck } from "./verify.js";
 import { LOGIN_TIMEOUT_MS, runLogin, sweepTempLogins, type LoginRun, type LoginSpawn } from "./login.js";
 
@@ -167,6 +167,10 @@ export class Accounts {
     for (const [cli, slot] of Object.entries(this.o.slots)) {
       if (slot.sweepFolders) {
         await this.locked(cli, async () => {
+          // Saved before accounts had folders, and the terminal's own by now: that row has its place, and adding it again is refused (T-418.1).
+          const old = (await this.o.store.list(cli)).filter((e) => !e.folder);
+          const terminal = old.length ? await slot.sharedKey?.() : undefined;
+          for (const e of old) if (e.key === terminal) await this.o.store.remove(cli, e.id);
           await slot.sweepFolders!(new Set((await this.o.store.list(cli)).flatMap((e) => (e.folder ? [e.folder] : []))));
         }).catch(() => undefined);
         continue;
@@ -244,18 +248,13 @@ export class Accounts {
     return slot.identity(data, (x) => this.o.store.vault.fingerprint(x));
   }
 
-  /** Why a CLI's login cannot be swapped right now (config), or null. */
-  private async blocked(slot: CredentialSlot): Promise<string | null> {
-    return (await slot.configBlock?.()) ?? null;
-  }
-
   async list(): Promise<{ available: boolean; clis: CliAccounts[] }> {
     const available = this.o.store.vault.ready;
     const clis: CliAccounts[] = [];
     for (const [cli, slot] of Object.entries(this.o.slots)) {
       const login = this.logins.get(cli);
       const base = { cli, busy: this.o.host.cliBusy(cli), accounts: [] as AccountView[], ...(login ? { login: loginView(login) } : {}) };
-      const reason = slot.unsupported ?? (await this.blocked(slot));
+      const reason = slot.unsupported;
       if (reason) {
         clis.push({ ...base, supported: false, reason });
         continue;
@@ -271,7 +270,7 @@ export class Accounts {
       const accounts: AccountView[] = [];
       for (const e of entries) {
         const broken = await this.o.store.get(cli, e.id).then(
-          () => false,
+          ({ secret }) => slot.usable?.(secret) === false,
           () => true,
         );
         accounts.push({ id: e.id, label: e.label, ...(e.email ? { email: e.email } : {}), active: e.id === activeId, ...(broken ? { broken } : {}) });
@@ -328,15 +327,14 @@ export class Accounts {
   async switch(cli: string, id: string): Promise<{ ok: true; account: AccountView }> {
     this.need();
     const slot = this.slot(cli);
-    const block = await this.blocked(slot);
-    if (block) throw new AccountError("unsupported", block);
     const gate = this.o.gates[cli];
     if (!gate) throw new AccountError("unsupported", `no gate for ${cli}`);
     // Read the target first: a broken saved copy fails here, before anything is closed.
     if (id === SHARED && !slot.useShared) throw new AccountError("not_found", "no such account");
-    if (id !== SHARED) await this.o.store.get(cli, id).catch((e: unknown) => {
+    const saved = id === SHARED ? undefined : await this.o.store.get(cli, id).catch((e: unknown) => {
       throw e instanceof AccountsUnavailable ? new AccountError("unavailable", e.message) : new AccountError("not_found", "no such account");
     });
+    if (saved && slot.usable?.(saved.secret) === false) throw new AccountError("not_logged_in", "this account was saved by an older version: sign in to it again");
     if (this.switching.has(cli)) throw new AccountError("switching", `an account switch of ${cli} is already running`);
     return this.locked(cli, () => this.switchLocked(cli, id, slot, gate));
   }
@@ -422,7 +420,7 @@ export class Accounts {
   }
 
   /** Runs the login command for `login`: the first time, and again once the user verified the account. */
-  private signIn(cli: string, slot: CredentialSlot, login: Login, folder?: { dir: string; drop: () => Promise<void> }): void {
+  private signIn(cli: string, slot: CredentialSlot, login: Login, folder?: LoginFolder): void {
     const tell = (ev: LoginStep) => login.emit({ cli, login_id: login.id, ...ev });
     const run = (login.run = runLogin({
       cli,

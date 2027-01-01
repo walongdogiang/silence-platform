@@ -4,7 +4,7 @@ import path from "node:path";
 import { randomBytes } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { AccountStore, AccountsUnavailable, Vault } from "./vault.js";
-import { CodexSlot, jwtPayload } from "./slots.js";
+import { codexWho, jwtPayload } from "./slots.js";
 
 const SECRET = "tok-SECRET-123456789";
 let dir: string;
@@ -67,29 +67,21 @@ describe("AccountStore", () => {
 
 const jwt = (claims: Record<string, unknown>) => `h.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.sig`;
 
-describe("CodexSlot", () => {
+describe("codexWho", () => {
   it("reads who is logged in from the id_token, never the token", () => {
-    const slot = new CodexSlot({ CODEX_HOME: dir });
-    const auth = Buffer.from(JSON.stringify({ tokens: { id_token: jwt({ email: "a@x" }), access_token: SECRET, refresh_token: SECRET, account_id: "acc-1" } }));
-    const who = slot.identity(auth, () => "fp");
+    const who = codexWho(Buffer.from(JSON.stringify({ tokens: { id_token: jwt({ email: "a@x" }), access_token: SECRET, refresh_token: SECRET, account_id: "acc-1" } })));
     expect(who).toEqual({ key: "codex:acc-1:a@x", email: "a@x" });
-    expect(JSON.stringify(who)).not.toContain(SECRET);
   });
 
-  it("an API-key login gets a keyed hash, not the key", () => {
-    const v = keyed();
-    const slot = new CodexSlot({ CODEX_HOME: dir });
-    const who = slot.identity(Buffer.from(JSON.stringify({ OPENAI_API_KEY: SECRET })), (s) => v.fingerprint(s));
-    expect(who?.key).toMatch(/^codex:fp:[a-f0-9]{24}$/);
-    expect(who?.key).not.toContain(SECRET);
+  it("an API key is known by a hash of it, never by the key", () => {
+    const key = (k: string) => codexWho(Buffer.from(JSON.stringify({ OPENAI_API_KEY: k })))?.key;
+    expect(key(SECRET)).toMatch(/^codex:key:[a-f0-9]{24}$/);
+    expect(key(SECRET)).toBe(key(SECRET));
+    expect(key("other")).not.toBe(key(SECRET));
   });
 
-  it("reads and writes $CODEX_HOME/auth.json", async () => {
-    const slot = new CodexSlot({ CODEX_HOME: dir });
-    expect(await slot.read()).toBeNull();
-    await slot.write(Buffer.from("{}"));
-    expect((await slot.read())?.toString()).toBe("{}");
-    expect(await readdir(dir)).toEqual(["auth.json"]);
+  it("half a file, or none, is nobody", () => {
+    for (const text of ["{}", '{"tokens": {"id_tok', "null", ""]) expect(codexWho(Buffer.from(text))).toBeNull();
   });
 
   it("jwtPayload ignores junk", () => {

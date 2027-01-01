@@ -9,7 +9,8 @@ import { REPLIES_NOTE, REPLIES_TOOL } from "../../replies/replies.js";
 import { STEPS_NOTE, STEPS_TOOL } from "../../steps/steps.js";
 import { SETTINGS_FILES } from "../../repoConfig/review.js";
 import type { Backend, BackendErrorCode, BackendEvent, BackendHooks, BackendModel, Capabilities, Connector, CoreTool, CoreToolImage, CoreToolResult, Decision, Effort, HistoryItem, Mode, SessionHandle, StartOptions, ToolCall, UserMessage } from "../types.js";
-import { cannotRead, CliNotFoundError } from "../types.js";
+import { cannotRead, CliNotFoundError, LoginNeeded, SessionBusy } from "../types.js";
+import { type CodexAccount, ownDatabase } from "../../accounts/codexHome.js";
 import { onPath } from "../shared/onPath.js";
 import { METHOD_NOT_FOUND, RpcError, RpcPeer, type RpcProcess } from "../shared/jsonRpc.js";
 import { agentsMd } from "./agentsMd.js";
@@ -26,6 +27,8 @@ export interface CodexBackendOptions {
   spawnFn?: SpawnFn;
   /** Environment for the child (default `process.env`; Codex reads its own login from `~/.codex`). */
   env?: NodeJS.ProcessEnv;
+  /** The added account Codex runs on (T-418.1); none = the login of `env`. */
+  account?: () => Promise<CodexAccount | undefined>;
   /**
    * An away job (T-280.5): 5ilence's own sandbox is around Codex, and nobody answers. Codex builds none inside it, trusts nothing of
    * the repository, hears why a call was refused, and a call it did not ask about stops the turn.
@@ -63,6 +66,10 @@ const NOT_FOUND_HINT = "Codex CLI not found: install it (`npm i -g @openai/codex
 /** Output of a call refused by `hasReservedName`: Codex itself reports "user rejected", which the user never did. */
 const CONNECTOR_STATUS: Partial<Record<string, Connector["status"]>> = { starting: "connecting", ready: "connected", failed: "failed" };
 const RESERVED_NAME_REASON = "refused by 5ilence: this MCP server's name gives tool names reserved for 5ilence's own tools; rename the server in the Codex config";
+
+/** The longest a chat waits for the lock of the process that had it, and a closed one for its process to end. */
+const LOCK_MS = 5_000;
+const CLOSE_MS = 3_000;
 
 const WIN = process.platform === "win32";
 const PROGRAM = WIN ? "codex.cmd" : "codex";
@@ -105,9 +112,14 @@ export class CodexBackend implements Backend {
     return onPath(PROGRAM, this.opts.env);
   }
 
+  /** Every start of Codex takes its folder from here. */
+  private async at(): Promise<{ env: NodeJS.ProcessEnv; home?: string }> {
+    return (await this.opts.account?.()) ?? { env: this.opts.env ?? process.env };
+  }
+
   /** Models without a chat (T-132): a short app-server, `initialize` → `model/list`. */
   async listModels(): Promise<BackendModel[]> {
-    const rpc = new RpcPeer((this.opts.spawnFn ?? defaultSpawn)(this.opts.env ?? process.env), { onRequest: async () => ({}), onNotify: () => {}, onExit: () => {} });
+    const rpc = new RpcPeer((this.opts.spawnFn ?? defaultSpawn)((await this.at()).env), { onRequest: async () => ({}), onNotify: () => {}, onExit: () => {} });
     try {
       await rpc.request("initialize", { clientInfo: { name: "silence", title: "5ilence", version: "0.1.0" }, capabilities: { experimentalApi: true } });
       rpc.notify("initialized");
@@ -122,7 +134,7 @@ export class CodexBackend implements Backend {
    * a server request on this connection is refused.
    */
   async history(backendSessionId: string): Promise<HistoryItem[]> {
-    const rpc = new RpcPeer((this.opts.spawnFn ?? defaultSpawn)(this.opts.env ?? process.env), {
+    const rpc = new RpcPeer((this.opts.spawnFn ?? defaultSpawn)((await this.at()).env), {
       onRequest: async (m) => {
         throw new RpcError(METHOD_NOT_FOUND, `5ilence does not handle ${m}`);
       },
@@ -140,7 +152,9 @@ export class CodexBackend implements Backend {
   }
 
   async start(start: StartOptions, hooks: BackendHooks): Promise<SessionHandle> {
-    const s = new CodexSession(start, hooks, this.opts);
+    const { env, home } = await this.at();
+    if (start.signal?.aborted) throw new Error("Codex could not start: stopped");
+    const s = new CodexSession(start, hooks, { ...this.opts, env }, home);
     await s.open();
     return s;
   }
@@ -253,6 +267,8 @@ class CodexSession implements SessionHandle {
   /** The running turn is a compaction the core asked for (T-344). */
   private compacting = false;
   private closed = false;
+  /** Its own process ended: until then it holds the chat's lock. */
+  private readonly gone: Promise<void>;
   /** The process ended by itself, not by `close` (T-268). */
   private processExited = false;
   private interrupting = false;
@@ -289,6 +305,8 @@ class CodexSession implements SessionHandle {
     private readonly start: StartOptions,
     private readonly hooks: BackendHooks,
     opts: CodexBackendOptions,
+    /** Folder of the added account it runs on. */
+    private readonly home?: string,
   ) {
     this.mode = start.mode;
     this.away = opts.away === true;
@@ -301,6 +319,10 @@ class CodexSession implements SessionHandle {
     } catch (e) {
       throw new CliNotFoundError(`${NOT_FOUND_HINT} (${e instanceof Error ? e.message : String(e)})`);
     }
+    this.gone = new Promise((r) => {
+      proc.on("exit", () => r());
+      proc.on("error", () => r());
+    });
     this.rpc = new RpcPeer(proc, {
       onRequest: (m, p) => this.onRequest(m, (p ?? {}) as Record<string, unknown>),
       onNotify: (m, p) => this.onNotify(m, (p ?? {}) as Record<string, unknown>),
@@ -320,6 +342,8 @@ class CodexSession implements SessionHandle {
         capabilities: { experimentalApi: true },
       });
       this.version = str(init?.userAgent);
+      // By now Codex has its database, and no chat is in it yet.
+      if (this.home && (await ownDatabase(this.home))) throw new LoginNeeded("Codex keeps the chats of this account apart", "this version of Codex cannot share chats between accounts: use the terminal's login in Settings → Accounts");
       this.rpc.notify("initialized");
       // Not before Codex answered: a program that is missing says so first.
       this.shared = await SharedServers.open(this.away ? undefined : s.mcp, s.sessionId);
@@ -338,7 +362,7 @@ class CodexSession implements SessionHandle {
       };
       const tools = { dynamicTools: [...(s.coreTools ?? []).map((t) => ({ type: "function", name: t.name, description: t.description, inputSchema: coreToolSchema(t) })), ...(this.away ? [] : [SUBMIT_PLAN_TOOL])] };
       const res = s.resume
-        ? await this.rpc.request<Record<string, unknown>>("thread/resume", { threadId: s.resume.backendSessionId, ...common, ...(this.away ? { excludeTurns: true } : {}) })
+        ? await this.resume({ threadId: s.resume.backendSessionId, ...common, ...(this.away ? { excludeTurns: true } : {}) })
         : await this.rpc.request<Record<string, unknown>>("thread/start", { ...common, ...tools });
       const thread = (res?.thread ?? {}) as Record<string, unknown>;
       this.threadId = str(thread.id) || s.resume?.backendSessionId || "";
@@ -347,11 +371,25 @@ class CodexSession implements SessionHandle {
     } catch (e) {
       this.rpc.close();
       this.shared?.close();
+      if (e instanceof SessionBusy || e instanceof LoginNeeded) throw e;
       const msg = e instanceof Error ? e.message : String(e);
       if (/ENOENT|is not recognized|command not found/i.test(msg)) throw new CliNotFoundError(`${NOT_FOUND_HINT} (${msg})`);
       throw new Error(`Codex could not start: ${msg}`);
     }
     this.emit({ type: "ready", backendSessionId: this.threadId, model: this.model, tools: [...(s.coreTools ?? []).map((t) => t.name), ...(this.away ? [] : [SUBMIT_PLAN_TOOL.name])], backendVersion: this.version, auth: { source: "codex", ...(account ? { account } : {}) } });
+  }
+
+  /** `thread/resume`; while the process that had the chat before still ends, Codex refuses it. */
+  private async resume(params: Record<string, unknown>): Promise<Record<string, unknown>> {
+    for (const until = Date.now() + LOCK_MS; ; ) {
+      try {
+        return await this.rpc.request<Record<string, unknown>>("thread/resume", params);
+      } catch (e) {
+        if (!(e instanceof RpcError) || !/already has an active writer/i.test(e.message)) throw e;
+        if (Date.now() >= until) throw new SessionBusy("this chat is open in another Codex (a terminal?): close it there, then send again");
+        await new Promise((r) => setTimeout(r, 250));
+      }
+    }
   }
 
   /** Codex does not ask about a search, so the core cannot refuse one: only in Agent, and nowhere unless the core says so (T-334). */
@@ -653,7 +691,7 @@ class CodexSession implements SessionHandle {
         const named = errorCode(err.codexErrorInfo) === "internal" && /\b401 Unauthorized\b/i.test(str(err.message)) ? "auth_required" : errorCode(err.codexErrorInfo);
         // An away job asks once more after an answer it cannot use (T-307); the chat keeps its card.
         const code = this.away && named === "internal" ? "api_error" : named;
-        this.emit({ type: "error", code, message: code === "auth_required" ? "Codex login required: run `codex login`" : str(err.message) || "Codex error", retryable: code === "rate_limited" || code === "overloaded" });
+        this.emit({ type: "error", code, message: code === "auth_required" ? (this.home ? "this Codex account is signed out: add it again in Settings → Accounts, or use another one" : "Codex login required: run `codex login`") : str(err.message) || "Codex error", retryable: code === "rate_limited" || code === "overloaded" });
         return;
       }
       case "turn/completed":
@@ -915,5 +953,8 @@ class CodexSession implements SessionHandle {
     this.shared?.close();
     this.background.clear();
     this.rpc.close();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([this.gone, new Promise((r) => (timer = setTimeout(r, CLOSE_MS)))]);
+    clearTimeout(timer);
   }
 }

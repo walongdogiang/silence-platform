@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { BackendEvent, CoreTool, Decision, StartOptions, ToolCall } from "../types.js";
+import { LoginNeeded, SessionBusy } from "../types.js";
 import { FakeServer } from "../shared/fakeServer.testkit.js";
 import { CodexBackend, PLAN_TURN_NOTE, REFUSED_HEAD, sandboxOf, sandboxPolicyOf } from "./index.js";
 
@@ -49,6 +50,60 @@ describe("CodexBackend start", () => {
     expect(srv.sent("thread/start")).toHaveLength(0);
     expect(srv.sent("thread/resume")[0]!.params).toMatchObject({ threadId: "old", approvalPolicy: "untrusted", sandbox: "workspace-write" });
   });
+
+  it("every way to open Codex takes the account's folder (T-418.1)", async () => {
+    const home = mkdtempSync(path.join(os.tmpdir(), "codex-acc-"));
+    const seen: unknown[] = [];
+    const servers: FakeServer[] = [];
+    const b = new CodexBackend({
+      account: async () => ({ home, env: { CODEX_HOME: home } }),
+      spawnFn: (env) => {
+        seen.push(env.CODEX_HOME);
+        const srv = new FakeServer();
+        servers.push(srv);
+        srv.handlers.set("thread/start", () => ({ thread: { id: "th1" } }));
+        srv.handlers.set("model/list", () => ({ data: [] }));
+        return srv.proc();
+      },
+    });
+    const events: BackendEvent[] = [];
+    const hooks = { decide: async () => ({ action: "allow" as const }), emit: (e: BackendEvent) => void events.push(e) };
+    await b.start({ sessionId: "s", cwd: "/r", mode: "ask" }, hooks);
+    await b.listModels();
+    await b.history("th1");
+    expect(seen).toEqual([home, home, home]);
+    // Signed out: not the terminal's command, it would sign in the other account.
+    servers[0]!.notify("error", { threadId: "th1", error: { message: "x", codexErrorInfo: "unauthorized" }, willRetry: false });
+    await tick();
+    expect(events.find((e) => e.type === "error")).toMatchObject({ code: "auth_required", message: expect.stringContaining("Settings → Accounts") });
+    // A Codex that makes a database there would keep the chats apart.
+    writeFileSync(path.join(home, "state_5.sqlite"), "");
+    await expect(b.start({ sessionId: "s", cwd: "/r", mode: "ask" }, hooks)).rejects.toBeInstanceOf(LoginNeeded);
+    expect(servers.at(-1)!.sent("thread/start"), "found before a chat is made in it").toEqual([]);
+  });
+
+  it("waits for the process that still has the conversation, and says so when it keeps it (T-418.1)", async () => {
+    const srv = new FakeServer();
+    let held = 2;
+    srv.handlers.set("thread/resume", (p) => {
+      if (held-- > 0) throw new Error(`thread ${String(p.threadId)} already has an active writer`);
+      return { thread: { id: p.threadId } };
+    });
+    const resume = { backendSessionId: "old", fork: false };
+    const { h } = await open({ resume }, undefined, srv);
+    expect(srv.sent("thread/resume")).toHaveLength(3);
+    // `close` ends with the process, not before.
+    const proc = srv.proc();
+    expect(proc).toBeDefined();
+    await h.close();
+    expect(srv.killed).toBe(true);
+    const kept = new FakeServer();
+    kept.handlers.set("thread/resume", () => {
+      throw new Error("already has an active writer");
+    });
+    await expect(open({ resume }, undefined, kept)).rejects.toBeInstanceOf(SessionBusy);
+    expect(kept.killed).toBe(true);
+  }, 15_000);
 
   it("a missing codex binary fails start with an install hint", async () => {
     const srv = new FakeServer();
