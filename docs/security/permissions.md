@@ -414,10 +414,11 @@ User bấm nút chạy trên lệnh AI viết trong câu trả lời. User đã 
 | Lệnh | Bấm chạy thì |
 | --- | --- |
 | Còn lại, gồm lệnh lạ (`agy usage`), file script, `git push` nhánh, cài gói, lệnh khó phân tích | chạy luôn |
-| Mức đỏ (tải về rồi chạy, kể cả lưu ra file rồi chạy trên cùng dòng, lệnh mã hoá, đổi hệ thống, push thẳng `main`, bỏ qua hook), xoá file, `GIT_DESTRUCTIVE`, `npm publish`, merge PR | lần nào cũng hỏi, chỉ nêu lý do nguy hiểm |
+| Mức đỏ (tải về rồi chạy, kể cả một dòng vừa tải vừa làm thứ khác ngoài đọc và ghi file, lệnh mã hoá, đổi hệ thống, push thẳng `main`, bỏ qua hook), xoá file, `GIT_DESTRUCTIVE`, `npm publish`, merge PR | lần nào cũng hỏi, chỉ nêu lý do nguy hiểm |
 | Xoá dữ liệu mà policy không có mã riêng hoặc viết kiểu khác (`DESTROYS`, đọc theo chữ: `gh repo delete`, `git push origin +x`, `pnpm --filter x publish`, `find -exec rm`, `npx rimraf`, `docker … prune`, `kubectl delete`, `DROP TABLE`, `rmSync(`…), `git submodule foreach` | lần nào cũng hỏi |
 | Chặn cứng | không chạy |
 
+- Lệnh nguy hiểm nhận ra theo mã và theo từ (`delete`, `del`, `rm`…), nên đôi khi hỏi thừa (`curl … | jq`). Đây là lưới bắt các cách viết thường gặp, **không hứa bắt hết**: lệnh viết lạ vẫn có thể chạy luôn (user chấp nhận 2027-01-02). Xem file bí mật và ghi đè file ngoài dự án cũng chạy luôn (cùng ngày).
 - Chat đã đọc nội dung ngoài (taint) **không** làm thẻ hỏi thêm. Rủi ro chấp nhận: nội dung ngoài có thể xui AI đưa một lệnh lạ độc hại, lớp chặn lúc đó là user đọc lệnh trước khi bấm.
 - Chỉ một dòng hiện đủ chữ (không ký tự ẩn, tối đa 4.000 ký tự). Client gửi lại đúng các mã lý do đã hiện (`confirmed`); khác thì hỏi lại. Thư mục khác với thư mục trên thẻ thì không chạy.
 - Output không tự tới AI. User bấm nhờ sửa thì 40 dòng cuối được che bí mật và chat bị taint.

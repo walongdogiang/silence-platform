@@ -32,31 +32,40 @@ const says = (program: string, words: string) => new RegExp(String.raw`\b(?:${pr
 /**
  * What destroys data under a name the policy files elsewhere ("changes GitHub", "unknown program", "inline code") or spelled in a way its rules
  * do not match (`pnpm --filter x publish`, `git push origin +main`), and `git submodule foreach`, which runs any command in every submodule.
- * Read from the text, options in between or not: a word in a quoted message only makes it ask once more.
+ * Read from the text, by broad words: one in a quoted message only makes it ask once more. A help against the usual ways to write it, not a
+ * wall: a command can always be written in a way no list knows, and the user reads it before the click (the user, 2027-01-02).
  */
 const DESTROYS = [
-  // Deleting, as a program or handed to another one (`find -exec rm`, `npx rimraf`, `aws s3 rm`, `docker volume rm`); not the option `--rm`.
-  /(?:^|[\s;&|({'"`\/\\])(?:rm|rmi|rmdir|rimraf|shred|unlink|dropdb|remove-item|clear-disk|clear-recyclebin)(?:\.exe|\.cmd)?(?=\s|$)/i,
-  /\b(?:rm|rmdir|unlink)(?:Sync)?\s*\(|\brmtree\s*\(|\bos\.remove\s*\(|\]::Delete\s*\(/i,
+  // The word itself, as a method, an option or a subcommand, not in the name of a file or a branch (`src/delete.ts`, `feat/delete-x`).
+  /(?<![\w\/\\])(?:delete|destroy|erase|purge|wipe)(?:\w*\s*\(|(?![\w.\/\\]))/i,
+  // The programs, also handed to another one (`find -exec rm`, `npx rimraf`, `forfiles /c "cmd /c del …"`); not the option `--rm`.
+  /(?:^|[\s;&|({'"`\/\\])(?:rm|rmi|rmdir|rd|ri|del|rimraf|shred|unlink|dropdb|remove-item|clear-disk|clear-recyclebin)(?:\.exe|\.cmd)?(?=\s|$)/i,
+  /\b(?:rm|rmdir|unlink)(?:Sync)?\s*\(|\brmtree\s*\(|\bos\.remove\s*\(/i,
   /\brobocopy\b.*\s\/(?:mir|purge|move?)\b/i,
-  /\brsync\b.*\s--(?:delete|remove-source)/i,
+  /\brsync\b.*\s--remove-source/i,
   says("git", String.raw`push\b[^;&|]*\s["']?(?:--force|--mirror|--delete|--prune|-[a-z]*[fd][a-z]*\b|[+:]\S)`),
   says("git", String.raw`(?:worktree\s+remove\b[^;&|]*\s(?:--force|-f)|update-ref\b[^;&|]*\s-d|filter-(?:branch|repo)|reflog\s+(?:expire|delete)|submodule\b.*\bforeach)\b`),
-  says("gh", String.raw`(?:delete|delete-asset|merge)\b`),
-  /\bgh(?:\.exe)?\b.*\sapi\b.*(?:-X[\s=]*|--method[\s=]+)["']?DELETE\b/i,
+  says("gh", String.raw`merge\b`),
   says("npm|pnpm|yarn|bun|cargo|deno|poetry|uv|hatch|pdm|flit|vsce", String.raw`(?:publish|unpublish|yank)\b`),
   /\b(?:gem|nuget)\b[^;&|]*\spush\b|\btwine\b[^;&|]*\supload\b/i,
   says("docker|podman", String.raw`prune\b`),
   /\b(?:docker|podman)(?:\.exe|-compose)?\s[^;&|]*\bdown\b[^;&|]*\s(?:-v|--volumes)\b/i,
-  says("kubectl|helm|terraform|tofu|pulumi|aws|az|gcloud|gsutil|rclone|firebase|heroku|flyctl|fly|vercel|netlify|wrangler|supabase|doctl", String.raw`(?:delete|destroy|uninstall|remove|rb|purge|terminate)\b`),
-  /\b(?:drop\s+(?:table|database|schema)|truncate\s+table|delete\s+from|flushall|flushdb)\b/i,
+  says("kubectl|helm|terraform|tofu|pulumi|aws|az|gcloud|gsutil|rclone|firebase|heroku|flyctl|fly|vercel|netlify|wrangler|supabase|doctl", String.raw`(?:uninstall|remove|rb|terminate)\b`),
+  /\b(?:drop\s+(?:table|database|schema)|truncate\s+table|flushall|flushdb)\b/i,
   /\bprisma\s+migrate\s+reset\b|\bsupabase\s+db\s+reset\b/i,
 ];
 
-/** A download and something started on the same line (`iwr … -OutFile x.ps1; .\x.ps1`, `bash -c "$(curl …)"`): the policy names only the piped form. */
+/** What may stand next to a download without running it. */
+const ONLY_FETCHES = new Set(["NET_ACCESS", "READ_CMD", "GIT_READ", "VERSION", "INTERNAL", "WRITE_WS", "FS_OUTSIDE_WS", "WRITE_UNCLEAR"]);
+
+/**
+ * A download on one line with anything that may run it (`iwr … -OutFile x.ps1; . .\x.ps1`, `bash -c "$(curl …)"`): the policy names only the
+ * piped form. Whatever else the line does counts, so a harmless `curl … | some-tool` asks too.
+ */
 function runsDownload(codes: string[], command: string): boolean {
-  const starts = ["RUN_SCRIPT", "INLINE_CODE", "DYNAMIC_EXEC"].some((c) => codes.includes(c)) || /\b(?:start-process|saps|start|msiexec|invoke-item|ii|eval|(?:ba|z|da)?sh\s+-\w*c)\s|<\(/i.test(command);
-  return starts && (codes.includes("NET_ACCESS") || /\b(?:curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod|download(?:string|file))\b/i.test(command));
+  if (codes.includes("NET_ACCESS")) return codes.some((c) => !ONLY_FETCHES.has(c));
+  const hidden = codes.some((c) => ["INLINE_CODE", "DYNAMIC_EXEC", "UNPARSED"].includes(c));
+  return hidden && /\b(?:curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod|download(?:string|file))\b/i.test(command);
 }
 
 export function judgeRun(command: string, ctx: Pick<RiskCtx, "workspace" | "chatDir" | "coreDir">, platform: NodeJS.Platform = process.platform): RunVerdict {
