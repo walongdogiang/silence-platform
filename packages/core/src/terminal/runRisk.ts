@@ -25,23 +25,39 @@ export function runnable(command: string): boolean {
 /** Besides the codes of tier `block`: work, files or a release that do not come back. */
 const DANGEROUS = new Set(["FS_DELETE", "GIT_DESTRUCTIVE", "PKG_PUBLISH", "GH_MERGE"]);
 
+/** The rest of one command, up to the next one on the line. */
+const REST = String.raw`\b[^;&|]*?\s["']?`;
+const says = (program: string, words: string) => new RegExp(String.raw`\b(?:${program})(?:\.exe|\.cmd)?${REST}(?:${words})`, "i");
+
 /**
- * What destroys data under a name the policy files elsewhere ("changes GitHub", "unknown program", "inline code"), and `git submodule foreach`,
- * which runs any command in every submodule while the policy judges only the `git submodule` around it. Read from the text: a word in a
- * quoted message only makes it ask once more.
+ * What destroys data under a name the policy files elsewhere ("changes GitHub", "unknown program", "inline code") or spelled in a way its rules
+ * do not match (`pnpm --filter x publish`, `git push origin +main`), and `git submodule foreach`, which runs any command in every submodule.
+ * Read from the text, options in between or not: a word in a quoted message only makes it ask once more.
  */
 const DESTROYS = [
-  /\bgh(?:\.exe)?\s+[\w-]+\s+(?:delete|delete-asset)\b/i,
-  /\bgh(?:\.exe)?\s+api\b.*(?:-X[\s=]*|--method[\s=]+)["']?DELETE\b/i,
-  /\b(?:docker|podman)(?:\.exe)?\s.*(?<![-\w])(?:prune|rm|rmi)\b/i,
-  /\b(?:docker|podman)(?:\.exe|-compose)?\s.*\bdown\b.*\s(?:-v|--volumes)\b/i,
-  /\b(?:kubectl|helm)\s.*\b(?:delete|uninstall)\b/i,
-  /\b(?:terraform|tofu|pulumi)\s.*\bdestroy\b/i,
-  /\b(?:drop\s+(?:table|database|schema)|truncate\s+table|delete\s+from)\b/i,
-  /\bprisma\s+migrate\s+reset\b|\bsupabase\s+db\s+reset\b/i,
+  // Deleting, as a program or handed to another one (`find -exec rm`, `npx rimraf`, `aws s3 rm`, `docker volume rm`); not the option `--rm`.
+  /(?:^|[\s;&|({'"`\/\\])(?:rm|rmi|rmdir|rimraf|shred|unlink|dropdb|remove-item|clear-disk|clear-recyclebin)(?:\.exe|\.cmd)?(?=\s|$)/i,
   /\b(?:rm|rmdir|unlink)(?:Sync)?\s*\(|\brmtree\s*\(|\bos\.remove\s*\(|\]::Delete\s*\(/i,
-  /\bsubmodule\b.*\bforeach\b/i,
+  /\brobocopy\b.*\s\/(?:mir|purge|move?)\b/i,
+  /\brsync\b.*\s--(?:delete|remove-source)/i,
+  says("git", String.raw`push\b[^;&|]*\s["']?(?:--force|--mirror|--delete|--prune|-[a-z]*[fd][a-z]*\b|[+:]\S)`),
+  says("git", String.raw`(?:worktree\s+remove\b[^;&|]*\s(?:--force|-f)|update-ref\b[^;&|]*\s-d|filter-(?:branch|repo)|reflog\s+(?:expire|delete)|submodule\b.*\bforeach)\b`),
+  says("gh", String.raw`(?:delete|delete-asset|merge)\b`),
+  /\bgh(?:\.exe)?\b.*\sapi\b.*(?:-X[\s=]*|--method[\s=]+)["']?DELETE\b/i,
+  says("npm|pnpm|yarn|bun|cargo|deno|poetry|uv|hatch|pdm|flit|vsce", String.raw`(?:publish|unpublish|yank)\b`),
+  /\b(?:gem|nuget)\b[^;&|]*\spush\b|\btwine\b[^;&|]*\supload\b/i,
+  says("docker|podman", String.raw`prune\b`),
+  /\b(?:docker|podman)(?:\.exe|-compose)?\s[^;&|]*\bdown\b[^;&|]*\s(?:-v|--volumes)\b/i,
+  says("kubectl|helm|terraform|tofu|pulumi|aws|az|gcloud|gsutil|rclone|firebase|heroku|flyctl|fly|vercel|netlify|wrangler|supabase|doctl", String.raw`(?:delete|destroy|uninstall|remove|rb|purge|terminate)\b`),
+  /\b(?:drop\s+(?:table|database|schema)|truncate\s+table|delete\s+from|flushall|flushdb)\b/i,
+  /\bprisma\s+migrate\s+reset\b|\bsupabase\s+db\s+reset\b/i,
 ];
+
+/** A download and something started on the same line (`iwr … -OutFile x.ps1; .\x.ps1`, `bash -c "$(curl …)"`): the policy names only the piped form. */
+function runsDownload(codes: string[], command: string): boolean {
+  const starts = ["RUN_SCRIPT", "INLINE_CODE", "DYNAMIC_EXEC"].some((c) => codes.includes(c)) || /\b(?:start-process|saps|start|msiexec|invoke-item|ii|eval|(?:ba|z|da)?sh\s+-\w*c)\s|<\(/i.test(command);
+  return starts && (codes.includes("NET_ACCESS") || /\b(?:curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod|download(?:string|file))\b/i.test(command));
+}
 
 export function judgeRun(command: string, ctx: Pick<RiskCtx, "workspace" | "chatDir" | "coreDir">, platform: NodeJS.Platform = process.platform): RunVerdict {
   const args = { command };
@@ -49,5 +65,6 @@ export function judgeRun(command: string, ctx: Pick<RiskCtx, "workspace" | "chat
   if (levelOf(v) === "hard_block") return { ask: "never", codes: v.shownCodes() };
   // Only these on the card: "unknown program" next to them would hide what matters.
   const codes = v.shownCodes().filter((c) => tierOf(c) === "block" || DANGEROUS.has(c));
+  if (codes.length === 0 && runsDownload(v.codes, command)) codes.push("NET_DOWNLOAD_EXEC");
   return { ask: codes.length > 0 || DESTROYS.some((r) => r.test(command)) ? "ask" : "run", codes };
 }
