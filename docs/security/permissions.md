@@ -257,7 +257,7 @@ Cú pháp Claude Code: `Bash(npm test:*)` (tiền tố), `Bash(git status)` (đ�
       | --- | --- |
       | Mọi AI | `~/.silence/plugin/skills`: lõi nối vào `~/.claude/skills` cho Claude (T-091), báo cho AI khác khi mở phiên (`personalText`). Phần còn lại của `~/.silence` (hồ sơ, luật quyền) vẫn hỏi |
       | Claude | `~/.claude/skills` |
-      | Codex | `$CODEX_HOME/skills` (mặc định `~/.codex/skills`, gồm skill có sẵn ở `.system`), `~/.agents/skills`, và `skills` trong thư mục của tài khoản Codex đang dùng (T-418.1) |
+      | Codex | `$CODEX_HOME/skills` (mặc định `~/.codex/skills`, gồm skill có sẵn ở `.system`), `~/.agents/skills`, và `skills` trong thư mục của các tài khoản Codex đã chạy từ lúc mở Studio (T-418.1, T-418.2) |
       | agy | `<dữ liệu lõi>/agy/antigravity-cli/builtin/skills` (có sẵn), `<dữ liệu lõi>/agy/config/skills` (user cài) |
 
     - **Mở cho:** công cụ đọc (`read`, `grep`, `glob`; mẫu `glob` có `..`, `{`, `~`, `$`, ổ đĩa hay bắt đầu bằng dấu gạch chéo thì hỏi) và lệnh đọc.

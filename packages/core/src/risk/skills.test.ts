@@ -50,7 +50,7 @@ describe("an added Codex account (T-418.1)", () => {
     mkdirSync(acc, { recursive: true });
     symlinkSync(main, path.join(acc, "skills"), "junction");
     const ws = mkdtempSync(path.join(os.tmpdir(), "skill-ws-"));
-    const sh = (command: string, codexSkills?: string) => classify("shell", { command }, { workspace: ws, tainted: false, mcpReadOnly: false, skillDirs: skillDirs("codex", { claudeDir: dir, home: dir, coreDir: dir, codexSkills }, {}) }).codes;
+    const sh = (command: string, codexSkills?: string) => classify("shell", { command }, { workspace: ws, tainted: false, mcpReadOnly: false, skillDirs: skillDirs("codex", { claudeDir: dir, home: dir, coreDir: dir, codexSkills: codexSkills ? [codexSkills] : [] }, {}) }).codes;
     const read = `Get-Content '${path.join(acc, "skills", "one", "SKILL.md")}'`;
     expect(sh(read)).toContain("FS_OUTSIDE_WS");
     expect(sh(read, path.join(acc, "skills"))).not.toContain("FS_OUTSIDE_WS");

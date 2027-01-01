@@ -29,6 +29,7 @@ import { goesOnWith, type LimitClock, type LimitSent, type LimitWait, LimitWaits
 import { CLOSE_MS, obj, STOPPED_REASON, str, whyFailed, within } from "./common.js";
 import { askedCut, type AskedCut, transcriptCut } from "./locate.js";
 import { checkImage, clisOf, cutInCli, type CutPoint, cutPoint, lastSession, sessionStart, startsAlike, turnAfter, wasCompacted } from "./rewind.js";
+import { ChatAccounts } from "./chatAccounts.js";
 import { ChatRewind, type LiveOrClosed } from "./rewindChat.js";
 import type { RewindPreview } from "./rewindCode.js";
 import type { ChildEvent } from "./childLog.js";
@@ -64,7 +65,7 @@ import { secretArgs } from "../risk/secretArgs.js";
 import { loggedSummary, OLD_RECORD_CLI, toolPaths, type ChatBody, type ChatLog, type ChatRecord, type ChatState } from "../store/chatLog.js";
 import { type ChatEnded, outcomeOf } from "../store/chatEnd.js";
 import { type ChatNow, type PhoneEvent, PhoneStream } from "./phone.js";
-import { AccountTimes, type CacheMeasure, cacheRecord, type CacheState, latestCache, measureCache, type NoCache, shownCache } from "./cacheMeter.js";
+import { type CacheMeasure, cacheRecord, type CacheState, latestCache, measureCache, type NoCache, shownCache } from "./cacheMeter.js";
 import { estTokens, latestContexts, type Measured, rowsOf } from "./contextMeter.js";
 import { type CutOff, CutOffs } from "./cutOff.js";
 import { activeSummaries, buildDelta, cutOffNote, limitNote, lostWorkNote, summaryInput } from "./delta.js";
@@ -213,7 +214,7 @@ export interface SessionManagerOptions {
   /** Claude Code config folder (`~/.claude`): its `settings.json` permission rules apply too. Tests set it. */
   claudeDir?: string;
   /** Skills folder of the added Codex account in use (T-418.1). */
-  codexSkills?: () => string | undefined;
+  codexSkills?: () => string[];
   /** Lists the backend's own sessions (Claude: SDK `listSessions`). */
   listExternal?: (opts: { dir?: string; limit?: number }) => Promise<ExternalSession[]>;
   /** Approved repo-config hashes (roadmap 1.6). */
@@ -373,10 +374,12 @@ export interface Session {
   /** The API rejected the CLI's history (T-172): the next turn resumes the session first, which repairs it. */
   historyBroken?: boolean;
   /**
-   * Account epoch of `backend` when `handle` started (T-227): an account switch bumps the CLI's epoch and
-   * closes its handles, so an older one is reopened (resumed) before it is used again.
+   * What `handle` was started on (`ChatAccounts.stamp`, T-227): an account switch changes it and closes the
+   * handles, so an older one is reopened (resumed) before it is used again.
    */
-  epoch?: number;
+  epoch?: string;
+  /** Account per CLI, of those the user chose one for (T-418.2); changed by `ChatAccounts` only. */
+  accounts: Map<string, string>;
   /**
    * `handle` cannot take the next turn, so it is reopened first (T-253): its CLI reported `auth_required` (the
    * process may keep the old login after the user signs in), or it never started (`closedHandle`).
@@ -690,10 +693,11 @@ export class SessionManager {
   /** Which AIs are out of quota (T-133), and the chats that wait for one (T-415.1). */
   readonly limits: LimitWaits;
   readonly picks: PhonePicks;
-  /** Account epoch per CLI (T-227): bumped by `closeCli`. */
-  private readonly cliEpochs = new Map<string, number>();
-  readonly accountTimes = new AccountTimes();
-  private cacheOf = (records: ChatRecord[], cli: string, s?: Session) => (s?.fresh && s.backend === cli ? {} : shownCache(s?.cache?.cli === cli ? s.cache : latestCache(records, cli), this.accountTimes));
+  readonly accounts: ChatAccounts;
+  get accountTimes() {
+    return this.accounts.times;
+  }
+  private cacheOf = (records: ChatRecord[], cli: string, s?: Session) => (s?.fresh && s.backend === cli ? {} : shownCache(s?.cache?.cli === cli ? s.cache : latestCache(records, cli), s?.accounts.has(cli) || records.some((r) => r.type === "account" && r.cli === cli) ? undefined : this.accountTimes));
   /** Questions to an AI outside a chat (`askOnce`) whose process is not gone yet. */
   private readonly oneCalls = new Set<OneCall>();
   /** Merges under way, by main checkout: the worktree each takes in, and when it is over (T-372.6). */
@@ -763,6 +767,7 @@ export class SessionManager {
       chatNow: (s, body) => this.chatNow(s, body),
       track: (p) => this.track(p),
     });
+    this.accounts = new ChatAccounts({ chats: o.chats, audit: o.audit, get: (id) => this.get(id), open: () => this.sessions.values(), busy: (s) => this.busy(s), busyWith: (cli, account) => this.side.busyWith(cli, account), pump: () => this.pump(), track: (p) => this.track(p) });
     this.side = new SideRuns({
       ais: this.ais,
       roles: this.roles,
@@ -797,7 +802,7 @@ export class SessionManager {
   }
 
   /** `own`: from the core itself, never a client's (but `only_reopen`): the new chat's id, only an old chat and no new one in its place, or a copy of a chat, also of one whose AI is gone. */
-  private async open(params: unknown, ctx?: CallContext, own: { id?: string; onlyReopen?: true; fork?: true } = {}): Promise<Created> {
+  private async open(params: unknown, ctx?: CallContext, own: { id?: string; onlyReopen?: true; fork?: true; accounts?: ReadonlyMap<string, string> } = {}): Promise<Created> {
     const p = obj(params);
     let cwd = str(p.workspace);
     if (!cwd) throw new RpcFailure(ErrorCodes.InvalidParams, "workspace is required");
@@ -881,6 +886,7 @@ export class SessionManager {
       ...(worktree ? { worktree } : {}),
       worktreeMode: reopen ? reopen.worktreeMode : want,
       queued: false,
+      accounts: new Map(own.accounts),
       backend: backendId,
       mode,
       ...(model ? { model } : {}),
@@ -936,11 +942,13 @@ export class SessionManager {
       // The core may have died mid-turn: fill in and close that turn from the CLI's history (T-103.12).
       await this.backfillChat(id, s.cwd, backendId, reopen.backendSessionId);
       // Turn numbers go on from the last run (T-098): `chat.jsonl`, else the chat's git snapshots.
-      const st = await this.o.chats.state(id).catch(() => null);
-      s.turn = st?.turns || Math.max(0, ...(await listSnapshots(s.cwd, id).catch(() => [])));
-      s.linked = st?.links.get(backendId);
+      // Not readable: the chat stays closed, or it would run on another account than the one chosen for it (T-418.2).
+      const st = await this.o.chats.state(id);
+      s.accounts = st.accounts ?? s.accounts;
+      s.turn = st.turns || Math.max(0, ...(await listSnapshots(s.cwd, id).catch(() => [])));
+      s.linked = st.links.get(backendId);
       // Outside content read before the restart is still in the conversation (T-162).
-      s.tainted = st?.tainted ?? false;
+      s.tainted = st.tainted;
       // A chat that moved into its own worktree keeps the main checkout off limits (T-228).
       const moved = lastMove(await this.o.log.read(id).catch(() => []));
       if (moved && samePath(moved.cwd, s.cwd)) {
@@ -953,6 +961,8 @@ export class SessionManager {
     if (!reopen) {
       await this.o.log.append(id, { type: "session.start", cwd: s.cwd, backend: backendId, mode, ...(model ? { model } : {}), worktree: s.worktreeMode });
       await this.chatNow(s, { type: "chat.start", cwd: s.cwd, backend: backendId, mode, ...(model ? { model } : {}) });
+      // A copy that forgot them would run on another account after a restart.
+      for (const [cli, account] of s.accounts) await this.o.chats.append(id, { type: "account", cli, id: account }).catch((e: unknown) => (this.sessions.delete(id), Promise.reject(e)));
     }
     if (review.hash) {
       this.track(this.o.audit.append({ session: id, kind: "repo_config", detail: { hash: review.hash, items: review.items.length, loaded: projectConfig, by: projectConfig ? "approved" : p.repo_config === "ignore" ? "user" : "unattended" } }));
@@ -1109,9 +1119,10 @@ export class SessionManager {
     if (this.quitting) return Promise.reject(new Error("Studio is quitting"));
     s.fresh = !resume;
     s.inSync = false;
-    // Read now, set once the start worked: a start that fails leaves the old (stale) epoch, so the next
+    // Read now, set once the start worked: a start that fails leaves the old (stale) stamp, so the next
     // use tries again; a start that was under way when an account switch began comes out stale (T-227).
-    const epoch = this.cliEpochs.get(s.backend) ?? 0;
+    const epoch = this.accounts.stamp(s);
+    const account = s.accounts.get(s.backend);
     const mode = s.mode;
     // `s.model` / `s.effort` always name the current CLI's (T-132: set with the CLI on a switch).
     const cli = s.backend;
@@ -1130,6 +1141,7 @@ export class SessionManager {
         sessionId: s.id,
         cwd: s.cwd,
         mode,
+        ...(account ? { account } : {}),
         ...(s.model ? { model: s.model } : {}),
         ...(s.effort ? { effort: s.effort } : {}),
         ...(resume ? { resume } : {}),
@@ -1731,7 +1743,7 @@ export class SessionManager {
         ...(copy && bid ? { resume_backend_session: bid, fork: true, ...(at ? { at_message_id: at } : {}) } : {}),
       },
       ctx,
-      { fork: true },
+      { fork: true, accounts: s.accounts },
     );
     // The new chat's conversation, up to the cut (T-103.11); its turns go on from there.
     await s.closing?.catch(() => {});
@@ -2629,7 +2641,7 @@ export class SessionManager {
    * (`Session.reopen`), or its process ended by itself (T-268).
    */
   private stale(s: Session): boolean {
-    return s.reopen === true || s.handle.exited?.() !== undefined || (s.epoch ?? 0) < (this.cliEpochs.get(s.backend) ?? 0);
+    return s.reopen === true || s.handle.exited?.() !== undefined || s.epoch !== this.accounts.stamp(s);
   }
 
   /**
@@ -2673,36 +2685,17 @@ export class SessionManager {
     this.track(this.o.audit.append({ session: s.id, kind: "account_resume", detail: { cli: s.backend, resumed, ...(outdated ? { reason: "outdated" } : {}) } }));
   }
 
-  /** Chats whose turn is being prepared or running with `cli`, plus side runs on it. */
   cliBusy(cli: string): number {
-    let n = this.side.busyWith(cli);
-    for (const s of this.sessions.values()) {
-      if ((s.starting || (s.running && !s.queued)) && (s.turnCli ?? s.backend) === cli) n++;
-      else if (s.rewinding && s.backend === cli) n++;
-    }
-    return n;
+    return this.accounts.cliBusy(cli);
   }
 
-  /** From its next turn on a chat of `cli` opens it anew; a turn that runs goes on (T-367.6). */
   outdate(cli: string): void {
-    this.cliEpochs.set(cli, (this.cliEpochs.get(cli) ?? 0) + 1);
+    this.accounts.outdate(cli);
     this.accountSwitched(cli);
   }
 
-  /**
-   * Close every handle of `cli` (T-227). The epoch is bumped before the first await, so a turn that
-   * starts from here on reopens its handle (through the CLI's gate) instead of using the closed one.
-   */
-  async closeCli(cli: string): Promise<void> {
-    this.cliEpochs.set(cli, (this.cliEpochs.get(cli) ?? 0) + 1);
-    const closing: Promise<void>[] = [];
-    for (const s of this.sessions.values()) {
-      if (s.backend !== cli) continue;
-      s.inSync = false;
-      // Not there yet: being opened. The new epoch makes it stale, so its first turn opens it again.
-      if (s.handle) closing.push(s.handle.close().catch(() => undefined));
-    }
-    await Promise.all(closing);
+  closeCli(cli: string): Promise<void> {
+    return this.accounts.closeCli(cli);
   }
 
   /** After an account switch: the new account has its own quota and login state. */

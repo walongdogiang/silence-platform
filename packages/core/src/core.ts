@@ -1,7 +1,7 @@
 import { basename, dirname, join } from "node:path";
 import { archiveSession, deleteSession, getSessionInfo, getSessionMessages, listSessions, renameSession, unarchiveSession } from "@anthropic-ai/claude-agent-sdk";
 import { type CallContext, RpcServer } from "./api/jsonrpc.js";
-import type { Backend } from "./backends/types.js";
+import { type Backend, LoginNeeded } from "./backends/types.js";
 import { ClaudeBackend } from "./backends/claude/index.js";
 import { CodexBackend, defaultSpawn as codexSpawn } from "./backends/codex/index.js";
 import { AgyBackend, defaultSpawn as agySpawn } from "./backends/agy/index.js";
@@ -27,7 +27,8 @@ import { parsePrInput, PrWatch, readGithubRepos, type GhRun, type PrAttachResult
 import { AccountStore, Vault } from "./accounts/vault.js";
 import { CliGate, gatedBackend, type GateTimings } from "./accounts/gate.js";
 import { ClaudeSlot, CodexSlot, defaultSlots, type CredentialSlot } from "./accounts/slots.js";
-import { AccountError, Accounts } from "./accounts/accounts.js";
+import { AccountError, Accounts, SHARED } from "./accounts/accounts.js";
+import { retry } from "./store/retry.js";
 import { tryAgy } from "./accounts/tryAccount.js";
 import { CHECK, checkAnswers, oneCheck, VerifyMarks, verifyTerminal } from "./accounts/verify.js";
 import { McpServers } from "./mcp/servers.js";
@@ -132,11 +133,22 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   const slots = opts.accounts?.slots ?? defaultSlots(dataDir);
   const claudeSlot = slots.claude instanceof ClaudeSlot ? slots.claude : undefined;
   const codexSlot = slots.codex instanceof CodexSlot ? slots.codex : undefined;
-  const claudeAccount = async () => {
-    const home = await claudeSlot?.home();
-    return { ...(home ? { home } : {}), added: home !== undefined || (await store.list("claude").catch(() => [])).length > 0 };
+  /** The folder of the account a chat chose (T-418.2): null = the terminal's login, undefined = none chosen. Never another one in its place. */
+  const folderOf = async (cli: string, id: string | undefined): Promise<string | null | undefined> => {
+    if (id === undefined) return undefined;
+    if (id === SHARED) return null;
+    let folder: string | undefined;
+    await retry(async () => void (folder = (await store.list(cli)).find((e) => e.id === id)?.folder)).catch(() => {
+      throw new LoginNeeded("the list of accounts cannot be read", "the list of saved accounts cannot be read now: send again in a moment");
+    });
+    if (!folder || sessions.accounts.isLeaving(cli, id)) throw new LoginNeeded("the account of this chat was removed", "the account of this chat was removed: choose another one for it");
+    return folder;
   };
-  const rawBackends = opts.sessions?.backends ?? { claude: new ClaudeBackend({ account: claudeAccount }), codex: new CodexBackend({ spawnFn: codexGate.wrapSpawn(codexSpawn), ...(codexSlot ? { account: () => codexSlot.account() } : {}) }), agy: new AgyBackend({ dataDir: join(dataDir, "agy"), spawnFn: agyGate.wrapSpawn(agySpawn) }) };
+  const claudeAccount = async (id?: string) => {
+    const home = await claudeSlot?.home(await folderOf("claude", id));
+    return { ...(home ? { home } : {}), added: home !== undefined || (await store.everHad("claude").catch(() => false)) };
+  };
+  const rawBackends = opts.sessions?.backends ?? { claude: new ClaudeBackend({ account: claudeAccount }), codex: new CodexBackend({ spawnFn: codexGate.wrapSpawn(codexSpawn), ...(codexSlot ? { account: async (id?: string) => codexSlot.account(await folderOf("codex", id)) } : {}) }), agy: new AgyBackend({ dataDir: join(dataDir, "agy"), spawnFn: agyGate.wrapSpawn(agySpawn) }) };
   // Accounts Google wants verified (T-417). Every chat opens agy anew then, and again when that is done: a process keeps the login it read.
   const marks: VerifyMarks = new VerifyMarks({
     changed: () => void tellAis().catch(() => undefined),
@@ -160,7 +172,7 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   // Shared MCP servers (T-379): their keys stay in here.
   const mcp = new McpServers({ dataDir, vault, audit: (kind, detail) => void audit.append({ session: "", kind, detail }).catch(() => undefined) });
   const sessions: SessionManager = new SessionManager({
-    codexSkills: () => codexSlot?.skills,
+    codexSkills: () => [...(codexSlot?.skills ?? [])],
     backends,
     added,
     mcp,
@@ -980,8 +992,12 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
         sessions.limits.account(cli);
         marks.clear(cli);
       },
+      leave: (cli, id) => sessions.accounts.leave(cli, id),
+      renewed: (cli, id) => sessions.accounts.renewed(cli, id),
       accountTimes: sessions.accountTimes,
     },
+    // Claude Code is gone 3.5 s after it was closed (measured, 2.1.358 on Windows), and only then writes no login any more.
+    lingerMs: { claude: opts.accounts?.gate ? 0 : 4000 },
     audit: (kind, detail) => void audit.append({ session: "", kind, detail }).catch(() => undefined),
     onTerminalChanged: (cli) => {
       for (const w of contextWatchers) {
@@ -1084,6 +1100,8 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   );
   server.register("accounts.switch", (p, ctx) => accountCall(ctx, () => accounts.switch(text(params(p).cli, "cli"), text(params(p).id, "id"))));
   server.register("accounts.rename", (p, ctx) => accountCall(ctx, () => accounts.rename(text(params(p).cli, "cli"), text(params(p).id, "id"), text(params(p).label, "label"))));
+  // One chat goes on with another account (T-418.2).
+  server.register("session.set_account", (p, ctx) => accountCall(ctx, () => sessions.whenSettled(p, () => sessions.accounts.set(p, accounts))));
   server.register("accounts.remove", (p, ctx) => accountCall(ctx, () => accounts.remove(text(params(p).cli, "cli"), text(params(p).id, "id"))));
   server.register("accounts.add", (p, ctx) => accountCall(ctx, () => accounts.add(text(params(p).cli, "cli"), (ev) => ctx.notify("accounts.login", ev), typeof params(p).expect === "string" ? text(params(p).expect, "expect") : undefined)));
   // For Studio main, which opens the page and keeps the link from Studio's own page (`verifyPage.ts`).

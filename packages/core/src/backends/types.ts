@@ -50,6 +50,8 @@ export interface StartOptions {
   model?: string;
   effort?: Effort;
   mode: Mode;
+  /** The saved account to run on (T-418.2), `"shared"` = the terminal's login; missing = the one in use. */
+  account?: string;
   /** Text appended to the backend's system prompt (not the personal profile: Claude CLI loads that itself, T-091). */
   systemAppend?: string;
   /**

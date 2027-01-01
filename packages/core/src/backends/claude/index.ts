@@ -51,8 +51,8 @@ export interface ClaudeBackendOptions {
   sessionMessages?: (sessionId: string, dir: string) => Promise<TranscriptMessage[]>;
   /** Claude's config folder (transcripts in `projects/`); default `CLAUDE_CONFIG_DIR`, else `~/.claude`. */
   claudeDir?: string;
-  /** The added account Claude runs on (T-227.3): its folder, or none for the terminal's login; `added` = the user has added one at all. */
-  account?: () => Promise<{ home?: string; added: boolean }>;
+  /** The added account Claude runs on (T-227.3), `id` or the one in use: its folder, or none for the terminal's login; `added` = the user ever added one. */
+  account?: (id?: string) => Promise<{ home?: string; added: boolean }>;
 }
 
 export const CLAUDE_CAPABILITIES: Capabilities = {
@@ -88,7 +88,7 @@ export class ClaudeBackend implements Backend {
 
   async start(start: StartOptions, hooks: BackendHooks): Promise<SessionHandle> {
     if (start.resume) await this.repair(start.resume.backendSessionId, start.cwd, hooks);
-    const account = await this.opts.account?.();
+    const account = await this.opts.account?.(start.account);
     const session = new ClaudeSession(start, hooks, this.opts, account);
     session.run();
     return session;

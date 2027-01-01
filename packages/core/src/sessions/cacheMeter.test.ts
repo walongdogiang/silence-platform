@@ -33,6 +33,11 @@ describe("the cache of an AI's session (T-387)", () => {
     on.changed("claude", "a", undefined);
     on.changed("claude", undefined, undefined);
     expect(shownCache(m, on).cache).toMatchObject({ lost: "account" });
+    // The chat's own choice (T-418.2): lost from there on, until the next answer.
+    const moved = rec({ type: "account", cli: "claude", id: "x", moved: true });
+    expect(shownCache(latestCache([call(1), moved], "claude")).cache).toMatchObject({ lost: "account" });
+    expect(shownCache(latestCache([call(1), moved, call(2)], "claude")).cache).not.toHaveProperty("lost");
+    expect(shownCache(latestCache([call(1), rec({ type: "account", cli: "claude", id: "x" })], "claude")).cache).not.toHaveProperty("lost");
     expect(shownCache(undefined)).toEqual({});
     expect(shownCache({ cli: "claude" })).toEqual({});
   });

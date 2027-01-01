@@ -27,8 +27,8 @@ export interface CodexBackendOptions {
   spawnFn?: SpawnFn;
   /** Environment for the child (default `process.env`; Codex reads its own login from `~/.codex`). */
   env?: NodeJS.ProcessEnv;
-  /** The added account Codex runs on (T-418.1); none = the login of `env`. */
-  account?: () => Promise<CodexAccount | undefined>;
+  /** The added account Codex runs on (T-418.1), `id` or the one in use; none = the login of `env`. */
+  account?: (id?: string) => Promise<CodexAccount | undefined>;
   /**
    * An away job (T-280.5): 5ilence's own sandbox is around Codex, and nobody answers. Codex builds none inside it, trusts nothing of
    * the repository, hears why a call was refused, and a call it did not ask about stops the turn.
@@ -113,8 +113,8 @@ export class CodexBackend implements Backend {
   }
 
   /** Every start of Codex takes its folder from here. */
-  private async at(): Promise<{ env: NodeJS.ProcessEnv; home?: string }> {
-    return (await this.opts.account?.()) ?? { env: this.opts.env ?? process.env };
+  private async at(account?: string): Promise<{ env: NodeJS.ProcessEnv; home?: string }> {
+    return (await this.opts.account?.(account)) ?? { env: this.opts.env ?? process.env };
   }
 
   /** Models without a chat (T-132): a short app-server, `initialize` → `model/list`. */
@@ -152,7 +152,7 @@ export class CodexBackend implements Backend {
   }
 
   async start(start: StartOptions, hooks: BackendHooks): Promise<SessionHandle> {
-    const { env, home } = await this.at();
+    const { env, home } = await this.at(start.account);
     if (start.signal?.aborted) throw new Error("Codex could not start: stopped");
     const s = new CodexSession(start, hooks, { ...this.opts, env }, home);
     await s.open();
