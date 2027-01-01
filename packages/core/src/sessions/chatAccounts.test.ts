@@ -744,6 +744,24 @@ describe("a limit belongs to an account (T-418.3)", () => {
     expect((await t.told()).accounts.codex).toHaveProperty("shared");
   });
 
+  it("somebody else signs in in the terminal while the chat is being opened for its planned message: it is not sent", async () => {
+    const t = setup({ now: T0 });
+    const who = { now: "ann", asked: 0 };
+    t.slots.codex.sharedKey = async () => who.now;
+    const sid = await t.open();
+    await t.runOut(sid, T0 + HOUR);
+    await t.core.accounts.lookAtTerminal("codex");
+    await vi.waitFor(() => readFileSync(path.join(t.dataDir, "accounts", "terminal.json"), "utf8"));
+    const next = again(t);
+    // Right after the first look.
+    t.slots.codex.sharedKey = async () => (who.asked++ ? "bob" : "ann");
+    next.limits.start();
+    await next.go(T0 + 2 * HOUR);
+    await vi.waitFor(() => expect(next.waitOf(sid)).toMatchObject({ off: "account" }));
+    expect(who.asked).toBeGreaterThan(1);
+    expect(next.starts.codex.filter((x) => x.asked)).toEqual([]);
+  });
+
   it("the best account: a terminal nobody runs on is asked who it is now", async () => {
     const t = setup({ now: T0 });
     const who = { now: "ann" };

@@ -5280,6 +5280,8 @@ export class SessionManager {
         if (lastModes(await this.o.log.read(id))?.permission === "bypass") return "bypass";
         if (this.activeCount() >= this.maxConcurrent || !still()) return "later";
         s = await this.reopenForPhone(id, { ...(await this.closedChat(id)), next: { cli: w.cli, pick: (w.pick ?? {}) as TurnPick } }, say, undefined);
+        // That took a while: who the terminal is may have changed since it was asked.
+        if (!(await this.limits.stillThere({ cli: w.cli, account: w.account }))) return "account";
       }
       if (s.turn !== w.turn) return "over";
       if (!this.accounts.still(s, w)) return "account";
