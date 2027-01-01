@@ -11,7 +11,7 @@ import { memoryPair } from "../api/transport.js";
 import { type Backend, SessionBusy } from "../backends/types.js";
 import { createCoreWithSessions } from "../core.js";
 import { fakeInfo } from "../testing/fakeInfo.js";
-import { CodexHomes, mergeIds, withFileLogin } from "./codexHome.js";
+import { accountConfig, CodexHomes, mergeIds } from "./codexHome.js";
 import type { LoginSpawn } from "./login.js";
 import { CodexSlot } from "./slots.js";
 import { AccountStore, Vault } from "./vault.js";
@@ -35,8 +35,10 @@ function setup() {
   let who = "b";
   let exit = 0;
   const logins: NodeJS.ProcessEnv[] = [];
+  let seen = (_home: string) => {};
   const loginSpawn: LoginSpawn = (_cli, e) => {
     logins.push(e);
+    seen(e.CODEX_HOME!);
     const p = Object.assign(new EventEmitter(), { stdout: new PassThrough(), stderr: new PassThrough(), kill: () => true });
     setTimeout(() => {
       if (exit === 0) writeFileSync(path.join(e.CODEX_HOME!, "auth.json"), auth(who));
@@ -99,7 +101,7 @@ function setup() {
   };
   type Row = { accounts: Array<{ id: string; email?: string; active: boolean; broken?: boolean }>; shared?: { active: boolean; email?: string; signedOut?: boolean }; supported: boolean };
   const list = async () => (await client.call<{ clis: Array<Row & { cli: string }> }>("accounts.list")).clis.find((c) => c.cli === "codex")!;
-  return { dataDir, root, main, env, homes, slot, core, client, logins, events, add, use, list, turn, errors, ctl, starts, store: new AccountStore(dataDir, vault), folders: () => readdirSync(root), at: (f: string) => path.join(root, f) };
+  return { onLogin: (f: (home: string) => void) => void (seen = f), dataDir, root, main, env, homes, slot, core, client, logins, events, add, use, list, turn, errors, ctl, starts, store: new AccountStore(dataDir, vault), folders: () => readdirSync(root), at: (f: string) => path.join(root, f) };
 }
 
 describe.skipIf(process.platform !== "win32")("Codex accounts (T-418.1)", () => {
@@ -126,6 +128,17 @@ describe.skipIf(process.platform !== "win32")("Codex accounts (T-418.1)", () => 
     await t.use("shared");
     expect(await t.slot.account()).toBeUndefined();
     expect(readFileSync(path.join(t.main, "auth.json"), "utf8")).toBe(auth("a"));
+  });
+
+  it("signs in with the user's settings there already, and their database", async () => {
+    const t = setup();
+    writeFileSync(path.join(t.main, "config.toml"), 'sqlite_home = "db"\n');
+    let config = "";
+    t.onLogin((home) => (config = readFileSync(path.join(home, "config.toml"), "utf8")));
+    await t.use((await t.add("b")).account!.id);
+    expect(config).toBe('cli_auth_credentials_store = "file"\n');
+    expect(t.logins[0]).toMatchObject({ CODEX_SQLITE_HOME: path.join(t.main, "db") });
+    expect((await t.slot.account())!.env).toMatchObject({ CODEX_SQLITE_HOME: path.join(t.main, "db") });
   });
 
   it("removed: the login is gone, the way to its chats stays, also after more sweeps", async () => {
@@ -239,8 +252,16 @@ describe.skipIf(process.platform !== "win32")("Codex accounts (T-418.1)", () => 
 });
 
 describe("files of an account's folder", () => {
-  it("the login goes to a file, whatever the user's settings say", () => {
-    expect(withFileLogin('a = 1\ncli_auth_credentials_store = "keyring"\n[t]\ncli_auth_credentials_store = "x"')).toBe('cli_auth_credentials_store = "file"\na = 1\n[t]\ncli_auth_credentials_store = "x"');
+  it("the login goes to a file, the database where the user's settings have it, and files they name are found", () => {
+    const main = tmp("cxacc-cfg-");
+    writeFileSync(path.join(main, "mine.md"), "x");
+    const conf = (toml: string) => accountConfig(toml, main);
+    const FILE = 'cli_auth_credentials_store = "file"\n';
+    expect(conf('a = 1\ncli_auth_credentials_store = "keyring"\n[t]\ncli_auth_credentials_store = "x"')).toEqual({ text: `${FILE}a = 1\n[t]\ncli_auth_credentials_store = "x"` });
+    expect(conf("sqlite_home = 'db'\nb = 2")).toEqual({ text: `${FILE}b = 2`, database: path.join(main, "db") });
+    expect(conf(`sqlite_home = ${JSON.stringify(path.join(main, "abs"))} # mine`).database).toBe(path.join(main, "abs"));
+    expect(conf('model_instructions_file = "mine.md" # note').text).toBe(`${FILE}model_instructions_file = ${JSON.stringify(path.join(main, "mine.md"))} # note`);
+    for (const same of ['model_instructions_file = "gone.md"', 'x = "mine.md"', "y_file = [1]"]) expect(conf(same).text).toBe(FILE + same);
   });
 
   it("sandbox ids: the main folder's first, those of other workspaces stay", () => {

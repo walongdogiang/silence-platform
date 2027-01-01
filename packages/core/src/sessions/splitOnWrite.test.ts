@@ -250,6 +250,12 @@ describe("split on first write (T-228)", { timeout: TEST_TIMEOUT_MS }, () => {
     await t.until(() => t.of(c.session_id, "done").length > 0, "done");
     expect(t.starts).toHaveLength(1);
     expect(t.of(c.session_id, "error")[0]).toMatchObject({ error: { code: "worktree_split_failed" } });
+    // Free again: the next message opens the same conversation, not the closed process.
+    t.ctl.busy = false;
+    await t.client.call("session.prompt", { session_id: c.session_id, text: "again" });
+    expect(t.starts).toHaveLength(2);
+    expect(t.starts[1]!.o.resume?.backendSessionId).toBe("b-1");
+    expect(t.starts[1]!.sent).toHaveLength(1);
   });
 
   it("git failing to make the worktree ends the turn with an error and keeps the CLI", async () => {

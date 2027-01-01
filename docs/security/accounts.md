@@ -86,13 +86,13 @@ Bước 3–5 là của agy; Claude và Codex chỉ ghi tên thư mục ở bư�
 
 Làm như Claude: mỗi tài khoản thêm vào là một `CODEX_HOME` riêng (`accounts/codexHome.ts`). Trước đó 5ilence tráo `~/.codex/auth.json`, nên terminal bị đổi tài khoản theo. Phép đo trên Codex thật: [codex-app-server.md](../adapters/codex-app-server.md) → Nhiều tài khoản.
 
-- **Dùng chung với thư mục chính**, làm lại trước **mỗi** lần mở Codex: junction `sessions`, `archived_sessions`, `thread-writer-locks` (thiếu một cái thì không mở Codex); `skills`, `rules`, `prompts`, `plugins`, `memories` (không nối được thì vẫn mở); cơ sở dữ liệu qua `CODEX_SQLITE_HOME`. `config.toml`, `AGENTS.md` chép một chiều, nên sửa cài đặt ở `~/.codex`. `cap_sid` (mã sandbox Windows, không phải đăng nhập) cũng mang sang.
+- **Dùng chung với thư mục chính**, làm lại trước **mỗi** lần mở Codex: junction `sessions`, `archived_sessions`, `thread-writer-locks` (thiếu một cái thì không mở Codex); `skills`, `rules`, `prompts`, `plugins`, `memories` (không nối được thì vẫn mở); cơ sở dữ liệu qua `CODEX_SQLITE_HOME` (`sqlite_home` của user, không thì thư mục chính). `config.toml`, `AGENTS.md` chép một chiều, nên sửa cài đặt ở `~/.codex`; file mà cài đặt gọi bằng đường tương đối được ghi lại thành đường đầy đủ. Cài đặt có sẵn trong thư mục trước khi đăng nhập. `cap_sid` (mã sandbox Windows, không phải đăng nhập) cũng mang sang.
 - **Đăng nhập luôn ở file** của thư mục đó, kể cả khi cấu hình chính dùng keyring. Biến `CODEX_API_KEY`, `CODEX_ACCESS_TOKEN` không đi theo vì chúng thắng đăng nhập của tài khoản.
 - **Bỏ một thư mục** (xoá tài khoản, đăng nhập lại, dọn lúc khởi động): `auth.json` xoá trước tiên. Thư mục từng chạy Codex để lại dấu `.5ilence.json` (`gone`) và junction `sessions`, `archived_sessions`, vì Codex ghi đường dẫn chat qua thư mục đó: **xoá tay thư mục này thì các chat tạo ở tài khoản đó không mở lại được.** Codex sót lại ghi `auth.json` lần nữa thì lần khởi động kế xoá.
 - **Chat đang mở ở một Codex khác** (vd terminal): chờ tối đa 5 giây rồi báo lỗi, không mở hội thoại mới.
 - **Bản sao đăng nhập từ trước T-418.1** không dùng được nữa: Settings bảo thêm lại tài khoản; thêm lại thì bản sao cũ bị ghi đè.
-- **Codex đặt cơ sở dữ liệu trong thư mục tài khoản** (bản sau bỏ `CODEX_SQLITE_HOME`): lõi báo lỗi thay vì tách chat làm hai.
-- **Quyền:** `auth.json` của Codex là bí mật ở cả hai nơi, cả khi viết `$CODEX_HOME/auth.json`. `config.toml`, `rules` trong `~/.codex-accounts` là `POLICY_TAMPER`.
+- **Codex đặt cơ sở dữ liệu trong thư mục tài khoản** (bản sau bỏ `CODEX_SQLITE_HOME`): lõi thấy ngay khi Codex khởi động, trước khi mở chat, và báo lỗi thay vì tách chat làm hai.
+- **Quyền:** `auth.json` của Codex là bí mật ở cả hai nơi, cả khi viết `$CODEX_HOME/auth.json`. `config.toml`, `rules` trong `~/.codex-accounts`, hay viết qua `$CODEX_HOME`, là `POLICY_TAMPER`; viết thẳng `~/.codex/config.toml` thì hỏi.
 
 ## Giới hạn đã biết
 

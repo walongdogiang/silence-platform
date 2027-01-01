@@ -828,7 +828,7 @@ function isClaudeRulesFile(raw: string, norm: string, ws: string): boolean {
   if (norm === ".claude/settings.local.json" || norm.endsWith("/.claude/settings.local.json")) return true;
   // The same rules in the folder of an added account (T-227.3), also as Claude's own shell knows it.
   if (/(?:^|\/)\.claude-accounts\/[^/]+\/settings\.json$/.test(norm) || /^(?:\$(?:env:)?claude_config_dir|\$\{(?:env:)?claude_config_dir\}|%claude_config_dir%)\/settings(?:\.local)?\.json$/.test(norm)) return true;
-  if (/(?:^|\/)\.codex-accounts\/[^/]+\/(?:config\.toml$|rules(?:\/|$))/.test(norm)) return true;
+  if (/(?:(?:^|\/)\.codex-accounts\/[^/]+|^(?:\$(?:env:)?codex_home|\$\{(?:env:)?codex_home\}|%codex_home%))\/(?:config\.toml$|rules(?:\/|$))/.test(norm)) return true;
   const configDir = process.env.CLAUDE_CONFIG_DIR;
   const abs = resolvePath(raw, ws);
   if (configDir && abs !== null && abs === normalize(path.join(configDir, "settings.json"))) return true;

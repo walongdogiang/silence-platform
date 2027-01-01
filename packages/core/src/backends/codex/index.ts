@@ -342,6 +342,8 @@ class CodexSession implements SessionHandle {
         capabilities: { experimentalApi: true },
       });
       this.version = str(init?.userAgent);
+      // By now Codex has its database, and no chat is in it yet.
+      if (this.home && (await ownDatabase(this.home))) throw new LoginNeeded("Codex keeps the chats of this account apart", "this version of Codex cannot share chats between accounts: use the terminal's login in Settings → Accounts");
       this.rpc.notify("initialized");
       // Not before Codex answered: a program that is missing says so first.
       this.shared = await SharedServers.open(this.away ? undefined : s.mcp, s.sessionId);
@@ -366,7 +368,6 @@ class CodexSession implements SessionHandle {
       this.threadId = str(thread.id) || s.resume?.backendSessionId || "";
       this.model = str(res?.model);
       if (this.away) account = await this.accountName();
-      if (this.home && (await ownDatabase(this.home))) throw new LoginNeeded("Codex keeps the chats of this account apart", "this version of Codex cannot share chats between accounts: use the terminal's login in Settings → Accounts");
     } catch (e) {
       this.rpc.close();
       this.shared?.close();

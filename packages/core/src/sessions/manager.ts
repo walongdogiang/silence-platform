@@ -2476,7 +2476,7 @@ export class SessionManager {
           s.cwd = from;
           s.worktree = undefined;
           moved = false;
-          s.handle = await this.startHandle(s, bid ? { backendSessionId: bid, fork: false } : undefined).catch(() => s.handle);
+          s.handle = await this.startHandle(s, bid ? { backendSessionId: bid, fork: false } : undefined).catch(() => ((s.reopen = true), s.handle));
           throw e;
         }
       }

@@ -79,6 +79,7 @@ describe("CodexBackend start", () => {
     // A Codex that makes a database there would keep the chats apart.
     writeFileSync(path.join(home, "state_5.sqlite"), "");
     await expect(b.start({ sessionId: "s", cwd: "/r", mode: "ask" }, hooks)).rejects.toBeInstanceOf(LoginNeeded);
+    expect(servers.at(-1)!.sent("thread/start"), "found before a chat is made in it").toEqual([]);
   });
 
   it("waits for the process that still has the conversation, and says so when it keeps it (T-418.1)", async () => {

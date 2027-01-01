@@ -59,6 +59,10 @@ describe("an added Codex account (T-418.1)", () => {
     const write = (p: string) => classify("write", { path: p }, { workspace: ws, tainted: false, mcpReadOnly: false }).codes;
     for (const f of ["config.toml", "rules/default.rules"]) expect(write(path.join(acc, f)), f).toContain("POLICY_TAMPER");
     expect(sh(`echo x > '${path.join(acc, "config.toml")}'`)).toContain("POLICY_TAMPER");
+    // What `$CODEX_HOME` is in the shell of a Codex on that account.
+    for (const f of ["$env:CODEX_HOME\\rules\\default.rules", "${CODEX_HOME}/config.toml"]) expect(sh(`Set-Content "${f}" x`), f).toContain("POLICY_TAMPER");
+    // The main folder's settings ask, as before.
+    expect(write("~/.codex/config.toml")).not.toContain("POLICY_TAMPER");
   });
 });
 

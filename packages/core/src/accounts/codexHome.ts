@@ -1,6 +1,7 @@
 // Folders of added Codex accounts (T-418.1): `~/.codex-accounts/<id>/`, each one a CODEX_HOME in which Codex itself signed in. Chats are
 // shared with the main folder (`~/.codex`), so one goes on under any account; the terminal's login is never written.
 // What was measured with Codex 0.178.0: docs/adapters/codex-app-server.md → Nhiều tài khoản.
+import { existsSync } from "node:fs";
 import { lstat, readdir, readFile, rm, unlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -33,12 +34,21 @@ export class CodexHomes extends AccountHomes {
     super(coreDir, env.SILENCE_CODEX_ACCOUNTS || path.join(os.homedir(), CODEX_ACCOUNTS_DIR), env.CODEX_HOME || path.join(os.homedir(), ".codex"));
   }
 
-  /** What Codex needs to keep the chats of `folder` with those of the main one. Also for signing in, or it makes a database there. */
-  async envOf(folder: string): Promise<Record<string, string>> {
-    const dir = this.dir(folder);
-    // Where the user's own settings put the database, both folders' settings say so.
-    const own = topLevel(await this.mainConfig()).some((l) => /^\s*sqlite_home\s*=/.test(l));
-    return { CODEX_HOME: dir, ...(own ? {} : { CODEX_SQLITE_HOME: this.env.CODEX_SQLITE_HOME || this.main }) };
+  /** What Codex needs to keep the chats of `folder` with those of the main one. */
+  private async envOf(folder: string): Promise<Record<string, string>> {
+    const { database } = accountConfig(await this.mainConfig(), this.main);
+    return { CODEX_HOME: this.dir(folder), CODEX_SQLITE_HOME: database ?? (this.env.CODEX_SQLITE_HOME || this.main) };
+  }
+
+  /** A new folder to sign in to. Codex makes its database whenever it starts, so the settings and the environment are there before. */
+  async signInFolder(): Promise<{ folder: string; env: Record<string, string> }> {
+    const folder = await this.create();
+    await this.bringConfig(this.dir(folder));
+    return { folder, env: await this.envOf(folder) };
+  }
+
+  private async bringConfig(dir: string): Promise<void> {
+    await keep(path.join(dir, "config.toml"), accountConfig(await this.mainConfig(), this.main).text);
   }
 
   /** The folder brought up to date, and the environment to start Codex with. */
@@ -63,7 +73,7 @@ export class CodexHomes extends AccountHomes {
     if (locks && !locks.isSymbolicLink()) await rm(path.join(dir, LOCKS), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     for (const name of [...CHATS, LOCKS]) await this.link(dir, name);
     for (const name of LINKS) await this.link(dir, name).catch((e: unknown) => console.warn(`[core] Codex account: "${name}" is not shared: ${e instanceof Error ? e.message : String(e)}`));
-    await keep(path.join(dir, "config.toml"), withFileLogin(await this.mainConfig()));
+    await this.bringConfig(dir);
     const rules = await readFile(path.join(this.main, "AGENTS.md"), "utf8").catch(missing);
     if (rules === null) await rm(path.join(dir, "AGENTS.md"), { force: true });
     else await keep(path.join(dir, "AGENTS.md"), rules);
@@ -125,11 +135,39 @@ const topLevel = (toml: string): string[] => {
   return i < 0 ? lines : lines.slice(0, i);
 };
 
-/** The user's settings, with the login in the account's own file: the system keyring has one place for all. */
-export function withFileLogin(toml: string): string {
-  const top = topLevel(toml);
-  const rest = toml.replace(/^\uFEFF/, "").split(/\r?\n/).slice(top.length);
-  return ['cli_auth_credentials_store = "file"', ...top.filter((l) => !/^\s*["']?cli_auth_credentials_store["']?\s*=/.test(l)), ...rest].join("\n");
+const STRING = String.raw`"(?:[^"\\]|\\.)*"|'[^']*'`;
+const valueOf = (quoted: string): string | undefined => {
+  if (quoted.startsWith("'")) return quoted.slice(1, -1);
+  try {
+    return JSON.parse(quoted) as string;
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * The user's settings for an account's folder; `main` = the folder they are written for.
+ * - The login in the account's own file: the system keyring has one place for all.
+ * - `database`: where they put it. Codex takes a relative path from its own folder, so that goes into the environment instead.
+ * - Other files they name relative to `main` are named in full.
+ */
+export function accountConfig(toml: string, main: string): { text: string; database?: string } {
+  const lines = toml.replace(/^\uFEFF/, "").split(/\r?\n/);
+  const top = topLevel(toml).length;
+  let database: string | undefined;
+  const out = ['cli_auth_credentials_store = "file"'];
+  for (const [i, line] of lines.entries()) {
+    if (i < top && /^\s*["']?cli_auth_credentials_store["']?\s*=/.test(line)) continue;
+    const m = new RegExp(String.raw`^(\s*["']?([\w.-]+)["']?\s*=\s*)(${STRING})(\s*(?:#.*)?)$`).exec(line);
+    const value = m ? valueOf(m[3]!) : undefined;
+    if (i < top && m?.[2] === "sqlite_home" && value) {
+      database = path.resolve(main, value);
+      continue;
+    }
+    const full = value && /_(?:file|dir|path|json)$/.test(m![2]!) && !path.isAbsolute(value) && existsSync(path.join(main, value));
+    out.push(full ? `${m![1]}${JSON.stringify(path.join(main, value))}${m![4]}` : line);
+  }
+  return { text: out.join("\n"), ...(database ? { database } : {}) };
 }
 
 /** `main` with the workspaces only `mine` knows; whatever is no such file → as the main folder has it. */

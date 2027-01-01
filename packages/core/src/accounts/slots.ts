@@ -470,8 +470,8 @@ export class CodexSlot implements CredentialSlot {
   }
 
   async newFolder(): Promise<{ dir: string; drop: () => Promise<void>; env: Record<string, string> }> {
-    const folder = await this.homes.create();
-    return { dir: this.homes.dir(folder), drop: () => this.homes.remove(folder), env: await this.homes.envOf(folder) };
+    const { folder, env } = await this.homes.signInFolder();
+    return { dir: this.homes.dir(folder), drop: () => this.homes.remove(folder), env };
   }
 
   dropFolder(folder: string): Promise<void> {
