@@ -123,6 +123,7 @@ export class LimitTable {
 
   /** A report of the AI. One without a number says that the old number no longer holds, not what the new one is. `since`: when it was first said to be out. */
   report(x: OnOrCli, ev: Quota, since?: number): void {
+    if (this.inUse.former(x)) return;
     const at = this.now();
     this.set(x, {
       ...this.get(x),
@@ -138,6 +139,7 @@ export class LimitTable {
 
   /** A turn of it that began at `since` ended well: it has quota, unless it said otherwise during that turn, in whichever chat. */
   worked(x: OnOrCli, since?: number): void {
+    if (this.inUse.former(x)) return;
     const { use, out } = this.get(x);
     const old = (y?: { at: number }) => y !== undefined && (since === undefined || y.at < since);
     this.set(x, { ...(use && !(use.used === 1 && old(use)) ? { use } : {}), ...(out && !old(out) ? { out } : {}) });
@@ -165,6 +167,7 @@ export class LimitTable {
 
   /** A chat could not start on it. */
   notReady(x: OnOrCli): void {
+    if (this.inUse.former(x)) return;
     this.set(x, { ...this.get(x), not_ready_until: this.now() + NOT_READY_MS });
   }
 }

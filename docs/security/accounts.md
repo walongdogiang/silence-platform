@@ -73,7 +73,7 @@ Claude và Codex: hai chat chạy cùng lúc bằng hai tài khoản được, v
 - Số hạn mức, lịch tự chạy tiếp, dấu "cần đăng nhập" và danh sách model tính theo AI + tài khoản (`sessions/inUse.ts`). Một tài khoản hết hay đăng xuất thì chỉ chat và AI phụ chạy bằng nó dừng.
 - Báo cáo của một tiến trình tính cho tài khoản nó được mở, kể cả khi về trễ sau khi chat đã đổi tài khoản; không làm lượt đang chạy thành hết hạn mức.
 - **Chat không tự gửi tin bằng tài khoản khác lúc nó dừng.** Lịch tắt, chờ user bấm, khi: chat đổi tài khoản; Settings đổi tài khoản đang dùng (chỉ chat không có lựa chọn riêng); tài khoản bị xoá; terminal đổi người. Lõi kiểm lại ngay trước khi gửi, và hoãn khi đang đổi tài khoản.
-- **Terminal đổi người:** lõi hỏi terminal là ai sau mỗi lượt chạy bằng terminal và trước khi một lịch của nó tự chạy (Claude, Codex; agy không cho biết). Khác người thì bỏ số và lịch của hàng terminal, mở lại AI ở tin kế. `<coreDataDir>/accounts/terminal.json` nhớ người lần trước bằng mã băm, không email. Lượt đầu của người mới mà hết hạn mức thì số vừa báo cũng bị bỏ.
+- **Terminal đổi người:** lõi hỏi terminal là ai sau mỗi lượt chạy bằng terminal và trước khi một lịch của nó tự chạy (Claude, Codex; agy không cho biết). Khác người thì bỏ số và lịch của hàng terminal, mở lại AI ở tin kế. `<coreDataDir>/accounts/terminal.json` nhớ người lần trước bằng mã băm, không email. Lượt (hay AI phụ) bắt đầu trước khi đổi người thì số của nó không tính cho ai và chat đó chờ user bấm (`AccountsInUse.former`): tài khoản đã thêm luôn là một người, terminal chỉ là một chỗ đăng nhập.
 - Lõi chỉ đề xuất tài khoản còn nhiều nhất (`accounts.best`), không tự đổi.
 
 ## agy (T-227.4)

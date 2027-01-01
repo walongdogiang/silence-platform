@@ -529,11 +529,12 @@ export class Accounts {
         const account = await this.locked(cli, async (): Promise<AccountView> => {
           const now = await slot.read().catch(() => null);
           const inUse = (now ? this.who(slot, now)?.key : await slot.chosen?.()) === who.key;
-          const old = (await this.o.store.byKey(cli, who.key))?.folder;
+          const known = await this.o.store.byKey(cli, who.key);
+          const old = known?.folder;
           if (old && who.folder && old !== who.folder) await slot.succeed?.(old, who.folder).catch(() => undefined);
           const e = await this.o.store.put(cli, who, out.data);
           // Signed in to again in a new folder: the old one goes, unless an AI may still run in it (the next start's sweep takes it then).
-          const held = old && old !== who.folder && this.o.host.renewed(cli, e.id);
+          const held = known && (!old || old !== who.folder) && this.o.host.renewed(cli, e.id);
           if (old && old !== who.folder && !inUse && !held) await slot.dropFolder?.(old).catch(() => undefined);
           if (inUse) this.fresh.set(cli, e.id);
           return { id: e.id, label: e.label, ...(e.email ? { email: e.email } : {}), active: inUse };

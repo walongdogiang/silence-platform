@@ -385,8 +385,9 @@ export interface Session {
    * handles, so an older one is reopened (resumed) before it is used again.
    */
   epoch?: string;
-  /** Its AI's process, from before it starts; `account`: what it was opened on (T-418.3, `late`). */
-  proc?: { account?: string } | undefined;
+  /** Its AI's process, from before it starts; `account`: what it was opened on (T-418.3, `late`). `since`, `turnSince` (the turn): as in `On`. */
+  proc?: Proc | undefined;
+  turnSince?: number;
   /** Account per CLI, of those the user chose one for (T-418.2); changed by `ChatAccounts` only. */
   accounts: Map<string, string>;
   /**
@@ -606,6 +607,9 @@ type TurnPick = { model?: string; effort?: Effort };
 /** AI, model and effort of the next turn that names none; no `model` = the CLI's default model (T-191). */
 type NextTurn = { cli: string } & TurnPick;
 type TurnDefaults = { cli?: string; pick?: TurnPick; autoReview?: AutoReviewSetting; reviewers?: Reviewer[] };
+
+/** See `Session.proc`. */
+type Proc = { account?: string; since: number };
 
 const shortLine = (line: string) => (line.length > 40 ? `${line.slice(0, 40).trimEnd()}…` : line);
 
@@ -1141,7 +1145,7 @@ export class SessionManager {
     const cli = s.backend;
     const mcp = this.openMcp(s, cli);
     const before = s.proc;
-    const proc: { account?: string } = (s.proc = {});
+    const proc: Proc = (s.proc = { since: this.limits.inUse.person(cli) });
     /** It did not come in time. */
     let gaveUp = false;
     const stop = new AbortController();
@@ -1222,8 +1226,8 @@ export class SessionManager {
    * A report of a process that is no longer the chat's, or is on an account the chat left: it counts for that account only,
    * and says nothing of the turn that runs (T-418.3).
    */
-  private late(s: Session, cli: string, proc: { account?: string }, ev: Extract<BackendEvent, { type: "quota" | "error" }>): boolean {
-    const on = { cli, account: proc.account ?? this.accounts.on(s, cli).account };
+  private late(s: Session, cli: string, proc: Proc, ev: Extract<BackendEvent, { type: "quota" | "error" }>): boolean {
+    const on = { cli, account: proc.account ?? this.accounts.on(s, cli).account, since: proc.since };
     if (s.proc === proc && this.limits.inUse.key(on) === this.limits.inUse.key(this.accounts.on(s, cli))) return false;
     if (ev.type === "quota") this.limits.note(on, ev);
     else if (NEEDS_USER.has(ev.code)) this.limits.table.notReady(on);
@@ -2217,6 +2221,7 @@ export class SessionManager {
   }
 
   private async startTurn(s: Session, text: string, context: string | undefined, images: Array<{ mediaType: string; data: string }>, cli = s.backend, pick: TurnPick | null = null, request?: string, replyTo?: string): Promise<void> {
+    s.turnSince = this.limits.inUse.person(cli);
     s.queued = false;
     // The last turn's end snapshot must not see this turn's edits, and its `turn_end` goes before this
     // turn's `user` record (rewind and fork cut `chat.jsonl` at a `user` record).
@@ -2915,11 +2920,13 @@ export class SessionManager {
     // A merge goes on without it. Who asks by hand may just have signed in, so that is tried.
     const why = s && this.side.notReady(cli);
     if (why) throw new RpcFailure(ErrorCodes.InvalidRequest, notReadyText(this.ais.name(cli), why, this.limits.until(cli), true));
+    const since = this.limits.inUse.person(cli);
+    const on = (): On => ({ cli, account: this.limits.inUse.of(cli), since });
     let noted = false;
     const note = (ev: Extract<BackendEvent, { type: "quota" }>) => {
       if (ev.status === "exhausted") noted = true;
-      if (!o.on) this.limits.note(cli, ev);
-      if (s) this.emit(s, quotaEvent(this.limits.inUse.on(cli), ev));
+      if (!o.on) this.limits.note(on(), ev);
+      if (s) this.emit(s, quotaEvent(on(), ev));
     };
     const call = oneCall(backend, o, {
       unasked: (cwd, calls, how, off) => this.unaskedAt({ id: s?.id ?? "", cwd, rules: { rules: [], errors: [] }, mode: "manual" }, calls, cli, how, off),
@@ -2933,7 +2940,7 @@ export class SessionManager {
     });
     try {
       const res = await call.answer;
-      if (!o.on) this.side.ready(cli);
+      if (!o.on) this.side.ready(on());
       return res;
     } catch (e) {
       if (e instanceof OutOfQuota) {
@@ -2941,7 +2948,7 @@ export class SessionManager {
         throw new RpcFailure(ErrorCodes.InvalidRequest, notReadyText(this.ais.name(cli), "quota", this.limits.until(cli), true), { code: "quota" });
       }
       const reason: Unready | undefined = e instanceof LoginNeeded ? "login" : e instanceof VerifyNeeded ? "verify" : (e as { code?: unknown }).code === "backend_not_found" ? "not_installed" : undefined;
-      if (reason && !o.on) this.side.notNow(cli, reason);
+      if (reason && !o.on) this.side.notNow(on(), reason);
       throw new RpcFailure(ErrorCodes.Internal, e instanceof LoginNeeded ? e.hint : e instanceof Error ? e.message : String(e), reason && { code: reason });
     }
   }
@@ -4235,13 +4242,14 @@ export class SessionManager {
     s.ended = { at: new Date().toISOString(), outcome: outcomeOf(stop, s.checksFailed) };
     s.sent = false;
     const turnCli = s.turnCli ?? s.backend;
+    const ranOn = this.accounts.on(s, turnCli);
     s.turnCli = undefined;
     if (this.onTurnEnd) queueMicrotask(() => this.onTurnEnd?.(turnCli));
     s.verifyRound = 0;
     s.verifyFiles = [];
     s.userImages = undefined;
     const closed = this.cancelPending(s);
-    this.limits.ended(s.id, { quota: stop === "quota" && !s.aborted && !s.unattended, turn: s.turn, ...this.accounts.on(s, turnCli), own: s.accounts.has(turnCli), ...goesOnWith(s, turnCli), bypass: s.permMode === "bypass", pictures: s.lostImages === true, auto: s.auto === true });
+    this.limits.ended(s.id, { quota: stop === "quota" && !s.aborted && !s.unattended, turn: s.turn, ...ranOn, own: s.accounts.has(turnCli), ...goesOnWith(s, turnCli), bypass: s.permMode === "bypass", pictures: s.lostImages === true, auto: s.auto === true });
     if (steps) this.emit(s, { type: "steps", ...steps, clock: true });
     this.emit(s, { type: "done", stop, ...(offer ? { replies: offer } : {}) });
     this.announceClosed(s, closed);

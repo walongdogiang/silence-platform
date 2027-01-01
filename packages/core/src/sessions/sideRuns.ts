@@ -203,10 +203,12 @@ export class SideRuns {
 
   /** It runs again; or it does not, and the next side task skips it for a while (T-173). */
   ready(x: OnOrCli): void {
+    if (this.m.inUse.former(x)) return;
     this.unready.delete(this.m.inUse.on(x).cli);
     this.unready.delete(this.m.inUse.key(x));
   }
   notNow(x: OnOrCli, reason: Unready): void {
+    if (this.m.inUse.former(x)) return;
     this.unready.set(reason === "not_installed" ? this.m.inUse.on(x).cli : this.m.inUse.key(x), { reason, until: Date.now() + UNREADY_HOLD_MS });
   }
 
@@ -431,7 +433,8 @@ export class SideRuns {
       const account = o.cli === s.backend ? s.accounts.get(o.cli) : undefined;
       const release = this.hold(o.cli, account);
       // Read each time: a start that waits for a switch in Settings runs on the new account. From then on `hold` keeps it.
-      const on = (): On => (account ? { cli: o.cli, account } : { cli: o.cli, account: m.inUse.of(o.cli) });
+      const since = m.inUse.person(o.cli);
+      const on = (): On => ({ cli: o.cli, account: account ?? m.inUse.of(o.cli), since });
       let last = "";
       let failure = "";
       let quota = false;

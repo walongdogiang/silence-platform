@@ -45,13 +45,14 @@ export class ChatAccounts {
   constructor(private readonly m: ChatAccountsHost) {}
 
   /** What a turn of chat `s` on `cli` runs on: its own choice, else the account in use. */
-  on(s: Pick<Session, "accounts">, cli: string): On {
-    return { cli, account: s.accounts.get(cli) ?? this.m.inUse.of(cli) };
+  on(s: Pick<Session, "accounts" | "backend" | "turnCli" | "turnSince" | "proc">, cli: string): On {
+    const since = s.turnCli === cli ? s.turnSince : cli === s.backend ? s.proc?.since : undefined;
+    return { cli, account: s.accounts.get(cli) ?? this.m.inUse.of(cli), since };
   }
 
   /** The same for an AI beside the chat: only the chat's own AI goes on the chat's account. */
   beside(s: Pick<Session, "accounts" | "backend">, cli: string): On {
-    return cli === s.backend ? this.on(s, cli) : { cli, account: this.m.inUse.of(cli) };
+    return { cli, account: (cli === s.backend ? s.accounts.get(cli) : undefined) ?? this.m.inUse.of(cli) };
   }
 
   /** May a message that was planned for this account still go out in the chat? */
@@ -66,6 +67,7 @@ export class ChatAccounts {
 
   /** Somebody else is signed in in the terminal: a process that is open may still have the login from before. */
   terminalChanged(cli: string): void {
+    this.m.inUse.terminalChanged(cli);
     this.bump(keyOf(cli, TERMINAL));
   }
 

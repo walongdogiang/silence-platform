@@ -710,6 +710,40 @@ describe("a limit belongs to an account (T-418.3)", () => {
     expect(forget).toHaveBeenCalledWith("codex");
   });
 
+  it.each(["turn", "side run"] as const)("somebody else signs in in the terminal while a %s goes on: what it says then is about nobody, and nothing is planned", async (what) => {
+    const t = setup({ now: T0 });
+    t.limits.start();
+    const who = { now: "ann" };
+    t.slots.codex.sharedKey = async () => who.now;
+    await t.core.accounts.lookAtTerminal("codex");
+    const sid = await t.open();
+    t.ctl.slow = true;
+    if (what === "turn") await t.send(sid);
+    const s = t.core.sessions["sessions"].get(sid)!;
+    const beside = what === "turn" ? undefined : t.core.sessions["side"].runSide(s, { cli: "codex", id: "x", prompt: "p", systemAppend: "", maxTurns: 1, decide: async () => ({ action: "deny", reason: "" }), taint: () => {} }).catch((e: Error) => e.message);
+    const st = await vi.waitFor(() => {
+      const x = t.starts.codex.find((y) => y.asked);
+      expect(x).toBeDefined();
+      return x!;
+    });
+    who.now = "bob";
+    await t.core.accounts.lookAtTerminal("codex");
+    st.hooks.emit({ type: "quota", status: "exhausted", resetsAt: T0 + HOUR });
+    st.hooks.emit({ type: "turn.end", stop: "quota", durationMs: 1 });
+    if (beside) expect(await beside).toBe("the other AI is out of quota");
+    else await vi.waitFor(() => expect(t.waitOf(sid)).toEqual({ cli: "codex", off: "account" }));
+    expect((await t.told()).accounts).toEqual({});
+    expect(t.core.sessions["side"].notReady("codex"), "the new person has quota").toBeUndefined();
+    await t.go(T0 + 2 * HOUR);
+    expect(t.starts.codex.filter((x) => x.asked)).toHaveLength(1);
+    // The next turn runs on the new login, and is that person's.
+    t.ctl.slow = false;
+    await t.turn(sid);
+    await t.runOut(sid, T0 + 5 * HOUR);
+    expect(t.waitOf(sid)).toMatchObject({ resets_at: T0 + 5 * HOUR, at: expect.any(Number) });
+    expect((await t.told()).accounts.codex).toHaveProperty("shared");
+  });
+
   it("the best account: a terminal nobody runs on is asked who it is now", async () => {
     const t = setup({ now: T0 });
     const who = { now: "ann" };

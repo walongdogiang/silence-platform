@@ -95,6 +95,7 @@ export interface TurnOver {
   cli: string;
   /** Missing: the one in use. `own`: the chat's own choice. */
   account?: string;
+  since?: number | undefined;
   own?: boolean;
   pick?: Choice;
   /** Another AI, picked while the turn ran. */
@@ -222,6 +223,7 @@ export class LimitWaits {
 
   /** A report of an AI's limit, of any chat or side run. `since`: only what is known since then, asked again. */
   note(x: OnOrCli, ev: Extract<BackendEvent, { type: "quota" }>, model?: string, since?: number): void {
+    if (this.inUse.former(x)) return;
     const now = this.clock.now();
     const key = this.key(x);
     this.table.report(x, ev, since);
@@ -240,6 +242,7 @@ export class LimitWaits {
 
   /** It has quota: a turn that began at `since` ended well. */
   back(x: OnOrCli, since?: number): void {
+    if (this.inUse.former(x)) return;
     this.table.worked(x, since);
     this.free(this.key(x));
   }
@@ -346,13 +349,15 @@ export class LimitWaits {
       const { account } = this.inUse.on(t.account === undefined ? t.cli : { cli: t.cli, account: t.account });
       const w: LimitWait = { turn: t.turn, cli: t.cli, account, ...(t.own ? { own: true as const } : {}), ...(t.pick ? { pick: t.pick } : {}), ...(t.next ? { next: t.next } : {}), since: this.clock.now(), tries, empty };
       this.waits.set(chat, w);
-      const resets = this.resets.get(this.key(w));
-      if (t.bypass) w.off = "bypass";
+      const resets = this.inUse.former({ cli: t.cli, account, since: t.since }) ? undefined : this.resets.get(this.key(w));
+      // Its limit was that of somebody who is no longer signed in in the terminal: the user says whether it goes on.
+      if (this.inUse.former({ cli: t.cli, account, since: t.since })) w.off = "account";
+      else if (t.bypass) w.off = "bypass";
       else if (t.pictures) w.off = "pictures";
       else if (tries >= MAX_TRIES || empty >= MAX_EMPTY) w.off = "tries";
       this.plan(chat, w, resets);
       // The limit is not open after all, for none of them.
-      for (const [id, x] of this.waits) if (id !== chat && this.key(x) === this.key(w) && !x.off && !x.sending && (x.at ?? 0) <= (w.resets_at ?? this.clock.now()) + this.margin) this.plan(id, x, resets);
+      if (w.off !== "account") for (const [id, x] of this.waits) if (id !== chat && this.key(x) === this.key(w) && !x.off && !x.sending && (x.at ?? 0) <= (w.resets_at ?? this.clock.now()) + this.margin) this.plan(id, x, resets);
     } else this.moved(chat, t.turn, t.auto);
     if (this.started) this.usage.look([t.cli]);
     this.look();

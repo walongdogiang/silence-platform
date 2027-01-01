@@ -8,6 +8,8 @@ export const TERMINAL = "shared";
 export interface On {
   cli: string;
   account: string;
+  /** Of something that began earlier: who the terminal was then (`AccountsInUse.person`). */
+  since?: number | undefined;
 }
 /** An AI alone = on the account in use when it is read. */
 export type OnOrCli = On | string;
@@ -18,6 +20,8 @@ export const UNNAMED = "";
 export class AccountsInUse {
   private readonly now = new Map<string, string>();
   private readonly atStart = new Map<string, string>();
+  /** Times somebody else was seen signed in in the terminal: an added account is always one person, the terminal is a place. */
+  private readonly persons = new Map<string, number>();
 
   /** `asked`: AIs whose account is told later (`named`). */
   constructor(asked: Iterable<string> = []) {
@@ -34,6 +38,20 @@ export class AccountsInUse {
     this.now.set(cli, id);
     this.atStart.set(cli, id);
     return true;
+  }
+
+  /** Which person the terminal's login is of, as a number that only tells two apart. */
+  person(cli: string): number {
+    return this.persons.get(cli) ?? 0;
+  }
+
+  terminalChanged(cli: string): void {
+    this.persons.set(cli, this.person(cli) + 1);
+  }
+
+  /** It began on the login of whoever was in the terminal before: what it says is about nobody here any more. */
+  former(x: OnOrCli): boolean {
+    return typeof x !== "string" && x.since !== undefined && this.on(x).account === TERMINAL && x.since !== this.person(x.cli);
   }
 
   switched(cli: string, id: string): void {
