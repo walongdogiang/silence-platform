@@ -7,11 +7,11 @@ phase:
 area: [core, studio]
 size: M
 model:
-effort: high
+effort: medium
 depends: [T-415, T-418]
 branch:
 created: 2026-12-31
-updated: 2026-12-31
+updated: 2027-01-01
 ---
 
 ## Ý bạn
@@ -19,6 +19,7 @@ updated: 2026-12-31
 - 👤 **Yêu cầu:** tự đổi AI khi hết hạn mức "phải trong setting, khi nào tôi bật thì cho phép", user chọn AI, model, effort (vd Codex, model A, medium), "phải có nút bật tắt, mặc định tắt"; chọn được tài khoản của AI đó, mặc định là tài khoản đang đăng nhập.
 - 🤖 **Cảnh báo:** đổi sang hãng khác là gửi nội dung chat cho hãng đó; AI mới chỉ nhận phần lịch sử được chuyển sang.
 - 👤 **Chọn:** hiện tại một AI dự phòng cho mọi chat; giữ chế độ quyền của chat; làm sau T-418 · 2026-12-31
+- 👤 **Chọn:** lập kế hoạch bằng Opus · medium, không high · 2027-01-01
 - Nguồn: phiên `7867a346`, tách sang `74251dc0` · 2026-12-31
 
 ## Mục tiêu
