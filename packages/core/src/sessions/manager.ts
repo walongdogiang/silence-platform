@@ -3840,7 +3840,7 @@ export class SessionManager {
     //    widens them. The core enforces both, whatever the CLI does on its side (T-103.9).
     // A side AI has no card: its chat's AI is told, and is asked about when it makes the call itself (T-416).
     const needsUser = () => (s.refused?.add(call), deny(CHILD_NEEDS_USER, "policy", { needs_user: true }));
-    if (s.mode === "ask" && !askModeAllows(call, v)) return s.delegateOf && readsWithUser(call, v.codes) ? needsUser() : deny(ASK_MODE_REASON, "policy");
+    if (s.mode === "ask" && !askModeAllows(call, v)) return s.delegateOf && this.modeOf(s) !== "bypass" && readsWithUser(call, v.codes) ? needsUser() : deny(ASK_MODE_REASON, "policy");
     if (s.delegateOf && call.kind === "plan") return deny(NO_PLAN, "policy");
     if (s.mode === "plan" && !askModeAllows(call, v)) return deny(PLAN_MODE_REASON, "policy");
     const noMcp = shared ? (asked && !s.unattended && !s.delegateOf ? asked.refusal() : MCP_NOT_HERE) : undefined;
