@@ -44,12 +44,13 @@ export const REMOTE_LISTEN_AGAIN_MS = 30_000;
 /**
  * Methods a remote client may call. `session.create` only attaches to a chat already running in this
  * core; `session.new` and a `session.prompt` to a closed chat open one only in a project the user allowed, never in
- * Bypass (T-327.5); `session.prompt` refuses Bypass chats (core.ts, manager.ts).
+ * Bypass (T-327.5); `session.go_on_with` picks an AI only for a chat that waits at a usage limit (T-415.5); `session.prompt` refuses Bypass chats (core.ts, manager.ts).
  */
 export const REMOTE_ALLOW: ReadonlySet<string> = new Set([
   "core.ping",
   "core.info",
   "ai.list",
+  "ai.limits",
   "session.list",
   "session.states",
   "session.create",
@@ -58,6 +59,7 @@ export const REMOTE_ALLOW: ReadonlySet<string> = new Set([
   "session.waiting_send",
   "session.waiting_remove",
   "session.limit_cancel",
+  "session.go_on_with",
   "session.abort",
   "core.stop_all",
   "session.answer",

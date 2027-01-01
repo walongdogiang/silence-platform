@@ -91,6 +91,7 @@ Gợi ý đổi sang Agent ở Ask do renderer tự hiện (`looksLikeEditReques
   - Không tự chạy: ghi giờ mở lại, kèm lý do nếu là Bypass, quá một ngày, hết nhiều lần liền hoặc tin có ảnh chưa tới AI. Không mở lại được chat: **Claude could not continue by itself: …**.
   - Hạn mức đã mở lại mà chat chưa chạy tiếp: **Claude stopped at its usage limit, which has reset since**.
   - Đã chọn AI khác: nút thành **Continue with Codex**.
+  - Điện thoại đã chọn AI khác (T-415.5, `phonePick.ts`): chat đổi sang AI đó, model mặc định, cả khi trang mở lên sau; bản nháp giữ nguyên.
   - AI vừa chọn không mở được (chưa đăng nhập, chưa cài…): hẹn hết như với mọi tin mới; thẻ lỗi nói lý do, user chọn lại AI.
 - **Try again** gửi "Continue where you stopped." như một tin bình thường, bản nháp giữ nguyên. Chỉ nổi bật khi hạn mức đã mở lại hoặc không rõ giờ (`limitText.ts::worthTrying`).
 - Câu vừa gửi không nằm lại trong ô nhập (gửi lại là làm hai lần), trừ tin có ảnh mà AI chưa nhận.

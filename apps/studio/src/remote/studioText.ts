@@ -11,9 +11,9 @@ type Kind =
   | `run.retry.${string}`
   | `effort.${string}`
   | `err.${string}.${"title" | "body" | "bodyReset" | "bodyUnknown"}`
-  | `limit.${"at" | "open" | "account" | "failed" | "again" | "cancel" | "auto"}`
+  | `limit.${"at" | "open" | "account" | "failed" | "again" | "with" | "cancel" | "auto"}`
   | `limit.off.${string}`
-  | `quota.${"out" | "outReset"}`
+  | `quota.${"out" | "outReset" | "left" | "alsoOut" | "alsoOutReset"}`
   | "err.thisAi"
   | "err.VERIFY.account"
   | "run.workingDots"
@@ -46,6 +46,9 @@ export const STUDIO_VI: Record<StudioKey, string> = {
   "err.thisAi": "AI này",
   "quota.out": "{cli} đã hết hạn mức",
   "quota.outReset": "{cli} đã hết hạn mức · có lại lúc {time}",
+  "quota.left": "còn {pct}%",
+  "quota.alsoOut": "cũng đã hết",
+  "quota.alsoOutReset": "cũng đã hết · có lại lúc {time}",
   "limit.at": "{cli} đã hết hạn mức · tự chạy tiếp lúc {time}",
   "limit.open": "Chat đã dừng vì {cli} hết hạn mức, nay đã có lại",
   "limit.account": "Chat đã dừng vì {cli} hết hạn mức, nay {cli} dùng tài khoản khác",
@@ -55,6 +58,7 @@ export const STUDIO_VI: Record<StudioKey, string> = {
   "limit.off.tries": "thôi tự chạy tiếp vì hết hạn mức nhiều lần liền",
   "limit.off.pictures": "tin có ảnh của bạn chưa tới AI, hãy gửi lại",
   "limit.again": "Chạy tiếp",
+  "limit.with": "Chạy tiếp bằng {cli}",
   "limit.cancel": "Không tự chạy",
   "limit.auto": "5ilence tự gửi khi có lại hạn mức",
   "err.QUOTA.title": "{cli} đã hết hạn mức",

@@ -38,6 +38,7 @@ import { JobRefused, Jobs, type JobsOptions } from "./jobs/runner.js";
 import { phoneCheck, phoneDiff, phoneError, phoneJob, phonePlan, phonePush, phoneSummary, phoneText, staysHere } from "./jobs/phone.js";
 import { isJobCli, JOB_CLIS, type JobCli } from "./jobs/ai.js";
 import type { JobRecord, JobState } from "./jobs/types.js";
+import { aiUnusable } from "./sessions/phoneMessage.js";
 import { phoneChat, phoneFailure, phoneHistory, phoneStates } from "./sessions/phone.js";
 import { isRole, parsePick, type RolePick, ROLES } from "./delegate/roles.js";
 import { inCheckoutOf, inProject, PhoneSettings, type PhoneProject } from "./phone/settings.js";
@@ -301,6 +302,29 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     if (ctx.origin === "remote") remoteAudit("session.limit_cancel", id);
     return { ok: sessions.limits.off(id) };
   });
+  // It goes on with another AI, picked on the phone (T-415.5). Studio sends `session.prompt` with the AI instead.
+  server.register("session.go_on_with", (p, ctx) =>
+    chatCall(ctx, async () => {
+      if (ctx.origin !== "remote") throw new RpcFailure(ErrorCodes.InvalidRequest, "for the phone: Studio uses session.prompt");
+      await mayWrite();
+      const { session_id, cli, request_id } = params(p);
+      const id = text(session_id, "session_id");
+      const ai = text(cli, "cli");
+      if (typeof request_id !== "string" || !/^[0-9a-f-]{8,64}$/.test(request_id)) throw new RpcFailure(ErrorCodes.InvalidParams, "request_id is required");
+      const usable = (await sessions.aiList()).ais.some((a) => a.id === ai && a.installed) && !marks.get(ai);
+      if (!usable) throw aiUnusable();
+      const res = await sessions.limits.during(id, () => sessions.goOnWith({ id, cli: ai, request: request_id }, ctx, mayUseFolder));
+      remoteAudit("session.go_on_with", id, { cli: ai });
+      return res;
+    }),
+  );
+  // Studio's page shows the AI the phone picked. Studio only.
+  server.register("session.pick_taken", (p, ctx) => {
+    localOnly(ctx);
+    const { session_id, request } = params(p);
+    sessions.picks.taken(text(session_id, "session_id"), text(request, "request"));
+    return { ok: true };
+  });
   // How much each AI has left (T-415.2); `fresh`: somebody looks, so an AI that can be asked is, and the answer comes as `ai.limits_changed`.
   const limitWatchers = new Set<(method: string, params?: unknown) => void>();
   sessions.limits.table.changed = () => {
@@ -313,7 +337,8 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     }
   };
   server.register("ai.limits", (p, ctx) => {
-    localOnly(ctx);
+    // The phone only reads what is known (T-415.5): it asks again itself, and starts no program.
+    if (ctx.origin === "remote") return { limits: sessions.limits.table.all() };
     limitWatchers.add(ctx.notify);
     if (params(p ?? {}).fresh === true) sessions.limits.fresh(Object.keys(backends));
     return { limits: sessions.limits.table.all() };
@@ -390,6 +415,7 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   // What Studio's picker / Settings show for a chat, for turns that send none (the phone). Studio only.
   server.register("session.turn_defaults", async (p, ctx) => {
     if (ctx.origin === "remote") throw new RpcFailure(ErrorCodes.NotAllowedRemotely, "local clients only");
+    await sessions.picks.ready();
     const done = await sessions.whenSettled(p, () => sessions.turnDefaults(p));
     void tellAis().catch(() => undefined); // the AI of a new chat is part of the list
     return done;
@@ -801,7 +827,7 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   // Studio's page reloaded (T-213): the turns still running and the cards still waiting. Studio only.
   server.register("session.pending", async (_p, ctx) => {
     localOnly(ctx);
-    await sessions.waiting.ready();
+    await Promise.all([sessions.waiting.ready(), sessions.picks.ready()]);
     return sessions.pending(ctx);
   });
   // The chats cut off when 5ilence went away (T-359). Studio only: the phone has `cut` in its list and in a chat's history.

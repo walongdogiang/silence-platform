@@ -96,6 +96,7 @@ import { type SignInBlocked, signInInSettings } from "./components/SignInSteps";
 import { loadSettingsSection, type SettingsSection } from "./settingsIndex";
 import { normalizeEffort, type Effort } from "./effort";
 import { knowsAll, linesOfRecords, openedThread } from "./openedChat";
+import { type PhonePick, restorePicks, withPhonePick } from "./phonePick";
 import { markRemoved, markSaved, savedSince, syncLines, unmarkRemoved, wasRemoved } from "./coreSync";
 import { aiName, isGone, OLD_CHAT_AI, getAis, setAis, useAis, whyNotSend } from "./ais";
 import { forkPick, needsModelList, promptPick, threadPick, usualPick, withCli, type ChatPick } from "./chatPick";
@@ -1068,6 +1069,7 @@ export function App() {
         if (p.session_id) overview.noteBackground(p.session_id, ev.background);
         return;
       }
+      if (ev.type === "phone_pick") return takePick({ session_id: p.session_id ?? "", cli: ev.cli, request: ev.request });
       if (ev.type === "quota") return; // the core keeps it for every chat (`ai.limits`)
       if (ev.type === "limit_wait") {
         if (!p.session_id) return;
@@ -1358,6 +1360,13 @@ export function App() {
       else setThreads((xs) => xs.map((x) => (x.sessionId === sid ? { ...x, lines: put(x.lines) } : x)));
     };
     /** The phone made or reopened a chat (T-327.5): into the list, at once, as its first event follows. The chat the user looks at stays. */
+    const takePick = (p: PhonePick) => {
+      trackOf(p.session_id).cli = p.cli;
+      setThreads((xs) => withPhonePick(xs, p));
+      threadsToSaveRef.current = withPhonePick(threadsToSaveRef.current ?? threadsRef.current, p);
+      flushHistory(threadsToSaveRef, syncedRef); // saved before the core forgets it
+      void window.silence.rpc("session.pick_taken", { session_id: p.session_id, request: p.request }).catch(logRpcError);
+    };
     const addOpened = (sid: string, o: OpenedChat) => {
       setFolders((all) => ({ ...all, [sid]: o.folder }));
       const w = o.worktree;
@@ -1398,6 +1407,7 @@ export function App() {
         setWaiting((now) => restoreWaiting(snap, seen, now));
         limitsRef.current.setWaits((now) => restoreLimits(snap, seen, now));
         if (withRuns) for (const o of snap.opened ?? []) addOpened(o.session_id, o);
+        for (const x of restorePicks(snap, seen)) takePick(x);
         const plan = restorePlan(snap, seen, {
           known: (sid) => sid === sessionIdRef.current || threadsRef.current.some((x) => x.sessionId === sid),
           hasRun: (sid) => sid in runsRef.current,

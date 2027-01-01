@@ -418,6 +418,8 @@ export const TEXT = {
   "no.card_computer": ["This can only be allowed on the computer.", "Bước này chỉ cho phép được trên máy tính."],
   "no.chat_gone": ["This chat, or the folder it works in, is not on the computer any more.", "Chat này, hoặc thư mục của nó, không còn trên máy tính."],
   "no.reply_over": ["That reply was not sent: the chat has moved on since.", "Câu trả lời này không được gửi: chat đã sang chuyện khác rồi."],
+  "no.limit_over": ["This chat does not wait for a usage limit any more.", "Chat này không còn chờ hạn mức nữa."],
+  "no.ai_unusable": ["This AI cannot be used right now. Studio shows why: Settings, AIs.", "AI này đang không dùng được. Xem lý do trong Studio: Settings, AIs."],
   "no.chat_busy": ["This chat is busy right now. Try again in a moment.", "Chat này đang bận. Lát nữa thử lại."],
   "no.no_images": ["The AI of this chat takes no pictures. Send it without them, or pick another AI in Studio.", "AI của chat này không nhận ảnh. Gửi không kèm ảnh, hoặc chọn AI khác trong Studio."],
   "no.waiting_full": ["10 messages wait in this chat already. Remove one, or wait until the turn is over.", "Đã có 10 tin chờ trong chat này. Bỏ bớt một tin, hoặc chờ lượt này xong."],

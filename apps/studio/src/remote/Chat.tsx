@@ -2,7 +2,6 @@
 import { ArrowUp, ChevronRight, Square } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { aiCan, aiName, useAis, whyNotSend } from "../renderer/ais";
-import { waitText, worthTrying } from "../renderer/limitText";
 import { cacheNotice, useCacheNow } from "../renderer/cacheNotice";
 import { fmtTok } from "../renderer/contextUsage";
 import { Add, Thumbs } from "./Add";
@@ -13,6 +12,7 @@ import { loadSay, newRequestId, saveSay } from "./drafts";
 import { GrowingText } from "./GrowingText";
 import { studioT, t } from "./i18n";
 import { errorText, turnError } from "./jobErrors";
+import { LimitBar } from "./LimitBar";
 import { Dot } from "./marks";
 import { RunContext } from "./CommandCard";
 import { Markdown } from "./Markdown";
@@ -32,6 +32,8 @@ interface Order {
   gone?: number;
   /** A button under the answer with this offer (T-390). */
   reply_to?: string;
+  /** Not a message: a chat at its usage limit goes on with this AI (T-415.5). `text`: what its button said. */
+  go_on?: string;
 }
 
 const store = window.localStorage;
@@ -47,10 +49,10 @@ export function Chat({ client, conn, chat, unsent, mayWrite, mayApprove }: { cli
   const [images, setImages] = useState<string[]>(unsent?.images ?? []);
   const [reading, setReading] = useState(false);
   /** Sent, and not known to have arrived. It can be sent again as it is: the core takes it once. */
-  const [tried, setTried] = useState<Order | null>(() => (was.sent ? { text: was.sent.text, images: [], request_id: was.sent.id, ...(was.sent.images ? { gone: was.sent.images } : {}), ...(was.sent.replyTo ? { reply_to: was.sent.replyTo } : {}) } : null));
+  const [tried, setTried] = useState<Order | null>(() => (was.sent ? { text: was.sent.text, images: [], request_id: was.sent.id, ...(was.sent.images ? { gone: was.sent.images } : {}), ...(was.sent.replyTo ? { reply_to: was.sent.replyTo } : {}), ...(was.sent.goOn ? { go_on: was.sent.goOn } : {}) } : null));
   // iPhone ends an app in the background, and the user may look at another chat.
   useEffect(() => {
-    saveSay(store, id, { text, images: images.length, ...(tried ? { sent: { id: tried.request_id, text: tried.text, images: tried.gone ?? tried.images.length, ...(tried.reply_to ? { replyTo: tried.reply_to } : {}) } } : {}) });
+    saveSay(store, id, { text, images: images.length, ...(tried ? { sent: { id: tried.request_id, text: tried.text, images: tried.gone ?? tried.images.length, ...(tried.reply_to ? { replyTo: tried.reply_to } : {}), ...(tried.go_on ? { goOn: tried.go_on } : {}) } } : {}) });
   }, [id, text, images.length, tried]);
   const box = useRef<HTMLDivElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
@@ -134,13 +136,14 @@ export function Chat({ client, conn, chat, unsent, mayWrite, mayApprove }: { cli
     conn,
     async (o) => {
       // The bubble that stays comes from the core (`user_prompt`, or `waiting` while a turn runs).
-      await client.call("session.prompt", { session_id: id, text: o.text, ...(o.images.length ? { images: o.images } : {}), request_id: o.request_id, ...(o.reply_to ? { reply_to: o.reply_to } : {}) });
+      if (o.go_on) await client.call("session.go_on_with", { session_id: id, cli: o.go_on, request_id: o.request_id });
+      else await client.call("session.prompt", { session_id: id, text: o.text, ...(o.images.length ? { images: o.images } : {}), request_id: o.request_id, ...(o.reply_to ? { reply_to: o.reply_to } : {}) });
       setTried(null);
       if (view.opensAs) await refresh();
     },
     (e, o) => {
       // The words of a button are no draft: in the box they could go out as an answer to something else.
-      if (o.reply_to) {
+      if (o.reply_to || o.go_on) {
         setTried(null);
         void refresh();
       } else back(o);
@@ -269,20 +272,19 @@ export function Chat({ client, conn, chat, unsent, mayWrite, mayApprove }: { cli
           </div>
         )}
         {view.limit && !view.running && !tried && !shut && (
-          <div className="cut" role="status">
-            <Dot kind="stopped" />
-            <p>{waitText(view.limit, Date.now(), studioT, t("locale"))}</p>
-            {mayWrite && (
-              <button className={worthTrying(view.limit, Date.now()) ? "primary" : undefined} disabled={off || gone} onClick={() => order({ text: t("chat.cutSay"), images: [], request_id: newRequestId() })}>
-                {t("limit.again")}
-              </button>
-            )}
-            {view.limit.at !== undefined && (
-              <button disabled={conn !== "open"} onClick={() => void notByItself()}>
-                {t("limit.cancel")}
-              </button>
-            )}
-          </div>
+          <LimitBar
+            client={client}
+            on={conn === "open"}
+            wait={view.limit}
+            next={ai ?? view.limit.cli}
+            mayWrite={mayWrite}
+            mayGo={!view.permissions.length && !view.questions.length && !view.waiting.some((m) => !m.held)}
+            off={off}
+            gone={gone}
+            onAgain={() => order({ text: t("chat.cutSay"), images: [], request_id: newRequestId() })}
+            onSwitch={(cli, name) => order({ text: t("limit.with", { cli: name }), images: [], request_id: newRequestId(), go_on: cli })}
+            onCancel={() => void notByItself()}
+          />
         )}
         {view.offer && !view.running && !tried && !shut && !gone && mayWrite && !view.permissions.length && !view.questions.length && !view.waiting.some((m) => !m.held) && (
           <Replies offer={view.offer} off={off} onReply={(words) => order({ text: words, images: [], request_id: newRequestId(), reply_to: view.offer!.id })} />
