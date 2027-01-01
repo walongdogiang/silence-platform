@@ -426,13 +426,10 @@ export class Jobs {
     if (this.pushing.has(id)) throw refuse("busy", "this result is being pushed already");
     this.pushing.add(id);
     try {
-      if (job.result.push_error) {
-        delete job.result.push_error;
-        this.save(job);
-      }
       return await pushResult(p, token, (push, commits) => {
         const step = push.pr ? "pull_request" : push.pushed ? "pushed" : "start";
         job.result.push = push;
+        delete job.result.push_error; // of the try before: not sooner, for this one may be turned away
         this.audit(job, "job.push", { step, repo: push.repo, branch: push.branch, commit: job.result.commit, commits, ...(push.pr ? { url: push.pr.url } : {}) });
         this.event(job, "message", push.pr ? `draft pull request: ${push.pr.url}` : push.pushed ? `on GitHub: ${push.repo}, branch ${push.branch}` : `pushing to ${push.repo}, branch ${push.branch}`);
         this.save(job);
