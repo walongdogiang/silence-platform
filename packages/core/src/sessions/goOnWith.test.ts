@@ -547,4 +547,52 @@ describe("the phone is thrown out while its call is on its way, and a slot is fr
     const { waiting } = await t.phone.call<{ waiting: unknown[] }>("session.history", { session_id: id });
     expect(waiting).toMatchObject(reply_to ? [] : [{ text: "mine", held: { why: "off" } }]);
   });
+
+  /** Holds the next call of a private method until `go`. */
+  const pause = (t: ReturnType<typeof run>, method: "rulesFor" | "reopenForPhone") => {
+    const s = t.core.sessions as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
+    const real = s[method]!.bind(s);
+    let go: (() => void) | undefined;
+    vi.spyOn(s, method).mockImplementationOnce(async (...a) => (await new Promise<void>((r) => (go = r)), real(...a)));
+    return async () => {
+      await vi.waitFor(() => expect(go).toBeDefined(), { timeout: 5000 });
+      await t.core.sessions.phoneIsOut();
+      go!();
+    };
+  };
+
+  it("another AI, in the last moment before the turn starts", async () => {
+    const folder = repo();
+    const t = run();
+    const id = await t.stopped(folder);
+    await t.allow(folder);
+    const out = pause(t, "rulesFor");
+    const tap = failed(t.tap(id));
+    await out();
+    expect(await tap).toBe("phone_out");
+    await t.quiet();
+    expect([t.sent.length, await t.waits(), await t.picks()]).toEqual([1, [id], []]);
+  });
+
+  it.each(["in the last moment", "sent again", "Send now"])("a message held since its chat was closed, %s: it stays", async (how) => {
+    const folder = repo();
+    const t = run({ open: true });
+    await t.studio.call("job.list");
+    await t.allow(folder);
+    const { session_id: id } = await t.studio.call<{ session_id: string }>("session.create", { workspace: folder, cli: "codex", backend: "codex" });
+    await t.studio.call("session.prompt", { session_id: id, text: "first", cli: "codex" });
+    const say = () => t.phone.call("session.prompt", { session_id: id, text: "mine", request_id: uuid(3) });
+    await say();
+    await t.studio.call("session.close", { session_id: id });
+    await t.quiet();
+    // Open again, or the pause would come while it is being opened.
+    if (how === "in the last moment") await t.studio.call("session.create", { workspace: folder, reopen_session_id: id });
+    const out = pause(t, how === "in the last moment" ? "rulesFor" : "reopenForPhone");
+    const sent = failed(how === "Send now" ? t.phone.call("session.waiting_send", { session_id: id, id: uuid(3) }) : say());
+    await out();
+    expect(await sent).toBe("phone_out");
+    await t.quiet();
+    expect(t.sent).toHaveLength(1);
+    expect((await t.phone.call<{ waiting: unknown[] }>("session.history", { session_id: id })).waiting).toMatchObject([{ text: "mine", held: { why: how === "in the last moment" ? "off" : "closed" } }]);
+  });
 });
