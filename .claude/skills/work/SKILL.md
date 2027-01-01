@@ -39,7 +39,7 @@ Việc: $ARGUMENTS (dạng `T-xxx` hoặc `task T-xxx`; trống → chọn việ
 
 ## AI riêng
 
-Một subagent mới (`general-purpose`, `model: "opus"`, `effort: "high"`, không fork), không sửa file trong repo.
+Một subagent mới (`general-purpose`, `model: "opus"`, `effort: "medium"`, không fork), không sửa file trong repo.
 - **Đưa:** mục tiêu, tiêu chí, quyết định của user, đường dẫn kế hoạch hoặc cách lấy diff so với `origin/main` (kể cả file chưa commit, file mới). **Không đưa** lý lẽ của bạn, chỗ bạn nghi hay tin là đúng.
 - **Đòi:** lỗi thật, mỗi lỗi có mức nặng / vừa / nhỏ, `file:dòng` và ca cụ thể gây hỏng; danh sách file đã đọc; điều không kiểm được. Không có lỗi thì nói không có. Tối đa ~600 từ.
 - **Việc Rủi ro:** dặn thêm "tìm cách phá: thử ca thật bằng cách gọi hàm trong script ở thư mục tạm; không bao giờ chạy thật lệnh nguy hiểm". Có phần nhiều AI hay nhiều tiến trình thì đòi trả lời từng câu: hai bên làm cùng lúc? một bên chết giữa chừng? app mở lại? tin đến trễ, hai lần, sai thứ tự? bên kia trả kết quả sai hay cố ý phá? hết hạn mức giữa chừng?
