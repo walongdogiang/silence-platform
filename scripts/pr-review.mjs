@@ -13,7 +13,6 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { readCodexUsage, usageReminder } from "./pr-review-usage.mjs";
 import { claimsPath } from "./todo-claims.mjs";
 import { load, update } from "./todo-store.mjs";
 
@@ -224,7 +223,7 @@ function stopTree(child) {
   } catch {
     child.kill();
   }
-  for (const s of [child.stdin, child.stdout, child.stderr]) s.destroy();
+  for (const s of [child.stdin, child.stdout, child.stderr]) s?.destroy();
 }
 
 /** Chạy một AI: lời nhắc qua stdin, trả { stdout } hoặc { error }. */
@@ -251,6 +250,61 @@ function runAi(exe, args, cwd, prompt) {
   });
 }
 
+/** Dùng tới chừng này % thì nhắc user (user chốt 2027-01-02). */
+export const REMIND_AT = 95;
+
+/**
+ * Trả lời của `account/rateLimits/read` và `account/read` → { usedPercent, resetsAt (ms), account }. Thiếu số thì null.
+ * Chỉ xét hạn mức chung (`rateLimits`), khung giờ dùng nhiều nhất; bằng nhau thì lấy khung đầy lại muộn hơn.
+ */
+export function toUsage(limits, who) {
+  const windows = [limits?.rateLimits?.primary, limits?.rateLimits?.secondary].filter((w) => typeof w?.usedPercent === "number");
+  const [top] = windows.sort((a, b) => b.usedPercent - a.usedPercent || (b.resetsAt ?? 0) - (a.resetsAt ?? 0));
+  return top ? { usedPercent: top.usedPercent, resetsAt: top.resetsAt ? top.resetsAt * 1000 : null, account: who?.account?.email ?? null } : null;
+}
+
+/** Dòng nhắc user, hoặc null khi chưa tới ngưỡng hay không đọc được. */
+export function usageReminder(u) {
+  if (!u || u.usedPercent < REMIND_AT) return null;
+  const reset = u.resetsAt ? `, đầy lại lúc ${new Date(u.resetsAt).toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" })}` : "";
+  return `⚠️ NHẮC USER (luôn báo lại trong tin cuối, không chép lên GitHub): tài khoản Codex ${u.account ?? "(không rõ tên)"} đã dùng ${u.usedPercent}% hạn mức${reset}. Đổi tài khoản: chạy \`codex login\` trong terminal. Hết hạn mức thì chỉ còn Claude soát PR.`;
+}
+
+/** Hỏi Codex qua `codex app-server`; không gọi model nên không tốn hạn mức. Lỗi hoặc quá giờ thì null: không được cản việc merge. */
+export function readCodexUsage(exe, { limitMs = 15_000, run = spawn, stop = stopTree } = {}) {
+  return new Promise((resolve) => {
+    if (!exe) return resolve(null);
+    const child = run(exe, ["app-server"], { stdio: ["pipe", "pipe", "ignore"], windowsHide: true });
+    const end = (v) => (clearTimeout(timer), stop(child), resolve(v));
+    const timer = setTimeout(() => end(null), limitMs);
+    const send = (m) => child.stdin.write(`${JSON.stringify(m)}\n`);
+    const got = {};
+    let buf = "";
+    child.on("error", () => end(null));
+    child.on("close", () => end(null));
+    child.stdin.on("error", () => {});
+    child.stdout.on("data", (d) => {
+      const lines = (buf += d).split("\n");
+      buf = lines.pop();
+      for (const line of lines) {
+        let m;
+        try {
+          m = JSON.parse(line);
+        } catch {
+          continue;
+        }
+        if (m.id === 1) {
+          send({ method: "initialized" });
+          send({ id: 2, method: "account/rateLimits/read" });
+          send({ id: 3, method: "account/read", params: {} });
+        } else if (m.id === 2 || m.id === 3) got[m.id] = m.result ?? null;
+      }
+      if (2 in got && 3 in got) end(toUsage(got[2], got[3]));
+    });
+    send({ id: 1, method: "initialize", params: { clientInfo: { name: "pr-review", version: "1" } } });
+  });
+}
+
 async function askBoth(dir, prompt) {
   const schemaFile = path.join(path.dirname(dir), "schema.json");
   writeFileSync(schemaFile, JSON.stringify(SCHEMA));
@@ -259,8 +313,10 @@ async function askBoth(dir, prompt) {
   // Không có `windows.sandbox` thì mọi lệnh đọc bị từ chối (--ignore-user-config bỏ luôn dòng đó trong cấu hình của máy).
   const codex = ["exec", "-s", "read-only", "--ephemeral", "--ignore-user-config", "-c", 'approval_policy="never"', "-c", 'windows.sandbox="unelevated"', "-c", "model_reasoning_effort=high", "--output-schema", schemaFile, "--json", "-"];
   const [a, b] = await Promise.all([runAi("claude", claude, dir, prompt), runAi(findCodex(), codex, dir, prompt)]);
+  // In ngay, không ghi vào sổ: in lại sau khi user đã đổi tài khoản là nhắc sai.
   const remind = usageReminder(await readCodexUsage(findCodex()));
-  return { ...combine(a.error ? a : readClaude(a.stdout), b.error ? b : readCodex(b.stdout)), remind };
+  if (remind) console.log(remind);
+  return combine(a.error ? a : readClaude(a.stdout), b.error ? b : readCodex(b.stdout));
 }
 
 /**
@@ -301,7 +357,6 @@ export function describeRound(r) {
   return [
     `AI soát commit ${r.sha.slice(0, 8)} (${r.by.join(" + ")}): ${blocking(r).length} lỗi nặng, ${r.findings.length - blocking(r).length} lỗi nhỏ`,
     ...(r.note ? [r.note] : []),
-    ...(r.remind ? [r.remind] : []),
     ...r.findings.map((f) => `- [${f.severity === "blocking" ? "nặng" : "nhỏ"}] ${f.file}:${f.line} (${f.by}) ${f.problem}\n    Khi: ${f.scenario}`),
     ...r.needsUser.map((n) => `- [cần user] ${n}`),
     ...r.couldNotCheck.map((n) => `- [chưa kiểm được] ${n}`),
