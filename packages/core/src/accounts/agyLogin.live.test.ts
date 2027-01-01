@@ -8,26 +8,23 @@ import { expect, it } from "vitest";
 import { AgyBackend, defaultSpawn } from "../backends/agy/index.js";
 import { oneCall } from "../sessions/oneCall.js";
 import { killTree } from "../browser/electron.js";
-import { runLogin, unclear } from "./login.js";
+import { runLogin } from "./login.js";
 import { AgySlot, removeTemp } from "./slots.js";
 import { tryAgy } from "./tryAccount.js";
 import { CHECK } from "./verify.js";
 
-it.runIf(process.env.SILENCE_LIVE_AGY === "1")("the login is saved at once, survives being put in use, and answers or names the page to verify at", { timeout: 600_000 }, async () => {
+it.runIf(process.env.SILENCE_LIVE_AGY === "1")("after one choice the login is saved and answers, or the page to verify at is named", { timeout: 600_000 }, async () => {
   const root = mkdtempSync(path.join(os.tmpdir(), "agy-login-live-"));
   try {
     const slot = new AgySlot(path.join(root, "agy"));
-    const signIn = (old = false) => runLogin({ cli: "agy", accountsDir: path.join(root, "accounts"), homeVar: slot.homeVar, fileName: slot.fileName, otherFiles: slot.otherFiles, loginEnv: (d) => slot.loginEnv(d), adopt: (d, data) => slot.adopt(d, data), demand: (s) => slot.demand(s), kill: killTree, ...(old ? { old: true } : {}), onUrl: () => console.log("it printed a sign-in link") }).done;
+    const signIn = () => runLogin({ cli: "agy", accountsDir: path.join(root, "accounts"), homeVar: slot.homeVar, fileName: slot.fileName, otherFiles: slot.otherFiles, loginEnv: (d) => slot.loginEnv(d), adopt: (d, data) => slot.adopt(d, data), demand: (s) => slot.demand(s), kill: killTree, onUrl: () => console.log("it printed a sign-in link") }).done;
     const t0 = Date.now();
     const out = await signIn();
     console.log("login took", Math.round((Date.now() - t0) / 1000), "s");
     console.log("login:", out.ok ? "saved" : `${out.reason} ${"detail" in out ? (out.detail ?? "") : ""}`);
     if (!out.ok) {
-      // An account that Google turns down: the command from before says why, as `Accounts.askOld` does. Choose the same account again.
-      expect(unclear(out)).toBe(true);
-      const why = await signIn(true);
-      console.log("why:", why.ok ? "saved" : why.reason, !why.ok && "detail" in why ? why.detail : "", "page:", !why.ok && why.reason === "verify" && why.link ? new URL(why.link).host : "none");
-      expect(why).toMatchObject({ ok: false, reason: "verify", link: expect.stringContaining("https://accounts.google.com/") });
+      console.log("page:", out.reason === "verify" && out.link ? new URL(out.link).host : "none");
+      expect(out).toMatchObject({ ok: false, reason: "verify", link: expect.stringContaining("https://accounts.google.com/") });
       return;
     }
     await slot.write(out.data);

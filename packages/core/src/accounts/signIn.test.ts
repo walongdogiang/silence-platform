@@ -24,7 +24,7 @@ vi.mock("./slots.js", { spy: true });
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
 const SECRET = "SECRETLINK";
 const DEMAND = (host: string) => `Error: Account verification is required for your personal Antigravity plan. Verify your account to continue. (https://${host}/v3/signin/continue?plt=${SECRET})\n`;
-type Ev = { status: string; login_id: string; reason?: string; link?: boolean; opened?: boolean; check?: unknown; missed?: string; account?: { id: string; email?: string; active: boolean } };
+type Ev = { status: string; login_id: string; reason?: string; link?: boolean; opened?: boolean; check?: unknown; account?: { id: string; email?: string; active: boolean } };
 
 afterEach(() => void vi.restoreAllMocks());
 
@@ -33,19 +33,14 @@ function setup() {
   const vault = new Vault();
   vault.setKey(randomBytes(32));
   /** What each `agy login` does next: refuses, hangs, or signs `who` in. */
-  let next: { refuse?: string; hang?: true; who?: string; words?: string; /** The browser opened first. */ page?: true } = {};
-  /** As above, for the login command from before. */
-  let nextOld: typeof next | undefined;
-  const ran: string[] = [];
+  let next: { refuse?: string; hang?: true; who?: string; words?: string; /** Into the file of accounts saved by `agy acp` (T-422). */ plain?: true } = {};
   let says = "";
   let logins = 0;
-  const loginSpawn: LoginSpawn = (_cli, env, old) => {
+  const loginSpawn: LoginSpawn = (_cli, env) => {
     logins++;
-    ran.push(old ? "old" : "new");
-    const now = (old && nextOld) || next;
+    const now = next;
     const p = Object.assign(new EventEmitter(), { stdout: new PassThrough(), stderr: new PassThrough(), kill: () => p.emit("exit", null) });
     setTimeout(async () => {
-      if (now.page) p.stdout.write("http://127.0.0.1:1/a\n");
       if (now.hang) return;
       if (now.words) {
         p.stderr.end(`Error: ${now.words}\n`);
@@ -57,7 +52,7 @@ function setup() {
         p.stdout.end();
         return p.emit("exit", 1);
       }
-      const f = path.join(env.USERPROFILE!, ".gemini", old ? AGY_TOKEN_FILE : AGY_PLAIN_TOKEN_FILE);
+      const f = path.join(env.USERPROFILE!, ".gemini", now.plain ? AGY_PLAIN_TOKEN_FILE : AGY_TOKEN_FILE);
       await mkdir(path.dirname(f), { recursive: true });
       await writeFile(f, JSON.stringify({ token: { access_token: "AT", refresh_token: "RT" }, id_token_email: `${now.who}@x.invalid` }));
       p.emit("exit", 0);
@@ -106,7 +101,7 @@ function setup() {
   const state = async () => (await studio.call<{ clis: Array<{ login?: object; accounts: Array<{ id: string; email?: string; active: boolean }> }> }>("accounts.list")).clis[0]!;
   return {
     core, dataDir, studio, phone, phoneSaw, evs, until, add, open, goOn, state,
-    next: (n: typeof next, before?: typeof next) => ((next = n), (nextOld = before)), ran, says: (host = "") => (says = host && DEMAND(host)), logins: () => logins, starts: () => starts,
+    next: (n: typeof next) => (next = n), says: (host = "") => (says = host && DEMAND(host)), logins: () => logins, starts: () => starts,
     trouble: (e?: Error) => (trouble = e), slow: (p: Promise<void>) => (answer = p),
   };
 }
@@ -124,9 +119,9 @@ describe("an account to verify, while signing in", () => {
     expect((await t.open(id)).url).toContain(SECRET);
     expect((await t.open(id)).url).toContain(SECRET);
     expect((await t.state()).login).toEqual({ login_id: id, verify: { link: true, opened: true } });
-    // Not done there yet: the same question again, with a new link.
+    // Google does not know it yet: with a new link.
     await t.goOn(id);
-    await vi.waitFor(async () => expect((await t.state()).login).toEqual({ login_id: id, verify: { link: true, opened: false } }));
+    await vi.waitFor(async () => expect((await t.state()).login).toEqual({ login_id: id, verify: { link: true, opened: false, still: true } }));
     let go!: () => void;
     t.slow(new Promise((r) => (go = r)));
     t.next({ who: "a" });
@@ -137,6 +132,26 @@ describe("an account to verify, while signing in", () => {
     go();
     expect(await t.until("done")).toMatchObject({ login_id: id, account: { email: "a@x.invalid", active: false }, check: { state: "ok" } });
     expect((await t.state()).login).toBeUndefined();
+  });
+
+  it("still refused after the page to verify at was open: that is said, and not as if it were the first time (T-425)", async () => {
+    const t = setup();
+    t.next({ refuse: GOOGLE });
+    const id = await t.add();
+    expect(await t.until("verify")).not.toHaveProperty("still");
+    // Continue without having opened the page: nothing was verified.
+    await t.goOn(id);
+    expect(await t.until("verify", 2)).not.toHaveProperty("still");
+    await t.open(id);
+    expect(await t.until("verify", 3)).not.toHaveProperty("still");
+    await t.goOn(id);
+    expect(await t.until("verify", 4)).toEqual({ cli: "agy", login_id: id, status: "verify", link: true, opened: false, still: true });
+    expect((await t.state()).login).toEqual({ login_id: id, verify: { link: true, opened: false, still: true } });
+    await t.open(id);
+    expect(await t.until("verify", 5)).toMatchObject({ opened: true, still: true });
+    t.next({ who: "a" });
+    await t.goOn(id);
+    expect(await t.until("done")).toMatchObject({ check: { state: "ok" } });
   });
 
   it("an account that needs nothing goes straight to its answer; without one it is saved all the same", async () => {
@@ -232,7 +247,7 @@ describe("an account to verify, while signing in", () => {
     await t.add();
     const { account } = await t.until("done");
     await t.studio.call("accounts.switch", { cli: "agy", id: account!.id });
-    const file = path.join(t.dataDir, "agy", AGY_PLAIN_TOKEN_FILE);
+    const file = path.join(t.dataDir, "agy", AGY_TOKEN_FILE);
     rmSync(file);
     await t.add({ expect: "a@x.invalid" });
     expect(await t.until("done", 2)).toMatchObject({ account: { active: true } });
@@ -263,7 +278,7 @@ describe("an account to verify, while signing in", () => {
   });
 });
 
-describe("an account to verify, whose login was saved at once (T-422)", () => {
+describe("an account whose login is saved, and which has to be verified all the same (T-422)", () => {
   const demand = new VerifyNeeded("Verify your account to continue", { saved: true });
 
   it("Continue asks again and needs no browser; the page is the one agy named", async () => {
@@ -276,11 +291,11 @@ describe("an account to verify, whose login was saved at once (T-422)", () => {
     expect(await t.state()).toMatchObject({ login: { login_id: id, verify: { link: true, opened: false, saved: true } }, accounts: [{ email: "a@x.invalid" }] });
     expect((await t.open(id)).url).toContain(SECRET);
     await t.goOn(id);
-    await t.until("verify", 3);
+    expect(await t.until("verify", 3)).toEqual({ cli: "agy", login_id: id, status: "verify", link: true, opened: false, saved: true, still: true });
     t.trouble();
     await Promise.all([t.goOn(id), t.goOn(id)]);
     expect(await t.until("done")).toMatchObject({ login_id: id, check: { state: "ok" }, account: { email: "a@x.invalid" } });
-    expect(t.ran, "signed in once").toEqual(["new"]);
+    expect(t.logins(), "signed in once").toBe(1);
     expect(t.starts(), "two clicks ask once").toBe(3);
     expect((await t.state()).accounts).toHaveLength(1);
     expect(JSON.stringify(t.evs)).not.toContain(SECRET);
@@ -288,119 +303,38 @@ describe("an account to verify, whose login was saved at once (T-422)", () => {
     for (const f of (await readdir(t.dataDir, { recursive: true, withFileTypes: true })).filter((x) => x.isFile())) expect(readFileSync(path.join(f.parentPath, f.name), "utf8")).not.toContain(SECRET);
   });
 
-  it("agy named no page: the login command from before has it, once; Continue then asks again", async () => {
-    const t = setup();
-    t.next({ who: "a" }, { refuse: GOOGLE });
-    t.trouble(demand);
-    const id = await t.add();
-    expect(await t.until("browser")).toMatchObject({ expect: "a@x.invalid" });
-    expect(await t.until("verify")).toMatchObject({ link: true, saved: true });
-    t.trouble();
-    await t.goOn(id);
-    expect(await t.until("done")).toMatchObject({ check: { state: "ok" } });
-    expect(t.ran).toEqual(["new", "old"]);
-  });
-
-  it("agy says it in other words, or that nobody is signed in: the command from before is asked, which knows", async () => {
-    for (const e of [new LoginNeeded("Authentication required", "add it again"), demand]) {
-      const t = setup();
-      t.next({ who: "a" }, { refuse: GOOGLE });
-      t.trouble(e);
-      const id = await t.add();
-      expect(await t.until("verify")).toMatchObject({ link: true, saved: true });
-      t.trouble();
-      await t.goOn(id);
-      expect(await t.until("done")).toMatchObject({ check: { state: "ok" } });
-      expect(t.ran).toEqual(["new", "old"]);
-    }
-  });
-
-  it("refused before anything is saved, without a page or in unknown words: the command from before is asked too; a No is a No", async () => {
-    for (const words of ["Verify your account to continue", "Authentication required"]) {
-      const t = setup();
-      t.next({ words }, { refuse: GOOGLE });
-      const id = await t.add();
-      expect(await t.until("verify")).toEqual({ cli: "agy", login_id: id, status: "verify", link: true, opened: false });
-      t.next({ words }, { who: "a" });
-      await t.goOn(id);
-      expect(await t.until("done")).toMatchObject({ check: { state: "ok" } });
-      expect(t.ran).toEqual(["new", "old", "old"]);
-    }
-    const t = setup();
-    t.next({ words: "access denied" });
-    await t.add();
-    expect(await t.until("failed")).toMatchObject({ reason: "failed" });
-    expect(t.ran).toEqual(["new"]);
-  });
-
-  it("says that the account has to be chosen again each time the browser opens once more, and only then", async () => {
-    const t = setup();
-    const login = async () => (await t.state()).login;
-    t.next({ who: "a" }, { refuse: GOOGLE });
-    t.trouble(demand);
-    const id = await t.add();
-    await t.until("verify");
-    // Not verified yet, and again no page: the browser opens a third time.
-    t.next({ who: "a" }, { hang: true });
-    await t.goOn(id);
-    expect(await t.until("browser", 2)).toMatchObject({ again: true });
-    expect(await login()).toEqual({ login_id: id, expect: "a@x.invalid", again: true });
-    await t.studio.call("accounts.add_cancel", { cli: "agy" });
-    // Nothing saved: an account was chosen only when Google said something about it, not when its page merely opened.
-    for (const [words, again] of [["sign-in failed: ineligible", true], ["Verify your account to continue", true], ["sign-in failed: unknown", undefined], ["unknown auth method: oauth-personal", undefined]] as const) {
-      const u = setup();
-      u.next({ words, page: true }, { hang: true });
-      await u.add();
-      expect((await u.until("browser") as { again?: true }).again, words).toBe(again);
-      expect(((await u.state()).login as { again?: true }).again, words).toBe(again);
-      await u.studio.call("accounts.add_cancel", { cli: "agy" });
-    }
-  });
-
   it("no page anywhere ends with the reason, and never opens the browser again and again", async () => {
     const t = setup();
-    t.next({ who: "a" }, { who: "a" });
+    t.next({ who: "a" });
     t.trouble(demand);
     await t.add();
     expect(await t.until("done")).toMatchObject({ check: { state: "refused", why: "verify" } });
-    expect(t.ran).toEqual(["new", "old"]);
     expect((await t.state()).login).toBeUndefined();
+    // Once the user was at a page, asking again later may be all it takes.
+    t.says(GOOGLE);
+    const id = await t.add();
+    await t.until("verify");
+    await t.open(id);
+    t.says();
+    await t.goOn(id);
+    await vi.waitFor(async () => expect((await t.state()).login).toEqual({ login_id: id, verify: { link: false, opened: false, saved: true, still: true } }));
+    t.trouble();
+    await t.goOn(id);
+    expect(await t.until("done", 2)).toMatchObject({ check: { state: "ok" } });
+    expect(t.logins()).toBe(2);
   });
 
   it("Cancel keeps the account that is saved, and says what is missing", async () => {
     const t = setup();
-    t.next({ who: "a" }, { hang: true });
+    t.next({ who: "a" });
     t.trouble(demand);
     t.says(GOOGLE);
     await t.add();
     await t.until("verify");
     await t.studio.call("accounts.add_cancel", { cli: "agy" });
     expect(await t.until("done")).toMatchObject({ account: { email: "a@x.invalid" }, check: { state: "refused", why: "verify" } });
-    // Also while the browser is open for the page.
-    t.says();
-    await t.add();
-    await t.until("browser");
-    await vi.waitFor(() => expect(t.ran).toEqual(["new", "new", "old"]));
-    expect((await t.state()).login).toMatchObject({ expect: "a@x.invalid", again: true });
-    await t.studio.call("accounts.add_cancel", { cli: "agy" });
-    expect(await t.until("done", 2)).toMatchObject({ check: { why: "verify" } });
     expect(await t.state()).toMatchObject({ accounts: [{ email: "a@x.invalid" }] });
     expect((await t.state()).login).toBeUndefined();
-  });
-
-  it("signed in as someone else in the browser that opened once more: the end says so, and the saved account stays", async () => {
-    const t = setup();
-    t.next({ who: "a" }, { who: "b" });
-    t.trouble(demand);
-    await t.add();
-    expect(await t.until("done")).toMatchObject({ account: { email: "a@x.invalid" }, check: { state: "refused" }, missed: "other_account" });
-    expect((await t.state()).accounts.map((a) => a.email)).toEqual(["a@x.invalid"]);
-    // Cancelled by the user: that is no reason to tell.
-    t.next({ who: "a" }, { hang: true });
-    await t.add();
-    await vi.waitFor(() => expect(t.ran).toEqual(["new", "old", "new", "old"]));
-    await t.studio.call("accounts.add_cancel", { cli: "agy" });
-    expect(await t.until("done", 2)).not.toHaveProperty("missed");
   });
 
   it("the end says whether the account is in use then, not when it was saved", async () => {
@@ -465,20 +399,22 @@ describe("an account to verify, whose login was saved at once (T-422)", () => {
     await t.until("verify", 2);
   });
 
-  it("an agy that does not know the new command, or writes no login with it, is asked with the one from before", async () => {
+  it("refused in words nobody knows, or by the user: it ends with what agy said, and nothing opens again", async () => {
     const t = setup();
-    t.next({ words: "unknown auth method: oauth-personal" }, { who: "a" });
-    await t.add();
-    expect(await t.until("done")).toMatchObject({ account: { email: "a@x.invalid" }, check: { state: "ok" } });
-    expect(t.ran).toEqual(["new", "old"]);
+    for (const [n, words] of ["access denied", "Something new"].entries()) {
+      t.next({ words });
+      await t.add();
+      expect(await t.until("failed", n + 1)).toMatchObject({ reason: "failed", detail: `Error: ${words}` });
+      expect(t.logins()).toBe(n + 1);
+    }
   });
 
   it("switching puts the login back into the file it came in, and keeps only that one", async () => {
     const t = setup();
-    t.next({ who: "a" });
+    t.next({ who: "a", plain: true });
     await t.add();
     const a = (await t.until("done")).account!;
-    t.next({ words: "unknown auth method: oauth-personal" }, { who: "b" });
+    t.next({ who: "b" });
     await t.add();
     const b = (await t.until("done", 2)).account!;
     const has = () => [AGY_PLAIN_TOKEN_FILE, AGY_TOKEN_FILE].map((f) => existsSync(path.join(t.dataDir, "agy", f)));

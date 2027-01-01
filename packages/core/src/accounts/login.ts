@@ -5,7 +5,6 @@ import { spawn } from "node:child_process";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
-import { agyAcpLogin } from "../backends/agy/login.js";
 import { claudeEnv } from "../backends/claude/env.js";
 import { signInPage } from "../jobs/signIn.js";
 import { findTools } from "../jobs/tools.js";
@@ -20,13 +19,13 @@ export interface LoginProcess {
   pid?: number | undefined;
 }
 
-/** Starts the login command of `cli` with `env` (the temp folder set in it); `old`: the one from before (agy). */
-export type LoginSpawn = (cli: string, env: NodeJS.ProcessEnv, old?: boolean) => LoginProcess;
+/** Starts the login command of `cli` with `env` (the temp folder set in it). */
+export type LoginSpawn = (cli: string, env: NodeJS.ProcessEnv) => LoginProcess;
 
-export const defaultLoginSpawn: LoginSpawn = (cli, env, old) => {
-  // `agy` is a real executable: no shell. `login` first asks Google whether the account may be used: one to be verified it does not save,
-  // but it prints the link for that (T-421, T-422).
-  if (cli === "agy") return old ? spawn("agy", ["login"], { stdio: ["ignore", "pipe", "pipe"], windowsHide: true, env }) : agyAcpLogin(env);
+export const defaultLoginSpawn: LoginSpawn = (cli, env) => {
+  // `agy` is a real executable: no shell. An account that Google wants verified it does not save, but it prints the page for that and ends.
+  // Signing in over `agy acp` saves nothing for one either, and never says why (T-425).
+  if (cli === "agy") return spawn("agy", ["login"], { stdio: ["ignore", "pipe", "pipe"], windowsHide: true, env });
   const win = process.platform === "win32";
   if (cli === "claude") {
     // The one chats run too, so an installed `claude` is not needed.
@@ -60,17 +59,6 @@ async function browserStandIn(accountsDir: string): Promise<string> {
   await writeFile(file, `@echo off\r\n>"%${LINK_VAR}%" echo %*\r\nstart "" %*\r\n`);
   return file;
 }
-
-/** The user, or Google in the browser, said No: another command would only ask the same once more. */
-const SAID_NO = /\b(?:access.denied|denied|cancell?ed|declined)\b/i;
-/**
- * The new command left it open what is the matter (T-422): another version of the CLI, words nobody knows, or an account to verify without
- * the page for it. The command from before says that for certain.
- */
-export const unclear = (o: LoginOutcome): boolean => !o.ok && ((o.reason === "verify" && !o.link) || (o.reason === "failed" && !SAID_NO.test(o.detail ?? "")));
-
-/** The provider turned down an account, so the user had chosen one: a page that merely opened does not say that. */
-export const aboutAccount = (o: LoginOutcome): boolean => !o.ok && (o.reason === "verify" || /\bineligible\b/i.test(o.detail ?? ""));
 
 /** First sign-in link in the CLI's output: a page on the web, or the one on this PC that leads there (agy). */
 export function loginUrl(text: string): string | undefined {
@@ -123,8 +111,6 @@ export function runLogin(o: {
   fileName?: string;
   /** Others it may write in its place. */
   otherFiles?: readonly string[];
-  /** The login command from before (`LoginSpawn`). */
-  old?: boolean;
   /** Sign in here instead, and keep it (Claude); `drop` removes it when the login fails. */
   folder?: { dir: string; drop: () => Promise<void> };
   /** More environment for the command, given its temp folder. */
@@ -162,7 +148,7 @@ export function runLogin(o: {
           return;
         }
         try {
-          proc = (o.spawnFn ?? defaultLoginSpawn)(o.cli, { ...(o.env ?? process.env), [o.homeVar]: dir, ...o.loginEnv?.(dir), ...browser }, o.old);
+          proc = (o.spawnFn ?? defaultLoginSpawn)(o.cli, { ...(o.env ?? process.env), [o.homeVar]: dir, ...o.loginEnv?.(dir), ...browser });
         } catch (e) {
           resolve({ code: null, error: e as Error });
           return;

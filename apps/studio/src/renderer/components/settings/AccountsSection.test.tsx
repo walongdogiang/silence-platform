@@ -153,8 +153,19 @@ describe("AccountsView (T-227.2)", () => {
     expect(main(saved)).toEqual(["Continue"]);
     expect(step({ verify: { link: false, opened: true, saved: true } })).toContain("Choose Continue to check again");
     expect(step({ expect: "a@x.invalid" })).toContain("Sign in with a@x.invalid in your browser");
-    expect(step({ again: true })).toContain("Your browser opened once more: choose the same account there");
-    expect(step({ again: true, expect: "a@x.invalid" })).toContain("choose a@x.invalid there");
+    // Verified, and Google refuses all the same: not as if it were the first time (T-425).
+    for (const [more, how] of [[{}, "sign in once more"], [{ saved: true }, "5ilence asks Antigravity again"]] as const) {
+      const still = step({ verify: { link: true, opened: false, still: true, ...more } });
+      expect(still).toContain("Google still does not let you use this account");
+      expect(still).toContain(how);
+      expect(still).not.toContain("Google wants to verify");
+      expect(still).toContain("Open page again");
+      expect(main(still)).toEqual(["Continue"]);
+      const noPage = step({ verify: { link: false, opened: false, still: true, ...more } });
+      expect(noPage).toContain("Google still does not let you use this account");
+      expect(noPage).not.toContain("Open page again");
+      expect(main(noPage)).toEqual(["Continue"]);
+    }
     const checking = step({ checking: true });
     expect(checking).toContain("Checking if Antigravity answers");
     expect(checking).not.toContain("Cancel");
@@ -165,9 +176,8 @@ describe("AccountsView (T-227.2)", () => {
     const was = { login_id: "l", expect: "a@x.invalid", url: "https://x.invalid" };
     expect(loginAfter(was, { ...at, status: "verify", link: true, opened: false })).toEqual({ login_id: "l", expect: "a@x.invalid", verify: { link: true, opened: false } });
     expect(loginAfter(was, { ...at, status: "verify", link: true, opened: true, saved: true })?.verify).toEqual({ link: true, opened: true, saved: true });
-    expect(loginAfter({ login_id: "l", checking: true }, { ...at, status: "browser", expect: "a@x.invalid", again: true })).toEqual({ login_id: "l", expect: "a@x.invalid", again: true });
-    expect(loginAfter({ login_id: "l" }, { ...at, status: "browser" }), "it opens for the first time").toEqual({ login_id: "l" });
-    expect(loginAfter({ login_id: "l", again: true }, { ...at, status: "url", url: "https://x.invalid" })).toEqual({ login_id: "l", url: "https://x.invalid", again: true });
+    expect(loginAfter(was, { ...at, status: "verify", link: true, opened: false, still: true })?.verify).toEqual({ link: true, opened: false, still: true });
+    expect(loginAfter({ login_id: "l" }, { ...at, status: "url", url: "https://x.invalid" })).toEqual({ login_id: "l", url: "https://x.invalid" });
     expect(loginAfter(was, { ...at, status: "checking", account: A })).toEqual({ login_id: "l", expect: "a@x.invalid", checking: true });
     expect(loginAfter(was, { ...at, status: "done", account: A })).toBeUndefined();
     const t = translator("en");
@@ -175,9 +185,6 @@ describe("AccountsView (T-227.2)", () => {
     expect(addedText(A, { state: "ok" }, "Antigravity", t)).toContain("You can chat now");
     expect(addedText(B, { state: "ok" }, "Antigravity", t)).toContain("choose Use");
     expect(addedText(B, { state: "refused", why: "quota" }, "Antigravity", t)).toBe("Home is saved. Antigravity did not answer: this account is out of quota for now.");
-    const missed = addedText(B, { state: "refused", why: "verify" }, "Antigravity", t, "other_account");
-    expect(missed).toBe("Home is saved. You signed in with another Google account, so nothing was changed. Try again and choose b@example.invalid.");
-    expect(addedText(B, { state: "refused", why: "verify" }, "Antigravity", t, "timeout")).toBe("Home is saved. Sign-in took too long and was stopped. Try again.");
     expect(failedText("other_account", "Antigravity", t, "a@x.invalid")).toContain("choose a@x.invalid");
   });
 

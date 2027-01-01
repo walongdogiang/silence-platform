@@ -2,8 +2,8 @@
 id: T-425
 title: Antigravity bị đòi xác minh thì chọn tài khoản 2 lần thay vì 3, và nói thật khi Google chưa nhận
 type: fix
-status: todo
-phase:
+status: done
+phase: verify
 area: [core, studio, docs]
 size: S
 model:
@@ -11,7 +11,7 @@ model-build:
 effort:
 effort-build:
 depends: []
-branch:
+branch: fix/T-425-agy-login-steps
 created: 2027-01-01
 updated: 2027-01-01
 ---
@@ -21,7 +21,8 @@ updated: 2027-01-01
 - 👤 **Hỏi:** "bước 1 đã chọn 1113, mà bước 3 lại phải chọn lại 1113, có cách nào bỏ bước 3 không" (T-422).
 - 👤 **Báo lỗi:** "bị vòng lặp và không cách nào verify được" (1114, 1213, sau PR #698).
 - 🤖 **Đề xuất:** quay về `agy login` làm lệnh chính, và đổi câu báo khi đã xác minh mà Google vẫn từ chối.
-- 👤 **Yêu cầu:** bàn giao lại vì sắp hết hạn mức; **chưa duyệt** cách sửa.
+- 👤 **Yêu cầu:** bàn giao lại vì sắp hết hạn mức.
+- 👤 **Duyệt:** cách sửa dưới đây, gồm cả sửa `docs/security/accounts.md`, làm tới merge.
 - Chat gốc: e3a6a79e · 2027-01-01.
 
 ## Mục tiêu
@@ -49,7 +50,7 @@ Thử thật với agy 1.6.7, 2027-01-01:
 - **Google có thể vẫn từ chối sau "Xác thực thành công":** 1113 vào được sau chừng 5–25 phút; 1114 sau hơn 40 phút vẫn bị (06:29); 1213 sau 3 phút vẫn bị, chưa thử lại. Chạy `agy` ngoài 5ilence cũng vậy, và diễn đàn của Google có nhiều báo cáo giống thế. Đừng hứa thời gian chờ.
 - **ShanFlow** (2.9.3): `agy acp --login` trong terminal nhúng, phải dán mã; bị đòi xác minh thì mở terminal cho user tự mở link. Không có cách nào hơn.
 
-## Thiết kế (đề xuất, chưa duyệt)
+## Thiết kế (đã duyệt 2027-01-01)
 
 1. `accounts/login.ts` → `defaultLoginSpawn`: agy luôn chạy `agy login`. Bỏ `backends/agy/login.ts` (`agyAcpLogin`) và phần dự phòng chỉ phục vụ nó (`old`, `askOld`, `unclear`, `aboutAccount`, `reopened`, `again`), sau khi kiểm từng chỗ còn ai dùng. Giữ việc đọc cả hai file đăng nhập: tài khoản đã lưu theo cách mới vẫn phải chạy.
 2. Đã mở trang xác minh, bấm Continue mà vẫn bị từ chối: Settings nói Google vẫn chưa cho dùng tài khoản này, thử lại sau hoặc dùng tài khoản khác. Continue là nút chính, mở lại trang xác minh là nút phụ.
@@ -57,16 +58,21 @@ Thử thật với agy 1.6.7, 2027-01-01:
 
 Đã bỏ: giữ `agy acp` mở để tự chờ (chỉ sống 5 phút); chạy ngầm giao diện `agy` và tự bấm Retry (phải đọc màn hình terminal, chưa thấy Retry thành công).
 
-## Tiêu chí xong (nháp)
+## Tiêu chí xong
 
-- [ ] Tài khoản bị đòi xác minh: chọn 2 lần là tới Ready — kiểm: `signIn.test.ts`, e2e `verify-sign-in.spec.ts`
-- [ ] Xác minh rồi vẫn bị từ chối: câu báo mới, không mời xác minh như lần đầu — kiểm: test đỏ trước, xanh sau
-- [ ] Tài khoản đã lưu ở `antigravity-oauth-token` vẫn dùng được — kiểm: test lõi của `accounts/`
-- [ ] Thử thật `agyLogin.live.test.ts` với một tài khoản bình thường và một tài khoản bị đòi xác minh
+- [x] Tài khoản bị đòi xác minh: chọn 2 lần là tới Ready — kiểm: `login.test.ts` (chỉ chạy `agy login`; đỏ trước, xanh sau), `signIn.test.ts`, e2e `verify-sign-in.spec.ts` → pass
+- [x] Xác minh rồi vẫn bị từ chối: câu báo mới, không mời xác minh như lần đầu — kiểm: `signIn.test.ts` đỏ trước, xanh sau; `AccountsSection.test.tsx`, e2e `verify-sign-in` → pass
+- [x] Tài khoản đã lưu ở `antigravity-oauth-token` vẫn dùng được — kiểm: `signIn.test.ts` (đổi qua lại giữa hai loại file), `agySlot.test.ts` → pass
+- [ ] (user) Thử thật `agyLogin.live.test.ts` với một tài khoản bình thường và một tài khoản bị đòi xác minh
 - [ ] Toàn bộ test (CI)
 
 ## Nhật ký
 
 ### 2027-01-01 06:40 · bàn giao · Opus
 - Dở: chưa sửa code, chưa có nhánh code; không còn tiến trình hay thư mục thử nào.
-- Bước kế: hỏi user duyệt Thiết kế (kèm việc sửa `docs/security/accounts.md`), rồi viết test đỏ cho tiêu chí 1 và 2.
+- Bước kế (lúc đó): hỏi user duyệt Thiết kế (kèm việc sửa `docs/security/accounts.md`), rồi viết test đỏ cho tiêu chí 1 và 2.
+
+### 2027-01-01 · build, verify · Opus
+- Quyết định: đăng nhập đã lưu mà lần hỏi thử bị từ chối, không kèm link, thì kết thúc và nói lý do (thêm lại tài khoản sẽ có link). Đã mở trang rồi thì giữ bước Continue.
+- Quyết định: bỏ sự kiện `browser`, `again`, `missed` trong protocol vì không còn ai phát.
+- Chưa kiểm: thử thật phải có người chọn tài khoản Google trong trình duyệt. `agy login` in link sau một lần chọn đã thấy thật ở phiên trước (Bối cảnh).

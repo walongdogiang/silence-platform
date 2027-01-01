@@ -9,9 +9,8 @@ import type { AccountsListResult, AccountsLogin, AccountsLoginEvent, AccountView
 /** What the core says of the sign-in now, after `ev`. */
 export function loginAfter(was: AccountsLogin | undefined, ev: AccountsLoginEvent): AccountsLogin | undefined {
   const base: AccountsLogin = { login_id: ev.login_id, ...(was?.expect ? { expect: was.expect } : {}) };
-  if (ev.status === "url") return { ...base, url: ev.url, ...(was?.again ? { again: true as const } : {}) };
-  if (ev.status === "verify") return { ...base, verify: { link: ev.link, opened: ev.opened, ...(ev.saved ? { saved: true as const } : {}) } };
-  if (ev.status === "browser") return { ...base, ...(ev.expect ? { expect: ev.expect } : {}), ...(ev.again ? { again: true as const } : {}) };
+  if (ev.status === "url") return { ...base, url: ev.url };
+  if (ev.status === "verify") return { ...base, verify: { link: ev.link, opened: ev.opened, ...(ev.saved ? { saved: true as const } : {}), ...(ev.still ? { still: true as const } : {}) } };
   if (ev.status === "checking") return { ...base, checking: true };
   return undefined;
 }
@@ -31,8 +30,7 @@ export function Ready(props: { children: ReactNode }) {
 }
 
 /** What to do in the browser that is open for a sign-in; "" when there is nothing special about it. */
-export function browserText(l: AccountsLogin, ai: string, t: T): string {
-  if (l.again) return t("signIn.again", { ai, account: l.expect ?? t("signIn.sameAccount") });
+export function browserText(l: AccountsLogin, t: T): string {
   return l.expect ? t("signIn.browser", { account: l.expect }) : "";
 }
 
@@ -42,8 +40,10 @@ export function SignInSteps(props: { login: AccountsLogin; ai: string; busy?: bo
   const { login: l, ai } = props;
   if (l.checking) return <p className="sign-in-text" role="status">{t("signIn.checking", { ai })}</p>;
   if (!l.verify) return null;
-  const { link, opened, saved } = l.verify;
-  const text = !link ? (saved ? "signIn.noLink.saved" : "signIn.noLink") : opened ? (saved ? "signIn.opened.saved" : "signIn.opened") : "signIn.verify";
+  const { link, saved, still } = l.verify;
+  // Still refused after a page was open: going on comes first, the page is there once more for who was not done on it.
+  const opened = l.verify.opened || still;
+  const text = still ? (saved ? "signIn.still.saved" : "signIn.still") : !link ? (saved ? "signIn.noLink.saved" : "signIn.noLink") : opened ? (saved ? "signIn.opened.saved" : "signIn.opened") : "signIn.verify";
   return (
     <div className="sign-in">
       <span className="acct-verify">{t("verify.needed")}</span>
@@ -98,9 +98,9 @@ export function failedText(reason: string, cli: string, t: T, detail?: string): 
   return detail ? t("accounts.login.failedWhy", { cli, detail }) : t("accounts.login.failed", { cli });
 }
 
-/** Where an account just added stands. `missed`: what went wrong in the browser that opened once more, which is what the user can act on. */
-export function addedText(account: AccountView, check: AccountAnswer | undefined, ai: string, t: T, missed?: string): string {
+/** Where an account just added stands. */
+export function addedText(account: AccountView, check: AccountAnswer | undefined, ai: string, t: T): string {
   if (!check) return t("accounts.login.done", { label: account.label });
   if (check.state === "ok") return t(account.active ? "signIn.done.active" : "signIn.done", { label: account.label, ai });
-  return `${t("accounts.login.done", { label: account.label })} ${missed ? failedText(missed, ai, t, account.email) : noAnswer(check, ai, t)}`;
+  return `${t("accounts.login.done", { label: account.label })} ${noAnswer(check, ai, t)}`;
 }
