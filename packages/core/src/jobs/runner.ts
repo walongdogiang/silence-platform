@@ -17,6 +17,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { statfs } from "node:fs/promises";
 import type { Socket } from "node:net";
 import path from "node:path";
+import { RpcFailure } from "../api/jsonrpc.js";
 import type { QueryFn } from "../backends/claude/index.js";
 import type { BackendEvent, BackendHooks, Effort, StopReason } from "../backends/types.js";
 import { loadRules, type RuleSet } from "../permissions/rules.js";
@@ -135,11 +136,15 @@ export interface StartJob {
 }
 
 /** An order of the phone (T-280.7). */
+/** Throws when the phone was thrown out since it asked. Called right before what it asked for begins, with no wait in between. */
+export type StillIn = () => void;
+
 export interface PhoneOrder extends StartJob {
   /** The same for the same order sent twice. Hex, so that no mask of the logs takes it for a key. */
   request_id: string;
   /** What the order says, as far as it decides which job it is. */
   same: unknown[];
+  still: StillIn;
 }
 
 export type JobErrorCode = "no_job" | "not_paused" | "answer_needed" | "not_asked" | "answer_secret" | "asked_changed" | "request_reused" | "folder_gone";
@@ -414,8 +419,8 @@ export class Jobs {
   }
 
   /** Push the result to a branch of its own and open a draft pull request. `token`: of the plan the user said yes to. */
-  async push(id: string, token: string, o: { phone?: true } = {}): Promise<JobPush> {
-    const p = { ...this.pushJob(id), ...o };
+  async push(id: string, token: string, still?: StillIn): Promise<JobPush> {
+    const p: PushJob = { ...this.pushJob(id), ...(still ? { phone: true, still } : {}) };
     const { job } = p;
     if (job.result.push?.pr) return job.result.push;
     if (this.pushing.has(id)) throw refuse("busy", "this result is being pushed already");
@@ -433,6 +438,7 @@ export class Jobs {
         this.save(job);
       });
     } catch (e) {
+      if (e instanceof RpcFailure) throw e; // `still`: nothing was tried
       const why = e instanceof Error ? e.message : String(e);
       job.result.push_error = e instanceof PushError ? e.code : "internal";
       this.saveQuietly(job);
@@ -594,7 +600,7 @@ export class Jobs {
    * while the first is still on its way, when the job is over, and after a restart. The same id for another order is refused:
    * the user would wait for a job that never started.
    */
-  async startOnce({ request_id, same, ...p }: PhoneOrder): Promise<{ id: string }> {
+  async startOnce({ request_id, same, still, ...p }: PhoneOrder): Promise<{ id: string }> {
     // Of the masked texts, each by itself (a mask can reach to the next space): no hash of a password on the disk.
     const hash = createHash("sha256").update(JSON.stringify(redactValue(same))).digest("hex");
     const check = (h: string) => {
@@ -610,7 +616,7 @@ export class Jobs {
       check(known.request!.hash);
       return { id: known.id };
     }
-    const done = this.start(p, { id: request_id, hash });
+    const done = this.start(p, { id: request_id, hash }, still);
     this.orders.set(request_id, { hash, done });
     try {
       return await done;
@@ -620,7 +626,7 @@ export class Jobs {
   }
 
   /** Give a job. Resolves once it runs; what an earlier job left in the sandbox is taken out first. */
-  async start(p: StartJob, request?: JobRecord["request"]): Promise<{ id: string }> {
+  async start(p: StartJob, request?: JobRecord["request"], still?: StillIn): Promise<{ id: string }> {
     const setup = this.setup.busy(); // one that was found again claims nothing
     if (setup || this.claimed || this.quitting) throw refuse("busy", setup ?? "another away job is running");
     if (this.held()) throw refuse("busy", heldBy(this.held()!));
@@ -661,6 +667,7 @@ export class Jobs {
         await this.rescueKept(place);
       });
       const rules = await loadRules(this.o.home, project, root, this.o.claudeDir);
+      still?.();
       const run = new Run(rec, place, proxy);
       run.repo = this.repo(place, rec);
       this.save(rec); // first: when it cannot be written, there is no job
@@ -688,7 +695,7 @@ export class Jobs {
    * Go on with a paused job, in the conversation it had; one that asks needs an answer. Resolves once it runs. `phone.asked`:
    * when the pause began that the phone shows; a later one asks something else.
    */
-  async resume(id: string, answer?: string, phone?: { asked: unknown }): Promise<void> {
+  async resume(id: string, answer?: string, phone?: { asked: unknown; still: StillIn }): Promise<void> {
     const rec = this.record(id);
     if (!rec.paused) throw new JobError("not_paused", "this job cannot go on");
     if (phone && phone.asked !== rec.ended_at) throw new JobError("asked_changed", "the job went on since, and stopped again");
@@ -705,7 +712,7 @@ export class Jobs {
       const place = this.place();
       if ("problem" in place) throw refuse(place.problem, place.message);
       const why = asks ? "answer" : rec.reason === "network" || rec.reason === "overloaded" ? "outage" : rec.reason === "quota" || rec.reason === "auth" ? rec.reason : "restart";
-      await this.takeUp(rec, place, why, true, asks ? { question: rec.detail ?? "", answer: answer!.trim() } : undefined, phone !== undefined);
+      await this.takeUp(rec, place, why, true, asks ? { question: rec.detail ?? "", answer: answer!.trim() } : undefined, phone?.still);
     } catch (e) {
       this.claimed = false;
       if (e instanceof SandboxError) throw refuse("sandbox_broken", e.message);
@@ -719,7 +726,7 @@ export class Jobs {
    * Hold the sandbox for a job of before and let it go on. `byUser`: what it may wait, and how often it goes on by itself,
    * starts anew. The time it worked does not.
    */
-  private async takeUp(rec: JobRecord, place: Place, why: Again, byUser: boolean, answer?: JobAnswer, phone = false): Promise<void> {
+  private async takeUp(rec: JobRecord, place: Place, why: Again, byUser: boolean, answer?: JobAnswer, phone?: StillIn): Promise<void> {
     if (!existsSync(path.join(rec.root, ".git"))) throw refuse("not_git", `the project's folder is not there any more: ${rec.root}`);
     if (!rec.session) {
       // Cut off before the AI began: as good as a new job, so it must be able to start like one.
@@ -729,9 +736,12 @@ export class Jobs {
     const rules = await loadRules(this.o.home, rec.project, rec.root, this.o.claudeDir);
     const before = { ...rec };
     const run = new Run(rec, place, await this.acquire(place, HOSTS[rec.cli], this.networkLog(rec)));
-    if (this.quitting) {
+    try {
+      if (this.quitting) throw refuse("busy", "5ilence is closing");
+      phone?.();
+    } catch (e) {
       await this.release(place, run.proxy);
-      throw refuse("busy", "5ilence is closing");
+      throw e;
     }
     run.repo = this.repo(place, rec);
     if (!byUser) run.tries = TRIES;

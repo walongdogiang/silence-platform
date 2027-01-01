@@ -657,6 +657,7 @@ User giao một việc cho Claude, Codex hoặc agy (T-280.5) rồi đi; AI làm
 - **Điện thoại** xem và dừng mọi việc (T-280.10: `job.list`, `job.get`, `job.diff`, `job.stop`). Giao, trả lời, làm tiếp (T-280.7: `job.start`, `job.resume`) chỉ trong **dự án user đã cho phép ở Studio** (`phone.json`, `phone/settings.ts`), kiểm ở lõi mỗi lần gọi:
   - Điện thoại nêu mã dự án, không nêu được thư mục hay model. Trả lời ngang quyền với giao: câu trả lời là chữ tự do AI sẽ làm theo, và kết quả đọc được từ điện thoại. Vì vậy việc giao ở Studio cho dự án chưa cho phép thì không trả lời được từ xa.
   - Giao và trả lời không cần PIN: việc vẫn chạy trong tường, theo `decideAway`, cấu hình Claude của dự án vẫn phải được duyệt ở Studio. Mỗi lần gọi có audit `remote`.
+  - **Ngắt điện thoại khi yêu cầu còn đang xử lý** (ngắt, ghép máy khác, tắt Remote control): giao, trả lời, làm tiếp và đẩy lên GitHub đều bị từ chối (`StillIn`, hỏi lại sát trước khi bắt đầu). Việc đã chạy thì vẫn chạy tới khi bấm Dừng; đã bắt đầu đẩy thì không rút lại.
   - Tạo nhánh, bỏ việc, đổi chính các cài đặt này: chỉ nhận client trong máy.
   - **Đẩy lên GitHub từ điện thoại** (T-280.14: `job.push_check`, `job.push`) cũng chỉ ở dự án được phép, và `job.push` cần **PIN** mỗi lần: có khoá của điện thoại hay cầm điện thoại đang mở thì chưa đủ.
     - PIN 6–12 chữ số, không phải dãy dễ đoán, đặt ở Studio → Settings → Phone. `phone.json` giữ muối, mã băm scrypt và số lần sai. Lõi xem PIN trước mọi thứ khác của `job.push`, kể cả việc có tồn tại hay không.

@@ -13,7 +13,7 @@ import { ChatSearch, searchParams } from "./store/chatSearch.js";
 import { RepoApprovals } from "./repoConfig/review.js";
 import { VerifyApprovals } from "./verify/verify.js";
 import { SessionManager, type SessionManagerOptions } from "./sessions/manager.js";
-import type { PhoneCall } from "./sessions/turnLine.js";
+import { type PhoneCall, phoneOut } from "./sessions/turnLine.js";
 import { coreDataDir, projectFolder, silenceHome } from "./sessions/personal.js";
 import { RpcFailure, ErrorCodes } from "./api/jsonrpc.js";
 import * as wsFs from "./fs/workspaceFs.js";
@@ -35,7 +35,7 @@ import { McpError, type McpServerInput } from "./mcp/types.js";
 import { killTree } from "./browser/electron.js";
 import type { LoginSpawn } from "./accounts/login.js";
 import type { Effort } from "./backends/types.js";
-import { JobRefused, Jobs, type JobsOptions } from "./jobs/runner.js";
+import { JobRefused, Jobs, type JobsOptions, type StillIn } from "./jobs/runner.js";
 import { phoneCheck, phoneDiff, phoneError, phoneJob, phonePlan, phonePush, phoneSummary, phoneText, staysHere } from "./jobs/phone.js";
 import { isJobCli, JOB_CLIS, type JobCli } from "./jobs/ai.js";
 import type { JobRecord, JobState } from "./jobs/types.js";
@@ -671,10 +671,14 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     ...(opts.jobs ?? {}),
     ...(opts.jobs?.sandbox || opts.host === "electron-utility" ? {} : { off: true }),
   });
-  const jobCall = async <T>(ctx: { origin?: string }, fn: () => Promise<T> | T, phoneToo = false): Promise<T> => {
+  /** `still`: whether the phone is in is noted before anything else is done, as in `chatCall`; what begins something for it asks again. */
+  const jobCall = async <T>(ctx: { origin?: string }, fn: (still: StillIn) => Promise<T> | T, phoneToo = false): Promise<T> => {
     if (!phoneToo) localOnly(ctx);
+    const { outs } = sessions.phoneCall();
     try {
-      return await fn();
+      return await fn(() => {
+        if (sessions.phoneCall().outs !== outs) throw phoneOut();
+      });
     } catch (e) {
       if (ctx.origin === "remote") {
         const told = phoneError(e);
@@ -729,7 +733,7 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     }, true),
   );
   server.register("job.start", (p, ctx) =>
-    jobCall(ctx, async () => {
+    jobCall(ctx, async (still) => {
       if (ctx.origin !== "remote") return jobs.start(startJob(params(p)));
       const x = await projectOf(p);
       const { goal, criteria, request_id, default_model } = params(p);
@@ -737,7 +741,7 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
       const usual = default_model === true;
       const cli = jobCli(p);
       const order = startJob({ workspace: x.folder, goal, criteria, cli });
-      const res = await jobs.startOnce({ ...order, ...(usual ? {} : (pickFor(x, cli) as Pick<typeof order, "model" | "effort">)), request_id, same: [x.git_dir.toLowerCase(), order.goal, order.criteria, usual, ...(cli === "claude" ? [] : [cli])] });
+      const res = await jobs.startOnce({ ...order, ...(usual ? {} : (pickFor(x, cli) as Pick<typeof order, "model" | "effort">)), request_id, still, same: [x.git_dir.toLowerCase(), order.goal, order.criteria, usual, ...(cli === "claude" ? [] : [cli])] });
       remoteAudit("job.start", res.id);
       return res;
     }, true),
@@ -776,7 +780,7 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     }, true),
   );
   server.register("job.resume", (p, ctx) =>
-    jobCall(ctx, async () => {
+    jobCall(ctx, async (still) => {
       const { answer } = params(p);
       if (answer !== undefined && (typeof answer !== "string" || !answer.trim() || answer.length > 20_000)) throw new RpcFailure(ErrorCodes.InvalidParams, "answer must be 1 to 20000 characters");
       const id = jobId(p);
@@ -784,7 +788,7 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
         // An answer is free text that the AI follows, and the phone reads what came of it: as much as giving a job.
         if (!(await isAllowed(id))) throw notAllowed();
         remoteAudit("job.resume", id);
-        await jobs.resume(id, answer, { asked: params(p).asked });
+        await jobs.resume(id, answer, { asked: params(p).asked, still });
       } else await jobs.resume(id, answer);
       return { ok: true };
     }, true),
@@ -800,14 +804,14 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     }, true),
   );
   server.register("job.push", (p, ctx) =>
-    jobCall(ctx, async () => {
+    jobCall(ctx, async (still) => {
       const { id, token, pin } = params(p);
       if (ctx.origin !== "remote") return jobs.push(text(id, "id"), text(token, "token"));
       await askPin(pin); // before anything else: without it the answers tell nothing
       if (!(await isAllowed(text(id, "id")))) throw notAllowed();
       const wanted = text(token, "token");
       remoteAudit("job.push", id);
-      return phonePush(await jobs.push(text(id, "id"), wanted, { phone: true }));
+      return phonePush(await jobs.push(text(id, "id"), wanted, still));
     }, true),
   );
   server.register("job.discard", (p, ctx) =>

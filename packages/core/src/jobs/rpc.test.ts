@@ -6,6 +6,8 @@ import { REMOTE_ALLOW } from "../api/remote.js";
 import { memoryPair } from "../api/transport.js";
 import { createCoreWithSessions } from "../core.js";
 import { type AiScript, done, fakeClaude, fakeCodex, fakeGitHub, fakeSandbox, git, IDLE_CLAUDE, IDLE_CODEX, repoWith, report } from "./jobs.testkit.js";
+import { PhoneSettings } from "../phone/settings.js";
+import { Jobs } from "./runner.js";
 import { codexExe } from "./tools.js";
 
 vi.setConfig({ testTimeout: 120_000 });
@@ -398,5 +400,74 @@ describe("job.*", () => {
     expect(await client.call("job.check", { workspace: root })).toMatchObject({ ready: false, problems: [{ code: "sandbox_missing" }] });
     expect(await client.call("sandbox.setup"), "nor does it install").toEqual({ now: null, last: null, program: null });
     await expect(client.call("sandbox.install")).rejects.toThrow("off in this core");
+  });
+});
+
+describe("the phone is thrown out while what it asked for is on its way", () => {
+  /** Holds the next call of `method` until the phone is out. */
+  const outDuring = (c: ReturnType<typeof createCoreWithSessions>, of: object, method: string) => {
+    const methods = of as Record<string, (...a: unknown[]) => Promise<unknown>>;
+    const real = methods[method]!;
+    let go: (() => void) | undefined;
+    const spy = vi.spyOn(methods, method).mockImplementationOnce(async function (this: unknown, ...a: unknown[]) {
+      await new Promise<void>((r) => (go = r));
+      return real.apply(this, a);
+    });
+    return async () => {
+      await vi.waitFor(() => expect(go).toBeDefined(), { timeout: 30_000 });
+      await c.sessions.phoneIsOut();
+      go!();
+      spy.mockRestore();
+    };
+  };
+  const why = (p: Promise<unknown>) => p.then(() => "ok", (e: { message: string; data?: { code?: string } }) => e.data?.code ?? e.message);
+  const early = [PhoneSettings.prototype, "projects"] as const;
+  const late = [Jobs.prototype, "acquire"] as const;
+
+  it.each([["as it came in", early], ["right before it would start", late]])("a job is not given, %s, and the next one can be", async (_, [of, method]) => {
+    const { c, client, root } = core();
+    const phone = phoneOf(c);
+    const project = (await client.call<{ projects: Array<{ id: string }> }>("phone.set", { allow: root })).projects[0]!.id;
+    const give = (n: number) => why(phone.call("job.start", { project, goal: "g", criteria: ["c"], request_id: `00000000-0000-4000-8000-00000000000${n}` }));
+    const out = outDuring(c, of, method);
+    const given = give(1);
+    await out();
+    expect(await given).toBe("phone_out");
+    expect(await client.call("job.list")).toEqual({ jobs: [] });
+    expect(await give(1)).toBe("ok");
+    await vi.waitFor(async () => expect(((await client.call("job.list")) as { jobs: unknown[] }).jobs).toMatchObject([{ state: "done" }]), { timeout: 60_000, interval: 200 });
+  });
+
+  it("an answer does not reach the AI, and nothing is pushed", async () => {
+    const { c, client, root, hub } = core(true, [(t) => (t.write("a.txt", "two\n"), report({ state: "stuck", question: "Which?" })), () => done()], true);
+    const phone = phoneOf(c);
+    await client.call("phone.set", { allow: root });
+    await client.call("phone.set", { pin: "314159" });
+    const { id } = await client.call<{ id: string }>("job.start", { workspace: root, goal: "g", criteria: ["c"] });
+    const job = async () => ((await client.call("job.get", { id })) as { job: { state: string; paused?: true; ended_at: string; result?: { push?: unknown; push_error?: string } } }).job;
+    await vi.waitFor(async () => expect(await job()).toMatchObject({ state: "needs_you", paused: true }), { timeout: 60_000, interval: 200 });
+    const before = await job();
+    const answer = () => why(phone.call("job.resume", { id, asked: before.ended_at, answer: "this" }));
+    for (const [of, method] of [early, late]) {
+      const out = outDuring(c, of, method);
+      const answered = answer();
+      await out();
+      expect(await answered).toBe("phone_out");
+      expect(await job()).toEqual(before);
+    }
+    expect(await answer()).toBe("ok");
+    await vi.waitFor(async () => expect((await job()).state).toBe("done"), { timeout: 60_000, interval: 200 });
+
+    const { token } = await phone.call<{ token: string }>("job.push_check", { id });
+    const push = () => why(phone.call("job.push", { id, token, pin: "314159" }));
+    const out = outDuring(c, ...early);
+    const pushed = push();
+    await out();
+    expect(await pushed).toBe("phone_out");
+    expect(hub!.state().pulls).toEqual([]);
+    expect((await job()).result).not.toHaveProperty("push");
+    expect((await job()).result).not.toHaveProperty("push_error");
+    expect(await push()).toBe("ok");
+    expect(hub!.state().pulls).toHaveLength(1);
   });
 });

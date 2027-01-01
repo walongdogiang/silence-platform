@@ -92,6 +92,8 @@ export interface PushJob {
   limits?: { bytes?: number; ms?: number };
   /** The phone asks (T-280.14). */
   phone?: true;
+  /** Throws when the phone was thrown out since it asked for the push. */
+  still?: () => void;
 }
 
 /** Files of a result the phone lists; what it cannot list it cannot push. */
@@ -492,6 +494,7 @@ export async function pushResult(p: PushJob, token: string, note: (push: JobPush
   if (plan.token !== token) throw new PushError("changed", "something changed since you looked at it. Look at it once more");
   let push: JobPush = { repo: plan.repo!, branch: plan.branch!, base: plan.base!, ...(plan.pushed ? { pushed: true } : {}) };
   const commits = plan.pushed ? 0 : plan.unpushed.length + 1;
+  p.still?.(); // the last moment: what is on GitHub cannot be taken back
   note(push, commits);
   if (!push.pushed) {
     const r = await gitOf(p)(["-c", "remote.origin.mirror=false", "push", "--porcelain", "--no-follow-tags", "--no-signed", "--no-recurse-submodules", "origin", `${p.job.result.commit}:refs/heads/${push.branch}`], { timeoutMs: PUSH_MS });
