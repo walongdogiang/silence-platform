@@ -384,6 +384,7 @@ describe("split helpers (T-228)", () => {
     expect(t).not.toContain(`- f${DIRTY_LIST_MAX}.txt`);
     expect(t).toContain("and 5 more");
     expect(t).toMatch(/not installed/);
+    expect(t).toMatch(/user did not decline it.*make it again/);
     expect(splitContinueText({ from: "a", to: "b", dirty: [] })).not.toContain("These files differ");
   });
 

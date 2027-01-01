@@ -301,6 +301,8 @@ export function classify(tool: string, args: Record<string, unknown>, ctx: RiskC
     case "update_steps":
     // Buttons under its answer (T-390): the same.
     case "suggest_replies":
+    // Which account the chat runs on: an email the AI's provider knows already.
+    case "current_account":
     case "proc_logs":
     case "proc_list":
     case "proc_stop":

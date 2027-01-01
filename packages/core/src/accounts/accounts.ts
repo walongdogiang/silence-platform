@@ -2,6 +2,7 @@
 // switch, rename, remove. A switch swaps the CLI's login file only once every process of that CLI has
 // stopped (`CliGate`), and saves the login in use back first, into the entry of the same identity, so
 // a login is never lost. Nothing here returns or logs a token.
+import type { AccountNow } from "./accountTool.js";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile } from "node:fs/promises";
 import path from "node:path";
@@ -302,6 +303,19 @@ export class Accounts {
 
   private who(slot: CredentialSlot, data: Buffer): Identity | null {
     return slot.identity(data, (x) => this.o.store.vault.fingerprint(x));
+  }
+
+  /** Who a chat of `cli` runs as: its own choice `id`, else the account in use. `ask`: a shared login may be asked of the CLI itself. */
+  async runsAs(cli: string, id?: string, ask = true): Promise<AccountNow | undefined> {
+    const slot = this.o.slots[cli];
+    if (!slot || slot.unsupported) return undefined;
+    if (id === SHARED || (id === undefined && (await slot.usesShared?.()))) return { from: "terminal", ...(ask ? await slot.sharedWho?.() : {}) };
+    const entries = await this.o.store.list(cli);
+    const data = id === undefined ? await slot.read() : null;
+    const who = data ? this.who(slot, data) : null;
+    const e = entries.find((x) => (id === undefined ? x.key === who?.key : x.id === id));
+    const email = e?.email ?? who?.email;
+    return e || who ? { from: "saved", ...(email ? { email } : {}), ...(e ? { label: e.label } : {}) } : undefined;
   }
 
   async list(): Promise<{ available: boolean; clis: CliAccounts[] }> {

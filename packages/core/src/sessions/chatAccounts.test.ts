@@ -52,6 +52,7 @@ class FolderSlot implements CredentialSlot {
   /** Neither the terminal nor an account that can be read. */
   broken = false;
   dropped: string[] = [];
+  sharedWho?: () => Promise<{ email?: string; signedOut?: boolean }>;
   constructor(readonly cli: string) {}
   async newFolder() {
     return { dir: tmp("ca-new-"), drop: async () => {} };
@@ -225,6 +226,28 @@ describe("an account per chat (T-418.2)", () => {
     await t.turn(free);
     await t.turn(own);
     expect(t.starts.codex.slice(2).map((s) => s.opts.account)).toEqual([undefined, a]);
+  });
+
+  it("the AI can ask which account it runs on, and hears of a change", async () => {
+    const t = setup();
+    const save = async (name: string) => (await t.store.put("codex", { key: `codex:${name}`, folder: name, email: `${name}@x.test` }, Buffer.from(JSON.stringify({ key: `codex:${name}`, folder: name })))).id;
+    const [a, b] = [await save("a"), await save("b")];
+    t.slots.codex.sharedWho = async () => ({ email: "terminal@x.test" });
+    const sid = await t.open();
+    const asked = async () => (await t.starts.codex.at(-1)!.opts.coreTools!.find((x) => x.name === "current_account")!.run({})).text;
+    await t.turn(sid);
+    expect(await asked()).toMatch(/terminal@x\.test.*terminal's own login/);
+    await t.client.call("accounts.switch", { cli: "codex", id: b });
+    await t.turn(sid);
+    expect(await asked()).toContain("b@x.test");
+    await t.pick(sid, a);
+    await t.turn(sid);
+    expect(await asked()).toContain("a@x.test");
+    t.slots.codex.sharedWho = async () => ({ signedOut: true });
+    await t.pick(sid, "shared");
+    expect(await asked()).toMatch(/signed out/);
+    t.slots.codex.sharedWho = async () => Promise.reject(new Error("no"));
+    expect(await asked()).toMatch(/cannot tell/);
   });
 
   it("the same account by name: written down, its process goes on", async () => {
