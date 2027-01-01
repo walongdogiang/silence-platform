@@ -20,7 +20,7 @@ import { backfill } from "./backfill.js";
 import { StopTimes } from "../host/stopTimes.js";
 import { numberImages, parseImages, promptText, saidIn } from "./images.js";
 import { type HeldWhy, type ShownWaiting, Waiting, WAITING_MAX, type WaitingMessage } from "./waiting.js";
-import { chatBusy, chatGone, idOf, inBypass, limitOver, phoneMessage, type PhoneMessage, phoneMode, replyOver, takenRequests } from "./phoneMessage.js";
+import { aiUnusable, chatBusy, chatGone, idOf, inBypass, limitOver, phoneMessage, type PhoneMessage, phoneMode, replyOver, takenRequests } from "./phoneMessage.js";
 import { HISTORY_TYPES, shownRecords } from "./historyRecords.js";
 import { PhonePicks } from "./phonePick.js";
 import { goesOnWith, type LimitClock, type LimitSent, type LimitWait, LimitWaits, type ShownLimitWait } from "./limitWaits.js";
@@ -4769,6 +4769,7 @@ export class SessionManager {
   private async chatNow(s: Session, body: ChatBody): Promise<void> {
     try {
       await this.o.chats.append(s.id, body);
+      if (body.type === "user") this.picks.said(s.id, body);
     } catch (e) {
       this.emit(s, { type: "trace", event: "chat_log_error", detail: { record: body.type, message: e instanceof Error ? e.message : String(e) } });
     }
@@ -4782,7 +4783,7 @@ export class SessionManager {
 
   /** A message of the user; whoever counts the images of the chat waits for it (T-372.16). No gate: a `turn_end` does not stand behind one. In the chat, it ends the wait of an older turn (T-415.1). */
   private chatUser(s: Session, body: Extract<ChatBody, { type: "user" }>): void {
-    const log = () => this.chatNow(s, body).then(() => (this.picks.said(s.id, body), this.limits.moved(s.id, body.turn, body.auto)));
+    const log = () => this.chatNow(s, body).then(() => this.limits.moved(s.id, body.turn, body.auto));
     if (s.chatGate) this.gateChat(s, s.chatGate.then(log));
     else this.track((s.userLogged = log()));
   }
@@ -5271,7 +5272,7 @@ export class SessionManager {
    * `session.go_on_with` (T-415.5): a chat that waits at its AI's limit goes on with `cli`, on that AI's default model; the phone picks nothing
    * else. Refused, nothing of the chat is changed: also one that was closed is opened with the AI it had. The same `request` is one tap.
    */
-  async goOnWith({ id, cli, request }: { id: string; cli: string; request: string }, ctx: CallContext, may: (folder: string) => Promise<void>): Promise<PhoneSent> {
+  async goOnWith({ id, cli, request }: { id: string; cli: string; request: string }, ctx: CallContext, may: (folder: string) => Promise<void>, usable: () => Promise<boolean>): Promise<PhoneSent> {
     const { stops } = this;
     await Promise.all([this.waiting.ready(), this.picks.ready()]);
     return this.inTurn(id, async () => {
@@ -5281,6 +5282,7 @@ export class SessionManager {
       const sent = (was?.chat ?? (await this.chatRecords(s!))).find((r) => r.type === "user" && r.request === request && !r.undelivered);
       if (sent?.type === "user") return { ok: true, turn: sent.turn };
       if (s && this.picks.onWay(id, request) && this.busy(s)) return { ok: true, turn: s.turn };
+      if (!(await usable())) throw aiUnusable();
       const check = () => {
         if (this.quitting || this.stops !== stops || !this.limits.shown(id)) throw limitOver();
         if (this.waiting.next(id) || (s && !this.mayGo(s))) throw chatBusy();

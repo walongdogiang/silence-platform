@@ -38,7 +38,6 @@ import { JobRefused, Jobs, type JobsOptions } from "./jobs/runner.js";
 import { phoneCheck, phoneDiff, phoneError, phoneJob, phonePlan, phonePush, phoneSummary, phoneText, staysHere } from "./jobs/phone.js";
 import { isJobCli, JOB_CLIS, type JobCli } from "./jobs/ai.js";
 import type { JobRecord, JobState } from "./jobs/types.js";
-import { aiUnusable } from "./sessions/phoneMessage.js";
 import { phoneChat, phoneFailure, phoneHistory, phoneStates } from "./sessions/phone.js";
 import { isRole, parsePick, type RolePick, ROLES } from "./delegate/roles.js";
 import { inCheckoutOf, inProject, PhoneSettings, type PhoneProject } from "./phone/settings.js";
@@ -311,9 +310,8 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
       const id = text(session_id, "session_id");
       const ai = text(cli, "cli");
       if (typeof request_id !== "string" || !/^[0-9a-f-]{8,64}$/.test(request_id)) throw new RpcFailure(ErrorCodes.InvalidParams, "request_id is required");
-      const usable = (await sessions.aiList()).ais.some((a) => a.id === ai && a.installed) && !marks.get(ai);
-      if (!usable) throw aiUnusable();
-      const res = await sessions.limits.during(id, () => sessions.goOnWith({ id, cli: ai, request: request_id }, ctx, mayUseFolder));
+      const usable = async () => (await sessions.aiList()).ais.some((a) => a.id === ai && a.installed) && !marks.get(ai);
+      const res = await sessions.limits.during(id, () => sessions.goOnWith({ id, cli: ai, request: request_id }, ctx, mayUseFolder, usable));
       remoteAudit("session.go_on_with", id, { cli: ai });
       return res;
     }),

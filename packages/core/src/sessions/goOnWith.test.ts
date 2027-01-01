@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from "vitest";
 import { RpcClient } from "../api/jsonrpc.js";
 import { REMOTE_ALLOW } from "../api/remote.js";
 import { memoryPair } from "../api/transport.js";
-import { LoginNeeded, type Backend, type BackendHooks, type StartOptions } from "../backends/types.js";
+import { LoginNeeded, OutOfQuota, type Backend, type BackendHooks, type StartOptions } from "../backends/types.js";
 import { createCoreWithSessions } from "../core.js";
 import { ChatLog } from "../store/chatLog.js";
 import { fakeInfo } from "../testing/fakeInfo.js";
@@ -29,7 +29,7 @@ function repo(): string {
 }
 
 /** Claude stops at its limit every time; Codex answers, or runs on when `open`. */
-function run(o: { dataDir?: string; open?: boolean; signedOut?: () => boolean; max?: number } = {}) {
+function run(o: { dataDir?: string; open?: boolean; signedOut?: () => boolean; agyOut?: true; max?: number } = {}) {
   const dataDir = o.dataDir ?? tmp("go-on-data-");
   const sent: Array<{ cli: string; text: string; model?: string }> = [];
   const hooksOf: BackendHooks[] = [];
@@ -37,6 +37,7 @@ function run(o: { dataDir?: string; open?: boolean; signedOut?: () => boolean; m
     info: fakeInfo(cli),
     start: async (opts: StartOptions, hooks) => {
       if (cli === "codex" && o.signedOut?.()) throw new LoginNeeded("Codex is signed out", "codex login");
+      if (cli === "agy" && o.agyOut) throw new OutOfQuota("out", Date.now() + 3600_000);
       let model = opts.model;
       hooksOf.push(hooks);
       hooks.emit({ type: "ready", backendSessionId: `${cli}-s`, model: "m", tools: [], backendVersion: "0", auth: { source: "none" } });
@@ -273,6 +274,59 @@ describe("session.go_on_with", () => {
     expect(await third.picks()).toEqual([{ session_id: id, cli: "codex", request: uuid(1) }]);
     expect(await failed(third.tap(id))).toBe("ok");
     expect(third.sent).toEqual([]);
+  });
+
+  it("back to the AI that answered last and is still open: Studio follows there too", async () => {
+    const folder = repo();
+    const t = run({ agyOut: true });
+    await t.studio.call("job.list");
+    const { session_id: id } = await t.studio.call<{ session_id: string }>("session.create", { workspace: folder, cli: "codex", backend: "codex" });
+    await t.studio.call("session.prompt", { session_id: id, text: "first", cli: "codex" });
+    await t.quiet();
+    await t.studio.call("session.turn_defaults", { session_id: id, cli: "agy" });
+    await t.studio.call("session.prompt", { session_id: id, text: "second", cli: "agy" });
+    await vi.waitFor(async () => expect(await t.waits()).toEqual([id]), { timeout: 5000 });
+    await t.quiet();
+    await t.allow(folder);
+    // Today a start that fails ends the quick way a message can go out (`startTurn` → `quick`); the pick must not depend on that.
+    (t.core.sessions as unknown as { sessions: Map<string, { inSync?: boolean }> }).sessions.get(id)!.inSync = true;
+    await t.tap(id);
+    await t.quiet();
+    expect(t.sent.map((s) => s.cli)).toEqual(["codex", "codex"]);
+    expect(await t.picks()).toEqual([{ session_id: id, cli: "codex", request: uuid(1) }]);
+    expect((await t.next(id)).cli).toBe("codex");
+    expect(t.studio.events.some((e) => e.event.type === "phone_pick")).toBe(true);
+  });
+
+  it("a tap that was carried out is answered as such, also when its AI cannot be used any more", async () => {
+    const folder = repo();
+    const t = run();
+    const id = await t.stopped(folder);
+    await t.allow(folder);
+    const first = await t.tap(id);
+    await t.quiet();
+    const list = vi.spyOn(t.core.sessions, "aiList").mockResolvedValue({ ais: [], default: "claude" } as never);
+    expect(await t.tap(id)).toEqual(first);
+    list.mockRestore();
+  });
+
+  it("a tap in line that is stopped leaves nothing that holds Studio's own choice back", async () => {
+    const folder = repo();
+    const t = run({ open: true, max: 1 });
+    const id = await t.stopped(folder);
+    await t.allow(folder);
+    await t.core.sessions.picks.begin(id, { cli: "agy", request: uuid(7) });
+    t.core.sessions.picks.said(id, { request: uuid(7) });
+    const other = (await t.studio.call<{ session_id: string }>("session.create", { workspace: folder })).session_id;
+    await t.studio.call("session.prompt", { session_id: other, text: "long", cli: "codex" });
+    await t.tap(id);
+    await t.studio.call("session.abort", { session_id: id });
+    await t.quiet();
+    expect(await t.picks()).toEqual([{ session_id: id, cli: "agy", request: uuid(7) }]);
+    await t.studio.call("session.pick_taken", { session_id: id, request: uuid(7) });
+    expect(await t.picks()).toEqual([]);
+    await t.studio.call("session.turn_defaults", { session_id: id, cli: "claude" });
+    expect((await t.next(id)).cli).toBe("claude");
   });
 
   it("is for the phone alone; taking the pick is for Studio alone", async () => {

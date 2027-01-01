@@ -112,11 +112,13 @@ export class PhonePicks {
     return r !== undefined && !r.sure && r.request === request;
   }
 
-  /** Studio's page shows it now (`request`), or the user sent a message there, whose AI counts. */
+  /** Studio's page shows it now (`request`), or the user sent a message there, whose AI counts: no tap is on its way then. */
   taken(chat: string, request?: string): void {
     const r = this.rows.get(chat);
-    if (!r?.sure || (request !== undefined && r.request !== request)) return;
-    this.drop(chat);
+    if (request === undefined || (r?.sure && r.request === request)) return this.drop(chat);
+    if (r?.before?.request !== request) return;
+    delete r.before;
+    this.later();
   }
 
   drop(chat: string): void {
