@@ -20,7 +20,7 @@ const ALLOWED: Record<string, string> = {
   "main/coreRoute.ts::coreModel": "model ids of Claude saved before T-034",
   "main/coreRoute.ts::coreReviewers": "model ids of Claude saved before T-034",
   "renderer/components/RepoTrustCard.tsx::RepoTrustCard": "repo config: T-367.7",
-  "renderer/components/settings/AccountsSection.tsx::AccountsView": "saved accounts: Claude keeps each login in a folder of its own, so its texts differ (T-227.3)",
+  "renderer/components/settings/AccountsSection.tsx::OWN": "a table of texts for AIs that keep each login in a folder of its own (T-227.3, T-418.1); an AI that is not in it gets the usual ones",
   "renderer/components/jobs/useJobs.ts::EMPTY_DRAFT": "away jobs: three AIs",
   "remote/drafts.ts::JobDraft": "away jobs: three AIs",
   "remote/drafts.ts::loadDraft": "away jobs: three AIs",
