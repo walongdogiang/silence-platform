@@ -504,7 +504,7 @@ export type SessionEvent =
    * `reviewers` (T-133): each reviewer's state. `reviewer` / `cross` / `fallback`: one-reviewer reviews made
    * before T-133 only. `raw`: an answer without the json block (one reviewer; per reviewer in `reviewers`).
    */
-  | { type: "review"; id: string; phase: "running" | "fixing" | "done" | "skipped" | "failed"; reviewers?: ReviewerState[]; reviewer?: string; cross?: boolean; fallback?: string; reason?: string; findings?: ReviewItem[]; raw?: string; /** 0.1.84 (T-416): calls of the reviewers that needed the user's permission and were refused. */ refused?: number }
+  | { type: "review"; id: string; phase: "running" | "fixing" | "done" | "skipped" | "failed"; reviewers?: ReviewerState[]; reviewer?: string; cross?: boolean; fallback?: string; reason?: string; findings?: ReviewItem[]; raw?: string; /** 0.1.84 (T-416): a reviewer was refused something that needs the user's permission. */ refused?: true }
   /** 0.1.42 (T-327.5): the phone opened this chat. `records`: what it held before, as in `session.history`; missing = ask for it. */
   | ({ type: "chat_opened"; records?: unknown[] } & OpenedChat)
   | { type: "error"; message: string; error?: ErrorInfo };

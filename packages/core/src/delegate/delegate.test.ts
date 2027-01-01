@@ -7,7 +7,6 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { RpcClient } from "../api/jsonrpc.js";
 import { memoryPair } from "../api/transport.js";
-import { ASK_MODE_REASON } from "../permissions/modes.js";
 import { CliNotFoundError, LoginNeeded, OutOfQuota, type Backend, type BackendHooks, type Decision, type StartOptions, type ToolCall } from "../backends/types.js";
 import { createCoreWithSessions } from "../core.js";
 import type { ClientEvent } from "../sessions/manager.js";
@@ -291,14 +290,15 @@ describe("delegate in a chat", () => {
     expect(text).not.toMatch(/left-pad|Remove-Item/);
     expect(t.events.filter((e) => e.type === "permission")).toEqual([]);
 
-    // In Bypass the chat's AI would not be asked about it: nothing says so.
-    let bypassed: Decision | undefined;
+    // The same in Bypass, where Ask mode holds for a child all the same.
     const b = await setup("bypass", async (hooks) => {
-      bypassed = await hooks.decide(shell("b1", `Get-Content "${OUTSIDE}"`));
+      await hooks.decide(shell("b1", `Get-Content "${OUTSIDE}"`));
       answer(hooks, "done");
     });
-    expect((await b.tool.run({ goal: "r" })).text).not.toContain("Refused");
-    expect(bypassed).toEqual({ action: "deny", reason: ASK_MODE_REASON });
+    const bypassed = (await b.tool.run({ goal: "r" })).text;
+    expect(bypassed).toContain("shell Get-Content");
+    // What becomes of the call when the chat's AI makes it is not foretold: that depends on its mode and rules.
+    expect(bypassed).not.toContain("is asked");
   });
 
   it("a child of a chat nobody watches is told the same, and so is the chat's AI (T-416)", async () => {

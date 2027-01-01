@@ -522,9 +522,18 @@ describe("automatic review in a chat (T-103.8, T-133)", () => {
       expect(t.events.filter((e) => e.type === "permission")).toEqual([]);
       const [writer] = t.all.filter((s) => s.opts.coreTools);
       expect(writer!.sent).toHaveLength(found ? 2 : 1); // no turn of the writer only for this
-      if (found) expect(writer!.sent[1]).toMatch(/Refused, as they need the user's permission[^\n]*\n- "read [^\n]*config"\n\n\[End of review\]/);
-      expect(t.reviews().find((e) => e.phase === (found ? "fixing" : "done"))).toMatchObject({ refused: 1 });
+      if (found) expect(writer!.sent[1]).toMatch(/Refused, as they go beyond what it may read[^\n]*\n- "read [^\n]*config"\n\n\[End of review\]/);
+      expect(t.reviews().find((e) => e.phase === (found ? "fixing" : "done"))).toMatchObject({ refused: true });
     }
+    // It broke down after that: the card of the failed review says so too.
+    const broken = await setup({
+      reviewer: async (st) => {
+        await st.hooks.decide({ callId: "r1", kind: "read", name: "read", args: { path: file }, raw: { tool: "Read", input: { file_path: file } }, cwd: "" });
+        st.hooks.emit({ type: "turn.end", stop: "error", durationMs: 1 });
+      },
+    });
+    await broken.turn({ auto_review: "every", reviewers: [CODEX] });
+    expect(broken.reviews().at(-1)).toMatchObject({ phase: "failed", refused: true });
   }, 60_000);
 
   it("the list of refused calls taints the chat when it may come from an AI the core cannot vouch for (T-416)", async () => {

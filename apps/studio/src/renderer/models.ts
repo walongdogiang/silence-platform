@@ -60,8 +60,8 @@ export type ChatLine =
       reason?: string;
       findings?: ReviewItem[];
       raw?: string;
-      /** Calls of the reviewers that needed the user's permission and were refused (T-416). */
-      refused?: number;
+      /** A reviewer was refused something that needs the user's permission (T-416). */
+      refused?: true;
     }
   | {
       kind: "narrate";

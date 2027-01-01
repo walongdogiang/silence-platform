@@ -92,3 +92,7 @@ User chỉ nhận thẻ xin quyền từ AI của chat; AI phụ không làm vi�
 - Quyết định: danh sách nằm ở file riêng `delegate/refused.ts`; cờ `StartOptions.beside` cho agy biết đây là phiên phụ.
 - Quyết định: danh sách đi kèm phát hiện của AI khác cũng taint chat khi trong các reviewer có AI không khai `tellsOutside`.
 - Chưa kiểm: phản ứng của CLI thật khi bị từ chối nhiều lần (chỉ thử bằng AI giả).
+
+### 2027-01-02 · soát PR 716 · Opus
+- Quyết định (user): thiết kế lại phần báo cáo sau hai vòng soát còn lỗi. Bỏ con số, bỏ lời hứa "user sẽ được hỏi", bỏ ngoại lệ Bypass; thẻ review nói cả khi review thất bại.
+- Đã thử, bỏ: đếm số lệnh và đoán chuyện xảy ra khi AI của chat tự gọi → mỗi chế độ quyền, work mode và luật lại là một ngoại lệ.

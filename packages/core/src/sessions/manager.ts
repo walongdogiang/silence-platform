@@ -166,7 +166,7 @@ export type ClientEvent =
    * `done`; or `skipped` / `failed` with `reason`. `findings` = what reaches the user's card; `reviewers` =
    * each reviewer's state (`reviewer` / `cross` / `fallback`: one-reviewer reviews before T-133).
    */
-  | { type: "review"; id: string; phase: "running" | "fixing" | "done" | "skipped" | "failed"; reviewers?: ReviewerState[]; reviewer?: string; cross?: boolean; fallback?: string; reason?: string; findings?: ReviewItem[]; raw?: string; /** Calls of the reviewers that needed the user and were refused (T-416). */ refused?: number }
+  | { type: "review"; id: string; phase: "running" | "fixing" | "done" | "skipped" | "failed"; reviewers?: ReviewerState[]; reviewer?: string; cross?: boolean; fallback?: string; reason?: string; findings?: ReviewItem[]; raw?: string; /** A reviewer was refused something that needs the user (T-416). */ refused?: true }
   /** The agent's headless browser (T-152.2, Studio Browser tab); empty `url` = closed. Not logged. */
   | BrowserFrameEvent
   | { type: "error"; message: string; error?: ErrorInfo };
@@ -3840,7 +3840,7 @@ export class SessionManager {
     //    widens them. The core enforces both, whatever the CLI does on its side (T-103.9).
     // A side AI has no card: its chat's AI is told, and is asked about when it makes the call itself (T-416).
     const needsUser = () => (s.refused?.add(call), deny(CHILD_NEEDS_USER, "policy", { needs_user: true }));
-    if (s.mode === "ask" && !askModeAllows(call, v)) return s.delegateOf && this.modeOf(s) !== "bypass" && readsWithUser(call, v.codes) ? needsUser() : deny(ASK_MODE_REASON, "policy");
+    if (s.mode === "ask" && !askModeAllows(call, v)) return s.delegateOf && readsWithUser(call, v.codes) ? needsUser() : deny(ASK_MODE_REASON, "policy");
     if (s.delegateOf && call.kind === "plan") return deny(NO_PLAN, "policy");
     if (s.mode === "plan" && !askModeAllows(call, v)) return deny(PLAN_MODE_REASON, "policy");
     const noMcp = shared ? (asked && !s.unattended && !s.delegateOf ? asked.refusal() : MCP_NOT_HERE) : undefined;
@@ -4457,7 +4457,7 @@ export class SessionManager {
     const answered = parts.some((p) => p.ok || p.raw !== undefined);
     const firstRaw = parts.find((p) => p.raw !== undefined)?.raw;
     const refused = view.refused!;
-    const unread = refused.count ? { refused: refused.count } : {};
+    const unread = refused.any ? { refused: true as const } : {};
     const failure = parts.find((p) => p.reason)?.reason;
     await this.chatNow(s, {
       type: "review",
@@ -4471,7 +4471,7 @@ export class SessionManager {
       findings: findings.map(storedFinding),
     });
     if (!answered) {
-      this.emit(s, { type: "review", id, phase: "failed", reviewers: snapshot(), reason: states.find((x) => x.phase === "failed")?.reason ?? failure ?? "error" });
+      this.emit(s, { type: "review", id, phase: "failed", reviewers: snapshot(), ...unread, reason: states.find((x) => x.phase === "failed")?.reason ?? failure ?? "error" });
       return false;
     }
     if (!findings.length || s.aborted) {
@@ -4480,7 +4480,7 @@ export class SessionManager {
     }
     // The findings are text from an AI that read outside content (web, MCP): handing them to the writer
     // takes that content into this chat, so the chat is tainted too (T-185), same as a web read here.
-    if (view.tainted || parts.some((p) => (p.findings.length > 0 || refused.count > 0) && !this.ais.can(p.r.cli, "tellsOutside"))) this.taint(s, "review");
+    if (view.tainted || parts.some((p) => (p.findings.length > 0 || refused.any) && !this.ais.can(p.r.cli, "tellsOutside"))) this.taint(s, "review");
     s.review = { id, reviewers: snapshot(), findings };
     s.verifyRound = 0;
     s.verifyFiles = [];

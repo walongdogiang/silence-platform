@@ -136,7 +136,7 @@ export type SessionEvent =
   /** TS core: checks after a turn (protocol 0.1.21). `final` = no fix round follows. */
   | { type: "verify"; ok: boolean; round: number; final: boolean; source: "user" | "repo"; changed: number; checks: VerifyCheck[] }
   /** TS core: automatic review of the turn (T-103.8, T-133; copy of `@silence/protocol`). `reviewer`/`cross`/`fallback`: reviews before T-133. */
-  | { type: "review"; id: string; phase: "running" | "fixing" | "done" | "skipped" | "failed"; reviewers?: ReviewerState[]; reviewer?: string; cross?: boolean; fallback?: string; reason?: string; findings?: ReviewItem[]; raw?: string; refused?: number }
+  | { type: "review"; id: string; phase: "running" | "fixing" | "done" | "skipped" | "failed"; reviewers?: ReviewerState[]; reviewer?: string; cross?: boolean; fallback?: string; reason?: string; findings?: ReviewItem[]; raw?: string; refused?: true }
   | { type: "error"; message: string; error?: ErrorInfo };
 
 /** A reviewer's finding and what the writer did with it (copy of `@silence/protocol` `ReviewItem`). */

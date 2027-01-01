@@ -295,7 +295,7 @@ Esc / bấm nền / Huỷ đóng hộp (trừ lúc đang đề xuất hoặc đa
 - Không còn câu hỏi đồng ý gửi code (T-133): chọn AI làm reviewer là đồng ý.
 
 Ai review: mỗi chat tự chọn trong menu AI · model · effort → **Review** (`docs/frontend/composer.md`). Settings → AI roles: **When changes are reviewed** (When much changes / Every edit turn, mặc định When much changes; không còn Off, `off` cũ đọc thành When much changes), **Reviews changes by itself** (`ReviewersEditor`, `prefs.newChatReviewers`, mặc định trống = chat mới không review), **Review stats** (`review.stats`: số lần, số phát hiện, sửa / bỏ, đúng / sai theo từng chiều).
-- **Chỗ chưa kiểm được** (T-416): reviewer bị từ chối lệnh cần quyền của user thì thẻ có thêm dòng "Not everything was checked: n call(s) needed your permission and were refused", cả khi không tìm thấy lỗi nào.
+- **Chỗ chưa kiểm được** (T-416): reviewer bị từ chối lệnh cần quyền của user thì thẻ có thêm dòng "Some things could not be checked: they needed your permission", cả khi không tìm thấy lỗi nào hoặc review thất bại.
 
 ## Nút trong thẻ
 

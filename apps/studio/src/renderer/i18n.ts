@@ -518,7 +518,7 @@ const en = {
   "review.fixing": "{who} found {n} issue(s); the agent is checking them",
   "review.done": "{who} found {n} issue(s)",
   "review.clean": "{who} found no issues",
-  "review.refused": "Not everything was checked: {n} call(s) needed your permission and were refused",
+  "review.refused": "Some things could not be checked: they needed your permission",
   "review.unstructured": "{who} answered without the usual format (not checked)",
   "review.skipped": "No automatic review",
   "review.failed": "{who} could not finish the review",
