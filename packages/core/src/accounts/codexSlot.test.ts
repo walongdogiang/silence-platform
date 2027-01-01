@@ -36,12 +36,13 @@ function setup() {
   let exit = 0;
   const logins: NodeJS.ProcessEnv[] = [];
   let seen = (_home: string) => {};
+  let login: string | undefined;
   const loginSpawn: LoginSpawn = (_cli, e) => {
     logins.push(e);
     seen(e.CODEX_HOME!);
     const p = Object.assign(new EventEmitter(), { stdout: new PassThrough(), stderr: new PassThrough(), kill: () => true });
     setTimeout(() => {
-      if (exit === 0) writeFileSync(path.join(e.CODEX_HOME!, "auth.json"), auth(who));
+      if (exit === 0) writeFileSync(path.join(e.CODEX_HOME!, "auth.json"), login ?? auth(who));
       p.emit("exit", exit);
     }, 2);
     return p as never;
@@ -101,7 +102,7 @@ function setup() {
   };
   type Row = { accounts: Array<{ id: string; email?: string; active: boolean; broken?: boolean }>; shared?: { active: boolean; email?: string; signedOut?: boolean }; supported: boolean };
   const list = async () => (await client.call<{ clis: Array<Row & { cli: string }> }>("accounts.list")).clis.find((c) => c.cli === "codex")!;
-  return { onLogin: (f: (home: string) => void) => void (seen = f), dataDir, root, main, env, homes, slot, core, client, logins, events, add, use, list, turn, errors, ctl, starts, store: new AccountStore(dataDir, vault), folders: () => readdirSync(root), at: (f: string) => path.join(root, f) };
+  return { signsInWith: (text: string) => void (login = text), onLogin: (f: (home: string) => void) => void (seen = f), dataDir, root, main, env, homes, slot, core, client, logins, events, add, use, list, turn, errors, ctl, starts, store: new AccountStore(dataDir, vault), folders: () => readdirSync(root), at: (f: string) => path.join(root, f) };
 }
 
 describe.skipIf(process.platform !== "win32")("Codex accounts (T-418.1)", () => {
@@ -214,14 +215,42 @@ describe.skipIf(process.platform !== "win32")("Codex accounts (T-418.1)", () => 
     expect(readFileSync(path.join(t.main, "auth.json"), "utf8")).toBe(auth("a"));
   });
 
-  it("the user's instructions go along, as they are now", async () => {
+  it("all the user has in the main folder comes along, as it is now; what is an account's own does not", async () => {
     const t = setup();
+    const put = (name: string, text = name) => (mkdirSync(path.dirname(path.join(t.main, name)), { recursive: true }), writeFileSync(path.join(t.main, name), text));
+    const files = ["AGENTS.override.md", "hooks.json", ".env", "later.json"];
+    for (const f of [...files, "agents/one.toml", "later/x"]) put(f);
+    const own = [".credentials.json", "models_cache.json", "state_5.sqlite", "logs_2.sqlite-wal", "history.jsonl", "auth.lock", "log/a.log", ".sandbox/x"];
+    for (const f of own) put(f);
+    writeFileSync(path.join(t.main, "big.bin"), Buffer.alloc(1024 * 1024 + 1));
     await t.use((await t.add("b")).account!.id);
-    writeFileSync(path.join(t.main, "AGENTS.override.md"), "mine");
-    const at = async () => path.join((await t.slot.account())!.home, "AGENTS.override.md");
-    expect(readFileSync(await at(), "utf8")).toBe("mine");
-    rmSync(path.join(t.main, "AGENTS.override.md"));
-    expect(existsSync(await at())).toBe(false);
+    const { home } = (await t.slot.account())!;
+    for (const f of [...files, "agents/one.toml", "later/x"]) expect(readFileSync(path.join(home, f), "utf8"), f).toBe(f);
+    for (const f of [...own, "big.bin"]) expect(existsSync(path.join(home, f)), f).toBe(false);
+    // Changed and taken out there: the same here. What Codex made here itself stays.
+    writeFileSync(path.join(home, "made-here.json"), "x");
+    put("hooks.json", "new");
+    rmSync(path.join(t.main, "later.json"));
+    await t.slot.account();
+    expect(readFileSync(path.join(home, "hooks.json"), "utf8")).toBe("new");
+    expect(existsSync(path.join(home, "later.json"))).toBe(false);
+    expect(existsSync(path.join(home, "made-here.json"))).toBe(true);
+    // A folder Codex made here goes to the main one before the account goes, its own ones do not.
+    for (const d of ["fresh", ".secret", "cache"]) (mkdirSync(path.join(home, d)), writeFileSync(path.join(home, d, "f"), d));
+    await t.client.call("accounts.remove", { cli: "codex", id: (await t.list()).accounts[0]!.id });
+    expect(readFileSync(path.join(t.main, "fresh", "f"), "utf8")).toBe("fresh");
+    for (const d of [".secret", "cache", "made-here.json"]) expect(existsSync(path.join(t.main, d)), d).toBe(false);
+    for (const f of ["agents/one.toml", "later/x"]) expect(readFileSync(path.join(t.main, f), "utf8")).toBe(f);
+    expect(readdirSync(home).sort()).toEqual([".5ilence.json", "archived_sessions", "generated_images", "sessions"]);
+  });
+
+  it("a login without a name, an API key, is an account too", async () => {
+    const t = setup();
+    t.signsInWith(JSON.stringify({ auth_mode: "apikey", OPENAI_API_KEY: SECRET }));
+    const { account } = await t.add("b");
+    await t.use(account!.id);
+    expect((await t.list()).accounts).toMatchObject([{ active: true }]);
+    expect((await t.store.get("codex", account!.id)).secret.toString()).not.toContain(SECRET);
   });
 
   it("the keyring in the user's settings keeps nobody on an account", async () => {
@@ -293,6 +322,7 @@ describe("files of an account's folder", () => {
     expect(conf('a = 1\ncli_auth_credentials_store = "keyring"\n[t]\ncli_auth_credentials_store = "x"')).toEqual({ text: `${FILE}a = 1\n[t]\ncli_auth_credentials_store = "x"` });
     expect(conf("sqlite_home = 'db'\nb = 2")).toEqual({ text: `${FILE}b = 2`, database: path.join(main, "db") });
     expect(conf(`sqlite_home = ${JSON.stringify(path.join(main, "abs"))} # mine`).database).toBe(path.join(main, "abs"));
+    expect(conf('sqlite_home = "~/db"').database).toBe(path.join(os.homedir(), "db"));
     expect(conf('model_instructions_file = "mine.md" # note').text).toBe(`${FILE}model_instructions_file = ${JSON.stringify(path.join(main, "mine.md"))} # note`);
     for (const same of ['model_instructions_file = "gone.md"', 'x = "mine.md"', "y_file = [1]"]) expect(conf(same).text).toBe(FILE + same);
   });

@@ -2,11 +2,13 @@
 // shared with the main folder (`~/.codex`), so one goes on under any account; the terminal's login is never written.
 // What was measured with Codex 0.178.0: docs/adapters/codex-app-server.md → Nhiều tài khoản.
 import { existsSync } from "node:fs";
-import { lstat, readdir, readFile, rm, unlink, writeFile } from "node:fs/promises";
+import { lstat, readdir, readFile, rm, stat, unlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { LoginNeeded } from "../backends/types.js";
+import { retry } from "../store/retry.js";
 import { AccountHomes, holds, keep, MARKER, missing } from "./accountHome.js";
+import { replace } from "./vault.js";
 
 export const CODEX_ACCOUNTS_DIR = ".codex-accounts";
 /** The chats. Codex's database names a chat's file by the way through the account's folder, so these links outlive the account. */
@@ -15,9 +17,18 @@ const CHATS = ["sessions", "archived_sessions"];
 const LOCKS = "thread-writer-locks";
 /** The pictures Codex made: a chat names them by the same way. */
 const PICTURES = "generated_images";
+/** Made in the main folder when missing, else Codex makes its own here. Every other folder of the main one is shared as well. */
 const LINKS = ["skills", "rules", "prompts", "plugins", "memories", PICTURES];
 /** What an account that is gone still leads to. */
 const KEPT = [...CHATS, PICTURES];
+/**
+ * What is the account's own; all else the user has in the main folder comes along (hooks, agents, what a later Codex adds): folders as links,
+ * files as copies. Names with a dot in front too (`.credentials.json`: sign-ins of MCP servers, `.sandbox*`, `.tmp`), but for the user's `.env`.
+ */
+const OWN = new Set(["auth.json", "config.toml", "installation_id", "version.json", "models_cache.json", "slash_command_usage.json", "cap_sid", "cache", "log", "logs", "tmp", "packages", "app-server-control", "app-server-daemon"]);
+const own = (name: string): boolean => OWN.has(name) || (name.startsWith(".") && name !== ".env") || /\.(?:sqlite(?:-\w+)?|lock|jsonl|log|tmp)$/.test(name);
+/** Settings are small: a larger file is something else. */
+const MAX_COPY = 1024 * 1024;
 const LOGIN = "auth.json";
 /** Codex's ids for its Windows sandbox (no login): with new ones it first gives each of them rights on all of Temp, which takes minutes. */
 const SANDBOX_IDS = "cap_sid";
@@ -76,15 +87,29 @@ export class CodexHomes extends AccountHomes {
     const locks = await lstat(path.join(dir, LOCKS)).catch(missing);
     if (locks && !locks.isSymbolicLink()) await rm(path.join(dir, LOCKS), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     for (const name of [...CHATS, LOCKS]) await this.link(dir, name);
-    for (const name of LINKS) await this.link(dir, name).catch((e: unknown) => console.warn(`[core] Codex account: "${name}" is not shared: ${e instanceof Error ? e.message : String(e)}`));
     await this.bringConfig(dir);
-    for (const name of ["AGENTS.md", "AGENTS.override.md"]) {
-      const rules = await readFile(path.join(this.main, name), "utf8").catch(missing);
-      if (rules === null) await rm(path.join(dir, name), { force: true });
-      else await keep(path.join(dir, name), rules);
-    }
+    const entries = (await readdir(this.main)).filter((name) => !own(name) && ![...CHATS, LOCKS].includes(name));
+    const kinds = await Promise.all(entries.map((name) => stat(path.join(this.main, name)).catch(() => null)));
+    const folders = entries.filter((_, n) => kinds[n]?.isDirectory());
+    for (const name of new Set([...LINKS, ...folders])) await this.link(dir, name).catch((e: unknown) => console.warn(`[core] Codex account: "${name}" is not shared: ${e instanceof Error ? e.message : String(e)}`));
+    await this.bringFiles(dir, entries.filter((_, n) => kinds[n]?.isFile() && kinds[n]!.size <= MAX_COPY));
     await this.bringSandboxIds(dir).catch((e: unknown) => console.warn(`[core] Codex account: sandbox ids not shared: ${e instanceof Error ? e.message : String(e)}`));
     return dir;
+  }
+
+  /** Copies of the main folder's files; one that is gone there goes here too (a hook the user took out must not run on). */
+  private async bringFiles(dir: string, names: string[]): Promise<void> {
+    const marker = path.join(dir, MARKER);
+    const { copied = [] } = JSON.parse(await readFile(marker, "utf8")) as { copied?: string[] };
+    // Named before they are made: a start cut short leaves no copy that nobody knows of.
+    await keep(marker, JSON.stringify({ core: this.coreDir, copied: [...new Set([...copied, ...names])] }));
+    for (const name of copied) if (!names.includes(name)) await rm(path.join(dir, name), { force: true });
+    for (const name of names) {
+      const text = await readFile(path.join(this.main, name));
+      const now = await readFile(path.join(dir, name)).catch(missing);
+      if (!now?.equals(text)) await retry(() => replace(path.join(dir, name), text));
+    }
+    await keep(marker, JSON.stringify({ core: this.coreDir, copied: names }));
   }
 
   /** The main folder's ids go before the account's own; those it made for other workspaces stay. */
@@ -119,8 +144,8 @@ export class CodexHomes extends AccountHomes {
       if (e.isSymbolicLink()) throw new Error(`${dir} still has links: not removed`);
       rest.push(e.name);
     }
-    // Written under a shared name while it was no link: the user's.
-    for (const name of [...CHATS, ...LINKS]) if (rest.includes(name) && (await holds(path.join(dir, name)))) await this.carry(path.join(dir, name), path.join(this.main, name));
+    // A folder that would have been shared, had the main one had it: what is in it is the user's.
+    for (const name of rest) if (!own(name) && name !== LOCKS && (await holds(path.join(dir, name)))) await this.carry(path.join(dir, name), path.join(this.main, name));
     const held = (await Promise.allSettled(rest.map((name) => rm(path.join(dir, name), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })))).find((r) => r.status === "rejected");
     if (held) throw held.reason;
     if (!ran) return rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
@@ -167,10 +192,10 @@ export function accountConfig(toml: string, main: string): { text: string; datab
     const m = new RegExp(String.raw`^(\s*["']?([\w.-]+)["']?\s*=\s*)(${STRING})(\s*(?:#.*)?)$`).exec(line);
     const value = m ? valueOf(m[3]!) : undefined;
     if (i < top && m?.[2] === "sqlite_home" && value) {
-      database = path.resolve(main, value);
+      database = /^~(?=[\\/]|$)/.test(value) ? path.join(os.homedir(), value.slice(1)) : path.resolve(main, value);
       continue;
     }
-    const full = value && /_(?:file|dir|path|json)$/.test(m![2]!) && !path.isAbsolute(value) && existsSync(path.join(main, value));
+    const full = value && /_(?:file|dir|path|json)$/.test(m![2]!) && !/^~/.test(value) && !path.isAbsolute(value) && existsSync(path.join(main, value));
     out.push(full ? `${m![1]}${JSON.stringify(path.join(main, value))}${m![4]}` : line);
   }
   return { text: out.join("\n"), ...(database ? { database } : {}) };

@@ -3,7 +3,7 @@
 import { linkSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { commandCall } from "../backends/codex/toolMap.js";
 import { classify, type RiskCtx } from "./classify.js";
 import { plainlyReads, skillDirs, skillReader } from "./skills.js";
@@ -56,8 +56,11 @@ describe("an added Codex account (T-418.1)", () => {
     expect(sh(read, path.join(acc, "skills"))).not.toContain("FS_OUTSIDE_WS");
     for (const f of [path.join(acc, "auth.json"), "~/.codex/auth.json", "$CODEX_HOME/auth.json", "$env:CODEX_HOME\\auth.json", "${CODEX_HOME}/auth.json"]) expect(sh(`cat "${f}"`, path.join(acc, "skills")), f).toContain("SECRET_READ");
     expect(sh("cat src/locales/auth.json")).not.toContain("SECRET_READ");
+    vi.stubEnv("CODEX_HOME", path.join(dir, "elsewhere"));
+    expect(sh(`cat '${path.join(dir, "elsewhere", "auth.json")}'`)).toContain("SECRET_READ");
+    vi.unstubAllEnvs();
     const write = (p: string) => classify("write", { path: p }, { workspace: ws, tainted: false, mcpReadOnly: false }).codes;
-    for (const f of ["config.toml", "rules/default.rules"]) expect(write(path.join(acc, f)), f).toContain("POLICY_TAMPER");
+    for (const f of ["config.toml", "hooks.json", "rules/default.rules"]) expect(write(path.join(acc, f)), f).toContain("POLICY_TAMPER");
     expect(sh(`echo x > '${path.join(acc, "config.toml")}'`)).toContain("POLICY_TAMPER");
     // What `$CODEX_HOME` is in the shell of a Codex on that account.
     for (const f of ["$env:CODEX_HOME\\rules\\default.rules", "${CODEX_HOME}/config.toml"]) expect(sh(`Set-Content "${f}" x`), f).toContain("POLICY_TAMPER");

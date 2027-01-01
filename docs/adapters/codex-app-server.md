@@ -122,7 +122,7 @@ Mỗi tài khoản thêm là một `CODEX_HOME` riêng (`accounts/codexHome.ts`;
 | Codex làm gì | Vì vậy |
 | --- | --- |
 | Cơ sở dữ liệu theo `CODEX_SQLITE_HOME`; hai tiến trình cùng ghi được, 60 lượt song song không hỏng | trỏ về thư mục chính, mọi tài khoản thấy cùng danh sách chat |
-| `sqlite_home` trong `config.toml` thắng biến đó, đường tương đối tính từ `CODEX_HOME` | bỏ khỏi bản chép, đưa đường đầy đủ vào biến |
+| `sqlite_home` trong `config.toml` thắng biến đó, đường tương đối tính từ `CODEX_HOME`, `~` là thư mục user của Windows | bỏ khỏi bản chép, đưa đường đầy đủ vào biến |
 | Cơ sở dữ liệu có ngay khi trả lời `initialize`, trước mọi chat | kiểm `state_*.sqlite` trong thư mục tài khoản ở đó, rồi mới mở chat |
 | Khoá người ghi của từng chat là file trong `thread-writer-locks`. Không chung thư mục đó thì hai tài khoản cùng ghi vào một chat | junction về thư mục chính, không nối được thì không mở |
 | Chat đang có người ghi: `thread/resume` trả `already has an active writer` | `close()` chờ tiến trình thoát (tối đa 3 giây); mở lại thì thử tới 5 giây rồi `SessionBusy` |

@@ -1837,7 +1837,7 @@ const en = {
   "accounts.login.title": "Sign in to {cli}",
   "accounts.login.desc": "Finish signing in in your browser. If it picks an account you already have here, open this link in a private window instead.",
   "accounts.login.desc.claude": "Open chats go on under this account when you switch to it, so their history is sent with it. MCP servers you added only for yourself do not come along.",
-  "accounts.login.desc.codex": "Open chats go on under this account when you switch to it, so their history is sent with it. Codex in a terminal keeps its own account.",
+  "accounts.login.desc.codex": "Open chats go on under this account when you switch to it, so their history is sent with it. Codex in a terminal keeps its own account. Tools that need their own sign-in ask for it again.",
   "accounts.loading": "Checking…",
   "accounts.login.copied": "Copied",
   "accounts.login.copyLink": "Copy link",

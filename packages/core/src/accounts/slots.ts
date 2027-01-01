@@ -484,8 +484,8 @@ export class CodexSlot implements CredentialSlot {
   }
 
   async adopt(dir: string, data: Buffer): Promise<Buffer> {
-    const who = codexWho(data);
-    if (!who) throw new LoginRefused("failed", "Codex does not say which account signed in");
+    // An API key has no name: the folder stands for it.
+    const who = codexWho(data) ?? { key: `codex:folder:${path.basename(dir)}` };
     if ((await this.sharedKey()) === who.key) throw new LoginRefused("same_account", "this account is the terminal's own");
     return pack({ ...who, folder: path.basename(dir) });
   }

@@ -522,6 +522,7 @@ const policyNames = (): Array<Array<string | null>> => [
   [".claude-accounts", null, "settings.json"],
   // An added Codex account's copy of the user's settings (T-418.1).
   [".codex-accounts", null, "config.toml"],
+  [".codex-accounts", null, "hooks.json"],
   [".silence", "projects", null, "permissions.yaml"],
   [".silence", "projects", null, "verify.yaml"],
   ...policy().policy_files.map((f) => f.split("/")),
@@ -828,7 +829,7 @@ function isClaudeRulesFile(raw: string, norm: string, ws: string): boolean {
   if (norm === ".claude/settings.local.json" || norm.endsWith("/.claude/settings.local.json")) return true;
   // The same rules in the folder of an added account (T-227.3), also as Claude's own shell knows it.
   if (/(?:^|\/)\.claude-accounts\/[^/]+\/settings\.json$/.test(norm) || /^(?:\$(?:env:)?claude_config_dir|\$\{(?:env:)?claude_config_dir\}|%claude_config_dir%)\/settings(?:\.local)?\.json$/.test(norm)) return true;
-  if (/(?:(?:^|\/)\.codex-accounts\/[^/]+|^(?:\$(?:env:)?codex_home|\$\{(?:env:)?codex_home\}|%codex_home%))\/(?:config\.toml$|rules(?:\/|$))/.test(norm)) return true;
+  if (/(?:(?:^|\/)\.codex-accounts\/[^/]+|^(?:\$(?:env:)?codex_home|\$\{(?:env:)?codex_home\}|%codex_home%))\/(?:config\.toml$|hooks\.json$|rules(?:\/|$))/.test(norm)) return true;
   const configDir = process.env.CLAUDE_CONFIG_DIR;
   const abs = resolvePath(raw, ws);
   if (configDir && abs !== null && abs === normalize(path.join(configDir, "settings.json"))) return true;
@@ -900,6 +901,8 @@ const CODEX_LOGIN = /(?:^|\/)(?:\.codex|\.codex-accounts\/[^/]+|\$(?:env:)?codex
 export function isSecret(p: string): boolean {
   const norm = p.replace(/\\/g, "/").toLowerCase();
   if (CODEX_LOGIN.test(norm)) return true;
+  // Where the user put Codex's folder.
+  if (process.env.CODEX_HOME && normalize(p) === normalize(path.join(process.env.CODEX_HOME, "auth.json"))) return true;
   return norm
     .split("/")
     .filter((s) => s !== "")
