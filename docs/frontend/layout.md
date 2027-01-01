@@ -200,7 +200,6 @@ Trong `.chat-col`: `ChatPane` flex 1, `composer-stack` flex none, max-width 760p
 | --- | --- |
 | `silence.shell.connectorsOpen`, `changesOpen`, `backgroundOpen`, `outputsOpen` | Từng mục của khối chat đang mở mở (`1`) hay gập (`0`), chung cho mọi chat; Connectors mặc định gập (`status.md` → Khối của chat đang mở) |
 | `silence.shell.openChat` | Id chat đang mở. `view` và `openTabs` là khoá cũ (tab, ẩn khung chat), bị xoá khi mở Studio (T-372.5) |
-| `silence.quotaUse` | JSON AI → `{ at, used, resetsAt }`: báo cáo hạn mức gần nhất có số, cho vòng hạn mức. Tách khỏi `silence.quota`, nơi mọi mục nghĩa là đã hết (T-372.15) |
 | `silence.shell.chatList` | JSON `{ by, folded }`: cách gom danh sách chat, nhóm và chat đang gập (T-372.3) |
 | `silence.shell.chats`, `chatsWidth` | `0` = ẩn cột chat; bề rộng (px) |
 | `silence.shell.details`, `detailsWidth` | `0` = ẩn cột chi tiết chat; bề rộng (px) |

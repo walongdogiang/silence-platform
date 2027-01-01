@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import { RpcClient } from "../api/jsonrpc.js";
 import { REMOTE_ALLOW } from "../api/remote.js";
 import { memoryPair } from "../api/transport.js";
-import { OutOfQuota, type Backend, type BackendHooks, type StartOptions } from "../backends/types.js";
+import { LoginNeeded, OutOfQuota, type Backend, type BackendHooks, type StartOptions } from "../backends/types.js";
 import { createCoreWithSessions } from "../core.js";
 import { ChatLog } from "../store/chatLog.js";
 import { fakeInfo } from "../testing/fakeInfo.js";
@@ -340,6 +340,19 @@ describe("a chat at its limit", () => {
     await t.say(id, "x");
     await expect(t.studio.call("session.prompt", { session_id: id, text: "y", cli: "codex" })).rejects.toThrow("hangs");
     await vi.waitFor(async () => expect(await t.waitOf(id)).toBeUndefined());
+  });
+
+  it("an AI that is signed out is left out of the buttons for a while, one that is out of quota is not (T-415.2)", async () => {
+    const world: World = { turns: ["limit"], resets: Date.now() + HOUR, failStart: (cli) => (cli === "codex" ? new LoginNeeded("sign in", "sign in") : undefined) };
+    const t = run(world);
+    const id = await t.create();
+    await t.say(id, "x");
+    await t.say(id, "y", { cli: "codex" });
+    expect(await t.studio.call("ai.limits")).toEqual({ limits: { claude: { out: { at: expect.any(Number), resets_at: world.resets } }, codex: { not_ready_until: expect.any(Number) } } });
+    await expect(t.phone.call("ai.limits")).rejects.toThrow();
+    const out = run({ turns: [], resets: 0, failStart: (cli) => (cli === "codex" ? new OutOfQuota("out", world.resets) : undefined) });
+    await out.say(await out.create(), "z", { cli: "codex" });
+    expect(await out.studio.call("ai.limits")).toEqual({ limits: { codex: { out: { at: expect.any(Number), resets_at: world.resets } } } });
   });
 
   it("pictures that reached no AI: it waits for the user", async () => {

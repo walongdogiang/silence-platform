@@ -147,7 +147,7 @@ test("add an account, switch in Settings, switch back from the quota bar", async
     await win.getByRole("menuitemradio", { name: "Codex", exact: true }).click();
     await win.keyboard.press("Escape");
     await app.evaluate(({ BrowserWindow }) => {
-      for (const w of BrowserWindow.getAllWindows()) w.webContents.send("silence-event", { event: { type: "quota", cli: "codex", status: "exhausted" } });
+      for (const w of BrowserWindow.getAllWindows()) w.webContents.send("silence-event", { ai_limits: { limits: { codex: { out: { at: Date.now() } } } } });
     });
     const bar = win.locator(".quota-bar").filter({ hasText: "Codex usage limit reached" });
     await bar.getByRole("button", { name: "Use Work" }).click();

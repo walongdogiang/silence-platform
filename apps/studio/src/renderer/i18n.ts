@@ -137,6 +137,8 @@ const en = {
   "quota.out": "{cli} usage limit reached",
   "quota.outReset": "{cli} usage limit reached · resets {time}",
   "quota.switch": "Switch to {cli}",
+  "quota.left": "{pct}% left",
+  "quota.goOnTip": "Switches this chat to {cli} and goes on with the work right away",
   "quota.useAccount": "Use {label}",
   "quota.terminalAccount": "terminal account",
   "quota.switching": "Switching account…",

@@ -169,15 +169,15 @@ test("back from the tray it does not take the place of a chat that waits or runs
 
 test("the ring says what the AI last reported, and nothing it does not know", async ({ studio }, info) => {
   const { win, app } = studio;
-  const report = (ev: object) => app.evaluate(({ BrowserWindow }, event) => BrowserWindow.getAllWindows()[0]!.webContents.send("silence-event", { event }), { type: "quota", cli: "claude", status: "ok", ...ev });
+  const report = (claude: object, codex: object = {}) => app.evaluate(({ BrowserWindow }, limits) => BrowserWindow.getAllWindows()[0]!.webContents.send("silence-event", { ai_limits: { limits } }), { claude, codex });
   const ring = win.locator("aside.history-panel button.quota-ring");
   await expect(ring).toHaveAccessibleName("Claude: No recent report");
   await expect(ring).toHaveText("");
   const resets_at = Date.now() + 3600_000;
-  await report({ utilization: 0.42, resets_at });
+  await report({ use: { at: Date.now(), used: 0.42, resets_at } });
   await expect(ring).toHaveText("42%");
   await expect(ring).toHaveAccessibleName(/^Claude: 42% used · resets \d/);
-  await report({ status: "warning", utilization: 0.86, resets_at });
+  await report({ use: { at: Date.now(), used: 0.86, resets_at } });
   await expect(ring).toHaveClass(/warn/);
   // Not out: nothing over the message box.
   await expect(win.locator(".quota-bar")).toHaveCount(0);
@@ -188,14 +188,13 @@ test("the ring says what the AI last reported, and nothing it does not know", as
   await win.keyboard.press("Escape");
   await expect(list).toHaveCount(0);
   // Past the reset nobody knows.
-  await report({ utilization: 0.9, resets_at: Date.now() + 1_500 });
+  await report({ use: { at: Date.now(), used: 0.9, resets_at: Date.now() + 1_500 } });
   await expect(ring).toHaveText("90%");
   await expect(ring).toHaveText("", { timeout: 10_000 });
   await expect(ring).toHaveAccessibleName("Claude: No recent report");
   // Two that reset one after the other: both numbers go, with nothing else happening.
   const at = Date.now();
-  await report({ utilization: 0.3, resets_at: at + 1_500 });
-  await report({ cli: "codex", utilization: 0.4, resets_at: at + 4_000 });
+  await report({ use: { at, used: 0.3, resets_at: at + 1_500 } }, { use: { at, used: 0.4, resets_at: at + 4_000 } });
   await ring.click();
   await expect(list).toContainText("40% used");
   await expect(ring).toHaveText("", { timeout: 10_000 });

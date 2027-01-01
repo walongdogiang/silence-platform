@@ -31,9 +31,7 @@ test("mode, permission and AI: each says in a line what it does; the AI how much
   await win.getByRole("menuitemradio", { name: /^Manual/ }).click();
   await expect(win.getByRole("button", { name: "Permission mode: Manual" })).toBeVisible();
 
-  await win.evaluate(() => localStorage.setItem("silence.quotaUse", JSON.stringify({ claude: { at: Date.now(), used: 0.62 } })));
-  await win.reload();
-  await expect(win.locator(".composer textarea")).toBeVisible({ timeout: 30_000 });
+  await studio.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.webContents.send("silence-event", { ai_limits: { limits: { claude: { use: { at: Date.now(), used: 0.62 } } } } }));
   const model = win.getByRole("button", { name: "AI, model and effort" });
   await expect(model).toContainText("Claude", { timeout: 30_000 });
   await model.click();

@@ -166,6 +166,7 @@ export function gatedBackend(b: Backend, gate: CliGate, marks?: VerifyMarks): Ba
   };
   if (b.oneShot) out.oneShot = (o) => through<OneShotResult>(() => b.oneShot!(o));
   if (b.history) out.history = (id: string, cwd: string) => through<HistoryItem[]>(() => b.history!(id, cwd));
+  if (b.usage) out.usage = () => gate.through(() => b.usage!());
   // These start no process.
   if (b.catalog) out.catalog = (models) => b.catalog!(models);
   if (b.installed) out.installed = () => b.installed!();

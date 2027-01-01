@@ -724,7 +724,7 @@ export class SessionManager {
     this.roles = new Roles(o.chats.dataDir);
     this.maxConcurrent = clampLimit(o.maxConcurrent ?? 2);
     this.waiting = new Waiting(o.chats.dataDir);
-    this.limits = new LimitWaits({ dataDir: o.chats.dataDir, ...(o.limitClock ? { clock: o.limitClock } : {}), marginMs: o.limitMarginMs, send: (...a) => this.goOn(...a), tell: (id, wait) => this.tellChat(id, { type: "limit_wait", wait }) });
+    this.limits = new LimitWaits({ dataDir: o.chats.dataDir, ...(o.limitClock ? { clock: o.limitClock } : {}), marginMs: o.limitMarginMs, send: (...a) => this.goOn(...a), tell: (id, wait) => this.tellChat(id, { type: "limit_wait", wait }), usage: (cli) => o.backends[cli]?.usage?.() });
     this.cuts = new CutOffs({ chats: o.chats, ais: this.ais, list: () => o.log.list() });
     this.browser = o.browser ?? new BrowserService(playwrightEngine({ appsDir: path.join(o.chats.dataDir, "apps") }));
     this.rewinds = new ChatRewind({
@@ -1209,6 +1209,7 @@ export class SessionManager {
   /** Ends a turn whose AI could not start. */
   private failStart(s: Session, cli: string, e: unknown, error: ErrorInfo | undefined): void {
     if (e instanceof OutOfQuota) this.spent(s, cli, e);
+    else if (error) this.limits.table.notReady(cli);
     this.emit(s, { type: "error", message: e instanceof Error ? e.message : String(e), ...(error ? { error } : {}) });
     this.finishTurn(s, e instanceof OutOfQuota ? "quota" : "error");
   }
@@ -4859,7 +4860,7 @@ export class SessionManager {
         // This CLI just ran a turn: installed and logged in after all (T-173).
         if (stop === "completed") this.side.ready(s.backend);
         // And it has quota again, unless it said otherwise during the turn: agy never reports that it is back (T-347).
-        if (stop === "completed" && !s.quotaOut) this.limits.back(s.backend);
+        if (stop === "completed" && !s.quotaOut) this.limits.back(s.backend, s.turnAt);
         if (stop === "quota" && !s.turnError) {
           s.turnError = true;
           const message = `${this.ais.name(s.backend)} usage limit reached`;
@@ -4890,13 +4891,14 @@ export class SessionManager {
         s.turnError = true;
         // The user signs in and retries: that turn needs a CLI process that reads the new login (T-253).
         if (NEEDS_USER.has(ev.code)) s.reopen = true;
+        if (NEEDS_USER.has(ev.code)) this.limits.table.notReady(s.backend);
         return { type: "error", message: ev.message, error: { code: ev.code, retryable: ev.retryable && !s.quotaOut, detail: ev.message, ...(NAMED_ERRORS.has(ev.code) ? { cli: s.backend } : {}), ...(ev.account ? { account: ev.account } : {}) } };
       case "ready":
         if (!s.model && ev.model) s.model = ev.model;
         return { type: "trace", event: "ready", detail: { model: ev.model, backend_version: ev.backendVersion, auth: ev.auth.source } };
       case "quota":
         if (ev.status === "exhausted" && s.running) s.quotaOut = true;
-        this.limits.note(s.backend, ev);
+        this.limits.note(s.backend, ev, s.model);
         return quotaEvent(s.backend, ev);
       case "retrying":
         return ev;

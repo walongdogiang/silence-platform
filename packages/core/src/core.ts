@@ -301,6 +301,23 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     if (ctx.origin === "remote") remoteAudit("session.limit_cancel", id);
     return { ok: sessions.limits.off(id) };
   });
+  // How much each AI has left (T-415.2); `fresh`: somebody looks, so an AI that can be asked is, and the answer comes as `ai.limits_changed`.
+  const limitWatchers = new Set<(method: string, params?: unknown) => void>();
+  sessions.limits.table.changed = () => {
+    for (const w of limitWatchers) {
+      try {
+        w("ai.limits_changed", { limits: sessions.limits.table.all() });
+      } catch {
+        limitWatchers.delete(w);
+      }
+    }
+  };
+  server.register("ai.limits", (p, ctx) => {
+    localOnly(ctx);
+    limitWatchers.add(ctx.notify);
+    if (params(p ?? {}).fresh === true) sessions.limits.fresh(Object.keys(backends));
+    return { limits: sessions.limits.table.all() };
+  });
   // The switch in Settings, and what is said in such a chat. Studio only.
   server.register("core.set_auto_continue", (p, ctx) => {
     localOnly(ctx);

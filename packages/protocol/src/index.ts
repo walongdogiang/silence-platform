@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = "0.1.81";
+export const PROTOCOL_VERSION = "0.1.82";
 
 /** Schema version of one line in a session `events.jsonl`. */
 export const EVENT_LOG_VERSION = 1;
@@ -527,6 +527,14 @@ export type WaitingMessage = { id: string; text: string; images?: number; at: nu
  * { on, say? }`, local clients only), or another AI is picked. Any message of the user ends it.
  */
 export type LimitWait = { cli: string; resets_at?: number; at?: number; off?: "unknown" | "far" | "bypass" | "tries" | "pictures" | "cancelled" | "account" | "failed"; why?: string };
+/**
+ * 0.1.82 (T-415.2): `ai.limits { fresh? }` → `{ limits }`, and the event `ai.limits_changed` with the same. Local clients only. By AI, for
+ * the account it runs on, kept across restarts. `use`: the last number it gave (`used`: 0 to 1). `out`: it said that it is out.
+ * `not_ready_until`: a chat could not start on it. Times in ms; one past its `resets_at` no longer holds. `fresh`: an AI that gives no
+ * numbers by itself (agy) is asked when the last one is over five minutes old; what it says comes as the event.
+ */
+export type AiLimit = { use?: { at: number; used: number; resets_at?: number }; out?: { at: number; resets_at?: number }; not_ready_until?: number };
+export type AiLimitsResult = { limits: Record<string, AiLimit> };
 /** `core.stop_all` (0.1.45): ends every turn and the away job that runs. `failed`: chats still running after 10 s. `held`: messages of the phone kept back by it. */
 export type StopAllResult = { chats: { stopped: number; failed: string[] }; job: "none" | "stopped" | "failed"; held: number };
 

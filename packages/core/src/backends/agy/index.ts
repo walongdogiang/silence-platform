@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { coreDataDir } from "../../sessions/personal.js";
 import { AGY_FILES } from "../../repoConfig/agy.js";
-import type { Backend, BackendEvent, BackendHooks, BackendModel, Capabilities, Effort, HistoryItem, Mode, SessionHandle, StartOptions, UserMessage } from "../types.js";
+import type { Backend, BackendEvent, BackendHooks, BackendModel, Capabilities, Effort, HistoryItem, Mode, SessionHandle, StartOptions, UsageGroup, UserMessage } from "../types.js";
 import { CannotResume, CliNotFoundError, LoginNeeded, OutOfQuota, VerifyNeeded } from "../types.js";
 import { onPath } from "../shared/onPath.js";
 import { BRIDGE } from "../shared/pipe.js";
@@ -29,6 +29,7 @@ import { toAgyHistory } from "./history.js";
 import { isOwnFile } from "./ownFiles.js";
 import { agyAccount, noLinks, refusedAccount, safeAnswer, safeError } from "./verify.js";
 import { lastRetry, noCapacity, RetryWatch } from "./retryLog.js";
+import { readUsage } from "./usage.js";
 import { AgySharedServers } from "./sharedMcp.js";
 import { badSharedCall, breaksStrict, callFiles, coreToolOf, hasReservedName, isUntrusted, permissionCall, shown, type AgyCoreTools } from "./toolMap.js";
 
@@ -215,6 +216,10 @@ export class AgyBackend implements Backend {
     } catch (e) {
       throw new CliNotFoundError(`${NOT_FOUND_HINT} (${errMsg(e)})`);
     }
+  }
+
+  usage(): Promise<UsageGroup[]> {
+    return readUsage(this.dir(), this.opts.env ?? process.env, this.opts.spawnFn ?? defaultSpawn);
   }
 
   /**

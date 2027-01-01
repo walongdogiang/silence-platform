@@ -2,8 +2,9 @@ import { Gauge, X } from "lucide-react";
 import { aiName } from "../ais";
 import { useT } from "../i18n";
 import { outText, waitText, worthTrying } from "../limitText";
-import { outNow, resetLabel, type QuotaMap } from "../quotaState";
-import type { AccountView, CliAccounts, CliId, LimitWait } from "../types";
+import { outNow, resetLabel } from "../quotaState";
+import { readLimits, switchOrder } from "../switchOrder";
+import type { AccountView, AiInfo, AiLimits, CliAccounts, CliId, LimitWait } from "../types";
 import type { T } from "../i18n";
 
 /** Buttons for other accounts in the bar; the rest are in Settings → Accounts. */
@@ -20,15 +21,15 @@ export function otherAccounts(c: CliAccounts, t: T): AccountView[] {
 
 /**
  * Above the message box when the chat's AI is out of quota (T-103.7, ADR 0007 Decision 8): when it resets,
- * and a button per other AI. A button only switches the chat's AI; the user sends again. An AI that is out
- * too keeps its button (agy gives no reset time, a locked button could stay locked).
+ * and a button per other AI, the one with the most left first (T-415.2). In a chat whose turn stopped there a button also goes on with
+ * the work; else it only switches the chat's AI. An AI that is out too keeps its button: what is known of it can be wrong.
  * Saved accounts of the same AI come first (T-227.2): one click swaps the login, the chat goes on.
  * A chat whose turn stopped there (`wait`, T-415.1) says when it goes on by itself, and can be told to go on now, on whichever AI is picked.
  */
 export function QuotaBar(props: {
   cli: CliId;
-  clis: ReadonlyArray<{ id: CliId; name: string }>;
-  quota: QuotaMap;
+  clis: readonly AiInfo[];
+  limits: AiLimits;
   now: number;
   onSwitch: (cli: CliId) => void;
   onDismiss: () => void;
@@ -46,7 +47,7 @@ export function QuotaBar(props: {
 }) {
   const t = useT();
   const { wait, now } = props;
-  const out = outNow(props.quota, props.cli, now);
+  const out = outNow(readLimits(props.limits).quota, props.cli, now);
   if (!wait && (!out || props.hidden)) return null;
   return (
     <div className="quota-bar" role="status">
@@ -71,18 +72,16 @@ export function QuotaBar(props: {
             {t("quota.useAccount", { label: a.label })}
           </button>
         ))}
-        {props.clis
-          .filter((c) => c.id !== props.cli)
-          .map((c) => {
-            const other = outNow(props.quota, c.id, props.now);
-            const note = other ? (other.resetsAt !== undefined ? t("quota.alsoOutReset", { time: resetLabel(other.resetsAt, props.now) }) : t("quota.alsoOut")) : "";
-            return (
-              <button key={c.id} type="button" className="ghost" onClick={() => props.onSwitch(c.id)}>
-                {t("quota.switch", { cli: c.name })}
-                {note ? <span className="muted"> ({note})</span> : null}
-              </button>
-            );
-          })}
+        {switchOrder(props.clis, props.cli, props.limits, now).map((c) => {
+          const note = c.out ? (c.out.resetsAt !== undefined ? t("quota.alsoOutReset", { time: resetLabel(c.out.resetsAt, now) }) : t("quota.alsoOut")) : "";
+          return (
+            <button key={c.id} type="button" className="ghost" title={wait ? t("quota.goOnTip", { cli: c.name }) : undefined} disabled={props.switching} onClick={() => props.onSwitch(c.id)}>
+              {t(wait ? "limit.with" : "quota.switch", { cli: c.name })}
+              {c.left !== undefined ? ` · ${t("quota.left", { pct: c.left })}` : null}
+              {note ? <span className="muted"> ({note})</span> : null}
+            </button>
+          );
+        })}
         {wait ? null : (
           <button type="button" className="ghost icon" aria-label={t("quota.dismiss")} title={t("quota.dismiss")} onClick={props.onDismiss}>
             <X size={12} />

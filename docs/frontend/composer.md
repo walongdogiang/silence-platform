@@ -76,9 +76,11 @@ Gợi ý đổi sang Agent ở Ask do renderer tự hiện (`looksLikeEditReques
 
 ### Hết quota (T-103.7)
 
-- Quota là của tài khoản: Studio giữ AI nào đang hết cho **cả app** (`renderer/quotaState.ts`, `localStorage` `silence.quota`), từ sự kiện `quota` của mọi chat và AI phụ. `exhausted` bật; `ok`/`warning` tắt; qua `resets_at` thì tắt (hẹn giờ); một lượt của AI đó kết thúc `completed` tắt báo cáo cũ hơn lượt (agy không gửi báo cáo quota).
-- AI của chat đang hết → dải `QuotaBar` ngay trên ô nhập (cùng khổ với dải worktree): **Claude usage limit reached · resets 3:00 PM** (không có giờ thì bỏ phần sau; quá 24 giờ thì kèm thứ), nút **Switch to Codex** / **Switch to Antigravity**… (mỗi AI khác một nút; chỉ đổi AI của chat như menu Chọn AI, không gửi lại; AI cũng đang hết vẫn bấm được, ghi thêm `(also out · resets …)` / `(also out)`), nút × ẩn tới báo cáo mới. Không chặn gửi, không tự đổi AI.
-- AI đang hết có tài khoản khác đã cất (T-227.2, `accounts.list`, đọc lại khi đóng Settings) → tối đa 3 nút **Use <nhãn>** đứng trước các nút đổi AI. Bấm → `accounts.switch`: trong lúc đổi các nút đó tắt và ghi "Switching account…"; xong thì bỏ cờ hết quota của AI đó (`quotaState.clearCli`) nên dải ẩn, user gửi lại; bị từ chối (vd chat khác đang chạy) thì ghi lý do ngay trong dải. Đổi trong Settings cũng bỏ cờ. Không tự đổi tài khoản.
+- Quota là của tài khoản, không phải của chat: lõi giữ một bảng cho **cả app** (`ai.limits`, [protocol.md](../adapters/protocol.md); T-415.2), từ báo cáo của mọi chat và AI phụ; Studio chỉ vẽ (`renderer/quotaState.ts`, `quotaUse.ts`, đọc qua `switchOrder.ts::readLimits`). `exhausted` bật dấu hết; `ok`/`warning` tắt; qua `resets_at` thì tắt (hẹn giờ); một lượt của AI đó kết thúc `completed` tắt báo cáo cũ hơn lượt.
+- AI của chat đang hết → dải `QuotaBar` ngay trên ô nhập (cùng khổ với dải worktree): **Claude usage limit reached · resets 3:00 PM** (không có giờ thì bỏ phần sau; quá 24 giờ thì kèm thứ), mỗi AI khác một nút, nút × ẩn tới báo cáo mới. Không chặn gửi, không tự đổi AI.
+  - **Thứ tự nút** (T-415.2, `switchOrder.ts`): còn nhiều hạn mức đứng trước, ghi số còn lại (**Switch to Codex · 62% left**); rồi AI chưa rõ số; cuối cùng AI cũng đang hết, vẫn bấm được, ghi thêm `(also out · resets …)` / `(also out)`. Bỏ AI chưa cài, cần xác minh, hoặc vừa báo chưa đăng nhập hay không mở được trong 5 phút qua.
+  - **Bấm:** chat đang chờ hạn mức (mục dưới) thì nút ghi **Continue with Codex · 62% left**: đổi AI và gửi "Continue where you stopped." ngay, bản nháp giữ nguyên. Chat không có lượt dở thì chỉ đổi AI như menu Chọn AI, không gửi.
+- AI đang hết có tài khoản khác đã cất (T-227.2, `accounts.list`, đọc lại khi đóng Settings) → tối đa 3 nút **Use <nhãn>** đứng trước các nút đổi AI. Bấm → `accounts.switch`: trong lúc đổi các nút đó tắt và ghi "Switching account…"; xong thì bỏ cờ hết quota của AI đó nên dải ẩn, user gửi lại; bị từ chối (vd chat khác đang chạy) thì ghi lý do ngay trong dải. Đổi trong Settings cũng bỏ cờ. Không tự đổi tài khoản.
   - Đăng nhập của terminal (agy, Claude) cũng là một nút khi không phải nó đang dùng, đứng cuối trong 3 nút (T-227.3, `otherAccounts`).
 - Trong lúc AI của chat đang hết, thẻ lỗi không có nút Retry.
 
@@ -89,6 +91,7 @@ Gợi ý đổi sang Agent ở Ask do renderer tự hiện (`looksLikeEditReques
   - Không tự chạy: ghi giờ mở lại, kèm lý do nếu là Bypass, quá một ngày, hết nhiều lần liền hoặc tin có ảnh chưa tới AI. Không mở lại được chat: **Claude could not continue by itself: …**.
   - Hạn mức đã mở lại mà chat chưa chạy tiếp: **Claude stopped at its usage limit, which has reset since**.
   - Đã chọn AI khác: nút thành **Continue with Codex**.
+  - AI vừa chọn không mở được (chưa đăng nhập, chưa cài…): hẹn hết như với mọi tin mới; thẻ lỗi nói lý do, user chọn lại AI.
 - **Try again** gửi "Continue where you stopped." như một tin bình thường, bản nháp giữ nguyên. Chỉ nổi bật khi hạn mức đã mở lại hoặc không rõ giờ (`limitText.ts::worthTrying`).
 - Câu vừa gửi không nằm lại trong ô nhập (gửi lại là làm hai lần), trừ tin có ảnh mà AI chưa nhận.
 - Tin 5ilence tự gửi có dòng nhỏ phía trên: **Sent by 5ilence when the usage limit reset**.
@@ -99,7 +102,7 @@ Gợi ý đổi sang Agent ở Ask do renderer tự hiện (`looksLikeEditReques
 
 - Ở đáy cột chat, cạnh Settings (`QuotaRing.tsx`, `renderer/quotaUse.ts`): phần trăm đã dùng của AI ở chat đang mở, theo **lần báo gần nhất** của nó; chú thích kèm giờ đặt lại. Bấm ra danh sách mọi AI.
 - Màu dùng chung với menu model: dưới 75% xanh dương, từ 75% vàng, từ 90% và khi hết thì đỏ (`--usage-ok` / `--usage-warn` / `--usage-high`; xét theo số đã làm tròn đang hiện). Chưa báo, đã qua giờ đặt lại, hoặc báo không kèm số: vòng trống, không ghi số ("No recent report"). Hết mà không có số thì vòng đỏ, ghi "Limit reached". Báo không nói giờ đặt lại thì chỉ tin trong 5 giờ.
-- Lưu ở khoá riêng `silence.quotaUse`: mọi mục trong `silence.quota` đều bị coi là AI đã hết. Đổi tài khoản thì xoá số của AI đó.
+- Số nằm ở bảng hạn mức của lõi (**Hết quota**). Đổi tài khoản thì xoá số của AI đó. agy không tự báo số: lõi hỏi `agy usage` khi Studio mở, khi dải hết hạn mức hiện và sau lượt của agy, nhiều nhất 5 phút một lần.
 
 ### Lõi dừng (T-155)
 

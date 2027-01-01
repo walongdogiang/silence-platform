@@ -377,6 +377,9 @@ export type JobDiffResult = { diff?: string; too_big?: boolean };
 export type JobChangedEvent = { id: string; job?: JobSummary; gone?: boolean };
 
 /** Copy of `WaitingMessage` of `packages/protocol`. */
+/** Copies of `AiLimit` and the `limits` of `ai.limits` (`packages/protocol`, 0.1.82, T-415.2): what each AI last said of its usage limit. */
+export type AiLimit = { use?: { at: number; used: number; resets_at?: number }; out?: { at: number; resets_at?: number }; not_ready_until?: number };
+export type AiLimits = Record<string, AiLimit>;
 /** Copy of `LimitWait` (`packages/protocol`, 0.1.80, T-415.1): a chat that stopped at its AI's usage limit. `at`: it goes on by itself then. */
 export type LimitWait = { cli: string; resets_at?: number; at?: number; off?: "unknown" | "far" | "bypass" | "tries" | "pictures" | "cancelled" | "account" | "failed"; why?: string };
 export type WaitingMessage = { id: string; text: string; images?: number; at: number; held?: { why: "stopped" | "failed" | "plan" | "closed" | "off"; code?: string } };

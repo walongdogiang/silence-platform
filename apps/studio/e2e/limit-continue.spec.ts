@@ -57,6 +57,36 @@ test("goes on by itself, once, and Cancel stops that", async ({}, info) => {
   }
 });
 
+test("one click goes on with another AI, the one with the most left first, and keeps the draft (T-415.2)", async ({}, info) => {
+  test.setTimeout(120_000);
+  const studio = await launchStudio({ fakeAi: true });
+  try {
+    const { win, app } = studio;
+    const shot = camera(win, info);
+    await studio.send("limit-3000 please");
+    await expect(bar(win)).toBeVisible({ timeout: 30_000 });
+    const at = Date.now();
+    // The fake AIs report no numbers of their own.
+    await app.evaluate(({ BrowserWindow }, limits) => BrowserWindow.getAllWindows()[0]!.webContents.send("silence-event", { ai_limits: { limits } }), { claude: { out: { at, resets_at: at + 3_000_000 } }, codex: { use: { at, used: 0.38 } }, agy: { use: { at, used: 0.7 } } });
+    const go = bar(win).getByRole("button", { name: /^Continue with/ });
+    await expect(go.first()).toHaveText("Continue with Codex · 62% left");
+    for (const theme of ["dark", "light"]) {
+      await win.evaluate((x) => void (document.documentElement.dataset.theme = x), theme);
+      await shot(`studio-switch-${theme}`);
+    }
+    await box(win).fill("a draft");
+    await go.first().click();
+    await expect.poll(() => asked(studio), { timeout: 30_000 }).toEqual([["limit-3000 please", false], [SAY, false]]);
+    await expect(win.getByRole("button", { name: "AI, model and effort" })).toContainText("Codex");
+    await expect(box(win)).toHaveValue("a draft");
+    const dir = path.join(studio.dataDir, "chats");
+    const last = readdirSync(dir).flatMap((id) => readFileSync(path.join(dir, id, "chat.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l) as Record<string, unknown>)).filter((r) => r.type === "user").at(-1);
+    expect(last?.cli).toBe("codex");
+  } finally {
+    await studio.dispose();
+  }
+});
+
 test("5ilence was closed when the limit reset: it goes on when it is opened", async () => {
   test.setTimeout(180_000);
   const studio = await launchStudio({ fakeAi: true });
