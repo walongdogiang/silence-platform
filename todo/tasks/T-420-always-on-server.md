@@ -7,11 +7,11 @@ phase:
 area: [core, studio]
 size: M
 model:
-effort: high
+effort: medium
 depends: []
 branch:
 created: 2026-12-31
-updated: 2026-12-31
+updated: 2027-01-01
 ---
 
 > ⚠️ **Nên làm ngay khi có thể** (user, 2026-12-31): laptop không đủ tin cậy để AI chạy suốt ngày. Đang ở Ideas theo lời user; có máy Linux hoặc xong việc đang làm thì đề xuất đưa lên Next.
@@ -21,6 +21,7 @@ updated: 2026-12-31
 - 👤 **Hỏi:** thầy lập trình khuyên chuyển máy chủ sang Linux: "nhẹ nhanh và phù hợp làm studio hơn"; áp dụng vào 5ilence được không.
 - 🤖 **Trả lời:** không cần cho việc nhiều tài khoản (T-418 làm được trên Windows); lợi thật là máy luôn bật.
 - 👤 **Yêu cầu:** ghi vào Ideas, chú ý nên làm ngay khi có thể. Laptop khá yếu để chạy AI suốt ngày; mạng chập chờn, cúp điện, mất wifi; có việc gấp ở ngoài mà laptop tắt thì không bật và nối từ điện thoại được.
+- 👤 **Chọn:** lập kế hoạch bằng Opus · medium, không high · 2027-01-01
 - Nguồn: phiên `74251dc0` · 2026-12-31
 
 ## Mục tiêu

@@ -6,10 +6,10 @@ status: todo
 area: [studio, core]
 size: L
 model: opus
-effort: high
+effort: medium
 depends: []
 created: 2026-12-25
-updated: 2026-12-28
+updated: 2027-01-01
 ---
 
 ## Ý bạn
@@ -17,6 +17,7 @@ updated: 2026-12-28
 - 👤 **Hỏi:** "tôi thấy chức năng claude như hình 1 khá hay, 5ilence có chức năng như này chưa, nếu chưa thêm vào 1 task để làm" (hình: khung Artifact của app Claude mở bên cạnh chat, một bảng lớn có nhiều màn, mỗi màn có nút chạy thử, tải về, toàn màn hình, và nút "Hỏi Claude").
 - 🤖 **Trả lời:** chưa có. Tab Xem trước chỉ mở trang localhost, từng trang một; T-175 (chọn phần tử trên trang để chỉ cho agent) và T-164 (bình luận lên kết quả của agent) mới là ý định.
 - 👤 **Muốn thêm (2026-12-27):** thấy khung này của Claude "khá hay và tiện lợi" (ảnh: chuyển giữa Bản 1 và Bản 2, danh sách màn để chạy thử, ẩn hiện bình luận, chỉnh cỡ và màu ngay trên khung). Nguồn: chat «Bố cục giao diện người dùng».
+- 👤 **Chọn:** lập kế hoạch bằng Opus · medium, không high · 2027-01-01
 - Nguồn: chat «Task UX/UI mobile trong todo» (`local_2e222b06-3a7f-4eac-87ac-7908b6f44646`) · 2026-12-25
 
 ## Mục tiêu

@@ -6,10 +6,10 @@ status: todo
 area: [studio, core]
 size: S
 model: opus
-effort: high
+effort: medium
 depends: []
 created: 2026-12-28
-updated: 2026-12-30
+updated: 2027-01-01
 ---
 
 ## Ý bạn
@@ -18,6 +18,7 @@ updated: 2026-12-30
 - 👤 **Chọn:** thêm vào danh sách việc · 2026-12-28; gộp vào T-383 cùng ngày
 - 🤖 **Đề xuất:** tách khỏi T-383 vì mức Rủi ro: bỏ nhầm một chat khỏi danh sách là mất hẳn bản Studio giữ.
 - 👤 **Chọn:** để T-384 lại sau · 2026-12-30
+- 👤 **Chọn:** lập kế hoạch bằng Opus · medium, không high · 2027-01-01
 
 ## Mục tiêu
 
