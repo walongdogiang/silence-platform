@@ -101,11 +101,17 @@ export class CodexHomes extends AccountHomes {
     const { copied = [] } = JSON.parse(await readFile(marker, "utf8")) as { copied?: string[] };
     // Named before they are made: a start cut short leaves no copy that nobody knows of.
     await keep(marker, JSON.stringify({ core: this.coreDir, copied: [...new Set([...copied, ...names])] }));
-    for (const name of copied) if (!names.includes(name)) await rm(path.join(dir, name), { force: true });
+    const warned = (name: string) => (e: unknown) => {
+      console.warn(`[core] Codex account: "${name}" is not as in the main folder: ${e instanceof Error ? e.message : String(e)}`);
+      return false;
+    };
+    // One that is held stays known, and goes at the next start.
+    const held: string[] = [];
+    for (const name of copied) if (!names.includes(name) && !(await rm(path.join(dir, name), { force: true, maxRetries: 3, retryDelay: 100 }).then(() => true, warned(name)))) held.push(name);
     for (const name of names)
       // Any file may lie there: one that is held or just went must not keep Codex from starting.
-      await this.copy(name, dir).catch((e: unknown) => console.warn(`[core] Codex account: "${name}" is not brought along: ${e instanceof Error ? e.message : String(e)}`));
-    await keep(marker, JSON.stringify({ core: this.coreDir, copied: names }));
+      await this.copy(name, dir).catch(warned(name));
+    await keep(marker, JSON.stringify({ core: this.coreDir, copied: [...names, ...held] }));
   }
 
   private async copy(name: string, dir: string): Promise<void> {

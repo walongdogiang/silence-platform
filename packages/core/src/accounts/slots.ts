@@ -1,7 +1,7 @@
 // Where each CLI keeps its login (T-227), and who that login is. A slot never returns a token to a
 // caller that shows or logs it: `read` feeds the store, `identity` returns labels only.
 import { execFile } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, rm, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -91,7 +91,7 @@ export function jwtPayload(token: unknown): Record<string, unknown> | null {
 
 const str = (v: unknown): string | undefined => (typeof v === "string" && v ? v : undefined);
 
-/** Who an `auth.json` of Codex is signed in as (checked on Codex 0.178, 2026-12-18); no readable id (an API key) → null. */
+/** Who an `auth.json` of Codex is signed in as (checked on Codex 0.178, 2026-12-18). An API key has no name: a hash tells it from others. */
 export function codexWho(data: Buffer): Identity | null {
   let j: Record<string, unknown>;
   try {
@@ -104,7 +104,9 @@ export function codexWho(data: Buffer): Identity | null {
   const auth = (claims?.["https://api.openai.com/auth"] ?? {}) as Record<string, unknown>;
   const email = str(claims?.email);
   const account = str(tokens.account_id) ?? str(auth.chatgpt_account_id);
-  return email || account ? { key: `codex:${account ?? "-"}:${email ?? "-"}`, ...(email ? { email } : {}) } : null;
+  if (email || account) return { key: `codex:${account ?? "-"}:${email ?? "-"}`, ...(email ? { email } : {}) };
+  const secret = str(j?.OPENAI_API_KEY);
+  return secret ? { key: `codex:key:${createHash("sha256").update(secret).digest("hex").slice(0, 24)}` } : null;
 }
 
 /** What the store keeps for agy: its token file plus who it is. */
@@ -484,8 +486,8 @@ export class CodexSlot implements CredentialSlot {
   }
 
   async adopt(dir: string, data: Buffer): Promise<Buffer> {
-    // An API key has no name: the folder stands for it.
-    const who = codexWho(data) ?? { key: `codex:folder:${path.basename(dir)}` };
+    const who = codexWho(data);
+    if (!who) throw new LoginRefused("failed", "Codex does not say which account signed in");
     if ((await this.sharedKey()) === who.key) throw new LoginRefused("same_account", "this account is the terminal's own");
     return pack({ ...who, folder: path.basename(dir) });
   }

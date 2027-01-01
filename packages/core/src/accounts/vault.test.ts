@@ -73,8 +73,15 @@ describe("codexWho", () => {
     expect(who).toEqual({ key: "codex:acc-1:a@x", email: "a@x" });
   });
 
-  it("an API-key login, half a file, or none is nobody", () => {
-    for (const text of [JSON.stringify({ OPENAI_API_KEY: SECRET }), '{"tokens": {"id_tok', "null", ""]) expect(codexWho(Buffer.from(text))).toBeNull();
+  it("an API key is known by a hash of it, never by the key", () => {
+    const key = (k: string) => codexWho(Buffer.from(JSON.stringify({ OPENAI_API_KEY: k })))?.key;
+    expect(key(SECRET)).toMatch(/^codex:key:[a-f0-9]{24}$/);
+    expect(key(SECRET)).toBe(key(SECRET));
+    expect(key("other")).not.toBe(key(SECRET));
+  });
+
+  it("half a file, or none, is nobody", () => {
+    for (const text of ["{}", '{"tokens": {"id_tok', "null", ""]) expect(codexWho(Buffer.from(text))).toBeNull();
   });
 
   it("jwtPayload ignores junk", () => {

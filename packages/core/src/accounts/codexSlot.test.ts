@@ -263,6 +263,14 @@ describe.skipIf(process.platform !== "win32")("Codex accounts (T-418.1)", () => 
     await t.slot.account();
     expect(readFileSync(path.join(home, "later.json"), "utf8")).toBe("z");
     expect(warned.mock.calls.join()).toContain("held.json");
+    // Taken out in the main folder: this copy cannot go now, and goes once it can.
+    rmSync(path.join(t.main, "held.json"));
+    await t.slot.account();
+    expect(existsSync(path.join(home, "held.json"))).toBe(true);
+    rmSync(path.join(home, "held.json"), { recursive: true });
+    writeFileSync(path.join(home, "held.json"), "old");
+    await t.slot.account();
+    expect(existsSync(path.join(home, "held.json"))).toBe(false);
     warned.mockRestore();
   });
 
@@ -273,6 +281,11 @@ describe.skipIf(process.platform !== "win32")("Codex accounts (T-418.1)", () => 
     await t.use(account!.id);
     expect((await t.list()).accounts).toMatchObject([{ active: true }]);
     expect((await t.store.get("codex", account!.id)).secret.toString()).not.toContain(SECRET);
+    // The same key again is the same account; the terminal's own is not added.
+    expect((await t.add("b")).account!.id).toBe(account!.id);
+    writeFileSync(path.join(t.main, "auth.json"), JSON.stringify({ auth_mode: "apikey", OPENAI_API_KEY: "the terminal's" }));
+    t.signsInWith(JSON.stringify({ auth_mode: "apikey", OPENAI_API_KEY: "the terminal's" }));
+    expect(await t.add("b")).toMatchObject({ status: "failed", reason: "same_account" });
   });
 
   it("the keyring in the user's settings keeps nobody on an account", async () => {
