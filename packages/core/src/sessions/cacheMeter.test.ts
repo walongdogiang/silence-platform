@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ChatRecord } from "../store/chatLog.js";
-import { AccountTimes, latestCache, measureCache, shownCache } from "./cacheMeter.js";
+import { AccountTimes, chosenOf, latestCache, measureCache, shownCache } from "./cacheMeter.js";
 
 const rec = (body: object) => body as ChatRecord;
 const call = (turn: number, more: object = {}) => rec({ type: "cache", turn, cli: "claude", at: turn * 100, read: 1, total: 2, model: "opus", ...more });
@@ -41,4 +41,15 @@ describe("the cache of an AI's session (T-387)", () => {
     expect(shownCache(undefined)).toEqual({});
     expect(shownCache({ cli: "claude" })).toEqual({});
   });
+});
+
+it("a chat that chose the terminal loses its cache when somebody else signs in there, one on another account does not (T-418.3)", () => {
+  const m = { turn: 1, cli: "claude", at: 10, read: 1, total: 2, model: "m" };
+  const times = new AccountTimes();
+  times.changed("claude", "a", "b", 20);
+  expect(shownCache(m, times, "shared").cache, "a switch in Settings is not about it").not.toHaveProperty("lost");
+  times.changed("claude:shared", undefined, "bob", 15);
+  expect(shownCache(m, times, "shared").cache).toMatchObject({ lost: "account" });
+  expect(shownCache(m, times, "x").cache).not.toHaveProperty("lost");
+  expect(chosenOf([{ type: "account", cli: "claude", id: "x" }, { type: "account", cli: "claude", id: "shared" }, { type: "account", cli: "codex", id: "y" }] as ChatRecord[], "claude")).toBe("shared");
 });

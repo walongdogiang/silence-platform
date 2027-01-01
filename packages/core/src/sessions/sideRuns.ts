@@ -15,6 +15,7 @@ import { ChildLog, type ChildEvent } from "./childLog.js";
 import { CLOSE_MS, obj, STOPPED_REASON, str, within } from "./common.js";
 import type { ClientEvent, Session } from "./manager.js";
 import { assistantText } from "./oneCall.js";
+import type { AccountsInUse, On, OnOrCli } from "./inUse.js";
 
 /** `runSide` failures the automatic review tells apart (T-103.8). */
 export const SIDE_TIMEOUT = "the other AI took too long";
@@ -58,10 +59,11 @@ export function notReadyText(name: string, why: Unready | "quota", quotaUntil?: 
   return `${what}; it was not started. Use another AI or do the task yourself, and tell the user.`;
 }
 
-export function quotaEvent(cli: string, ev: Extract<BackendEvent, { type: "quota" }>): ClientEvent {
+export function quotaEvent({ cli, account }: On, ev: Extract<BackendEvent, { type: "quota" }>): ClientEvent {
   return {
     type: "quota",
     cli,
+    account,
     status: ev.status,
     ...(typeof ev.resetsAt === "number" ? { resets_at: ev.resetsAt } : {}),
     ...(typeof ev.utilization === "number" ? { utilization: ev.utilization } : {}),
@@ -144,10 +146,13 @@ export interface SideHost {
   track(p: Promise<unknown>): void;
   decide(s: Session, call: ToolCall, cli: string): Promise<Decision>;
   unasked(s: Session, calls: ToolCall[], cli: string, how?: UnaskedHow, off?: boolean): Unasked;
-  outOfQuota(cli: string): boolean;
-  quotaUntil(cli: string): number | undefined;
-  noteQuota(cli: string, ev: Extract<BackendEvent, { type: "quota" }>): void;
-  spent(s: Session, cli: string, e: OutOfQuota): void;
+  inUse: AccountsInUse;
+  /** The account an AI beside the chat runs on (`ChatAccounts.beside`). */
+  beside(s: Session, cli: string): On;
+  outOfQuota(x: On): boolean;
+  quotaUntil(x: On): number | undefined;
+  noteQuota(x: On, ev: Extract<BackendEvent, { type: "quota" }>): void;
+  spent(s: Session, x: On, e: OutOfQuota): void;
   startError(s: Session, cli: string, e: unknown): { code: string; detail: string } | undefined;
   repoFiles(cli: string): RepoFiles | undefined;
   loadsConfig(s: Session, cli: string): boolean;
@@ -161,7 +166,7 @@ export interface SideHost {
 export class SideRuns {
   /** Side runs whose CLI is not gone yet, per CLI (T-227: an account switch waits for none). */
   private readonly busy = new Map<string, number>();
-  /** CLIs found not installed / not logged in by a side run → why and until when (T-173). */
+  /** CLIs found not installed, and accounts (`AccountsInUse.key`) not logged in, by a side run → why and until when (T-173, T-418.3). */
   private readonly unready = new Map<string, { reason: Unready; until: number }>();
   /** Children that run, by chat id, oldest first. */
   private readonly children = new Map<string, Child[]>();
@@ -196,21 +201,24 @@ export class SideRuns {
     };
   }
 
-  /** `cli` runs again; or it does not, and the next side task skips it for a while (T-173). */
-  ready(cli: string): void {
-    this.unready.delete(cli);
+  /** It runs again; or it does not, and the next side task skips it for a while (T-173). */
+  ready(x: OnOrCli): void {
+    this.unready.delete(this.m.inUse.on(x).cli);
+    this.unready.delete(this.m.inUse.key(x));
   }
-  notNow(cli: string, reason: Unready): void {
-    this.unready.set(cli, { reason, until: Date.now() + UNREADY_HOLD_MS });
+  notNow(x: OnOrCli, reason: Unready): void {
+    this.unready.set(reason === "not_installed" ? this.m.inUse.on(x).cli : this.m.inUse.key(x), { reason, until: Date.now() + UNREADY_HOLD_MS });
   }
 
-  /** Why `cli` cannot take a side task now (T-173): out of quota, or recently not installed / not logged in. */
-  notReady(cli: string): Unready | "quota" | undefined {
-    if (this.m.outOfQuota(cli)) return "quota";
-    const u = this.unready.get(cli);
-    if (!u) return undefined;
-    if (u.until > Date.now()) return u.reason;
-    this.unready.delete(cli);
+  /** Why it cannot take a side task now (T-173): out of quota, or recently not installed / not logged in. */
+  notReady(x: OnOrCli): Unready | "quota" | undefined {
+    const on = this.m.inUse.on(x);
+    if (this.m.outOfQuota(on)) return "quota";
+    for (const key of [on.cli, this.m.inUse.key(on)]) {
+      const u = this.unready.get(key);
+      if (u && u.until > Date.now()) return u.reason;
+      this.unready.delete(key);
+    }
     return undefined;
   }
 
@@ -262,8 +270,9 @@ export class SideRuns {
     const a = parseDelegateArgs(raw, ais.ids(), own, to);
     if ("error" in a) return { text: a.error, isError: true };
     // An AI known not to run now is refused at once, with why (T-173); it does not use up a delegation.
-    const why = ais.get(a.cli) ? this.notReady(a.cli) : undefined;
-    if (why) return { text: notReadyText(ais.name(a.cli), why, this.m.quotaUntil(a.cli), false, a.picked, a.self), isError: true };
+    const on = this.m.beside(s, a.cli);
+    const why = ais.get(a.cli) ? this.notReady(on) : undefined;
+    if (why) return { text: notReadyText(ais.name(a.cli), why, this.m.quotaUntil(on), false, a.picked, a.self), isError: true };
     const full = this.tooMany(s, a.role);
     if (full) return { text: full, isError: true };
     s.delegates[a.role] += 1;
@@ -421,6 +430,8 @@ export class SideRuns {
       // The chat's own AI goes on its account; another one on that in use (T-418.2).
       const account = o.cli === s.backend ? s.accounts.get(o.cli) : undefined;
       const release = this.hold(o.cli, account);
+      // Read each time: a start that waits for a switch in Settings runs on the new account. From then on `hold` keeps it.
+      const on = (): On => (account ? { cli: o.cli, account } : { cli: o.cli, account: m.inUse.of(o.cli) });
       let last = "";
       let failure = "";
       let quota = false;
@@ -439,8 +450,8 @@ export class SideRuns {
         settled = true;
         if (timer) clearTimeout(timer);
         // Not installed / not logged in: the next side task skips this CLI for a while (T-173).
-        if (err instanceof SideFailure) this.notNow(o.cli, err.reason);
-        else if (!err) this.ready(o.cli);
+        if (err instanceof SideFailure) this.notNow(on(), err.reason);
+        else if (!err) this.ready(on());
         if (err) reject(err);
         else resolve(last);
       };
@@ -529,8 +540,8 @@ export class SideRuns {
               else if (ev.type === "tool.end" && ev.untrusted && (ev.ok || !refused.has(ev.callId))) o.taint();
               else if (ev.type === "quota") {
                 // The Studio keeps which AI is out of quota for the whole app (T-103.7), side runs included.
-                m.emit(s, quotaEvent(o.cli, ev));
-                m.noteQuota(o.cli, ev);
+                m.emit(s, quotaEvent(on(), ev));
+                m.noteQuota(on(), ev);
                 if (ev.status === "exhausted") quota = true;
               }
               // Out of quota fails even when the CLI ends the turn as completed (its text is the quota notice).
@@ -565,7 +576,7 @@ export class SideRuns {
           // A CLI that is not installed throws `CliNotFoundError` from `start` (T-173); agy signed out refuses to
           // open a session (T-270).
           if (err instanceof OutOfQuota) {
-            m.spent(s, o.cli, err);
+            m.spent(s, on(), err);
             return end(new Error(SIDE_QUOTA));
           }
           const known = m.startError(s, o.cli, err);

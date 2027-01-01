@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { UsageGroup } from "../backends/types.js";
-import { FRESH_MS, groupOf, LimitTable, NOT_READY_MS } from "./limitTable.js";
+import { FRESH_MS, groupOf, LimitTable, mostLeft, NOT_READY_MS, stillHolds } from "./limitTable.js";
 import { LimitWaits } from "./limitWaits.js";
 
 const T0 = 1_800_000_000_000;
@@ -40,7 +40,7 @@ describe("the table", () => {
     const t = table();
     for (const u of [0.1, 0.2, 0.3]) t.table.report("codex", { type: "quota", status: "ok", utilization: u });
     await t.table.settle();
-    expect(JSON.parse(readFileSync(path.join(t.dir, "limits.json"), "utf8")).codex.use.used).toBe(0.3);
+    expect(JSON.parse(readFileSync(path.join(t.dir, "limits.json"), "utf8")).rows.codex.shared.use.used).toBe(0.3);
   });
 
   it("a turn that ended well clears what was reported before it, not during it", () => {
@@ -135,7 +135,7 @@ describe("asking an AI", () => {
     await tick();
     t.limits.fresh(["agy"]);
     expect(t.asked).toHaveLength(1);
-    t.limits.account("agy");
+    t.limits.account("agy", "b");
     t.limits.fresh(["agy"]);
     expect(t.asked).toHaveLength(2);
     t.go(FRESH_MS);
@@ -201,7 +201,7 @@ describe("asking an AI", () => {
   it("the answer of the old account is dropped", async () => {
     const t = setup();
     t.over();
-    t.limits.account("agy");
+    t.limits.account("agy", "b");
     t.asked[0]!.answer([group(1, T0 + HOUR)]);
     await tick();
     expect(t.limits.table.all()).toEqual({});
@@ -216,5 +216,25 @@ describe("asking an AI", () => {
     await tick();
     expect(t.limits.shown("a")).toMatchObject({ off: "unknown" });
     expect(t.limits.table.get("agy"), "and no number: it depends on the model").toEqual({ out: { at: T0 } });
+  });
+});
+
+describe("by account (T-418.3)", () => {
+  it("what is known of an account that was not in use runs out", () => {
+    const use = { at: T0, used: 0.5 };
+    expect(stillHolds({ use, out: { at: T0 } }, T0 + HOUR - 1)).toEqual({ use, out: { at: T0 } });
+    expect(stillHolds({ use, out: { at: T0 } }, T0 + HOUR)).toEqual({ use });
+    expect(stillHolds({ use: { ...use, resets_at: T0 + 9 * HOUR }, out: { at: T0, resets_at: T0 + 2 * HOUR } }, T0 + 6 * HOUR)).toEqual({ use: { ...use, resets_at: T0 + 9 * HOUR } });
+    expect(stillHolds({ use }, T0 + 5 * HOUR)).toEqual({});
+  });
+
+  it("the account with the most left: known before unknown, none that is out or was refused", () => {
+    const ids = (...x: string[]) => x.map((id) => ({ id }));
+    const use = (used: number) => ({ use: { at: T0, used, resets_at: T0 + HOUR } });
+    const rows = { low: use(0.9), high: use(0.25), out: { out: { at: T0, resets_at: T0 + HOUR } }, full: use(1), refused: { not_ready_until: T0 + 5 } };
+    expect(mostLeft(ids("new", "low", "out", "high"), rows, T0)).toEqual({ id: "high", left: 75 });
+    expect(mostLeft(ids("out", "new", "full"), rows, T0)).toEqual({ id: "new" });
+    expect(mostLeft(ids("out", "full", "refused"), rows, T0)).toBeUndefined();
+    expect(mostLeft(ids("out"), rows, T0 + HOUR), "its limit has reset").toEqual({ id: "out" });
   });
 });

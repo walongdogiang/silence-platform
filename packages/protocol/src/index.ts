@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = "0.1.85";
+export const PROTOCOL_VERSION = "0.1.86";
 
 /** Schema version of one line in a session `events.jsonl`. */
 export const EVENT_LOG_VERSION = 1;
@@ -495,7 +495,7 @@ export type SessionEvent =
   /** `replies` (0.1.63, T-390): buttons under the answer that just ended, the recommended one first; also on the `turn_end` record of `session.history`. */
   | { type: "done"; stop: string; replies?: ReplyOffer }
   /** A CLI's quota report (T-103.7): `resets_at` in ms. Side runs (review, delegate) report theirs too. */
-  | { type: "quota"; cli: string; status: "ok" | "warning" | "exhausted"; resets_at?: number; utilization?: number; window?: string }
+  | { type: "quota"; cli: string; /** 0.1.86: the account it is about, as `id` of `accounts.list` or `"shared"`. */ account?: string; status: "ok" | "warning" | "exhausted"; resets_at?: number; utilization?: number; window?: string }
   /** TS core (0.1.21): checks after a turn. `final` = no fix round follows. */
   | { type: "verify"; ok: boolean; round: number; final: boolean; source: "user" | "repo"; changed: number; checks: VerifyCheck[] }
   /**
@@ -545,7 +545,15 @@ export type AiLimit = { use?: { at: number; used: number; resets_at?: number }; 
  * A remote client may call `ai.limits` since then, without `fresh` and without the event.
  */
 export type PhonePick = { session_id: string; cli: string; request: string };
-export type AiLimitsResult = { limits: Record<string, AiLimit> };
+/**
+ * 0.1.86 (T-418.3): a limit belongs to an account. `limits` is of the account each AI is on, as before; `accounts`: of every account something
+ * is known of, by AI and then by `id` of `accounts.list` or `"shared"` (the terminal's login); `in_use`: which of them each AI is on, `""` =
+ * it cannot be told. The last two also come with `ai.limits_changed`, which is sent at every switch too; not to a remote client.
+ * `accounts.best { cli }` → `{ id?, label?, email?, left? }` (local clients only): the account with the most left (`left`: whole percent, missing =
+ * not known), not the one in use, and none that is out or could not be used. Nothing is switched. `models.list { cli, account? }`: on that account.
+ */
+export type AiLimitsResult = { limits: Record<string, AiLimit>; accounts?: Record<string, Record<string, AiLimit>>; in_use?: Record<string, string> };
+export type BestAccountResult = { id?: string; label?: string; email?: string; left?: number };
 /** `core.stop_all` (0.1.45): ends every turn and the away job that runs. `failed`: chats still running after 10 s. `held`: messages of the phone kept back by it. */
 export type StopAllResult = { chats: { stopped: number; failed: string[] }; job: "none" | "stopped" | "failed"; held: number };
 

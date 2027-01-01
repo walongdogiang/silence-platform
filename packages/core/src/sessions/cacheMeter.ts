@@ -2,6 +2,7 @@
 // Shown and warned about only; nothing here asks a model.
 import type { BackendEvent } from "../backends/types.js";
 import type { ChatRecord } from "../store/chatLog.js";
+import { keyOf, TERMINAL } from "./inUse.js";
 
 /** Copy of `CacheState` in packages/protocol. */
 export interface CacheState {
@@ -46,7 +47,7 @@ export function latestCache(records: ChatRecord[], cli: string): CacheMeasure | 
 /** The record of it for `chat.jsonl`. */
 export const cacheRecord = (m: CacheMeasure) => ({ type: "cache" as const, ...m });
 
-/** Which account each CLI was on, since 5ilence started: another account cannot read the cache. In memory only; an account nobody could name is like no other. */
+/** Which account each CLI was on, and (`keyOf` with `TERMINAL`) who the terminal was, since 5ilence started: another account cannot read the cache. In memory only; an account nobody could name is like no other. */
 export class AccountTimes {
   private readonly changes = new Map<string, Array<{ at: number; from?: string; to?: string }>>();
 
@@ -63,9 +64,12 @@ export class AccountTimes {
   }
 }
 
-/** As clients get it: `{ cache }` or nothing. `accounts`: of a chat that goes by the account in use. */
-export function shownCache(m: CacheMeasure | NoCache | undefined, accounts?: AccountTimes): { cache?: CacheState } {
+/** The account the chat chose for `cli`, as its records say. */
+export const chosenOf = (records: ChatRecord[], cli: string): string | undefined => records.flatMap((r) => (r.type === "account" && r.cli === cli ? [r.id] : [])).at(-1);
+
+/** As clients get it: `{ cache }` or nothing. `own`: the account the chat chose; without one it goes by the account in use. */
+export function shownCache(m: CacheMeasure | NoCache | undefined, accounts?: AccountTimes, own?: string): { cache?: CacheState } {
   if (m?.turn === undefined) return {};
   const { turn: _turn, cli: _cli, moved, ...cache } = m;
-  return { cache: { ...cache, ...(moved || accounts?.lost(m.cli, m.at) ? { lost: "account" as const } : {}) } };
+  return { cache: { ...cache, ...(moved || ((own === undefined || own === TERMINAL) && accounts?.lost(own === undefined ? m.cli : keyOf(m.cli, TERMINAL), m.at)) ? { lost: "account" as const } : {}) } };
 }

@@ -2,10 +2,11 @@
 // switch, rename, remove. A switch swaps the CLI's login file only once every process of that CLI has
 // stopped (`CliGate`), and saves the login in use back first, into the entry of the same identity, so
 // a login is never lost. Nothing here returns or logs a token.
-import { randomUUID } from "node:crypto";
-import { readdir } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
+import { mkdir, readdir, readFile } from "node:fs/promises";
 import path from "node:path";
-import { AccountStore, AccountsUnavailable, type AccountEntry } from "./vault.js";
+import { keyOf, TERMINAL } from "../sessions/inUse.js";
+import { AccountStore, AccountsUnavailable, replace, type AccountEntry } from "./vault.js";
 import type { CliGate } from "./gate.js";
 import { removeTemp, type CredentialSlot, type Identity, type LoginFolder } from "./slots.js";
 import type { VerifyCheck } from "./verify.js";
@@ -15,11 +16,18 @@ import { LOGIN_TIMEOUT_MS, runLogin, sweepTempLogins, type LoginRun, type LoginS
 export interface AccountHost {
   cliBusy(cli: string): number;
   closeCli(cli: string): Promise<void>;
-  accountSwitched(cli: string): void;
-  /** Which account (`Identity.key`) was in use and which is now, when known (T-387). */
+  /** `id`: the account in use now, `"shared"` = the terminal's login. */
+  accountSwitched(cli: string, id: string): void;
+  /** That account is gone for good. */
+  removed(cli: string, id: string): void;
+  /** Does anything run on, or wait for, the terminal's login, when that is not the one in use? */
+  onTerminal(cli: string): boolean;
+  /** Somebody else is signed in in the terminal now. Over once what was known of the other one is off the disk. */
+  terminalChanged(cli: string): Promise<void>;
   /** `ChatAccounts.leave` and `renewed`: chats and side runs that chose this account (T-418.2). */
   leave(cli: string, id: string): { closed: Promise<void>; over: () => void } | undefined;
   renewed(cli: string, id: string): boolean;
+  /** Which account (`Identity.key`) was in use and which is now, when known (T-387). */
   accountTimes: { changed(cli: string, from?: string, to?: string, at?: number): void };
 }
 
@@ -86,7 +94,7 @@ interface Login {
 }
 
 /** Id `switch` takes for the login the CLI shares with the terminal (only where `CliAccounts.shared` is given). */
-export const SHARED = "shared";
+export const SHARED = TERMINAL;
 /** The longest a switch waits to hear who the terminal is signed in as. */
 const SHARED_KEY_MS = 5_000;
 
@@ -196,7 +204,31 @@ export class Accounts {
   }
 
   /** Who the terminal was last seen signed in as, and when that was asked: what an AI kept until then is that account's (T-387). */
-  private readonly terminal = new Map<string, { key: string; at: number }>();
+  private readonly terminal = new Map<string, { key?: string; hash: string; at: number }>();
+  /** What `terminal` had when 5ilence ended: a hash, no name. */
+  private terminalRead: Promise<void> | undefined;
+  private get terminalFile(): string {
+    return path.join(this.o.store.dir, "terminal.json");
+  }
+
+  private readTerminal(): Promise<void> {
+    return (this.terminalRead ??= readFile(this.terminalFile, "utf8").then(
+      (text) => {
+        for (const [cli, t] of Object.entries(JSON.parse(text) as Record<string, { hash?: unknown; at?: unknown }>)) if (typeof t?.hash === "string" && typeof t.at === "number" && !this.terminal.has(cli)) this.terminal.set(cli, { hash: t.hash, at: t.at });
+      },
+    ).catch(() => undefined)); // none yet, or broken: who it is now is the first one known
+  }
+
+  private terminalWrites: Promise<void> = Promise.resolve();
+  private writeTerminal(): Promise<void> {
+    return (this.terminalWrites = this.terminalWrites
+      .then(async () => {
+        await mkdir(this.o.store.dir, { recursive: true });
+        await replace(this.terminalFile, JSON.stringify(Object.fromEntries([...this.terminal].map(([cli, { hash, at }]) => [cli, { hash, at }]))));
+      })
+      .catch((e: unknown) => console.warn(`[core] terminal.json: ${e instanceof Error ? e.message : String(e)}`)));
+  }
+
   private readonly looking = new Set<string>();
 
   /** Who the terminal is signed in as now; no answer in time = undefined. */
@@ -205,22 +237,31 @@ export class Accounts {
   }
 
   /** The terminal is `key`, asked at `at`. In use = the CLI runs on that login: someone else than before means another account since then. */
-  private sawTerminal(cli: string, key: string | undefined, at: number, inUse: boolean): void {
+  private async sawTerminal(cli: string, key: string | undefined, at: number, inUse: boolean): Promise<void> {
+    await this.readTerminal();
     const last = this.terminal.get(cli);
     if (!key || (last && at < last.at)) return;
-    this.terminal.set(cli, { key, at });
-    if (!inUse || !last || last.key === key) return;
-    this.o.host.accountTimes.changed(cli, last.key, key, last.at);
-    this.o.onTerminalChanged?.(cli);
+    const hash = createHash("sha256").update(key).digest("hex");
+    this.terminal.set(cli, { key, hash, at });
+    if (last && last.hash !== hash) {
+      if (inUse) this.o.host.accountTimes.changed(cli, last.key, key, last.at);
+      this.o.host.accountTimes.changed(keyOf(cli, SHARED), last.key, key, last.at);
+      // On the disk before the new name is: cut short here, the next look finds it out again.
+      const gone = this.o.host.terminalChanged(cli);
+      if (inUse || this.o.host.onTerminal(cli)) this.o.onTerminalChanged?.(cli);
+      await gone;
+    }
+    await this.writeTerminal();
   }
 
-  /** The user may sign in to another account in the terminal while its login is the one in use: no switch tells. Asked after each turn. */
+  /** The user may sign in to another account in the terminal while its login is used: no switch tells. Asked after each turn, and before a chat goes on by itself. */
   async lookAtTerminal(cli: string): Promise<void> {
     const slot = this.o.slots[cli];
     if (!slot?.sharedKey || slot.unsupported || this.switching.has(cli)) return;
     const at = Date.now();
-    if (!(await slot.usesShared?.())) return;
-    this.sawTerminal(cli, await this.askTerminal(slot), at, true);
+    const inUse = (await slot.usesShared?.()) === true;
+    if (!inUse && !this.o.host.onTerminal(cli)) return;
+    await this.sawTerminal(cli, await this.askTerminal(slot), at, inUse);
   }
 
   /** The same for every CLI, when a client asks what is still cached: one question at a time. Nobody waits for it, `onTerminalChanged` tells. */
@@ -236,6 +277,16 @@ export class Accounts {
     const run = (this.locks.get(cli) ?? Promise.resolve()).then(fn, fn);
     this.locks.set(cli, run.catch(() => undefined));
     return run;
+  }
+
+  /** A switch of `cli` is under way. */
+  isSwitching(cli: string): boolean {
+    return this.switching.has(cli);
+  }
+
+  /** Can a chat still run on this account? */
+  async has(cli: string, id: string): Promise<boolean> {
+    return id === SHARED || (await this.o.store.list(cli)).some((e) => e.id === id);
   }
 
   private slot(cli: string): CredentialSlot {
@@ -370,13 +421,13 @@ export class Accounts {
       await this.saveCurrent(cli, slot, true);
       const now = await slot.read();
       was = await keyOf(now);
-      if (!now && slot.sharedKey) this.sawTerminal(cli, was, asked, true);
+      if (!now && slot.sharedKey) await this.sawTerminal(cli, was, asked, true);
       const left = now ? this.who(slot, now)?.folder : undefined;
       if (id === SHARED) await slot.useShared!();
       // Read again: when the login in use is the target itself, it was just saved fresher than before.
       else await slot.write((await this.o.store.get(cli, id)).secret);
       is = await slot.read().then(keyOf, () => undefined);
-      if (id === SHARED && now && slot.sharedKey) this.sawTerminal(cli, is, asked, false);
+      if (id === SHARED && now && slot.sharedKey) await this.sawTerminal(cli, is, asked, false);
       // Another account too: the newer login is in the store, and `saveBack` must not undo what the user chose.
       this.fresh.delete(cli);
       // The folder just left may be the one from before a new sign-in: no account names it, and it still holds a login.
@@ -386,7 +437,7 @@ export class Accounts {
       this.switching.delete(cli);
     }
     this.o.host.accountTimes.changed(cli, was, is);
-    this.o.host.accountSwitched(cli);
+    this.o.host.accountSwitched(cli, id);
     // A sign-in may stay open for minutes: what it says at its end is of now.
     const open = this.logins.get(cli)?.saved;
     if (open) open.account = { ...open.account, active: open.account.id === id };
@@ -612,6 +663,17 @@ export class Accounts {
     return who ? (await this.o.store.byKey(cli, who.key))?.id : undefined;
   }
 
+  /** The accounts `cli` could be put on instead of the one in use. */
+  async others(cli: string): Promise<Array<{ id: string; label?: string; email?: string }>> {
+    const c = (await this.list()).clis.find((x) => x.cli === cli);
+    if (!c?.supported) return [];
+    const { shared } = c;
+    return [
+      ...(shared && !shared.active && !shared.signedOut ? [{ id: SHARED, ...(shared.email ? { email: shared.email } : {}) }] : []),
+      ...c.accounts.flatMap((a) => (a.active || a.broken ? [] : [{ id: a.id, label: a.label, ...(a.email ? { email: a.email } : {}) }])),
+    ];
+  }
+
   private async removeNow(cli: string, id: string): Promise<{ ok: true }> {
     const slot = this.o.slots[cli];
     const left = this.o.host.leave(cli, id);
@@ -633,6 +695,7 @@ export class Accounts {
     await this.o.store.remove(cli, id).catch(() => {
       throw new AccountError("not_found", "no such account");
     });
+    this.o.host.removed(cli, id);
     // One that just ended for any reason (this removal, a chat that took another account) would write its login back.
     if (folder && this.o.lingerMs?.[cli]) await new Promise((r) => setTimeout(r, this.o.lingerMs![cli]));
     // One that cannot go now (a file still open) goes at the next start.

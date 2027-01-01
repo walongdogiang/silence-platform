@@ -170,6 +170,6 @@ export function gatedBackend(b: Backend, gate: CliGate, marks?: VerifyMarks): Ba
   // These start no process.
   if (b.catalog) out.catalog = (models) => b.catalog!(models);
   if (b.installed) out.installed = () => b.installed!();
-  if (b.listModels) out.listModels = () => through<BackendModel[]>(() => b.listModels!());
+  if (b.listModels) out.listModels = (account) => through<BackendModel[]>(() => b.listModels!(account));
   return out;
 }

@@ -5,6 +5,7 @@ import type { AuditLog } from "../store/audit.js";
 import type { ChatLog } from "../store/chatLog.js";
 import { AccountTimes, latestCache } from "./cacheMeter.js";
 import { obj, str } from "./common.js";
+import { type AccountsInUse, keyOf, type On, TERMINAL } from "./inUse.js";
 import type { Session } from "./manager.js";
 import { chatBusy } from "./phoneMessage.js";
 
@@ -19,6 +20,9 @@ export interface SavedAccounts {
 /** What `ChatAccounts` needs of the session manager; each member is the manager's own of that name. */
 export interface ChatAccountsHost {
   chats: ChatLog;
+  inUse: AccountsInUse;
+  /** The chat took this account for `cli` (`LimitWaits.chose`). */
+  chose(chat: string, cli: string, id: string): void;
   audit: AuditLog;
   get(id: unknown): Session;
   open(): Iterable<Session>;
@@ -28,8 +32,6 @@ export interface ChatAccountsHost {
   pump(): void;
   track(p: Promise<unknown>): void;
 }
-
-const keyOf = (cli: string, id: string) => `${cli}:${id}`;
 
 export class ChatAccounts {
   readonly times = new AccountTimes();
@@ -42,6 +44,31 @@ export class ChatAccounts {
 
   constructor(private readonly m: ChatAccountsHost) {}
 
+  /** What a turn of chat `s` on `cli` runs on: its own choice, else the account in use. */
+  on(s: Pick<Session, "accounts">, cli: string): On {
+    return { cli, account: s.accounts.get(cli) ?? this.m.inUse.of(cli) };
+  }
+
+  /** The same for an AI beside the chat: only the chat's own AI goes on the chat's account. */
+  beside(s: Pick<Session, "accounts" | "backend">, cli: string): On {
+    return cli === s.backend ? this.on(s, cli) : { cli, account: this.m.inUse.of(cli) };
+  }
+
+  /** May a message that was planned for this account still go out in the chat? */
+  still(s: Session, x: On): boolean {
+    return this.m.inUse.key(this.on(s, x.cli)) === this.m.inUse.key(x) && !this.isLeaving(x.cli, x.account);
+  }
+
+  /** Does an open chat run on the login of the terminal by its own choice? */
+  onTerminal(cli: string): boolean {
+    return this.chatsOn(cli, TERMINAL).length > 0;
+  }
+
+  /** Somebody else is signed in in the terminal: a process that is open may still have the login from before. */
+  terminalChanged(cli: string): void {
+    this.bump(keyOf(cli, TERMINAL));
+  }
+
   private bump(key: string): void {
     this.epochs.set(key, (this.epochs.get(key) ?? 0) + 1);
   }
@@ -52,7 +79,7 @@ export class ChatAccounts {
    */
   stamp(s: Session): string {
     const id = s.accounts.get(s.backend);
-    return [this.epochs.get(s.backend) ?? 0, id ?? "", (id && this.epochs.get(keyOf(s.backend, id))) ?? 0].join("|");
+    return [this.epochs.get(s.backend) ?? 0, id ?? "", this.epochs.get(keyOf(s.backend, id ?? this.m.inUse.of(s.backend))) ?? 0].join("|");
   }
 
   /** Is this account being removed? */
@@ -124,6 +151,7 @@ export class ChatAccounts {
       await this.m.chats.append(s.id, { type: "account", cli, id, ...(cold ? { moved: true as const } : {}) });
       const fresh = s.epoch === this.stamp(s);
       s.accounts.set(cli, id);
+      this.m.chose(s.id, cli, id);
       if (cold && s.cache?.cli === cli && s.cache.turn !== undefined) s.cache = { ...s.cache, moved: true };
       if (cli === s.backend) {
         // The same account, by name now: its process is the right one.
@@ -145,7 +173,7 @@ export class ChatAccounts {
     }
   }
 
-  private on(cli: string, id: string): Session[] {
+  private chatsOn(cli: string, id: string): Session[] {
     return [...this.m.open()].filter((s) => s.accounts.get(cli) === id);
   }
 
@@ -155,7 +183,7 @@ export class ChatAccounts {
    */
   leave(cli: string, id: string): { closed: Promise<void>; over: () => void } | undefined {
     const key = keyOf(cli, id);
-    const chats = this.on(cli, id);
+    const chats = this.chatsOn(cli, id);
     // One that is busy with another AI, and does not have this one open, is in nobody's way.
     const uses = (s: Session) => (s.backend === cli ? this.m.busy(s) || Boolean(s.cutting || s.draining || !s.handle || s.background?.running.length) : this.m.busy(s) && s.turnCli === cli);
     if (this.leaving.has(key) || this.taking.has(key) || this.m.busyWith(cli, id) > 0 || chats.some(uses)) return undefined;
@@ -167,6 +195,6 @@ export class ChatAccounts {
   /** Signed in to again, in another folder: chats that chose it open their AI anew. True while an open chat or a side run may still be in the old one. */
   renewed(cli: string, id: string): boolean {
     this.bump(keyOf(cli, id));
-    return this.m.busyWith(cli, id) > 0 || this.on(cli, id).some((s) => s.backend === cli);
+    return this.m.busyWith(cli, id) > 0 || this.chatsOn(cli, id).some((s) => s.backend === cli);
   }
 }

@@ -28,6 +28,7 @@ import { AccountStore, Vault } from "./accounts/vault.js";
 import { CliGate, gatedBackend, type GateTimings } from "./accounts/gate.js";
 import { ClaudeSlot, CodexSlot, defaultSlots, type CredentialSlot } from "./accounts/slots.js";
 import { AccountError, Accounts, SHARED } from "./accounts/accounts.js";
+import { mostLeft } from "./sessions/limitTable.js";
 import { retry } from "./store/retry.js";
 import { tryAgy } from "./accounts/tryAccount.js";
 import { CHECK, checkAnswers, oneCheck, VerifyMarks, verifyTerminal } from "./accounts/verify.js";
@@ -174,6 +175,7 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   const sessions: SessionManager = new SessionManager({
     codexSkills: () => [...(codexSlot?.skills ?? [])],
     backends,
+    accountsOf: Object.keys(slots),
     added,
     mcp,
     listExternal: opts.sessions?.listExternal ?? ((o) => listSessions(o)),
@@ -342,11 +344,12 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     return { ok: true };
   });
   // How much each AI has left (T-415.2); `fresh`: somebody looks, so an AI that can be asked is, and the answer comes as `ai.limits_changed`.
+  const limitsNow = () => ({ limits: sessions.limits.table.all(), ...sessions.limits.table.byAccount() });
   const limitWatchers = new Set<(method: string, params?: unknown) => void>();
   sessions.limits.table.changed = () => {
     for (const w of limitWatchers) {
       try {
-        w("ai.limits_changed", { limits: sessions.limits.table.all() });
+        w("ai.limits_changed", limitsNow());
       } catch {
         limitWatchers.delete(w);
       }
@@ -357,7 +360,7 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     if (ctx.origin === "remote") return { limits: sessions.limits.table.all() };
     limitWatchers.add(ctx.notify);
     if (params(p ?? {}).fresh === true) sessions.limits.fresh(Object.keys(backends));
-    return { limits: sessions.limits.table.all() };
+    return limitsNow();
   });
   // The switch in Settings, and what is said in such a chat. Studio only.
   server.register("core.set_auto_continue", (p, ctx) => {
@@ -987,10 +990,17 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     host: {
       cliBusy: (cli) => sessions.cliBusy(cli),
       closeCli: (cli) => sessions.closeCli(cli),
-      accountSwitched: (cli) => {
+      accountSwitched: (cli, id) => {
+        sessions.limits.account(cli, id);
         sessions.accountSwitched(cli);
-        sessions.limits.account(cli);
         marks.clear(cli);
+      },
+      removed: (cli, id) => sessions.limits.gone({ cli, account: id }),
+      onTerminal: (cli) => sessions.accounts.onTerminal(cli) || sessions.limits.waitsFor({ cli, account: SHARED }),
+      terminalChanged: (cli) => {
+        sessions.accounts.terminalChanged(cli);
+        sessions.limits.gone({ cli, account: SHARED });
+        return sessions.limits.settle();
       },
       leave: (cli, id) => sessions.accounts.leave(cli, id),
       renewed: (cli, id) => sessions.accounts.renewed(cli, id),
@@ -1035,6 +1045,18 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     if (askWho) void accounts.lookAtTerminal(cli).catch(() => undefined);
   };
   void accounts.sweep().catch(() => undefined);
+  // Nothing goes on by itself before it is known which account each AI is on, nor on one that is gone or somebody else's by now (T-418.3).
+  sessions.limits.ready = Promise.all(
+    Object.entries(slots).map(async ([cli, slot]) => {
+      const id = slot.unsupported ? SHARED : await accounts.inUse(cli).catch(() => undefined);
+      if (id !== undefined) sessions.limits.named(cli, id);
+    }),
+  ).then(() => sessions.limits.table.changed());
+  sessions.limits.switching = (cli) => accounts.isSwitching(cli);
+  sessions.limits.stillThere = async ({ cli, account }) => {
+    if (askWho && account === SHARED) await accounts.lookAtTerminal(cli).catch(() => undefined);
+    return accounts.has(cli, account);
+  };
   const accountCall = async <T>(ctx: { origin?: string }, fn: () => Promise<T> | T): Promise<T> => {
     if (ctx.origin === "remote") throw new RpcFailure(ErrorCodes.NotAllowedRemotely, "local clients only");
     try {
@@ -1101,7 +1123,14 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   server.register("accounts.switch", (p, ctx) => accountCall(ctx, () => accounts.switch(text(params(p).cli, "cli"), text(params(p).id, "id"))));
   server.register("accounts.rename", (p, ctx) => accountCall(ctx, () => accounts.rename(text(params(p).cli, "cli"), text(params(p).id, "id"), text(params(p).label, "label"))));
   // One chat goes on with another account (T-418.2).
-  server.register("session.set_account", (p, ctx) => accountCall(ctx, () => sessions.whenSettled(p, () => sessions.accounts.set(p, accounts))));
+  server.register("session.set_account", (p, ctx) => accountCall(ctx, () => sessions.limits.during(String(params(p).session_id), () => sessions.whenSettled(p, () => sessions.accounts.set(p, accounts)))));
+  // Where a chat could go when the account in use is out (T-418.3). Nothing is switched: the user picks.
+  server.register("accounts.best", (p, ctx) =>
+    accountCall(ctx, async () => {
+      const cli = text(params(p).cli, "cli");
+      return mostLeft(await accounts.others(cli), sessions.limits.table.byAccount().accounts[cli] ?? {}, sessions.limits.now()) ?? {};
+    }),
+  );
   server.register("accounts.remove", (p, ctx) => accountCall(ctx, () => accounts.remove(text(params(p).cli, "cli"), text(params(p).id, "id"))));
   server.register("accounts.add", (p, ctx) => accountCall(ctx, () => accounts.add(text(params(p).cli, "cli"), (ev) => ctx.notify("accounts.login", ev), typeof params(p).expect === "string" ? text(params(p).expect, "expect") : undefined)));
   // For Studio main, which opens the page and keeps the link from Studio's own page (`verifyPage.ts`).

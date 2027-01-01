@@ -82,7 +82,7 @@ describe("out of quota (T-103.7)", () => {
     ]);
     const t = setup({ claude: claude.backend });
     const evs = await t.turn("write tests");
-    expect(evs).toContainEqual({ type: "quota", cli: "claude", status: "exhausted", resets_at: 1_800_000_000_000, utilization: 1, window: "five_hour" });
+    expect(evs).toContainEqual({ type: "quota", cli: "claude", account: "shared", status: "exhausted", resets_at: 1_800_000_000_000, utilization: 1, window: "five_hour" });
     expect(errors(evs)).toEqual([{ type: "error", message: "Claude usage limit reached", error: { code: "quota_exhausted", retryable: false, detail: "Claude usage limit reached", cli: "claude" } }]);
     expect(done(evs)).toEqual({ type: "done", stop: "quota" });
     expect(evs.some((e) => e.type === "verify" || e.type === "review")).toBe(false);
@@ -140,7 +140,7 @@ describe("out of quota (T-103.7)", () => {
     ]);
     const t = setup({ claude: codex.backend });
     const evs = await t.turn("x");
-    expect(evs).toContainEqual({ type: "quota", cli: "claude", status: "exhausted", utilization: 1 });
+    expect(evs).toContainEqual({ type: "quota", cli: "claude", account: "shared", status: "exhausted", utilization: 1 });
     expect(errors(evs)).toEqual([]);
     expect(done(evs)).toEqual({ type: "done", stop: "completed" });
   });
@@ -159,7 +159,7 @@ describe("out of quota (T-103.7)", () => {
     ]);
     const t = setup({ claude: claude.backend });
     const first = await t.turn("one");
-    expect(first).toContainEqual({ type: "quota", cli: "claude", status: "warning", utilization: 0.9 });
+    expect(first).toContainEqual({ type: "quota", cli: "claude", account: "shared", status: "warning", utilization: 0.9 });
     expect(errors(first)).toEqual([]);
     expect(done(first)).toEqual({ type: "done", stop: "completed" });
     const second = await t.turn("two");

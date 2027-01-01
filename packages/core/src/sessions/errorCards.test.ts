@@ -198,7 +198,7 @@ describe("an AI out of quota cannot start (T-347)", () => {
     const sid = await t.create();
     t.ai.agy!.ctl.startError = spent;
     expect(await t.turn(sid, "agy")).toEqual({ errors: [{ code: "quota_exhausted", retryable: false, detail: "Individual quota reached. Resets in 1h0m0s.", cli: "agy" }], stops: ["quota"] });
-    expect(t.events.flatMap((e) => (e.ev.type === "quota" ? [e.ev] : []))).toEqual([{ type: "quota", cli: "agy", status: "exhausted", resets_at: resets }]);
+    expect(t.events.flatMap((e) => (e.ev.type === "quota" ? [e.ev] : []))).toEqual([{ type: "quota", cli: "agy", account: "shared", status: "exhausted", resets_at: resets }]);
     t.ai.agy!.ctl.startError = undefined;
     expect(await t.turn(sid, "agy")).toEqual({ errors: [], stops: ["completed"] });
   });

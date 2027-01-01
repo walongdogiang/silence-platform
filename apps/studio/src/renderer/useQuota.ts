@@ -86,15 +86,13 @@ export function useQuota(o: {
       live = false;
     };
   }, [activeCli, outAt, settingsOpen, accountsAdded]);
-  const switched = (cli: CliId) => {
-    setLimits(({ [cli]: _old, ...rest }) => rest);
-    o.onSwitched();
-  };
+  // The numbers of the new account came with `ai.limits_changed` (T-418.3).
+  const switched = () => o.onSwitched();
   async function useAccount(cli: CliId, id: string) {
     setSwitching({ cli, busy: true, error: "" });
     try {
       await window.silence.rpc("accounts.switch", { cli, id });
-      switched(cli);
+      switched();
       setSwitching(null);
     } catch (e) {
       setSwitching({ cli, busy: false, error: e instanceof Error ? e.message : String(e) });
