@@ -100,7 +100,7 @@ describe.skipIf(!live || process.platform !== "win32")("Codex on accounts of the
 
     await Promise.all([moved.h.close(), x.h.close()]);
     await homes.remove(b);
-    expect(readdirSync(homes.dir(b)).sort()).toEqual([".5ilence.json", "archived_sessions", "sessions"]);
+    expect(readdirSync(homes.dir(b)).sort()).toEqual([".5ilence.json", "archived_sessions", "generated_images", "sessions"]);
     for (const [id, before] of [[x.id, "MARK-TWO"], [m.id, "MARK-THREE"]] as const) {
       const back = await chat(undefined, id);
       const r = await back.say(`MARK-BACK-${before}`);

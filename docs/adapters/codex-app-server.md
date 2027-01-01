@@ -127,6 +127,7 @@ Mỗi tài khoản thêm là một `CODEX_HOME` riêng (`accounts/codexHome.ts`;
 | Khoá người ghi của từng chat là file trong `thread-writer-locks`. Không chung thư mục đó thì hai tài khoản cùng ghi vào một chat | junction về thư mục chính, không nối được thì không mở |
 | Chat đang có người ghi: `thread/resume` trả `already has an active writer` | `close()` chờ tiến trình thoát (tối đa 3 giây); mở lại thì thử tới 5 giây rồi `SessionBusy` |
 | `state_5.sqlite` lưu đường dẫn chat qua thư mục tài khoản; thư mục mất thì `no rollout found`, kèm `path` cũng bị từ chối | bỏ tài khoản vẫn để lại junction `sessions`, `archived_sessions` |
+| Ảnh do Codex tạo nằm ở `$CODEX_HOME/generated_images` (chữ trong `codex.exe` 0.178.0, chưa tạo thử) | nối về thư mục chính, và để lại junction khi bỏ tài khoản |
 | Sandbox được ghi: mỗi `CODEX_HOME` có mã riêng trong `cap_sid`, và lần đầu Codex cấp quyền cho mã đó trên cả thư mục Temp. Temp nhiều file thì lệnh đầu đứng hàng phút, như bị treo | gộp `cap_sid` của thư mục chính vào trước mỗi lần mở: lệnh đầu dưới 1 giây |
 
 ## Tìm web (T-334)

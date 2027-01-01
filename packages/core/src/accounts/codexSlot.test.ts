@@ -149,7 +149,7 @@ describe.skipIf(process.platform !== "win32")("Codex accounts (T-418.1)", () => 
     await t.client.call("accounts.remove", { cli: "codex", id: account!.id });
     expect((await t.list()).shared?.active).toBe(true);
     for (let i = 0; i < 2; i++) {
-      expect(readdirSync(t.at(folder!)).sort()).toEqual([".5ilence.json", "archived_sessions", "sessions"]);
+      expect(readdirSync(t.at(folder!)).sort()).toEqual([".5ilence.json", "archived_sessions", "generated_images", "sessions"]);
       expect(readFileSync(path.join(t.at(folder!), "sessions", "2027", "chat.jsonl"), "utf8")).toBe("history");
       // A Codex left over from a dead core wrote its login once more.
       writeFileSync(path.join(t.at(folder!), "auth.json"), auth("b"));
@@ -160,6 +160,20 @@ describe.skipIf(process.platform !== "win32")("Codex accounts (T-418.1)", () => 
     expect(readFileSync(path.join(t.main, "sessions", "2027", "chat.jsonl"), "utf8")).toBe("history");
   });
 
+  it("pictures Codex made are the main folder's: they stay, and the chat still finds them, however they were written", async () => {
+    const t = setup();
+    const { account } = await t.add("b");
+    await t.use(account!.id);
+    const dir = (await t.slot.account())!.home;
+    writeFileSync(path.join(dir, "generated_images", "one.png"), "1");
+    // Made while the folder was no link.
+    rmSync(path.join(dir, "generated_images"));
+    mkdirSync(path.join(dir, "generated_images"));
+    writeFileSync(path.join(dir, "generated_images", "two.png"), "2");
+    await t.client.call("accounts.remove", { cli: "codex", id: account!.id });
+    for (const at of [t.main, dir]) expect(readdirSync(path.join(at, "generated_images")).sort(), at).toEqual(["one.png", "two.png"]);
+  });
+
   it("signed in to again: same entry, a new folder, and the old one still leads to its chats", async () => {
     const t = setup();
     const first = await t.add("b");
@@ -168,7 +182,7 @@ describe.skipIf(process.platform !== "win32")("Codex accounts (T-418.1)", () => 
     expect((await t.add("b")).account!.id).toBe(first.account!.id);
     const on = (await t.slot.account())!;
     expect(path.basename(on.home)).not.toBe(old);
-    expect(readdirSync(t.at(old!)).sort()).toEqual([".5ilence.json", "archived_sessions", "sessions"]);
+    expect(readdirSync(t.at(old!)).sort()).toEqual([".5ilence.json", "archived_sessions", "generated_images", "sessions"]);
   });
 
   it("a sign-in that fails, or is the terminal's own account, leaves no folder", async () => {

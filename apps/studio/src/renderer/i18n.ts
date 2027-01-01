@@ -1816,7 +1816,7 @@ const en = {
   "accounts.remove.ask": "Remove {label} from Studio?",
   "accounts.remove.why": "Studio forgets its saved copy. The account itself is not signed out.",
   "accounts.remove.why.claude": "Its sign-in on this PC is deleted, with the MCP servers you added only for it. Your chats and memory stay.",
-  "accounts.remove.why.codex": "Its sign-in on this PC is deleted. Your chats stay.",
+  "accounts.remove.why.codex": "Its sign-in on this PC is deleted. Your chats and the pictures Codex made stay.",
   "accounts.remove.back": "Studio goes back to {label}.",
   "accounts.remove.backOut": "{cli} is then not signed in until you use another account or sign in again.",
   "accounts.broken": "The saved login can't be opened. Add this account again.",

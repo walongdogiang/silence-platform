@@ -13,7 +13,11 @@ export const CODEX_ACCOUNTS_DIR = ".codex-accounts";
 const CHATS = ["sessions", "archived_sessions"];
 /** Says who writes a chat: kept apart, two accounts could write the same one at once. */
 const LOCKS = "thread-writer-locks";
-const LINKS = ["skills", "rules", "prompts", "plugins", "memories"];
+/** The pictures Codex made: a chat names them by the same way. */
+const PICTURES = "generated_images";
+const LINKS = ["skills", "rules", "prompts", "plugins", "memories", PICTURES];
+/** What an account that is gone still leads to. */
+const KEPT = [...CHATS, PICTURES];
 const LOGIN = "auth.json";
 /** Codex's ids for its Windows sandbox (no login): with new ones it first gives each of them rights on all of Temp, which takes minutes. */
 const SANDBOX_IDS = "cap_sid";
@@ -98,14 +102,14 @@ export class CodexHomes extends AccountHomes {
     }
   }
 
-  /** Remove the account's folder: its login first. Links to the chats stay when it ever ran, see `CHATS`. */
+  /** Remove the account's folder: its login first. Links to the chats and pictures stay when it ever ran, see `CHATS`. */
   async remove(folder: string): Promise<void> {
     if (!(await this.ours(folder))) return;
     const dir = this.dir(folder);
     await rm(path.join(dir, LOGIN), { force: true, maxRetries: 5, retryDelay: 200 });
     const entries = await readdir(dir, { withFileTypes: true });
     const ran = entries.some((e) => CHATS.includes(e.name) && e.isSymbolicLink());
-    const stays = (name: string) => ran && CHATS.includes(name);
+    const stays = (name: string) => ran && KEPT.includes(name);
     for (const e of entries) if (e.isSymbolicLink() && !stays(e.name)) await unlink(path.join(dir, e.name));
     const rest: string[] = [];
     for (const e of await readdir(dir, { withFileTypes: true })) {
@@ -118,7 +122,7 @@ export class CodexHomes extends AccountHomes {
     const held = (await Promise.allSettled(rest.map((name) => rm(path.join(dir, name), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })))).find((r) => r.status === "rejected");
     if (held) throw held.reason;
     if (!ran) return rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-    for (const name of CHATS) await this.link(dir, name);
+    for (const name of KEPT) await this.link(dir, name);
     if (!(await this.left(folder))) await writeFile(path.join(dir, MARKER), JSON.stringify({ core: this.coreDir, gone: true }));
   }
 }
