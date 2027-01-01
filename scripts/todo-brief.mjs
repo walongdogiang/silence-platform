@@ -140,7 +140,7 @@ const EFFORTS = { low: "low", medium: "medium", high: "high", xhigh: "high" }; /
 const effortName = (v) => EFFORTS[String(v ?? "").toLowerCase()] ?? null;
 
 /**
- * Effort tối thiểu cho một pha — skill giao-viec. design/plan theo `effort:` (việc rủi ro ghi high), build/verify theo
+ * Effort tối thiểu cho một pha — skill giao-viec. design/plan theo `effort:` (chỉ ghi high khi user bảo), build/verify theo
  * `effort-build:`; trống thì medium. Viết code không theo `effort:` vì chỉ pha kế hoạch mới cần cao hơn.
  */
 export function effortFor(taskMd, phase = "design") {

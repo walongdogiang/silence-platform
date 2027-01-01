@@ -19,7 +19,7 @@ Việc: $ARGUMENTS
 |---|---|---|---|---|---|
 | **Nhỏ** | 0–2 file code, cách sửa rõ, không thuộc Rủi ro | `medium` | Tự rà | `medium` | Tự rà diff |
 | **Thường** | Còn lại | `medium` | Tự rà | `medium` | Một AI riêng, nếu lúc merge script không soát |
-| **Rủi ro** | Việc **làm thay đổi** một trong bốn thứ: quyền hay luật chặn; bí mật, tài khoản; xoá hoặc ghi đè dữ liệu; nhiều chat hay tiến trình cùng làm một lúc | `high` | Một AI riêng, một lần | `medium` | Một AI riêng, nếu lúc merge script không soát |
+| **Rủi ro** | Việc **làm thay đổi** một trong bốn thứ: quyền hay luật chặn; bí mật, tài khoản; xoá hoặc ghi đè dữ liệu; nhiều chat hay tiến trình cùng làm một lúc | `medium` | Một AI riêng, một lần | `medium` | Một AI riêng, nếu lúc merge script không soát |
 
 - Model: Opus cho mọi pha. Đang chạy model khác thì theo `todo` → **Model và effort**; không đổi model giữa chat (phải ghi lại toàn bộ cache).
 - Xếp theo **nội dung thay đổi**, không theo đường dẫn: sửa một câu chữ trong file quyền không phải Rủi ro. Đường dẫn nhạy cảm đã có script lúc merge lo.
@@ -29,7 +29,7 @@ Việc: $ARGUMENTS
 
 ## Effort
 
-- Đổi bằng `mcp__ccd_session_mgmt__set_session_effort` (`session_id: "self"`), chỉ khi khác mức đang chạy: Rủi ro thì `high` lúc lập kế hoạch, về `medium` khi bắt đầu code. Git giữ `medium`. Không có công cụ đó (CLI) hoặc bị từ chối → nói một dòng, làm tiếp.
+- Đổi bằng `mcp__ccd_session_mgmt__set_session_effort` (`session_id: "self"`), chỉ khi khác mức đang chạy: mọi pha đều `medium`, kể cả lập kế hoạch việc Rủi ro (user chốt 2027-01-02). Không có công cụ đó (CLI) hoặc bị từ chối → nói một dòng, làm tiếp.
 - Không bao giờ quá `high`. Code đang ở `medium` mà sửa cùng một lỗi 2 lần chưa được → lên `high` cho riêng lỗi đó, xong thì về `medium`.
 
 ## Soát code ở đúng một nơi
@@ -42,7 +42,7 @@ Kế hoạch dự kiến quá `maxLinesAutoMerge` dòng mà có phần chạy đ
 
 ## AI riêng
 
-Một subagent mới (`general-purpose`, `model: "opus"`, `effort: "high"`, không fork), chỉ đọc. Một vòng.
+Một subagent mới (`general-purpose`, `model: "opus"`, `effort: "medium"`, không fork), chỉ đọc. Một vòng.
 - **Đưa:** mục tiêu, tiêu chí, quyết định của user, đường dẫn worktree, và kế hoạch hoặc cách lấy diff so với `origin/main` (kể cả file mới, chưa commit). **Không đưa** lý lẽ của bạn, chỗ bạn nghi hay tin là đúng.
 - **Đòi:** lỗi thật, mỗi lỗi có mức nặng / vừa / nhỏ, `file:dòng` và ca cụ thể gây hỏng; file đã đọc; điều không kiểm được. Tối đa ~600 từ.
 - **Rủi ro:** dặn thêm "tìm cách phá", và trả lời: hai bên làm cùng lúc? một bên chết giữa chừng? tin đến trễ, hai lần, sai thứ tự? Không chạy thật lệnh nguy hiểm.
