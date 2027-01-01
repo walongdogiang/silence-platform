@@ -14,7 +14,8 @@ export interface CacheState {
   lost?: "account";
 }
 
-export type CacheMeasure = Omit<CacheState, "lost"> & { turn: number; cli: string };
+/** `moved`: the chat went to another account since (T-418.2). */
+export type CacheMeasure = Omit<CacheState, "lost"> & { turn: number; cli: string; moved?: true };
 
 /** A new session of `cli` holds nothing of the chat yet, whatever `chat.jsonl` still has of its last one. */
 export type NoCache = { cli: string; turn?: undefined; ttl_ms?: undefined };
@@ -31,7 +32,9 @@ export function latestCache(records: ChatRecord[], cli: string): CacheMeasure | 
   for (const r of records) {
     if (!("cli" in r) || r.cli !== cli) continue;
     if (r.type === "link" || r.type === "compact") out = undefined;
-    else if (r.type === "cache") {
+    else if (r.type === "account") {
+      if (out && r.moved) out = { ...out, moved: true };
+    } else if (r.type === "cache") {
       const { turn, at, read, total, model, ran, ttl_ms } = r;
       const ttl = ttl_ms ?? out?.ttl_ms;
       out = { turn, cli, at, read, total, model, ...(ran ? { ran } : {}), ...(ttl ? { ttl_ms: ttl } : {}) };
@@ -60,9 +63,9 @@ export class AccountTimes {
   }
 }
 
-/** As clients get it: `{ cache }` or nothing. */
+/** As clients get it: `{ cache }` or nothing. `accounts`: of a chat that goes by the account in use. */
 export function shownCache(m: CacheMeasure | NoCache | undefined, accounts?: AccountTimes): { cache?: CacheState } {
   if (m?.turn === undefined) return {};
-  const { turn: _turn, cli: _cli, ...cache } = m;
-  return { cache: { ...cache, ...(accounts?.lost(m.cli, m.at) ? { lost: "account" as const } : {}) } };
+  const { turn: _turn, cli: _cli, moved, ...cache } = m;
+  return { cache: { ...cache, ...(moved || accounts?.lost(m.cli, m.at) ? { lost: "account" as const } : {}) } };
 }

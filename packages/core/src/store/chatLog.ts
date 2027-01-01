@@ -91,6 +91,8 @@ export type ChatBody =
    */
   /** `told`: the turns before it were copied from another chat, and `session` only hears of them in its first message (T-381). */
   | { type: "link"; cli: string; session: string; told?: true }
+  /** The account `cli` runs on in this chat from here on (T-418.2): an id of `accounts.list`, no email. `moved`: what the AI had cached is lost, as it was on another one. Not in a fork's copy. */
+  | { type: "account"; cli: string; id: string; moved?: true }
   /**
    * How full the session of `cli` was after turn `turn` (T-343); a later `link` of that CLI makes it void.
    * `base` = tokens of the CLI's own prompt and tools (`sessions/contextMeter.ts`); `rows` = Claude's categories.
@@ -171,6 +173,8 @@ export interface ChatState {
   first?: string;
   /** Latest session per CLI. */
   links: Map<string, string>;
+  /** Account per CLI, of those the user chose one for (T-418.2); missing: none. */
+  accounts?: Map<string, string>;
   /** Has a `chat.start` record (false: a chat made before `chat.jsonl`, or none at all). */
   started: boolean;
   title?: string;
@@ -250,6 +254,7 @@ export class ChatLog {
         if (r.session) out.links.set(r.cli, r.session);
         else out.links.delete(r.cli);
       }
+      else if (r.type === "account") (out.accounts ??= new Map()).set(r.cli, r.id);
       else if (r.type === "title" && r.text && (r.by === "user" || out.titleBy !== "user")) {
         out.title = r.text;
         out.titleBy = r.by;
@@ -267,7 +272,7 @@ export class ChatLog {
 
   /**
    * Cut the conversation before user turn `turn` (rewind, T-103.11): drops the `user` record of that
-   * turn and every record after it, except chat name and archive flag. Returns the records kept.
+   * turn and every record after it, except chat name, archive flag and accounts. Returns the records kept.
    * The rewind among `then` gets what code rewinds had taken back (`undone`), for their records may be dropped here.
    * Seq goes on from the highest kept one. `then`: records written in the same step, so that the file never has the cut
    * without what says so, whenever the core goes away (T-381).
@@ -288,7 +293,7 @@ export class ChatLog {
     return this.rewrite(chat, withUndone, (recs) => {
       const cut = cutAt(recs);
       if (cut < 0) return recs;
-      return [...recs.slice(0, cut), ...recs.slice(cut).filter((r) => r.type === "title" || r.type === "archived")];
+      return [...recs.slice(0, cut), ...recs.slice(cut).filter((r) => r.type === "title" || r.type === "archived" || r.type === "account")];
     });
   }
 

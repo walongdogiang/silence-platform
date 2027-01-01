@@ -394,10 +394,10 @@ export class ClaudeSlot implements CredentialSlot {
     return l;
   }
 
-  /** The folder Claude has to run in, brought up to date; undefined = the terminal's login. */
-  async home(): Promise<string | undefined> {
-    const l = await this.active();
-    return l ? this.homes.prepare(l.folder) : undefined;
+  /** The folder Claude has to run in, brought up to date; undefined = the terminal's login. `of`: that account's folder, null = the terminal; else the account in use. */
+  async home(of?: string | null): Promise<string | undefined> {
+    const folder = of === undefined ? (await this.active())?.folder : of;
+    return folder ? this.homes.prepare(folder) : undefined;
   }
 
   async usesShared(): Promise<boolean> {
@@ -461,8 +461,8 @@ export class CodexSlot implements CredentialSlot {
   readonly homeVar = "CODEX_HOME";
   readonly fileName = "auth.json";
   private readonly activeFile: string;
-  /** Skills folder of the account in use, as its Codex names it. */
-  skills: string | undefined;
+  /** Skills folders of the accounts that Codex ran on, as it names them: two may run side by side (T-418.2). */
+  readonly skills = new Set<string>();
 
   constructor(
     coreDir: string,
@@ -503,11 +503,11 @@ export class CodexSlot implements CredentialSlot {
     return l;
   }
 
-  /** What Codex has to run with; undefined = the terminal's login. */
-  async account(): Promise<CodexAccount | undefined> {
-    const l = await this.active();
-    const at = l ? await this.homes.open(l.folder) : undefined;
-    this.skills = at && path.join(at.home, "skills");
+  /** What Codex has to run with; undefined = the terminal's login. `of` as in `ClaudeSlot.home`. */
+  async account(of?: string | null): Promise<CodexAccount | undefined> {
+    const folder = of === undefined ? (await this.active())?.folder : of;
+    const at = folder ? await this.homes.open(folder) : undefined;
+    if (at) this.skills.add(path.join(at.home, "skills"));
     return at;
   }
 

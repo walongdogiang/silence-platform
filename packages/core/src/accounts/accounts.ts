@@ -17,6 +17,9 @@ export interface AccountHost {
   closeCli(cli: string): Promise<void>;
   accountSwitched(cli: string): void;
   /** Which account (`Identity.key`) was in use and which is now, when known (T-387). */
+  /** `ChatAccounts.leave` and `renewed`: chats and side runs that chose this account (T-418.2). */
+  leave(cli: string, id: string): { closed: Promise<void>; over: () => void } | undefined;
+  renewed(cli: string, id: string): boolean;
   accountTimes: { changed(cli: string, from?: string, to?: string, at?: number): void };
 }
 
@@ -104,6 +107,8 @@ export interface AccountsOptions {
   audit?: (kind: string, detail: Record<string, unknown>) => void;
   /** Someone else is signed in in the terminal, on the login `cli` runs on: what was told of its cache is no longer so. */
   onTerminalChanged?: (cli: string) => void;
+  /** How long a CLI's process may still be there after its chat was closed, where nobody can wait for its end. */
+  lingerMs?: Partial<Record<string, number>>;
   loginSpawn?: LoginSpawn;
   killTree?: (pid: number) => Promise<void>;
   env?: NodeJS.ProcessEnv;
@@ -142,7 +147,7 @@ export class Accounts {
   private readonly locks = new Map<string, Promise<unknown>>();
   private readonly logins = new Map<string, Login>();
   /** CLIs an account of which is being removed. */
-  private readonly removing = new Set<string>();
+  private readonly removing = new Map<string, string>();
   /** Last account switched in, per CLI: who the login is when it carries no readable identity. */
   private readonly lastIn = new Map<string, string>();
 
@@ -329,6 +334,7 @@ export class Accounts {
     const slot = this.slot(cli);
     const gate = this.o.gates[cli];
     if (!gate) throw new AccountError("unsupported", `no gate for ${cli}`);
+    if (this.removing.get(cli) === id) throw new AccountError("busy", "this account is being removed");
     // Read the target first: a broken saved copy fails here, before anything is closed.
     if (id === SHARED && !slot.useShared) throw new AccountError("not_found", "no such account");
     const saved = id === SHARED ? undefined : await this.o.store.get(cli, id).catch((e: unknown) => {
@@ -340,6 +346,7 @@ export class Accounts {
   }
 
   private async switchLocked(cli: string, id: string, slot: CredentialSlot, gate: CliGate): Promise<{ ok: true; account: AccountView }> {
+    if (this.removing.get(cli) === id) throw new AccountError("busy", "this account is being removed");
     // From the busy check to the epoch bump in `closeCli` nothing awaits: no turn can slip in between.
     if (this.switching.has(cli)) throw new AccountError("switching", `an account switch of ${cli} is already running`);
     const busy = this.o.host.cliBusy(cli);
@@ -458,8 +465,9 @@ export class Accounts {
           const old = (await this.o.store.byKey(cli, who.key))?.folder;
           if (old && who.folder && old !== who.folder) await slot.succeed?.(old, who.folder).catch(() => undefined);
           const e = await this.o.store.put(cli, who, out.data);
-          // Signed in to again in a new folder: the old one goes, unless Claude still runs in it (the next start's sweep takes it then).
-          if (old && old !== who.folder && !inUse) await slot.dropFolder?.(old).catch(() => undefined);
+          // Signed in to again in a new folder: the old one goes, unless an AI may still run in it (the next start's sweep takes it then).
+          const held = old && old !== who.folder && this.o.host.renewed(cli, e.id);
+          if (old && old !== who.folder && !inUse && !held) await slot.dropFolder?.(old).catch(() => undefined);
           if (inUse) this.fresh.set(cli, e.id);
           return { id: e.id, label: e.label, ...(e.email ? { email: e.email } : {}), active: inUse };
         });
@@ -575,7 +583,7 @@ export class Accounts {
     this.need();
     if (this.logins.has(cli)) throw new AccountError("login_running", "a sign-in is open: finish or cancel it first, then remove the account");
     if (this.removing.has(cli)) throw new AccountError("busy", "another account is being removed: try again");
-    this.removing.add(cli);
+    this.removing.set(cli, id);
     try {
       return await this.removeNow(cli, id);
     } finally {
@@ -583,14 +591,50 @@ export class Accounts {
     }
   }
 
+  /** Throws when `id` cannot be chosen for one chat of `cli`: only where each account has a folder of its own (T-418.2). */
+  async choosable(cli: string, id: string): Promise<void> {
+    this.need();
+    const slot = this.slot(cli);
+    if (!slot.newFolder) throw new AccountError("unsupported", `every chat of ${cli} runs on the same account`);
+    if (this.removing.get(cli) === id) throw new AccountError("busy", "this account is being removed");
+    if (id === SHARED) return;
+    const entry = (await this.o.store.list(cli)).find((e) => e.id === id);
+    if (!entry) throw new AccountError("not_found", "no such account");
+    if (!entry.folder) throw new AccountError("not_logged_in", "this account was saved by an older version: sign in to it again");
+  }
+
+  /** The account in use, by the id a chat would choose it with. */
+  async inUse(cli: string): Promise<string | undefined> {
+    const slot = this.slot(cli);
+    const data = await slot.read();
+    if (!data) return (await slot.usesShared?.()) ? SHARED : undefined;
+    const who = this.who(slot, data);
+    return who ? (await this.o.store.byKey(cli, who.key))?.id : undefined;
+  }
+
   private async removeNow(cli: string, id: string): Promise<{ ok: true }> {
     const slot = this.o.slots[cli];
+    const left = this.o.host.leave(cli, id);
+    if (!left) throw new AccountError("busy", "a chat is using this account: wait for it to finish");
+    try {
+      // A switch that began before the removal ends first: it may have put this account in use.
+      await this.locked(cli, async () => undefined);
+      await left.closed;
+      return await this.forget(cli, id, slot);
+    } finally {
+      left.over();
+    }
+  }
+
+  private async forget(cli: string, id: string, slot: CredentialSlot | undefined): Promise<{ ok: true }> {
     // Where the login in use is Studio's own copy too, forgetting it means leaving it first.
     if (slot?.useShared && !slot.unsupported && (await this.list()).clis.find((c) => c.cli === cli)?.accounts.some((a) => a.id === id && a.active)) await this.switch(cli, SHARED);
     const folder = (await this.o.store.list(cli)).find((e) => e.id === id)?.folder;
     await this.o.store.remove(cli, id).catch(() => {
       throw new AccountError("not_found", "no such account");
     });
+    // One that just ended for any reason (this removal, a chat that took another account) would write its login back.
+    if (folder && this.o.lingerMs?.[cli]) await new Promise((r) => setTimeout(r, this.o.lingerMs![cli]));
     // One that cannot go now (a file still open) goes at the next start.
     if (folder) await slot?.dropFolder?.(folder).catch(() => undefined);
     if (this.lastIn.get(cli) === id) this.lastIn.delete(cli);

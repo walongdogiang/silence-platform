@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = "0.1.84";
+export const PROTOCOL_VERSION = "0.1.85";
 
 /** Schema version of one line in a session `events.jsonl`. */
 export const EVENT_LOG_VERSION = 1;
@@ -1008,6 +1008,12 @@ export type AccountsListResult = { available: boolean; clis: CliAccounts[] };
 export type AccountsSwitchParams = { cli: BuiltInCli; id: string };
 export type AccountsSwitchResult = { ok: true; account: AccountView };
 export type AccountsRenameParams = { cli: BuiltInCli; id: string; label: string };
+/**
+ * `session.set_account` (0.1.85, T-418.2): this chat alone goes on with account `id` of `accounts.list` (or `"shared"`) for `cli`, by default the AI it is
+ * with; only Claude and Codex. Other chats are not stopped. Refused with `data.code` `chat_busy` while it works, and `background` (`count` commands still run
+ * in its background, and may end) unless `force`. Result `{ ok: true }`. Once chosen, `accounts.switch` does not change it for this chat.
+ */
+export type SessionSetAccountParams = { session_id: string; cli?: BuiltInCli; id: string; force?: boolean };
 /** Forgets Studio's copy only; the CLI's own login is not touched. */
 export type AccountsRemoveParams = { cli: BuiltInCli; id: string };
 /** Starts the CLI's login in an empty temp folder; progress comes as `accounts.login` events. */

@@ -180,16 +180,18 @@ export class SideRuns {
 
   // ---- what an AI can take now -----------------------------------------------------------------
 
-  busyWith(cli: string): number {
-    return this.busy.get(cli) ?? 0;
+  busyWith(cli: string, account?: string): number {
+    return this.busy.get(account ? `${cli}:${account}` : cli) ?? 0;
   }
 
-  /** `cli` runs something beside the chats until the returned function is called. */
-  hold(cli: string): () => void {
-    this.busy.set(cli, this.busyWith(cli) + 1);
+  /** `cli` runs something beside the chats until the returned function is called, on `account` when its chat chose one. */
+  hold(cli: string, account?: string): () => void {
+    const keys = account ? [cli, `${cli}:${account}`] : [cli];
+    const add = (n: number) => keys.forEach((k) => this.busy.set(k, Math.max(0, (this.busy.get(k) ?? 0) + n)));
+    add(1);
     let held = true;
     return () => {
-      if (held) this.busy.set(cli, Math.max(0, this.busyWith(cli) - 1));
+      if (held) add(-1);
       held = false;
     };
   }
@@ -416,7 +418,9 @@ export class SideRuns {
     if (!backend) return Promise.reject(new Error(`backend ${o.cli} is not available`));
     const { prompt, id } = o;
     return new Promise<string>((resolve, reject) => {
-      const release = this.hold(o.cli);
+      // The chat's own AI goes on its account; another one on that in use (T-418.2).
+      const account = o.cli === s.backend ? s.accounts.get(o.cli) : undefined;
+      const release = this.hold(o.cli, account);
       let last = "";
       let failure = "";
       let quota = false;
@@ -495,6 +499,7 @@ export class SideRuns {
             cwd: s.cwd,
             mode: "ask",
             beside: true,
+            ...(account ? { account } : {}),
             // A reviewer, or the AI of a role, runs the model it was picked with (T-133, T-413). Otherwise the chat's model names a
             // model of its own backend; another CLI uses its own default.
             ...(o.model || o.picked ? { ...(o.model ? { model: o.model } : {}), ...(o.effort ? { effort: o.effort } : {}) } : s.model && o.cli === s.backend ? { model: s.model } : {}),

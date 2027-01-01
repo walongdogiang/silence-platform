@@ -80,6 +80,8 @@ export interface AccountEntry {
 interface Index {
   version: 1;
   clis: Record<string, AccountEntry[]>;
+  /** CLIs an account was ever removed from: chats may still be of it (T-418.2). */
+  had?: string[];
 }
 
 const CLI_NAME = /^[a-z][a-z0-9-]{0,31}$/;
@@ -111,7 +113,7 @@ export class AccountStore {
     });
     if (raw === null) return { version: 1, clis: {} };
     const j = JSON.parse(raw) as Partial<Index>;
-    return { version: 1, clis: j && typeof j.clis === "object" && j.clis ? j.clis : {} };
+    return { version: 1, clis: j && typeof j.clis === "object" && j.clis ? j.clis : {}, ...(Array.isArray(j?.had) ? { had: j.had } : {}) };
   }
 
   private async write(ix: Index): Promise<void> {
@@ -128,6 +130,12 @@ export class AccountStore {
 
   async list(cli: string): Promise<AccountEntry[]> {
     return [...((await this.read()).clis[cli] ?? [])];
+  }
+
+  /** Was an account of `cli` ever saved, also one that is gone? */
+  async everHad(cli: string): Promise<boolean> {
+    const ix = await this.read();
+    return (ix.clis[cli]?.length ?? 0) > 0 || (ix.had ?? []).includes(cli);
   }
 
   async byKey(cli: string, key: string): Promise<AccountEntry | undefined> {
@@ -196,6 +204,7 @@ export class AccountStore {
       const i = list.findIndex((x) => x.id === id);
       if (i < 0) throw new Error("no such account");
       list.splice(i, 1);
+      ix.had = [...new Set([...(ix.had ?? []), cli])];
       await this.write(ix);
       await rm(this.secretFile(cli, id), { force: true });
     });

@@ -11,6 +11,7 @@ code:
   - packages/core/src/accounts/accountHome.ts
   - packages/core/src/accounts/claudeHome.ts
   - packages/core/src/accounts/codexHome.ts
+  - packages/core/src/sessions/chatAccounts.ts
   - packages/core/src/backends/agy/account.ts
   - apps/studio/src/main/accountsKey.ts
   - apps/studio/src/main/verifyPage.ts
@@ -55,6 +56,17 @@ Bước 3–5 là của agy; Claude và Codex chỉ ghi tên thư mục ở bư�
 4. Ghi bản mới bằng file tạm + đổi tên. Lỗi ở bất kỳ bước nào → file cũ còn nguyên, cổng mở lại.
 5. Sau mỗi lượt, bản đang dùng được cất lại vào mục khớp (token tự làm mới không làm bản trong kho cũ đi).
 
+## Tài khoản của từng chat (T-418.2)
+
+Claude và Codex: hai chat chạy cùng lúc bằng hai tài khoản được, vì mỗi tài khoản là một thư mục, không file nào bị tráo. Chưa có giao diện (T-418.4).
+
+- **Chat không chọn** thì theo tài khoản đang dùng, kể cả chat mới. **Chat đã chọn** (`session.set_account`, chỉ client cục bộ) giữ tài khoản đó: lưu trong `chat.jsonl` (`account`, chỉ có mã, không email vì AI khác được đọc file này), còn nguyên sau khi mở lại, tua lại, và sang cả bản fork. Nút đổi ở Settings không đổi chat đó, chỉ đóng AI của nó để mở lại.
+- **Đổi** chỉ đóng AI của chat đó, chỉ khi nó rảnh; tin kế nối tiếp cùng phiên. Còn lệnh chạy nền thì từ chối (`background`) tới khi user đồng ý (`force`). Ghi lựa chọn hỏng thì không đổi gì.
+- **AI phụ:** cùng AI với chat thì dùng tài khoản của chat, AI khác thì dùng tài khoản đang dùng. Danh sách model, lời commit: tài khoản đang dùng.
+- **Không lặng lẽ đổi:** tài khoản của chat bị xoá, hay không đọc được danh sách hoặc file chat, thì báo lỗi; không chạy bằng tài khoản khác. Riêng chat chưa chọn thì về đăng nhập của terminal khi xoá tài khoản đang dùng.
+- **Xoá** bị từ chối khi có chat hay AI phụ đang chạy bằng nó, hoặc chat của nó còn lệnh chạy nền. Từ lúc bắt đầu xoá, không chat nào mở hay chọn được nó. Claude cần khoảng 3,5 giây mới thoát hẳn sau khi đóng (đo 2.1.358, Windows), nên lõi chờ 4 giây rồi mới xoá thư mục; đổi tài khoản thì không chờ.
+- **Đăng nhập lại** cùng tài khoản: chat mở AI ở thư mục mới từ tin kế; thư mục cũ còn chat mở thì để lần khởi động sau dọn.
+
 ## agy (T-227.4)
 
 - Đăng nhập agy của terminal và app Antigravity nằm ở Windows Credential Manager. Studio **không đọc, không sửa** nó; đó là hàng đầu của Antigravity trong Settings → Accounts, mang email của nó (chưa biết email thì "Terminal account"), mặc định.
@@ -75,7 +87,7 @@ Bước 3–5 là của agy; Claude và Codex chỉ ghi tên thư mục ở bư�
 - **Dùng chung với thư mục chính** (`accounts/claudeHome.ts`, làm lại trước **mỗi** lần mở Claude): junction `projects` (lịch sử, memory), `skills`, `plans`, `agents`, `agent-memory`, `commands`, `plugins`, `rules`, `output-styles` (thư mục chính thiếu thì tạo, trừ `output-styles`; không nối được thì chỉ `projects` mới chặn mở Claude); `CLAUDE.md` là một dòng import, chữ Claude ghi thêm vào đó được chuyển vào cuối `CLAUDE.md` chính ở lần mở kế hoặc khi xoá tài khoản (`bringRules`); `settings.json` chép một chiều từ thư mục chính, nên sửa cài đặt ở `~/.claude`. Chép settings trước khi nối: `cleanupPeriodDays` quyết định Claude giữ lịch sử bao lâu.
 - **Không theo sang:** connector claude.ai, MCP server cấp user.
 - **Thêm:** `claude auth login` của bản kèm Agent SDK, trong thư mục mới. Link in ra màn hình kết thúc bằng một mã phải dán, nên lõi lấy link quay về máy này qua `BROWSER` giả (`login.ts::browserStandIn`). Trùng tài khoản của terminal thì từ chối (`same_account`).
-- **Chat của tài khoản khác:** Claude Code ghi chủ vào transcript (`session-owner`). Lõi truyền cờ chính thức `--allow-account-switch` khi resume, chỉ khi user đã thêm tài khoản; không sửa dòng chủ. Resume hỏng thì một lỗi, tin kế mở phiên mới kèm cả chat và một dòng báo. Ở terminal, mở chat của tài khoản kia bằng `claude --resume` ra một bản sao.
+- **Chat của tài khoản khác:** Claude Code ghi chủ vào transcript (`session-owner`). Lõi truyền cờ chính thức `--allow-account-switch` khi resume, chỉ khi user từng thêm tài khoản (kể cả đã xoá hết); không sửa dòng chủ. Resume hỏng thì một lỗi, tin kế mở phiên mới kèm cả chat và một dòng báo. Ở terminal, mở chat của tài khoản kia bằng `claude --resume` ra một bản sao.
 - **Không mất file của user:** thư mục mang tên dùng chung mà lại là thư mục thật (vd Claude tự tạo `output-styles`) thì nội dung được chép về thư mục chính trước khi nối hay xoá (`carry`; trùng tên khác nội dung thì giữ cả hai). Chép không được thì giữ thư mục đó, đăng nhập vẫn xoá. Đăng nhập lại cùng tài khoản: MCP server cấp user của nó được mang theo (`succeed`).
 - **Xoá:** gỡ từng junction trước, chỉ khi không còn liên kết nào mới xoá thư mục. Lõi chỉ xoá thư mục có dấu `.5ilence.json` của chính nó (Studio thử với `SILENCE_CORE_DATA` khác không đụng tài khoản thật). Test đổi chỗ bằng `SILENCE_CLAUDE_ACCOUNTS`.
 - **Thư mục mất, hay tài khoản bị đăng xuất:** báo lỗi đăng nhập, chỉ về Settings → Accounts; không lặng lẽ chạy bằng tài khoản của terminal.

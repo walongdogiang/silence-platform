@@ -13,15 +13,15 @@ export interface SkillHomes {
   home: string;
   /** The core's data folder; agy runs in `agy/` there (`--gemini-dir`). */
   coreDir: string;
-  /** The skills of the added Codex account in use, by the name its Codex has for them (T-418.1). */
-  codexSkills?: string | undefined;
+  /** The skills of the added Codex accounts it ran on, by the names Codex has for them (T-418.1). */
+  codexSkills?: readonly string[] | undefined;
 }
 
 /** Where `cli` takes skills from, except the repo's own; the user's own ones, last, are for every AI. Skills inside plugins are not in here. Seen on Codex 0.178.0 and agy 1.6.0. */
 export function skillDirs(cli: string, at: SkillHomes, env: NodeJS.ProcessEnv = process.env): string[] {
   const dirs: Record<string, string[]> = {
     claude: [path.join(at.claudeDir, "skills")],
-    codex: [path.join(env.CODEX_HOME || path.join(os.homedir(), ".codex"), "skills"), path.join(os.homedir(), ".agents", "skills"), ...(at.codexSkills ? [at.codexSkills] : [])],
+    codex: [path.join(env.CODEX_HOME || path.join(os.homedir(), ".codex"), "skills"), path.join(os.homedir(), ".agents", "skills"), ...(at.codexSkills ?? [])],
     agy: [path.join(at.coreDir, "agy", "antigravity-cli", "builtin", "skills"), path.join(at.coreDir, "agy", "config", "skills")],
   };
   return [...(Object.hasOwn(dirs, cli) ? dirs[cli]! : []), path.join(at.home, "plugin", "skills")].filter((d) => path.isAbsolute(d));
