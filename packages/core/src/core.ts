@@ -13,6 +13,7 @@ import { ChatSearch, searchParams } from "./store/chatSearch.js";
 import { RepoApprovals } from "./repoConfig/review.js";
 import { VerifyApprovals } from "./verify/verify.js";
 import { SessionManager, type SessionManagerOptions } from "./sessions/manager.js";
+import type { PhoneCall } from "./sessions/turnLine.js";
 import { coreDataDir, projectFolder, silenceHome } from "./sessions/personal.js";
 import { RpcFailure, ErrorCodes } from "./api/jsonrpc.js";
 import * as wsFs from "./fs/workspaceFs.js";
@@ -218,10 +219,13 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   }));
   // A remote client (T-014) only attaches to a chat running here: a chat only it watched would hide every
   // step from Studio, and its permission cards would wait for an answer the phone cannot give.
-  /** A chat call; what the phone hears when it fails is masked too. */
-  const chatCall = async <T>(ctx: CallContext, fn: () => T | Promise<T>): Promise<T> => {
+  /**
+   * A chat call; what the phone hears when it fails is masked too. `call` is taken before anything else is done: whoever starts a turn
+   * passes it on, so that the phone being thrown out, or "stop everything", since then counts (T-429).
+   */
+  const chatCall = async <T>(ctx: CallContext, fn: (call: PhoneCall) => T | Promise<T>): Promise<T> => {
     try {
-      return await fn();
+      return await fn(sessions.phoneCall());
     } catch (e) {
       throw ctx.origin === "remote" ? phoneFailure(e) : e;
     }
@@ -252,14 +256,14 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   // A new chat with its first message (T-327.5). The phone names the project and the words; the core decides the rest.
   server.register("session.new", async (p, ctx) => {
     if (ctx.origin !== "remote") throw new RpcFailure(ErrorCodes.InvalidRequest, "for the phone: Studio uses session.create");
-    return chatCall(ctx, async () => {
+    return chatCall(ctx, async (call) => {
       await mayWrite();
       const x = await projectOf(p);
       const { text: words, images, request_id } = params(p);
       if (typeof request_id !== "string" || !/^[0-9a-f-]{8,64}$/.test(request_id)) throw new RpcFailure(ErrorCodes.InvalidParams, "request_id is required");
       if (typeof words !== "string" || (!words.trim() && !(Array.isArray(images) && images.length))) throw new RpcFailure(ErrorCodes.InvalidParams, "text is required");
       if (!(await inCheckoutOf(x, x.folder))) throw new RpcFailure(ErrorCodes.InvalidRequest, "the folder of this project is not there any more", { code: "folder_gone" });
-      const { error, ...res } = await sessions.newFromPhone({ request_id, workspace: x.folder, text: words, images }, ctx, mayUseFolder);
+      const { error, ...res } = await sessions.newFromPhone({ request_id, workspace: x.folder, text: words, images }, ctx, call, mayUseFolder);
       remoteAudit("session.new", res.session_id);
       if (!error) return res;
       const { message, data } = phoneFailure(error);
@@ -271,24 +275,24 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     if (!(await phone.chats())) throw new RpcFailure(ErrorCodes.NotAllowedRemotely, "messages from the phone to chats are off: turn them on in Studio, Settings, Phone", { code: "chats_off" });
   };
   server.register("session.prompt", async (p, ctx) => {
-    return chatCall(ctx, async () => {
+    return chatCall(ctx, async (call) => {
       const id = String(params(p).session_id);
       if (ctx.origin !== "remote") return sessions.limits.during(id, () => sessions.whenSettled(p, () => sessions.prompt(p, ctx)));
       await mayWrite();
       // Only the text and images: the AI, reviewers and model stay as Studio set them.
       const q = params(p);
-      const res = await sessions.limits.during(id, () => sessions.promptFromPhone({ session_id: q.session_id, text: q.text, images: q.images, request_id: q.request_id, reply_to: q.reply_to }, ctx, mayUseFolder));
+      const res = await sessions.limits.during(id, () => sessions.promptFromPhone({ session_id: q.session_id, text: q.text, images: q.images, request_id: q.request_id, reply_to: q.reply_to }, ctx, call, mayUseFolder));
       remoteAudit("session.prompt", q.session_id, { ...(res.waiting ? { waiting: true } : {}), ...(q.reply_to ? { button: true } : {}) });
       return res;
     });
   });
   // Messages of the phone that wait for a turn to end (T-327.6). To send one that was held is writing; to take one away is like Stop.
   server.register("session.waiting_send", (p, ctx) =>
-    chatCall(ctx, async () => {
-      if (ctx.origin !== "remote") return sessions.limits.during(String(params(p).session_id), () => sessions.sendWaiting(p, ctx));
+    chatCall(ctx, async (call) => {
+      if (ctx.origin !== "remote") return sessions.limits.during(String(params(p).session_id), () => sessions.sendWaiting(p, ctx, call));
       await mayWrite();
       remoteAudit("session.waiting_send", params(p).session_id);
-      return sessions.limits.during(String(params(p).session_id), () => sessions.sendWaiting(p, ctx, mayUseFolder));
+      return sessions.limits.during(String(params(p).session_id), () => sessions.sendWaiting(p, ctx, call, mayUseFolder));
     }),
   );
   server.register("session.waiting_remove", (p, ctx) =>
@@ -305,7 +309,7 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   });
   // It goes on with another AI, picked on the phone (T-415.5). Studio sends `session.prompt` with the AI instead.
   server.register("session.go_on_with", (p, ctx) =>
-    chatCall(ctx, async () => {
+    chatCall(ctx, async (call) => {
       if (ctx.origin !== "remote") throw new RpcFailure(ErrorCodes.InvalidRequest, "for the phone: Studio uses session.prompt");
       await mayWrite();
       const { session_id, cli, request_id } = params(p);
@@ -313,7 +317,7 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
       const ai = text(cli, "cli");
       if (typeof request_id !== "string" || !/^[0-9a-f-]{8,64}$/.test(request_id)) throw new RpcFailure(ErrorCodes.InvalidParams, "request_id is required");
       const usable = async () => (await sessions.aiList()).ais.some((a) => a.id === ai && a.installed) && !marks.get(ai);
-      const res = await sessions.limits.during(id, () => sessions.goOnWith({ id, cli: ai, request: request_id }, ctx, mayUseFolder, usable));
+      const res = await sessions.limits.during(id, () => sessions.goOnWith({ id, cli: ai, request: request_id }, ctx, call, mayUseFolder, usable));
       remoteAudit("session.go_on_with", id, { cli: ai });
       return res;
     }),
