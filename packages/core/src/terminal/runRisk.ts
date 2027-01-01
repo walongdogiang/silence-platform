@@ -68,12 +68,32 @@ function runsDownload(codes: string[], command: string): boolean {
   return hidden && /\b(?:curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod|download(?:string|file))\b/i.test(command);
 }
 
+/** Folders a build or an install makes again. Not `build`, `release` or `tmp`: some projects keep sources or results there. */
+const MADE_AGAIN = new Set(["dist", "out", "target", "coverage", "node_modules", ".next", ".nuxt", ".turbo", ".cache", ".vite", "__pycache__"]);
+
+/**
+ * A delete that costs nothing, asked for by the user not to ask (2027-01-02). One plain command and nothing else on the line, so every word of
+ * it is read: folders of `MADE_AGAIN` by their path inside the project, or `git branch -d`, where git itself refuses a branch not merged.
+ */
+function losesNothing(command: string): boolean {
+  if (/^\s*git\s+branch\s+-d(?:\s+\w[\w./-]*)+\s*$/.test(command)) return true;
+  const said = /^\s*(?:rm|rmdir|remove-item|npx\s+rimraf|rimraf)((?:\s+-(?:r|f|rf|fr|recurse|force))*)((?:\s*,\s*|\s+)[\w.@\\/,\s-]+)$/i.exec(command);
+  if (!said) return false;
+  const paths = said[2]!.split(/[\s,]+/).filter((p) => p && !/^-(?:r|f|rf|fr|recurse|force)$/i.test(p));
+  return paths.length > 0 && paths.every((p) => {
+    const parts = p.replace(/[\\/]$/, "").split(/[\\/]/);
+    return MADE_AGAIN.has(parts.at(-1)!) && parts.every((x, i) => /^[\w.@][\w.@-]*$/.test(x) && (x !== "." || i === 0) && x !== "..");
+  });
+}
+
 export function judgeRun(command: string, ctx: Pick<RiskCtx, "workspace" | "chatDir" | "coreDir">, platform: NodeJS.Platform = process.platform): RunVerdict {
   const args = { command };
   const v = classify("shell", args, { ...ctx, tainted: false, mcpReadOnly: false, sent: args, shell: platform === "win32" ? "powershell" : "posix" });
   if (levelOf(v) === "hard_block") return { ask: "never", codes: v.shownCodes() };
   // Only these on the card: "unknown program" next to them would hide what matters.
   const codes = v.shownCodes().filter((c) => tierOf(c) === "block" || DANGEROUS.has(c));
+  // By its codes too: whatever else the Risk Engine saw in it still asks.
+  if (losesNothing(command) && codes.every((c) => c === "FS_DELETE" || c === "GIT_DESTRUCTIVE") && !v.codes.includes("FS_OUTSIDE_WS")) return { ask: "run", codes: [] };
   if (codes.length === 0 && runsDownload(v.codes, command)) codes.push("NET_DOWNLOAD_EXEC");
   return { ask: codes.length > 0 || DESTROYS.some((r) => r.test(command)) ? "ask" : "run", codes };
 }
