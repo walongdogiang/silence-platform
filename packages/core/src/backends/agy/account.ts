@@ -8,7 +8,7 @@ import path from "node:path";
 export const AGY_FILE_LOGIN = "AGY_CLI_FORCE_FILE_TOKEN_STORAGE";
 /** agy's token file inside its folder (plain JSON, written by agy; seen in a real sign-in, 2026-12-22). */
 export const AGY_TOKEN_FILE = path.join("antigravity-cli", "antigravity-oauth-token-unified");
-/** The one `agy acp` writes instead when it signs in (`login.ts`; 1.6.7, seen 2027-01-01): agy reads either, and goes on with the one it found. */
+/** The one `agy acp` writes instead when it signs in (1.6.7, seen 2027-01-01), as 5ilence had it do for a while (T-422): accounts saved then still have it. agy reads either, and goes on with the one it found. */
 export const AGY_PLAIN_TOKEN_FILE = path.join("antigravity-cli", "antigravity-oauth-token");
 /** Empty file agy puts next to it; without it agy did not look at a made-up token file. */
 export const AGY_SESSION_FILE = `${AGY_TOKEN_FILE}-session`;

@@ -50,7 +50,7 @@ import path from "node:path";
 import { PassThrough } from "node:stream";
 import type { Options, Query, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { defaultLoginSpawn, type LoginSpawn } from "../accounts/login.js";
-import { AGY_ACCOUNT_FILE, AGY_PLAIN_TOKEN_FILE, AGY_TOKEN_FILE } from "../backends/agy/account.js";
+import { AGY_ACCOUNT_FILE, AGY_TOKEN_FILE } from "../backends/agy/account.js";
 import { ClaudeBackend, type QueryFn } from "../backends/claude/index.js";
 import { type Backend, VerifyNeeded } from "../backends/types.js";
 import { AGY_FILES } from "../repoConfig/agy.js";
@@ -578,22 +578,19 @@ const fakeAgy = (verified: string): Backend => ({
 });
 
 const FAKE_DEMAND = "Error: Account verification is required for your personal Antigravity plan. Verify your account to continue. (https://accounts.google.com/v3/signin/continue?plt=e2e-made-up-link)\n";
-/** What the fake agy says to an account not verified yet. */
-export const fakeAgySays = (verified: string) => (): string => (existsSync(verified) ? "" : FAKE_DEMAND);
-
-/** Signing in to agy with that account (T-421, T-422), as the real ones: `agy login` refuses it until the file is there, agy's ACP mode saves it all the same; an email in the file = the one the user chose. */
-export const fakeAgyLogin = (verified: string): LoginSpawn => (cli, env, old) => {
-  if (cli !== "agy") return defaultLoginSpawn(cli, env, old);
+/** `agy login` with that account (T-421), as the real one: refused until the file is there, and nothing saved; an email in the file = the one the user chose. */
+export const fakeAgyLogin = (verified: string): LoginSpawn => (cli, env) => {
+  if (cli !== "agy") return defaultLoginSpawn(cli, env);
   const p = Object.assign(new EventEmitter(), { stdout: new PassThrough(), stderr: new PassThrough(), kill: () => (clearTimeout(answer), p.emit("exit", null)) });
   const answer = setTimeout(() => {
     const there = existsSync(verified);
-    if (old && !there) {
+    if (!there) {
       p.stderr.end(FAKE_DEMAND);
       p.stdout.end();
       return p.emit("exit", 1);
     }
-    const who = there ? readFileSync(verified, "utf8").trim() : "";
-    const file = path.join(env.USERPROFILE!, ".gemini", old ? AGY_TOKEN_FILE : AGY_PLAIN_TOKEN_FILE);
+    const who = readFileSync(verified, "utf8").trim();
+    const file = path.join(env.USERPROFILE!, ".gemini", AGY_TOKEN_FILE);
     mkdirSync(path.dirname(file), { recursive: true });
     writeFileSync(file, JSON.stringify({ token: { access_token: "e2e", refresh_token: "e2e" }, id_token_email: who.includes("@") ? who : "you@example.invalid" }));
     p.emit("exit", 0);

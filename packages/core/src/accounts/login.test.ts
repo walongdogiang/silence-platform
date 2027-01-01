@@ -3,9 +3,12 @@ import { mkdtemp, readdir, rm, writeFile, mkdir } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
+import { spawn } from "node:child_process";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loginDemand } from "../backends/agy/verify.js";
-import { lastWords, loginUrl, runLogin, sweepTempLogins, type LoginSpawn } from "./login.js";
+import { defaultLoginSpawn, lastWords, loginUrl, runLogin, sweepTempLogins, type LoginSpawn } from "./login.js";
+
+vi.mock("node:child_process", async (real) => ({ ...(await real<object>()), spawn: vi.fn() }));
 
 let dir: string;
 beforeEach(async () => {
@@ -43,6 +46,13 @@ function fake(o: { write?: boolean; code?: number; hang?: boolean }): { spawn: L
 }
 
 const base = (spawnFn: LoginSpawn, onUrl = vi.fn()) => ({ cli: "codex", accountsDir: dir, homeVar: "CODEX_HOME", fileName: "auth.json", env: {}, spawnFn, onUrl });
+
+describe("defaultLoginSpawn", () => {
+  it("signs in to agy with `agy login`: it alone names the page to verify at after one choice (T-425)", () => {
+    defaultLoginSpawn("agy", { USERPROFILE: dir });
+    expect(vi.mocked(spawn).mock.calls.map((c) => c.slice(0, 2))).toEqual([["agy", ["login"]]]);
+  });
+});
 
 describe("runLogin", () => {
   it("logs in inside an empty temp folder, reports the URL, returns the file and removes the folder", async () => {
