@@ -5,7 +5,7 @@ import { EventEmitter } from "node:events";
 import os from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { RpcClient } from "../api/jsonrpc.js";
 import { memoryPair } from "../api/transport.js";
 import { type Backend, SessionBusy } from "../backends/types.js";
@@ -27,6 +27,7 @@ function setup() {
   writeFileSync(path.join(main, "sessions", "2027", "chat.jsonl"), "history");
   writeFileSync(path.join(main, "auth.json"), auth("a"));
   writeFileSync(path.join(main, "config.toml"), 'model = "m"\n[windows]\nsandbox = "unelevated"\n');
+  vi.stubEnv("CODEX_API_KEY", "k");
   const env: NodeJS.ProcessEnv = { SILENCE_CODEX_ACCOUNTS: root, CODEX_HOME: main, CODEX_API_KEY: "k" };
   const homes = new CodexHomes(dataDir, env);
   const slot = new CodexSlot(dataDir, homes);
@@ -105,18 +106,22 @@ function setup() {
   return { signsInWith: (text: string) => void (login = text), onLogin: (f: (home: string) => void) => void (seen = f), dataDir, root, main, env, homes, slot, core, client, logins, events, add, use, list, turn, errors, ctl, starts, store: new AccountStore(dataDir, vault), folders: () => readdirSync(root), at: (f: string) => path.join(root, f) };
 }
 
+afterEach(() => void vi.unstubAllEnvs());
+
 describe.skipIf(process.platform !== "win32")("Codex accounts (T-418.1)", () => {
   it("adds and uses an account; the terminal's login keeps every byte, and no token is copied", async () => {
     const t = setup();
     const { account } = await t.add("b");
     expect(await t.list()).toMatchObject({ accounts: [{ email: "b@x.invalid", active: false }], shared: { active: true, email: "a@x.invalid" } });
     expect(t.logins[0]).toMatchObject({ CODEX_SQLITE_HOME: t.main });
+    // The terminal's own key is not there to sign in with.
+    expect(t.logins[0]!.CODEX_API_KEY).toBeUndefined();
     expect(await t.slot.account()).toBeUndefined();
 
     await t.use(account!.id);
     const on = (await t.slot.account())!;
     expect(on.env).toMatchObject({ CODEX_HOME: on.home, CODEX_SQLITE_HOME: t.main });
-    expect(on.env).not.toHaveProperty("CODEX_API_KEY");
+    expect(on.env.CODEX_API_KEY).toBeUndefined();
     for (const name of ["sessions", "archived_sessions", "thread-writer-locks", "skills"]) expect(realpathSync(path.join(on.home, name)), name).toBe(realpathSync(path.join(t.main, name)));
     expect(readFileSync(path.join(on.home, "config.toml"), "utf8")).toBe('cli_auth_credentials_store = "file"\nmodel = "m"\n[windows]\nsandbox = "unelevated"\n');
     expect((await t.list()).shared?.active).toBe(false);
@@ -244,6 +249,23 @@ describe.skipIf(process.platform !== "win32")("Codex accounts (T-418.1)", () => 
     expect(readdirSync(home).sort()).toEqual([".5ilence.json", "archived_sessions", "generated_images", "sessions"]);
   });
 
+  it("a file that cannot be copied keeps nobody from Codex", async () => {
+    const t = setup();
+    writeFileSync(path.join(t.main, "held.json"), "x");
+    writeFileSync(path.join(t.main, "later.json"), "y");
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    await t.use((await t.add("b")).account!.id);
+    const { home } = (await t.slot.account())!;
+    rmSync(path.join(home, "held.json"));
+    // A folder in its place: no file can be written there.
+    mkdirSync(path.join(home, "held.json", "x"), { recursive: true });
+    writeFileSync(path.join(t.main, "later.json"), "z");
+    await t.slot.account();
+    expect(readFileSync(path.join(home, "later.json"), "utf8")).toBe("z");
+    expect(warned.mock.calls.join()).toContain("held.json");
+    warned.mockRestore();
+  });
+
   it("a login without a name, an API key, is an account too", async () => {
     const t = setup();
     t.signsInWith(JSON.stringify({ auth_mode: "apikey", OPENAI_API_KEY: SECRET }));
@@ -324,6 +346,9 @@ describe("files of an account's folder", () => {
     expect(conf(`sqlite_home = ${JSON.stringify(path.join(main, "abs"))} # mine`).database).toBe(path.join(main, "abs"));
     expect(conf('sqlite_home = "~/db"').database).toBe(path.join(os.homedir(), "db"));
     expect(conf('model_instructions_file = "mine.md" # note').text).toBe(`${FILE}model_instructions_file = ${JSON.stringify(path.join(main, "mine.md"))} # note`);
+    // A text or a list over several lines is no table, and no setting stands in it.
+    const text = 'i = """\n[Rules]\nsqlite_home = "no"\n\\""" still\n"""\nl = [\n  "a", # ]\n  [1],\n]\n';
+    expect(conf(`${text}cli_auth_credentials_store = "keyring"\nsqlite_home = "db"\n[t]\nsqlite_home = "x"`)).toEqual({ text: `${FILE}${text}[t]\nsqlite_home = "x"`, database: path.join(main, "db") });
     for (const same of ['model_instructions_file = "gone.md"', 'x = "mine.md"', "y_file = [1]"]) expect(conf(same).text).toBe(FILE + same);
   });
 

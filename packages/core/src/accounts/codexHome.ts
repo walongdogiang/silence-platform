@@ -30,6 +30,8 @@ const own = (name: string): boolean => OWN.has(name) || (name.startsWith(".") &&
 /** Settings are small: a larger file is something else. */
 const MAX_COPY = 1024 * 1024;
 const LOGIN = "auth.json";
+/** They would come before the account's own login. A child process gets no variable that is undefined. */
+const NO_OTHER_LOGIN = { CODEX_API_KEY: undefined, CODEX_ACCESS_TOKEN: undefined };
 /** Codex's ids for its Windows sandbox (no login): with new ones it first gives each of them rights on all of Temp, which takes minutes. */
 const SANDBOX_IDS = "cap_sid";
 
@@ -50,13 +52,13 @@ export class CodexHomes extends AccountHomes {
   }
 
   /** What Codex needs to keep the chats of `folder` with those of the main one. */
-  private async envOf(folder: string): Promise<Record<string, string>> {
+  private async envOf(folder: string): Promise<Record<string, string | undefined>> {
     const { database } = accountConfig(await this.mainConfig(), this.main);
-    return { CODEX_HOME: this.dir(folder), CODEX_SQLITE_HOME: database ?? (this.env.CODEX_SQLITE_HOME || this.main) };
+    return { CODEX_HOME: this.dir(folder), CODEX_SQLITE_HOME: database ?? (this.env.CODEX_SQLITE_HOME || this.main), ...NO_OTHER_LOGIN };
   }
 
   /** A new folder to sign in to. Codex makes its database whenever it starts, so the settings and the environment are there before. */
-  async signInFolder(): Promise<{ folder: string; env: Record<string, string> }> {
+  async signInFolder(): Promise<{ folder: string; env: Record<string, string | undefined> }> {
     const folder = await this.create();
     await this.bringConfig(this.dir(folder));
     return { folder, env: await this.envOf(folder) };
@@ -69,11 +71,7 @@ export class CodexHomes extends AccountHomes {
   /** The folder brought up to date, and the environment to start Codex with. */
   async open(folder: string): Promise<CodexAccount> {
     const home = await this.prepare(folder);
-    const env: NodeJS.ProcessEnv = { ...this.env, ...(await this.envOf(folder)) };
-    // They would come before the account's own login.
-    delete env.CODEX_API_KEY;
-    delete env.CODEX_ACCESS_TOKEN;
-    return { home, env };
+    return { home, env: { ...this.env, ...(await this.envOf(folder)) } };
   }
 
   private async mainConfig(): Promise<string> {
@@ -104,12 +102,16 @@ export class CodexHomes extends AccountHomes {
     // Named before they are made: a start cut short leaves no copy that nobody knows of.
     await keep(marker, JSON.stringify({ core: this.coreDir, copied: [...new Set([...copied, ...names])] }));
     for (const name of copied) if (!names.includes(name)) await rm(path.join(dir, name), { force: true });
-    for (const name of names) {
-      const text = await readFile(path.join(this.main, name));
-      const now = await readFile(path.join(dir, name)).catch(missing);
-      if (!now?.equals(text)) await retry(() => replace(path.join(dir, name), text));
-    }
+    for (const name of names)
+      // Any file may lie there: one that is held or just went must not keep Codex from starting.
+      await this.copy(name, dir).catch((e: unknown) => console.warn(`[core] Codex account: "${name}" is not brought along: ${e instanceof Error ? e.message : String(e)}`));
     await keep(marker, JSON.stringify({ core: this.coreDir, copied: names }));
+  }
+
+  private async copy(name: string, dir: string): Promise<void> {
+    const file = path.join(dir, name);
+    const text = await readFile(path.join(this.main, name));
+    if (!(await readFile(file).catch(missing))?.equals(text)) await retry(() => replace(file, text));
   }
 
   /** The main folder's ids go before the account's own; those it made for other workspaces stay. */
@@ -159,12 +161,43 @@ export async function ownDatabase(home: string): Promise<boolean> {
   return (await readdir(home).catch(() => [] as string[])).some((n) => /^state_\d+\.sqlite$/.test(n));
 }
 
-/** The lines before the first table. */
-const topLevel = (toml: string): string[] => {
-  const lines = toml.replace(/^\uFEFF/, "").split(/\r?\n/);
-  const i = lines.findIndex((l) => /^\s*\[/.test(l));
-  return i < 0 ? lines : lines.slice(0, i);
-};
+/** Of each line: whether a setting or a table may start in it, which is not so inside a text or a list of several lines; `top` = lines before the first table. */
+function readLines(lines: readonly string[]): { starts: boolean[]; top: number } {
+  const starts: boolean[] = [];
+  let top = lines.length;
+  let text = "";
+  let depth = 0;
+  for (const [n, line] of lines.entries()) {
+    starts.push(!text && depth === 0);
+    if (starts[n] && /^\s*\[/.test(line)) {
+      top = Math.min(top, n);
+      continue;
+    }
+    for (let i = 0; i < line.length; ) {
+      if (text) {
+        if (text.startsWith('"') && line[i] === "\\") i += 2;
+        else if (line.startsWith(text, i)) {
+          i += text.length;
+          text = "";
+        } else i++;
+        continue;
+      }
+      const c = line[i]!;
+      if (c === "#") break;
+      if (c === '"' || c === "'") {
+        text = line.startsWith(c.repeat(3), i) ? c.repeat(3) : c;
+        i += text.length;
+        continue;
+      }
+      if (c === "[" || c === "{") depth++;
+      else if (c === "]" || c === "}") depth = Math.max(0, depth - 1);
+      i++;
+    }
+    // Only a text with three quotes goes on in the next line.
+    if (text.length === 1) text = "";
+  }
+  return { starts, top };
+}
 
 const STRING = String.raw`"(?:[^"\\]|\\.)*"|'[^']*'`;
 const valueOf = (quoted: string): string | undefined => {
@@ -184,10 +217,14 @@ const valueOf = (quoted: string): string | undefined => {
  */
 export function accountConfig(toml: string, main: string): { text: string; database?: string } {
   const lines = toml.replace(/^\uFEFF/, "").split(/\r?\n/);
-  const top = topLevel(toml).length;
+  const { starts, top } = readLines(lines);
   let database: string | undefined;
   const out = ['cli_auth_credentials_store = "file"'];
   for (const [i, line] of lines.entries()) {
+    if (!starts[i]) {
+      out.push(line);
+      continue;
+    }
     if (i < top && /^\s*["']?cli_auth_credentials_store["']?\s*=/.test(line)) continue;
     const m = new RegExp(String.raw`^(\s*["']?([\w.-]+)["']?\s*=\s*)(${STRING})(\s*(?:#.*)?)$`).exec(line);
     const value = m ? valueOf(m[3]!) : undefined;

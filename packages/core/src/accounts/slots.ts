@@ -26,7 +26,7 @@ export interface Identity {
 export interface LoginFolder {
   dir: string;
   drop: () => Promise<void>;
-  env?: Record<string, string>;
+  env?: Record<string, string | undefined>;
 }
 
 export interface CredentialSlot {
@@ -469,7 +469,7 @@ export class CodexSlot implements CredentialSlot {
     this.activeFile = path.join(coreDir, "accounts", "codex-active.json");
   }
 
-  async newFolder(): Promise<{ dir: string; drop: () => Promise<void>; env: Record<string, string> }> {
+  async newFolder(): Promise<LoginFolder> {
     const { folder, env } = await this.homes.signInFolder();
     return { dir: this.homes.dir(folder), drop: () => this.homes.remove(folder), env };
   }
