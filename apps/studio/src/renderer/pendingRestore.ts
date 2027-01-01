@@ -19,6 +19,8 @@ export interface PendingSnapshot {
   waiting?: Array<{ session_id: string; messages: WaitingMessage[] }>;
   /** Chats that stopped at a usage limit (T-415.1), also those that are not open in the core; missing from an older core. */
   limit_waits?: Array<{ session_id: string; wait: LimitWait }>;
+  /** AIs the phone picked that this page has not taken (T-415.5); missing from an older core. */
+  phone_picks?: Array<{ session_id: string; cli: string; request: string }>;
   /** What runs in the background (T-351.5); missing from an older core. */
   background?: Array<{ session_id: string; background: ChatBackground }>;
 }

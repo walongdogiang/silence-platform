@@ -111,6 +111,8 @@ const PASS = new Set([
   "session.overview",
   "session.pending",
   "session.permission",
+  // The AI the phone picked is shown (T-415.5).
+  "session.pick_taken",
   "session.prompt",
   "session.prune",
   "session.rename",

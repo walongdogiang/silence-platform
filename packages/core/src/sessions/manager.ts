@@ -2,7 +2,7 @@
 // decides tool calls (Risk Engine → Balanced policy → ask the user). Writes the event log, audit
 // trail and per-turn git snapshots, and turns backend events into `session.event` for clients.
 // Spec: docs/adapters/protocol.md, docs/security/permissions.md.
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -13,14 +13,16 @@ import { CannotResume, LoginNeeded, OutOfQuota, VerifyNeeded, type AiAccount } f
 import { changedSince, deleteSnapshots, dropSnapshot, fileAt, fileDiff, listSnapshots, takeSnapshot, turnDiff, type SnapshotName } from "../git/snapshot.js";
 import { AUTO_REVIEW_SETTINGS, DAILY_LIMIT, forUser, mergeFindings, parseDecisions, parseFindings, parseReviewers, REVIEW_TIMEOUT_MS, REVIEWER_SYSTEM, reviewPrompt, shouldReview, testTampered, writerPrompt, type AutoReviewSetting, type Finding, type Reviewer, type WriterDecision } from "../review/auto.js";
 import { changedPaths, changedReason, watchFiles, type FileChange } from "./fileState.js";
-import { PHONE_FILES } from "../jobs/publish.js";
 import { turnFiles } from "./turnFiles.js";
 import { type ChatEnvironment, type ChatOutputs, environmentOf, outputsOf } from "./overview.js";
 import { type ChangedFileText, type ChangesScope, type ChatChanges, changedFileOf, changesOf, DIFF_MAX, FILE_MAX } from "./changes.js";
 import { backfill } from "./backfill.js";
 import { StopTimes } from "../host/stopTimes.js";
-import { numberImages, parseImages, PHONE_MAX_IMAGES, promptText, saidIn } from "./images.js";
-import { type HeldWhy, REQUEST_ID, type ShownWaiting, Waiting, WAITING_MAX, type WaitingMessage } from "./waiting.js";
+import { numberImages, parseImages, promptText, saidIn } from "./images.js";
+import { type HeldWhy, type ShownWaiting, Waiting, WAITING_MAX, type WaitingMessage } from "./waiting.js";
+import { aiUnusable, chatBusy, chatGone, idOf, inBypass, limitOver, phoneMessage, type PhoneMessage, phoneMode, replyOver, takenRequests } from "./phoneMessage.js";
+import { HISTORY_TYPES, shownRecords } from "./historyRecords.js";
+import { PhonePicks } from "./phonePick.js";
 import { goesOnWith, type LimitClock, type LimitSent, type LimitWait, LimitWaits, type ShownLimitWait } from "./limitWaits.js";
 import { CLOSE_MS, obj, STOPPED_REASON, str, whyFailed, within } from "./common.js";
 import { askedCut, type AskedCut, transcriptCut } from "./locate.js";
@@ -47,7 +49,7 @@ import type { McpServers } from "../mcp/servers.js";
 import { McpError } from "../mcp/types.js";
 import { phoneApproval, type PhoneApproval, unseen } from "../permissions/approval.js";
 import { phoneChange } from "../permissions/phoneChange.js";
-import { askModeAllows, ASK_MODE_REASON, movedReason, PLAN_MODE_REASON, PLAN_SUBMITTED_REASON, SPLIT_STOP_REASON, impactOf, levelOf, modeAction, normalizeMode, PERM_MODES, type Level, type ModeAction, type PermMode } from "../permissions/modes.js";
+import { askModeAllows, ASK_MODE_REASON, movedReason, PLAN_MODE_REASON, PLAN_SUBMITTED_REASON, SPLIT_STOP_REASON, impactOf, levelOf, modeAction, normalizeMode, type Level, type ModeAction, type PermMode } from "../permissions/modes.js";
 import { judgeUnasked, type Unasked, type UnaskedHow } from "../permissions/unasked.js";
 import { addClaudeRule, claudeLocalSettings, RuleFileError, claudeUserSettings, defaultClaudeDir, denyShellTool, loadRules, matchRules, projectRulesFile, ruleFor, shellOf, shellSegments, tightensWeb, UNREADABLE, userRulesFile, type Rule, type RuleSet } from "../permissions/rules.js";
 import { checkReplies } from "../replies/check.js";
@@ -77,15 +79,9 @@ import { playwrightEngine } from "../browser/playwright.js";
 /** JSON-RPC error: the repo config needs the user's review first (`data.review`: `RepoReview`). */
 export const REPO_CONFIG_REVIEW = -32010;
 
-/** `session.history` (T-015): conversation records only, the last 200 by default (at most 1000)… */
-const HISTORY_TYPES: ReadonlySet<string> = new Set(["user", "assistant", "tool", "turn_end"]);
 /** Records Studio's page puts itself right by (`sync`); chats it did not have that are told of at once: it keeps them all in one small store. */
 const SYNCED_TYPES: ReadonlySet<string> = new Set(["user", "assistant", "turn_end", "rewind"]);
 const SYNC_NEW_MAX = 50;
-const HISTORY_DEFAULT_RECORDS = 200;
-const HISTORY_MAX_RECORDS = 1000;
-/** …and at most ~1 MiB of JSON, far below the 8 MiB a remote client may lag behind (api/remote.ts). */
-const HISTORY_MAX_CHARS = 1024 * 1024;
 /** How long an AI may take to compact its session (T-344). */
 const COMPACT_MS = 5 * 60_000;
 /** How long Claude may take to say how full its context is. */
@@ -129,6 +125,8 @@ export type ClientEvent =
   | { type: "file_blocked"; path: string; reason: string; by: "policy" | "rule" | "user" | "changed" }
   /** A remote client (the phone) sent this turn's message: other clients show it (T-015); `images` = count, `request` = its `request_id`. */
   | { type: "user_prompt"; text: string; images?: number; image_from?: number; request?: string; auto?: true }
+  /** The phone picked this AI for the chat, whose message is on it (T-415.5); for Studio alone. */
+  | { type: "phone_pick"; cli: string; request: string }
   /** The chat stopped at its AI's usage limit (T-415.1): when it goes on by itself, or why not; `null` = that is over. */
   | { type: "limit_wait"; wait: ShownLimitWait | null }
   /** The images of the message Studio just sent got other numbers than it showed (T-372.16); `text`: with them. */
@@ -685,6 +683,7 @@ export class SessionManager {
   private dailyReviews: Promise<unknown> = Promise.resolve();
   /** Which AIs are out of quota (T-133), and the chats that wait for one (T-415.1). */
   readonly limits: LimitWaits;
+  readonly picks: PhonePicks;
   /** Account epoch per CLI (T-227): bumped by `closeCli`. */
   private readonly cliEpochs = new Map<string, number>();
   readonly accountTimes = new AccountTimes();
@@ -725,6 +724,15 @@ export class SessionManager {
     this.maxConcurrent = clampLimit(o.maxConcurrent ?? 2);
     this.waiting = new Waiting(o.chats.dataDir);
     this.limits = new LimitWaits({ dataDir: o.chats.dataDir, ...(o.limitClock ? { clock: o.limitClock } : {}), marginMs: o.limitMarginMs, send: (...a) => this.goOn(...a), tell: (id, wait) => this.tellChat(id, { type: "limit_wait", wait }), usage: (cli) => o.backends[cli]?.usage?.() });
+    this.picks = new PhonePicks({
+      dataDir: o.chats.dataDir,
+      read: (id) => o.chats.read(id),
+      picked: (id, { cli, request }) => {
+        const s = this.sessions.get(id);
+        if (s) this.emit(s, { type: "next_turn", ...this.shownNext(Object.assign(s, { defaults: { ...s.defaults, cli, pick: {} } })) });
+        this.tellChat(id, { type: "phone_pick", cli, request });
+      },
+    });
     this.cuts = new CutOffs({ chats: o.chats, ais: this.ais, list: () => o.log.list() });
     this.browser = o.browser ?? new BrowserService(playwrightEngine({ appsDir: path.join(o.chats.dataDir, "apps") }));
     this.rewinds = new ChatRewind({
@@ -1943,7 +1951,7 @@ export class SessionManager {
     if (!text.trim() && !context && !(Array.isArray(p.images) && p.images.length)) throw new RpcFailure(ErrorCodes.InvalidParams, "text is required");
     const replyTo = str(p.reply_to);
     if (replyTo) await this.readOffer(s);
-    if (s.running || s.starting || ((line || auto) && this.busy(s))) throw replyTo ? replyOver("a turn is already running") : new RpcFailure(ErrorCodes.InvalidRequest, "a turn is already running", { code: "chat_busy" });
+    if (s.running || s.starting || ((line || auto) && this.busy(s))) throw replyTo ? replyOver("a turn is already running") : chatBusy();
     // No wait since the check above: the answer the button stood under is still the last one.
     if (replyTo && (s.offer?.id !== replyTo || !s.offer.items.includes(text))) throw replyOver();
     // Bypass lifts hard blocks; only the user at the machine may run a turn in it (T-014).
@@ -2002,6 +2010,7 @@ export class SessionManager {
       s.running = true;
       s.turnAt = Date.now();
       s.plan = undefined;
+      if (!remote) this.picks.taken(s.id); // what Studio sends counts, whatever the phone picked before
     } finally {
       s.starting = false;
       if (!s.running) {
@@ -2089,6 +2098,7 @@ export class SessionManager {
     opened: Array<{ session_id: string } & OpenedChat>;
     waiting: Array<{ session_id: string; messages: ShownWaiting[] }>;
     limit_waits: Array<{ session_id: string; wait: ShownLimitWait }>;
+    phone_picks: ReturnType<PhonePicks["all"]>;
     background: Array<{ session_id: string; background: ChatBackground }>;
     children: Array<{ session_id: string; children: ChildAi[] }>;
   } {
@@ -2114,7 +2124,7 @@ export class SessionManager {
     cards.sort((a, b) => a.at - b.at);
     // Also of chats that are not open: the core was started again, and they did not go out.
     const waiting = this.waiting.ids().map((id) => ({ session_id: id, messages: this.waiting.shown(id) }));
-    return { seq: this.eventSeq, running, cards: cards.map(({ session_id, event }) => ({ session_id, event })), plans, modes, opened, waiting, limit_waits: this.limits.all(), background, children };
+    return { seq: this.eventSeq, running, cards: cards.map(({ session_id, event }) => ({ session_id, event })), plans, modes, opened, waiting, limit_waits: this.limits.all(), phone_picks: this.picks.all(), background, children };
   }
 
   /** The cards of a chat that wait for the user; a countdown card has the seconds it has left. */
@@ -3059,7 +3069,7 @@ export class SessionManager {
    * starts with, for one made on the phone (T-327.5).
    */
   turnDefaults(params: unknown): { ok: true } {
-    const p = obj(params);
+    const p = this.picks.without(obj(params));
     if (p.session_id !== undefined) this.limits.picked(String(p.session_id), str(p.cli), turnPick(p)); // also of a chat that is not open here
     const s = p.session_id === undefined ? null : this.get(p.session_id);
     const next: TurnDefaults = { ...(s ? s.defaults : this.newChat) };
@@ -3532,7 +3542,7 @@ export class SessionManager {
     await this.o.log.remove(id);
     await this.o.chats.remove(id);
     this.deleted.add(id);
-    this.limits.drop(id);
+    this.limits.drop(id), this.picks.drop(id);
     await this.waiting.ready();
     await this.waiting.clear(id);
     await this.o.audit.append({ session: id, kind: "session.delete" }).catch(() => undefined);
@@ -4759,6 +4769,7 @@ export class SessionManager {
   private async chatNow(s: Session, body: ChatBody): Promise<void> {
     try {
       await this.o.chats.append(s.id, body);
+      if (body.type === "user") this.picks.said(s.id, body);
     } catch (e) {
       this.emit(s, { type: "trace", event: "chat_log_error", detail: { record: body.type, message: e instanceof Error ? e.message : String(e) } });
     }
@@ -5257,6 +5268,42 @@ export class SessionManager {
     });
   }
 
+  /**
+   * `session.go_on_with` (T-415.5): a chat that waits at its AI's limit goes on with `cli`, on that AI's default model; the phone picks nothing
+   * else. Refused, nothing of the chat is changed: also one that was closed is opened with the AI it had. The same `request` is one tap.
+   */
+  async goOnWith({ id, cli, request }: { id: string; cli: string; request: string }, ctx: CallContext, may: (folder: string) => Promise<void>, usable: () => Promise<boolean>): Promise<PhoneSent> {
+    const { stops } = this;
+    await Promise.all([this.waiting.ready(), this.picks.ready()]);
+    return this.inTurn(id, async () => {
+      let s = this.sessions.get(id);
+      const was = s ? undefined : await this.closedChat(id);
+      await may((s ?? was!).cwd);
+      const before = this.picks.answered(id, request);
+      if (before) return before;
+      const sent = (was?.chat ?? (await this.chatRecords(s!))).find((r) => r.type === "user" && r.request === request && !r.undelivered);
+      if (sent?.type === "user") return { ok: true, turn: sent.turn };
+      if (!(await usable())) throw aiUnusable();
+      const check = () => {
+        if (this.quitting || this.stops !== stops || !this.limits.shown(id)) throw limitOver();
+        if (this.waiting.next(id) || (s && !this.mayGo(s))) throw chatBusy();
+      };
+      check();
+      // `closedChat` would say Manual.
+      if ((s ? s.permMode : lastModes(await this.o.log.read(id))?.permission) === "bypass") throw inBypass();
+      await this.picks.begin(id, { cli, request });
+      try {
+        s ??= await this.reopenForPhone(id, was!, this.limits.words, ctx);
+        check(); // no wait between this and `prompt`
+        const { turn } = await this.prompt({ session_id: id, text: this.limits.words, cli, model: "", request_id: request }, ctx);
+        return this.picks.answer(id, request, { ok: true, turn });
+      } catch (e) {
+        this.picks.undo(id, request);
+        throw e;
+      }
+    });
+  }
+
   /** `session.waiting_send`: one that was held goes out now, or when its turn comes. `false`: it is gone. `may`: as for `promptFromPhone`; Studio has none. */
   async sendWaiting(params: unknown, ctx: CallContext, may: (folder: string) => Promise<void> = () => Promise.resolve()): Promise<{ ok: boolean }> {
     const p = obj(params);
@@ -5513,62 +5560,15 @@ interface ClosedChat {
   chat: ChatRecord[];
 }
 
-const chatGone = () => new RpcFailure(ErrorCodes.InvalidRequest, "this chat, or its folder, is not there any more", { code: "chat_gone" });
-/** The mode the phone reopens a chat in: never Bypass, and the strictest when nobody wrote it down (`normalizeMode` would say Auto). */
-const phoneMode = (kept: string | undefined): PermMode => PERM_MODES.find((m) => m === kept && m !== "bypass") ?? "manual";
 const reviewOf = ({ autoReview, reviewers }: TurnDefaults): TurnDefaults => ({ ...(autoReview ? { autoReview } : {}), ...(reviewers ? { reviewers } : {}) });
-/** A chat's id from the phone's `request_id`, in the form of the others. */
-function idOf(request: string): string {
-  const h = createHash("sha256").update(`phone chat ${request}`).digest("hex");
-  return `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
-}
-
-const inBypass = () => new RpcFailure(ErrorCodes.NotAllowedRemotely, "this chat is in Bypass permissions mode: remote clients cannot send it prompts", { code: "chat_bypass" });
 const codeOf = (e: unknown): string | undefined => {
   if (!(e instanceof RpcFailure)) return undefined;
   const code = e.code === REPO_CONFIG_REVIEW ? "config_unapproved" : (e.data as { code?: unknown } | undefined)?.code;
   return typeof code === "string" ? code : undefined;
 };
 
-/** `request_id`s of the messages an AI surely got, with their turns: it answered, or the turn came to an end that is no error. */
-function takenRequests(chat: ChatRecord[]): Map<string, number> {
-  const took = new Set(chat.flatMap((r) => (r.type === "assistant" || r.type === "tool" || (r.type === "turn_end" && r.stop !== "error" && !r.backfilled) ? [r.turn] : [])));
-  return new Map(chat.flatMap((r) => (r.type === "user" && r.request && !r.undelivered && took.has(r.turn) ? [[r.request, r.turn] as const] : [])));
-}
-
-/** The last records for a client that draws the chat. A message no AI got is not shown: the phone that sent it keeps the text in its box (T-269). */
-/** `phone`: also the files each turn changed (T-327.7), of which it gets the first `PHONE_FILES`. */
-function shownRecords(chat: ChatRecord[], max?: unknown, phone = false): ChatRecord[] {
-  const limit = typeof max === "number" && max >= 1 ? Math.min(Math.floor(max), HISTORY_MAX_RECORDS) : HISTORY_DEFAULT_RECORDS;
-  const unsent = new Set(chat.flatMap((r) => (r.type === "user" && r.undelivered ? [r.turn] : [])));
-  const all = chat.filter((r) => (HISTORY_TYPES.has(r.type) || (phone && r.type === "turn_files")) && !("turn" in r && unsent.has(r.turn)));
-  const records: ChatRecord[] = [];
-  let bytes = 0;
-  for (let i = all.length - 1; i >= 0 && records.length < limit; i--) {
-    const r = all[i]!;
-    bytes += JSON.stringify(r.type === "turn_files" ? r.files.slice(0, PHONE_FILES) : r).length;
-    if (bytes > HISTORY_MAX_CHARS && records.length) break;
-    records.push(all[i]!);
-  }
-  return records.reverse();
-}
-
-/** What the phone sent, checked before anything is opened for it. */
-/** A message of the phone; `replyTo`: a button under an answer, not typed (T-390). */
-type PhoneMessage = { id: string; text: string; images: string[]; replyTo?: string };
-
-/** The button stood under an answer that is no longer the last one. The code is in the message too: Studio's page gets nothing else. */
-const replyOver = (why = "this answer is no longer the last one of the chat") => new RpcFailure(ErrorCodes.InvalidRequest, `reply_over: ${why}`, { code: "reply_over" });
-
 /** For the record and the event of the message that goes out. */
 const sentImages = (s: Session) => (s.userImages?.length ? { images: s.userImages.length, image_from: s.userImageFrom } : {});
-
-function phoneMessage(p: { text: unknown; images?: unknown; request_id?: unknown; reply_to?: unknown }): PhoneMessage {
-  const text = typeof p.text === "string" ? p.text : "";
-  const images = parseImages(p.images, PHONE_MAX_IMAGES).length ? (p.images as string[]) : []; // throws when one is none
-  if (!text.trim() && !images.length) throw new RpcFailure(ErrorCodes.InvalidParams, "text is required");
-  return { id: typeof p.request_id === "string" && REQUEST_ID.test(p.request_id) ? p.request_id : randomUUID(), text, images, ...(typeof p.reply_to === "string" && p.reply_to ? { replyTo: p.reply_to } : {}) };
-}
 
 function reviewNeeded(review: RepoReview): RpcFailure {
   return new RpcFailure(REPO_CONFIG_REVIEW, review.unknown ? `${review.ai} was not allowed to work in ${review.workspace} yet, or files it may take its configuration from changed` : `the repo config of ${review.workspace} runs commands outside tool calls and needs review`, { review });

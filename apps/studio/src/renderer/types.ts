@@ -96,6 +96,8 @@ export type SessionEvent =
   /** The phone sent this turn's message (T-015); `images` = count. */
   | { type: "user_prompt"; text: string; images?: number; image_from?: number; request?: string; auto?: true }
   | { type: "limit_wait"; wait: LimitWait | null }
+  /** The phone picked this AI for the chat (T-415.5). */
+  | { type: "phone_pick"; cli: string; request: string }
   /** The images of the message just sent got other numbers than it showed (T-372.16). */
   | { type: "images_numbered"; text: string; image_from: number }
   /** The phone's messages of this chat that did not go out yet, all of them (T-327.6). */

@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = "0.1.82";
+export const PROTOCOL_VERSION = "0.1.83";
 
 /** Schema version of one line in a session `events.jsonl`. */
 export const EVENT_LOG_VERSION = 1;
@@ -452,6 +452,8 @@ export type SessionEvent =
   | { type: "file_blocked"; path: string; reason: string; by: FileBlockedBy }
   /** A remote client (the phone) sent this turn's message: other clients show it (T-015); `images` = count, `image_from` (0.1.67) = number of the first; `request` (0.1.45) = its `request_id`; `auto` (0.1.80) = 5ilence sent it itself, when a usage limit reset. */
   | { type: "user_prompt"; text: string; images?: number; image_from?: number; request?: string; auto?: true }
+  /** 0.1.83 (T-415.5): the phone picked this AI for the chat. Local clients only. */
+  | { type: "phone_pick"; cli: string; request: string }
   /** 0.1.80 (T-415.1): the chat stopped at its AI's usage limit; `null` = that is over. */
   | { type: "limit_wait"; wait: LimitWait | null }
   /** 0.1.67: the images of the message this client just sent got these numbers, not the ones it showed; `text`: the message with them. */
@@ -534,6 +536,15 @@ export type LimitWait = { cli: string; resets_at?: number; at?: number; off?: "u
  * numbers by itself (agy) is asked when the last one is over five minutes old; what it says comes as the event.
  */
 export type AiLimit = { use?: { at: number; used: number; resets_at?: number }; out?: { at: number; resets_at?: number }; not_ready_until?: number };
+/**
+ * 0.1.83 (T-415.5): `session.go_on_with { session_id, cli, request_id }` → `{ ok, turn }`, remote clients only: a chat that waits at a usage
+ * limit (`limit_wait`) goes on with another AI, on its default model. The same `request_id` is one tap. Refused with `data.code`, and then
+ * nothing of the chat changed: `limit_over`, `ai_unusable`, `chat_busy`, `chat_bypass`, `chats_off`, `not_allowed`, `chat_gone`,
+ * `config_unapproved`. Studio hears of it by the event `phone_pick` and by `phone_picks` of `session.pending`, until it answers
+ * `session.pick_taken { session_id, request }` or sends a message itself. Meanwhile the AI in its `session.turn_defaults` of that chat is not taken.
+ * A remote client may call `ai.limits` since then, without `fresh` and without the event.
+ */
+export type PhonePick = { session_id: string; cli: string; request: string };
 export type AiLimitsResult = { limits: Record<string, AiLimit> };
 /** `core.stop_all` (0.1.45): ends every turn and the away job that runs. `failed`: chats still running after 10 s. `held`: messages of the phone kept back by it. */
 export type StopAllResult = { chats: { stopped: number; failed: string[] }; job: "none" | "stopped" | "failed"; held: number };
@@ -571,6 +582,8 @@ export type SessionPendingResult = {
   modes: Array<{ session_id: string; mode: SessionMode }>;
   opened: Array<{ session_id: string } & OpenedChat>;
   background: Array<{ session_id: string; background: ChatBackground }>;
+  /** 0.1.83: AIs the phone picked that Studio has not taken yet. */
+  phone_picks: PhonePick[];
   /** 0.1.68: child AIs that run, of each chat that has some. */
   children: Array<{ session_id: string; children: ChildAi[] }>;
 };
@@ -1211,7 +1224,7 @@ export type PhonePushParams = { id: string; token: string; pin: string };
 /** With `pin_wrong`, `data.left` says how many tries are left. */
 export type PhonePinErrorCode = "pin_missing" | "pin_format" | "pin_wrong" | "pin_locked";
 /** `data.code` of an error of `job.*`, `session.prompt` (`chats_off`) for a remote client (0.1.35). The message is for people who read logs; it names no folder. */
-export type PhoneErrorCode = JobProblemCode | JobPushProblemCode | PhonePinErrorCode | "no_job" | "not_paused" | "answer_needed" | "not_asked" | "answer_secret" | "asked_changed" | "request_reused" | "folder_gone" | "not_allowed" | "chats_off" | "no_images" | "waiting_full" | "chat_bypass" | "chat_busy" | "reply_over" | "invalid" | "internal";
+export type PhoneErrorCode = JobProblemCode | JobPushProblemCode | PhonePinErrorCode | "no_job" | "not_paused" | "answer_needed" | "not_asked" | "answer_secret" | "asked_changed" | "request_reused" | "folder_gone" | "not_allowed" | "chats_off" | "no_images" | "waiting_full" | "chat_bypass" | "chat_busy" | "limit_over" | "ai_unusable" | "reply_over" | "invalid" | "internal";
 
 /** `push.status { endpoint? }`: `key` = the core's public key for `pushManager.subscribe`; `phone` = who gets the notices, seen from the caller; `gone` = its subscription is dead. */
 export type PushStatusResult = { key: string; phone: "this" | "other" | "none" | "gone" };

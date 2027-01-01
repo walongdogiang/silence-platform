@@ -364,6 +364,11 @@ export class LimitWaits {
     this.look();
   }
 
+  /** What is said in a chat that goes on, in the user's language. */
+  get words(): string {
+    return this.say;
+  }
+
   shown(chat: string): ShownLimitWait | undefined {
     const w = this.waits.get(chat);
     if (!w) return undefined;

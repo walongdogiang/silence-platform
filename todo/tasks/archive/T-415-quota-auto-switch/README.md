@@ -2,7 +2,7 @@
 id: T-415
 title: Hết hạn mức thì chat tự chạy tiếp khi hạn mức mở lại, có nút Try again và nút đổi AI xếp theo hạn mức còn lại
 type: feature
-status: todo
+status: done
 area: [core, studio]
 size: L
 model:
@@ -62,7 +62,7 @@ Chat dừng vì hết hạn mức thì tự làm tiếp khi hạn mức mở l�
 
 - [x] T-415.1 Chat tự chạy tiếp khi hạn mức mở lại, có nút Try again · [chi tiết](T-415.1-auto-continue.md)
 - [x] T-415.2 Nút đổi AI xếp theo hạn mức còn lại ở Studio, bấm là làm tiếp luôn; đọc hạn mức của agy · [chi tiết](T-415.2-switch-by-limit.md) · blocked-by: T-415.1
-- [ ] T-415.5 Điện thoại đổi AI khi chat hết hạn mức, bấm là làm tiếp luôn · [chi tiết](T-415.5-phone-switch.md) · blocked-by: T-415.2
+- [x] T-415.5 Điện thoại đổi AI khi chat hết hạn mức, bấm là làm tiếp luôn · [chi tiết](T-415.5-phone-switch.md) · blocked-by: T-415.2
 
 ## Tiêu chí xong
 

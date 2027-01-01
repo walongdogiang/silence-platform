@@ -74,8 +74,8 @@ export const dropChatDraft = (store: Store): void => store.removeItem(`${PREFIX}
 export interface SayDraft {
   text: string;
   images?: number;
-  /** `replyTo`: it was a button under that answer (T-390). */
-  sent?: { id: string; text: string; images: number; replyTo?: string };
+  /** `replyTo`: it was a button under that answer (T-390). `goOn`: the button that goes on with this AI (T-415.5). */
+  sent?: { id: string; text: string; images: number; replyTo?: string; goOn?: string };
 }
 export function loadSay(store: Store, chat: string): SayDraft {
   const d = read(store, `say.${chat}`) as Partial<SayDraft> | null;
@@ -84,7 +84,7 @@ export function loadSay(store: Store, chat: string): SayDraft {
   return {
     text: d.text,
     ...(typeof d.images === "number" && d.images > 0 ? { images: d.images } : {}),
-    ...(typeof sent?.id === "string" && typeof sent.text === "string" ? { sent: { id: sent.id, text: sent.text, images: Number(sent.images) || 0, ...(typeof sent.replyTo === "string" ? { replyTo: sent.replyTo } : {}) } } : {}),
+    ...(typeof sent?.id === "string" && typeof sent.text === "string" ? { sent: { id: sent.id, text: sent.text, images: Number(sent.images) || 0, ...(typeof sent.replyTo === "string" ? { replyTo: sent.replyTo } : {}), ...(typeof sent.goOn === "string" ? { goOn: sent.goOn } : {}) } } : {}),
   };
 }
 export const saveSay = (store: Store, chat: string, d: SayDraft): void => (d.text || d.images || d.sent ? write(store, `say.${chat}`, d) : store.removeItem(`${PREFIX}say.${chat}`));

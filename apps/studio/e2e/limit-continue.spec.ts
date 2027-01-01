@@ -3,8 +3,8 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type { Page } from "@playwright/test";
-import { expect, killStudio, launchStudio, startAgain, test, type Studio } from "./fixtures";
-import { camera, english, looks, openPhone, rpc } from "./phoneApp";
+import { expect, killStudio, launchStudio, openNewChat, startAgain, test, type Studio } from "./fixtures";
+import { camera, CUT, english, looks, openPhone, rpc } from "./phoneApp";
 
 const PORT = 47705;
 const SAY = "Continue where you stopped.";
@@ -129,6 +129,66 @@ test("on the phone: when it goes on, and both buttons", async ({}, info) => {
     await page.getByRole("button", { name: "Chạy tiếp", exact: true }).click();
     await expect(page.locator(".bubble", { hasText: "Làm tiếp từ chỗ bị ngắt." })).toBeVisible({ timeout: 30_000 });
     await expect(bar(win)).toHaveCount(0, { timeout: 20_000 });
+  } finally {
+    await studio.dispose();
+  }
+});
+
+test("on the phone: one tap goes on with another AI, once also when the connection is cut, and Studio follows (T-415.5)", async ({}, info) => {
+  test.setTimeout(240_000);
+  const studio = await launchStudio({ fakeAi: true, env: { SILENCE_REMOTE_PORT: String(PORT) } });
+  try {
+    const { win } = studio;
+    await studio.send("limit-3000 please");
+    await expect(bar(win)).toBeVisible({ timeout: 30_000 });
+    await box(win).fill("a draft");
+    await rpc(win, "phone.set", { allow: studio.repo });
+    const at = Date.now();
+    // The fake AIs report no numbers of their own.
+    const numbers = { limits: { claude: { out: { at, resets_at: at + 3_000_000 } }, codex: { use: { at, used: 0.38 } }, agy: { use: { at, used: 0.7 } } } };
+    const { page, answers, calls } = await openPhone(studio, PORT, { lang: "vi", answers: { "ai.limits": numbers } });
+    const seen = looks(page, camera(page, info));
+    await page.locator(".line", { hasText: "tự chạy tiếp lúc" }).locator(".go").click();
+    const go = page.getByRole("button", { name: /^Chạy tiếp bằng/ });
+    await expect(go.first()).toHaveText("Chạy tiếp bằng Codex · còn 62%");
+    expect(await english(page)).toEqual([]);
+    for (const b of await page.locator(".cut button").all()) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(43.9);
+    await seen("phone-switch");
+    answers["session.go_on_with"] = CUT;
+    await go.first().click();
+    await expect(page.getByText("Có mạng lại thì tin này tự gửi lại.")).toBeVisible();
+    await seen("phone-switch-lost");
+    await expect.poll(() => calls.filter((c) => c.method === "session.go_on_with").length).toBeGreaterThan(1);
+    delete answers["session.go_on_with"];
+    await expect(page.locator(".bubble", { hasText: SAY })).toHaveCount(1, { timeout: 30_000 });
+    await expect(page.getByText("Fake Codex reply.")).toBeVisible({ timeout: 60_000 });
+    await expect(page.locator(".next-turn", { hasText: "Codex" })).toBeVisible({ timeout: 30_000 });
+    await seen("phone-switched");
+    expect(asked(studio)).toEqual([["limit-3000 please", false], [SAY, false]]);
+    expect(new Set(calls.filter((c) => c.method === "session.go_on_with").map((c) => c.params.request_id)).size).toBe(1);
+    await expect(win.getByRole("button", { name: "AI, model and effort" })).toContainText("Codex");
+    await expect(box(win)).toHaveValue("a draft");
+    await expect(bar(win)).toHaveCount(0);
+    await expect.poll(async () => (await rpc<{ phone_picks: unknown[] }>(win, "session.pending")).phone_picks).toEqual([]);
+    await win.reload();
+    await expect(win.getByRole("button", { name: "AI, model and effort" })).toContainText("Codex", { timeout: 30_000 });
+
+    // Studio's page is not there when the phone picks: it shows the AI once it is.
+    await win.getByRole("button", { name: /^New chat/ }).first().click();
+    await openNewChat(win);
+    await studio.send("limit-3000 second");
+    await expect(bar(win)).toBeVisible({ timeout: 30_000 });
+    await page.getByRole("button", { name: "Quay lại", exact: true }).click();
+    await page.locator(".line", { hasText: "limit-3000 second" }).locator(".go").click();
+    await expect(go.first()).toBeVisible({ timeout: 20_000 });
+    const studioPage = win.url();
+    await win.goto("about:blank");
+    await go.first().click();
+    await expect(page.getByText("Fake Codex reply.")).toBeVisible({ timeout: 60_000 });
+    await win.goto(studioPage);
+    await expect(win.getByText("limit-3000 second").first()).toBeVisible({ timeout: 30_000 });
+    await expect(win.getByRole("button", { name: "AI, model and effort" })).toContainText("Codex", { timeout: 30_000 });
+    await expect.poll(async () => (await rpc<{ phone_picks: unknown[] }>(win, "session.pending")).phone_picks).toEqual([]);
   } finally {
     await studio.dispose();
   }
