@@ -329,6 +329,37 @@ describe("session.go_on_with", () => {
     expect((await t.next(id)).cli).toBe("claude");
   });
 
+  it.each(["session.abort", "core.stop_all"])("a tap in line that %s ended does not go out when the phone sends it again; a new tap does", async (stop) => {
+    const folder = repo();
+    const t = run({ open: true, max: 1 });
+    const id = await t.stopped(folder);
+    await t.allow(folder);
+    const other = (await t.studio.call<{ session_id: string }>("session.create", { workspace: folder })).session_id;
+    await t.studio.call("session.prompt", { session_id: other, text: "long", cli: "codex" });
+    const first = await t.tap(id);
+    await t.studio.call(stop, { session_id: id });
+    if (stop === "session.abort") await t.studio.call("session.abort", { session_id: other });
+    await t.quiet();
+    expect(await t.tap(id)).toEqual(first);
+    await t.quiet();
+    expect(t.sent).toHaveLength(2);
+    expect(await t.waits()).toEqual([id]);
+    await t.tap(id, 2);
+    await t.quiet();
+    expect(t.sent).toHaveLength(3);
+  });
+
+  it("a project that was taken off the list: also a tap that was carried out hears no more of it", async () => {
+    const folder = repo();
+    const t = run();
+    const id = await t.stopped(folder);
+    await t.allow(folder);
+    await t.tap(id);
+    await t.studio.call("phone.set", { remove: (await t.phone.call<{ projects: Array<{ id: string }> }>("job.projects")).projects[0]!.id });
+    expect(await failed(t.tap(id))).toBe("not_allowed");
+    expect(t.sent).toHaveLength(2);
+  });
+
   it("is for the phone alone; taking the pick is for Studio alone", async () => {
     const t = run();
     expect(await failed(t.studio.call("session.go_on_with", { session_id: "x", cli: "codex", request_id: uuid(1) }))).toContain("for the phone");

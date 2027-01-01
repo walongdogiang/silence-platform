@@ -5279,9 +5279,10 @@ export class SessionManager {
       let s = this.sessions.get(id);
       const was = s ? undefined : await this.closedChat(id);
       await may((s ?? was!).cwd);
+      const before = this.picks.answered(id, request);
+      if (before) return before;
       const sent = (was?.chat ?? (await this.chatRecords(s!))).find((r) => r.type === "user" && r.request === request && !r.undelivered);
       if (sent?.type === "user") return { ok: true, turn: sent.turn };
-      if (s && this.picks.onWay(id, request) && this.busy(s)) return { ok: true, turn: s.turn };
       if (!(await usable())) throw aiUnusable();
       const check = () => {
         if (this.quitting || this.stops !== stops || !this.limits.shown(id)) throw limitOver();
@@ -5295,7 +5296,7 @@ export class SessionManager {
         s ??= await this.reopenForPhone(id, was!, this.limits.words, ctx);
         check(); // no wait between this and `prompt`
         const { turn } = await this.prompt({ session_id: id, text: this.limits.words, cli, model: "", request_id: request }, ctx);
-        return { ok: true, turn };
+        return this.picks.answer(id, request, { ok: true, turn });
       } catch (e) {
         this.picks.undo(id, request);
         throw e;

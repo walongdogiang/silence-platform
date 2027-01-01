@@ -11,6 +11,8 @@ export type PhonePick = { cli: string; request: string };
 /** `sure`: its message is in the chat. Until then the pick `before` it, if any, is the one that counts. */
 type Row = PhonePick & { sure?: true; before?: PhonePick };
 
+type Answer = { ok: true; turn: number };
+
 export interface PickHost {
   dataDir: string;
   read(chat: string): Promise<ChatRecord[]>;
@@ -22,6 +24,7 @@ const isPick = (x: unknown): x is PhonePick => typeof (x as PhonePick | null)?.c
 
 export class PhonePicks {
   private readonly rows = new Map<string, Row>();
+  private readonly answers = new Map<string, Answer>();
   private readonly file: string;
   private writing: Promise<void> = Promise.resolve();
   private readonly loaded: Promise<void>;
@@ -106,10 +109,17 @@ export class PhonePicks {
     this.o.picked(chat, pick);
   }
 
-  /** The tap `request` is on its way into the chat. */
-  onWay(chat: string, request: string): boolean {
-    const r = this.rows.get(chat);
-    return r !== undefined && !r.sure && r.request === request;
+  /**
+   * What the tap was answered. It is over with that, whatever became of its turn since: sent again, one that the user stopped while it was
+   * still in line must not go out. In memory: after a restart the chat tells of those that did go out.
+   */
+  answered(chat: string, request: string): Answer | undefined {
+    return this.answers.get(`${chat} ${request}`);
+  }
+
+  answer(chat: string, request: string, a: Answer): Answer {
+    this.answers.set(`${chat} ${request}`, a);
+    return a;
   }
 
   /** Studio's page shows it now (`request`), or the user sent a message there, whose AI counts: no tap is on its way then. */
