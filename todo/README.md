@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-432
+Mã tiếp theo: T-434
 
 ## Now
 
@@ -47,6 +47,8 @@ Mã tiếp theo: T-432
 - T-208 `gh issue view`, `gh pr view`, `gh api` đưa chữ người lạ viết (issue, PR, bình luận) vào model mà không taint chat (tầng `logged`, tự chạy). Cần quyết định sản phẩm: taint hết thì gần như mọi chat có PR bị hỏi lại; cân nhắc chỉ taint issue/bình luận của người ngoài repo. Phát sinh T-203 · model: opus
 - T-428 Chat agy hết hạn mức mà lần hỏi giờ mở lại bị hỏng thì đứng chờ tới khi user mở Studio: lõi tự hỏi lại sau vài phút khi còn chat chờ ở `unknown` (`packages/core/src/sessions/limitTable.ts` → `UsageReads`, `limitWaits.ts`). Kiểm trước là `agy usage` đọc được với tài khoản thật. Phát sinh T-415.2, user chọn 2027-01-01 · model: opus
 - T-430 [kit] Test "Verify runs agy in an empty folder" (`packages/core/src/accounts/verify.test.ts`) đỏ chập chờn trên CI ở PR 711: đọc `audit.jsonl` trước khi lõi ghi xong. Sửa: chờ tới khi có dòng `accounts.verify`. Phát sinh T-415.5, user chọn 2027-01-01 · model: opus
+- T-432 [kit] Test "a job waits for a look that is still going on in the sandbox" (`packages/core/src/jobs/codex.test.ts`) đỏ chập chờn trên CI ở PR 721: `calls()` trong `jobs.testkit.ts` đọc `calls.jsonl` lúc file còn trống hoặc ghi dở nên `JSON.parse` lỗi. Sửa: bỏ qua dòng rỗng và dòng cuối chưa có xuống dòng. Phát sinh T-429 · model: opus
+- T-433 [kit] Test "green checks → review → the writer's fix is checked again" (`packages/core/src/review/autoReview.test.ts`) đỏ chập chờn trên CI ở PR 715: helper `turn` chỉ chờ 15 giây mà máy CI chậm hơn. Sửa: chờ tới gần hạn của test (60 giây). Phát sinh T-429 · model: opus
 - T-431 [kit] Script soát PR che mất lỗi thật khi Claude hết hạn mức: nó báo cảnh báo "workspace has not been trusted" (dòng cuối của stderr) thay vì "hết hạn mức, mở lại lúc …". Hướng: `scripts/pr-review.mjs` → `runAi` đọc câu trả lời trong stdout (`is_error`, `api_error_status` 429, `result`) trước stderr. Gặp ở PR 716 · model: sonnet
 <!-- Không xếp thứ tự. Việc mới mặc định vào đây. Lên Next chỉ khi giải chỗ đau đã gặp khi dùng Studio trong 2 tuần gần nhất. -->
 - T-404 Ảnh trên app điện thoại chưa hiện số (tin đã gửi chỉ ghi "2 pictures"), dù lõi đã đánh số và AI đã được báo: hiện số và bấm để chèn `[Image #n]` như ở Studio (`apps/studio/src/renderer/imageNumbers.ts`, `apps/studio/src/remote/Add.tsx` → `Thumbs`). Phát sinh T-372.16, user chọn 2026-12-30 · model: opus
