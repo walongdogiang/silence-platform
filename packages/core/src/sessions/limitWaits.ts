@@ -46,6 +46,8 @@ export interface LimitWait {
   why?: string;
   /** The AI the user picked meanwhile, without sending anything. */
   next?: string;
+  /** The AI that was to go on and could not start. Studio still shows it, and says so again with every look at the chat: that picks nothing. */
+  tried?: string;
   /** Its message is on its way: on the disk before the chat is opened, gone once the message is in the chat. */
   sending?: true;
 }
@@ -147,7 +149,7 @@ export class LimitWaits {
     this.usage = new UsageReads(this.table, {
       read: (cli) => (this.stopped ? undefined : o.usage?.(cli)),
       now,
-      out: (cli, resetsAt) => this.note(cli, { type: "quota", status: "exhausted", resetsAt }),
+      out: (cli, resetsAt, since) => this.note(cli, { type: "quota", status: "exhausted", resetsAt }, undefined, since),
       back: (cli) => this.back(cli),
     });
     this.load();
@@ -202,10 +204,10 @@ export class LimitWaits {
 
   // ---- which AI is out ----
 
-  /** A report of an AI's limit, of any chat or side run. */
-  note(cli: string, ev: Extract<BackendEvent, { type: "quota" }>, model?: string): void {
+  /** A report of an AI's limit, of any chat or side run. `since`: only what is known since then, asked again. */
+  note(cli: string, ev: Extract<BackendEvent, { type: "quota" }>, model?: string, since?: number): void {
     const now = this.clock.now();
-    this.table.report(cli, ev);
+    this.table.report(cli, ev, since);
     if (ev.status === "exhausted") {
       const known = typeof ev.resetsAt === "number" && ev.resetsAt > now ? ev.resetsAt : undefined;
       this.out.set(cli, known ?? now + QUOTA_HOLD_MS);
@@ -271,7 +273,10 @@ export class LimitWaits {
     this.leave(chat);
     const before = t.auto ? this.streak.get(chat) : undefined;
     this.streak.delete(chat);
-    if (t.quota) {
+    const old = this.waits.get(chat) ?? this.before.get(chat);
+    // Another AI that was out from the start: the chat's own opens again as planned.
+    if (t.quota && !worked && old && old.cli !== t.cli && old.turn < t.turn && !old.off && old.at !== undefined) this.giveBack(chat, old, t.turn, t.cli);
+    else if (t.quota) {
       const [tries, empty] = [t.auto ? (before?.tries ?? 0) + 1 : 0, t.auto && !worked ? (before?.empty ?? 0) + 1 : 0];
       const w: LimitWait = { turn: t.turn, cli: t.cli, ...(t.pick ? { pick: t.pick } : {}), ...(t.next ? { next: t.next } : {}), since: this.clock.now(), tries, empty };
       this.waits.set(chat, w);
@@ -295,14 +300,19 @@ export class LimitWaits {
   fell(chat: string, turn: number, cli: string): void {
     const w = this.waits.get(chat) ?? this.before.get(chat);
     if (!w || w.cli === cli || w.turn >= turn) return;
-    this.before.delete(chat);
     this.table.notReady(cli);
+    this.giveBack(chat, w, turn, cli);
+    this.look();
+  }
+
+  private giveBack(chat: string, w: LimitWait, turn: number, tried: string): void {
+    this.before.delete(chat);
     w.turn = turn;
+    w.tried = tried;
     delete w.next;
     delete w.sending;
     this.waits.set(chat, w);
     this.changed(chat);
-    this.look();
   }
 
   private leave(chat: string): void {
@@ -369,7 +379,10 @@ export class LimitWaits {
     if (!w) return;
     const before = JSON.stringify(w);
     if (cli === w.cli) delete w.next;
-    else if (cli) w.next = cli;
+    else if (cli && cli !== w.tried) {
+      w.next = cli;
+      delete w.tried;
+    }
     if (pick && !w.next) w.pick = pick;
     if (JSON.stringify(w) === before) return;
     this.changed(chat);

@@ -347,6 +347,25 @@ describe("a chat at its limit", () => {
     expect(t.sent.map((x) => x.cli)).toEqual(["claude", "claude"]);
   });
 
+  it("another AI that is out from the start, or is stopped while it opens (T-415.2)", async () => {
+    const world: World = { turns: ["limit"], resets: Date.now() + HOUR, failStart: (cli) => (cli === "codex" ? new OutOfQuota("out", Date.now() + 90 * HOUR) : undefined) };
+    const t = run(world);
+    const id = await t.create();
+    await t.say(id, "x");
+    await t.say(id, "y", { cli: "codex" });
+    expect(await t.waitOf(id)).toMatchObject({ cli: "claude", at: world.resets + 90_000 });
+    let fail!: (e: Error) => void;
+    world.failStart = (cli) => (cli === "codex" ? new Promise((r) => (fail = r)) : undefined);
+    const sent = t.studio.call("session.prompt", { session_id: id, text: "z", cli: "codex" }).catch(() => undefined);
+    await vi.waitFor(() => expect(fail).toBeDefined());
+    await t.studio.call("session.abort", { session_id: id });
+    fail(new Error("gone"));
+    await sent;
+    await t.go(world.resets + HOUR);
+    expect(t.sent).toHaveLength(1);
+    expect(await t.waitOf(id)).toBeUndefined();
+  });
+
   it("pictures that reached no AI: it waits for the user", async () => {
     const world: World = { turns: ["done"], resets: Date.now() + HOUR, failStart: (cli) => (cli === "codex" ? new OutOfQuota("out", world.resets) : undefined) };
     const t = run(world);

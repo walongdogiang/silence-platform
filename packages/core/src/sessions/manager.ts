@@ -2210,7 +2210,8 @@ export class SessionManager {
         this.chatUser(s, { type: "user", turn: s.turn, text, cli, ...sentImages(s), ...(context ? { context_chars: context.length } : {}), ...(s.auto ? { auto: true as const } : {}), undelivered: true });
         this.chat(s, { type: "turn_end", turn: s.turn, stop: e instanceof OutOfQuota ? "quota" : "error" });
         s.lostImages = images.length > 0;
-        this.limits.fell(s.id, s.turn, cli);
+        if (s.aborted) this.limits.drop(s.id);
+        else if (!(e instanceof OutOfQuota)) this.limits.fell(s.id, s.turn, cli);
       }
       s.running = false;
       s.turnAt = undefined;
@@ -4207,7 +4208,7 @@ export class SessionManager {
     s.verifyFiles = [];
     s.userImages = undefined;
     const closed = this.cancelPending(s);
-    this.limits.ended(s.id, { quota: stop === "quota" && !s.aborted && !s.unattended, turn: s.turn, cli: turnCli, ...goesOnWith(s, turnCli), bypass: s.permMode === "bypass", pictures: s.lostImages === true, auto: s.auto === true, failed: stop === "error" });
+    this.limits.ended(s.id, { quota: stop === "quota" && !s.aborted && !s.unattended, turn: s.turn, cli: turnCli, ...goesOnWith(s, turnCli), bypass: s.permMode === "bypass", pictures: s.lostImages === true, auto: s.auto === true, failed: stop === "error" && !s.aborted });
     if (steps) this.emit(s, { type: "steps", ...steps, clock: true });
     this.emit(s, { type: "done", stop, ...(offer ? { replies: offer } : {}) });
     this.announceClosed(s, closed);

@@ -143,6 +143,18 @@ describe("asking an AI", () => {
     expect(t.asked).toHaveLength(3);
   });
 
+  it("the same answer again is no new report", async () => {
+    const t = setup();
+    t.over();
+    t.asked[0]!.answer([group(1, T0 + 90 * HOUR)]);
+    await tick();
+    t.go(FRESH_MS);
+    t.limits.fresh(["agy"]);
+    t.asked[1]!.answer([group(1, T0 + 90 * HOUR)]);
+    await tick();
+    expect(t.limits.table.get("agy")).toMatchObject({ out: { at: T0 }, use: { at: T0 + FRESH_MS } });
+  });
+
   it("the answer of the old account is dropped", async () => {
     const t = setup();
     t.over();
@@ -195,6 +207,37 @@ describe("another AI that could not start", () => {
     turn(limits, 2, true);
     expect(limits.shown("a")).toMatchObject({ cli: "claude", at: expect.any(Number) });
     expect(limits.table.get("codex").not_ready_until).toBeGreaterThan(Date.now());
+  });
+
+  it("still goes on by itself when Studio says again which AI it shows, not when another is picked", () => {
+    const limits = make();
+    wait(limits);
+    limits.picked("a", "codex", {});
+    limits.fell("a", 2, "codex");
+    limits.picked("a", "codex", {});
+    expect(limits.goesOn("a")).toBe(true);
+    limits.picked("a", "agy", {});
+    expect(limits.goesOn("a")).toBe(false);
+    limits.picked("a", "codex", {});
+    expect(limits.goesOn("a"), "picked anew").toBe(false);
+  });
+
+  it("is out from the start: the chat waits for its own, unless that one does not open by itself", () => {
+    const out = (limits: LimitWaits) => {
+      limits.note("codex", { type: "quota", status: "exhausted", resetsAt: Date.now() + 5 * 24 * HOUR });
+      limits.moved("a", 2);
+      limits.ended("a", { quota: true, turn: 2, cli: "codex", bypass: false, pictures: false, auto: false });
+    };
+    const limits = make();
+    wait(limits);
+    out(limits);
+    expect(limits.shown("a")).toMatchObject({ cli: "claude", at: expect.any(Number) });
+    expect(limits.table.get("codex").not_ready_until).toBeUndefined();
+    const off = make();
+    wait(off);
+    off.off("a");
+    out(off);
+    expect(off.shown("a")).toMatchObject({ cli: "codex", off: "far" });
   });
 
   it("refused before its message was written: the same, whichever comes first", () => {

@@ -80,13 +80,13 @@ export class LimitTable {
     return this.writing;
   }
 
-  /** A report of the AI. One without a number says that the old number no longer holds, not what the new one is. */
-  report(cli: string, ev: Quota): void {
+  /** A report of the AI. One without a number says that the old number no longer holds, not what the new one is. `since`: when it was first said to be out. */
+  report(cli: string, ev: Quota, since?: number): void {
     const at = this.now();
     this.set(cli, {
       ...this.get(cli),
       use: num(ev.utilization) ? { at, used: Math.min(1, Math.max(0, ev.utilization)), ...time(ev.resetsAt) } : undefined,
-      out: ev.status === "exhausted" ? { at, ...time(ev.resetsAt) } : undefined,
+      out: ev.status === "exhausted" ? { at: since ?? at, ...time(ev.resetsAt) } : undefined,
     });
   }
 
@@ -132,7 +132,7 @@ export interface UsageHost {
   read(cli: string): Promise<UsageGroup[]> | undefined;
   now(): number;
   /** All of its limits are used up, or the one of the model that just ran out is: until when. */
-  out(cli: string, resetsAt: number): void;
+  out(cli: string, resetsAt: number, since?: number): void;
   /** It has quota again. */
   back(cli: string): void;
 }
@@ -201,6 +201,7 @@ export class UsageReads {
   }
 
   private out(cli: string, resetsAt: number): void {
-    if (resetsAt > this.o.now()) this.o.out(cli, resetsAt);
+    // No news for somebody who closed the bar: Studio shows it again for a later `at`.
+    if (resetsAt > this.o.now()) this.o.out(cli, resetsAt, this.table.get(cli).out?.at);
   }
 }
