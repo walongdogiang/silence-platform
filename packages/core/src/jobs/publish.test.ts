@@ -421,6 +421,7 @@ describe.concurrent("what is in the way", () => {
 
 describe.concurrent("for the phone (T-280.14)", () => {
   const phone = { phone: true } as const;
+  const stillIn = () => undefined;
   const cases: Array<[string, () => ReturnType<typeof shop>]> = [
     ["phone_unpushed", () => shop({ "a.txt": "two\n" }, { before: (root) => void commit(root, { "b.txt": "1\n" }, "Mine") })],
     ["phone_runs", () => shop({ "a.txt": "two\n", ".github/workflows/ci.yml": "on: push\n" })],
@@ -434,7 +435,7 @@ describe.concurrent("for the phone (T-280.14)", () => {
     expect(plan.token).toBeUndefined();
     const { ready, token } = await s.jobs.pushCheck(ID);
     expect(ready, "Studio may").toBe(true);
-    await expect(s.jobs.push(ID, token!, phone)).rejects.toMatchObject({ code });
+    await expect(s.jobs.push(ID, token!, stillIn)).rejects.toMatchObject({ code });
     expect(Object.keys(s.hub.heads())).not.toContain(HEAD);
     expect(s.hub.state().pulls).toEqual([]);
     expect(s.onDisk().result!.push_error).toBe(code);
@@ -446,7 +447,7 @@ describe.concurrent("for the phone (T-280.14)", () => {
     const s = shop(Object.fromEntries(Array.from({ length: 300 }, (_, i) => [`f/${i}.txt`, "1\n"])), { before: (root) => (git(root, "switch", "-q", "-c", "side"), commit(root, { "b.txt": "1\n" }, "One"), git(root, "push", "-q", "origin", "side")) });
     const plan = await s.jobs.pushCheck(ID, phone);
     expect(plan).toMatchObject({ ready: true, more: 1 });
-    await s.jobs.push(ID, plan.token!, phone);
+    await s.jobs.push(ID, plan.token!, stillIn);
     expect(Object.keys(s.hub.heads())).toEqual([HEAD, "refs/heads/main", "refs/heads/side"]);
     expect(s.hub.state().pulls).toMatchObject([{ draft: true, title: plan.title, body: plan.body }]);
   });
@@ -459,7 +460,7 @@ describe.concurrent("for the phone (T-280.14)", () => {
     s.hub.set({ fail: {} });
     const plan = await s.jobs.pushCheck(ID, phone);
     expect(plan).toMatchObject({ ready: true, pushed: true });
-    expect((await s.jobs.push(ID, plan.token!, phone)).pr!.number).toBe(7);
+    expect((await s.jobs.push(ID, plan.token!, stillIn)).pr!.number).toBe(7);
   });
 
   it("looks for one job after the other", async () => {
