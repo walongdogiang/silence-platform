@@ -452,14 +452,15 @@ describe("a tap in line, and the phone lost its rights meanwhile (T-429)", () =>
     let go!: () => void;
     const list = t.core.sessions.aiList.bind(t.core.sessions);
     const slow = vi.spyOn(t.core.sessions, "aiList").mockImplementation(async () => (await new Promise<void>((r) => (go = r)), list()));
-    const tap = t.tap(t.id, 2);
+    const tap = failed(t.tap(t.id, 2));
     await vi.waitFor(() => expect(go).toBeDefined());
     await t.core.sessions.phoneIsOut();
     go();
-    await tap;
+    expect(await tap).toBe("phone_out");
     slow.mockRestore();
     await t.free();
-    await t.refused("phone_out");
+    expect(t.sent).toHaveLength(t.before);
+    expect(await t.waits()).toEqual([t.id]);
   });
 
   it.each(["session.abort", "core.stop_all", "session.close", "phoneIsOut"])("%s while it is being asked: it does not go out, and the slot is free again", async (stop) => {
@@ -500,5 +501,50 @@ describe("a tap in line, and the phone lost its rights meanwhile (T-429)", () =>
     await t.free();
     await t.refused("chats_off");
     expect((await t.phone.call<{ waiting: Array<{ held?: { why: string } }> }>("session.history", { session_id: t.id })).waiting).toMatchObject([{ held: { why: "off" } }]);
+  });
+});
+
+describe("the phone is thrown out while its call is on its way, and a slot is free", () => {
+  it("another AI: refused, the chat is as it was, also one that was closed", async () => {
+    const folder = repo();
+    const t = run();
+    const id = await t.stopped(folder);
+    await t.allow(folder);
+    await t.studio.call("session.close", { session_id: id });
+    let go!: () => void;
+    const list = t.core.sessions.aiList.bind(t.core.sessions);
+    vi.spyOn(t.core.sessions, "aiList").mockImplementationOnce(async () => (await new Promise<void>((r) => (go = r)), list()));
+    const tap = failed(t.tap(id));
+    await vi.waitFor(() => expect(go).toBeDefined());
+    await t.core.sessions.phoneIsOut();
+    go();
+    expect(await tap).toBe("phone_out");
+    await t.quiet();
+    expect(t.sent).toHaveLength(1);
+    expect(await t.waits()).toEqual([id]);
+    expect(await t.picks()).toEqual([]);
+    expect(await failed(t.tap(id, 2))).toBe("ok");
+  });
+
+  it.each([["a message waits, held", undefined], ["a quick reply is refused", "offer"]])("%s", async (_, reply_to) => {
+    const folder = repo();
+    const t = run();
+    const { session_id: id } = await t.studio.call<{ session_id: string }>("session.create", { workspace: folder, cli: "codex", backend: "codex" });
+    await t.studio.call("session.prompt", { session_id: id, text: "first", cli: "codex" });
+    await t.quiet();
+    let go!: () => void;
+    const s = t.core.sessions as unknown as { chatRecords: (s: unknown) => Promise<unknown>; sessions: Map<string, { offer?: unknown }> };
+    s.sessions.get(id)!.offer = { id: "offer", items: ["mine"] };
+    const read = s.chatRecords.bind(s);
+    vi.spyOn(s, "chatRecords").mockImplementationOnce(async (x) => (await new Promise<void>((r) => (go = r)), read(x)));
+    const sent = failed(t.phone.call("session.prompt", { session_id: id, text: "mine", request_id: uuid(3), ...(reply_to ? { reply_to } : {}) }));
+    await vi.waitFor(() => expect(go).toBeDefined());
+    await t.core.sessions.phoneIsOut();
+    go();
+    expect(await sent).toBe(reply_to ? "phone_out" : "ok");
+    await t.quiet();
+    expect(t.sent).toHaveLength(1);
+    const { waiting } = await t.phone.call<{ waiting: unknown[] }>("session.history", { session_id: id });
+    expect(waiting).toMatchObject(reply_to ? [] : [{ text: "mine", held: { why: "off" } }]);
   });
 });

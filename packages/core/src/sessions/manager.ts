@@ -20,7 +20,7 @@ import { backfill } from "./backfill.js";
 import { StopTimes } from "../host/stopTimes.js";
 import { numberImages, parseImages, promptText, saidIn } from "./images.js";
 import { toAnswer, toQuestions } from "./cardInput.js";
-import { chatsOff, type LineTurn, type PhoneCall, type PhoneTurn, TurnLine } from "./turnLine.js";
+import { chatsOff, type LineTurn, type PhoneCall, phoneOut, type PhoneTurn, TurnLine } from "./turnLine.js";
 import { type HeldWhy, type ShownWaiting, Waiting, WAITING_MAX, type WaitingMessage } from "./waiting.js";
 import { aiUnusable, chatBusy, chatGone, idOf, inBypass, limitOver, phoneMessage, type PhoneMessage, phoneMode, replyOver, takenRequests } from "./phoneMessage.js";
 import { HISTORY_TYPES, shownRecords } from "./historyRecords.js";
@@ -5201,6 +5201,7 @@ export class SessionManager {
 
   /** A button under the answer (T-390). It never waits in line: by the time it went out it would answer something else. */
   private async click(s: Session, m: PhoneMessage, ctx: CallContext, call: PhoneCall): Promise<PhoneSent> {
+    if (this.line.outs !== call.outs) throw phoneOut();
     if (this.stops !== call.stops || this.waiting.next(s.id) || !this.mayGo(s) || this.quitting) throw replyOver();
     const { turn } = await this.prompt({ session_id: s.id, text: m.text, request_id: m.id, reply_to: m.replyTo }, ctx, undefined, false, { outs: call.outs });
     return { ok: true, turn };
@@ -5212,6 +5213,7 @@ export class SessionManager {
     const m = await this.waiting.add(s.id, id, text, images);
     if (this.sessions.get(s.id) !== s) m.held ??= { why: "closed" };
     else if (this.stops !== call.stops) m.held ??= { why: "stopped" };
+    else if (this.line.outs !== call.outs) m.held ??= { why: "off" };
     if (this.waiting.next(s.id) === m && this.mayGo(s) && this.activeCount() < this.maxConcurrent) return this.sendOut(s, m, ctx);
     this.tellWaiting(s.id);
     this.pump(); // one that came before it was not on the disk yet
@@ -5317,6 +5319,7 @@ export class SessionManager {
       if (sent?.type === "user") return { ok: true, turn: sent.turn };
       if (!(await usable())) throw aiUnusable();
       const check = () => {
+        if (this.line.outs !== outs) throw phoneOut();
         if (this.quitting || this.stops !== stops || !this.limits.shown(id)) throw limitOver();
         if (this.waiting.next(id) || (s && !this.mayGo(s))) throw chatBusy();
       };

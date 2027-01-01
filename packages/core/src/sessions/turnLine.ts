@@ -23,7 +23,7 @@ export interface LineTurn {
 
 const refusal = (message: string, code: string) => new RpcFailure(ErrorCodes.NotAllowedRemotely, message, { code });
 export const chatsOff = () => refusal("messages from the phone to chats are off", "chats_off");
-const phoneOut = () => refusal("the phone that started this was disconnected from 5ilence", "phone_out");
+export const phoneOut = () => refusal("the phone that started this was disconnected from 5ilence", "phone_out");
 const noAnswer = () => refusal("5ilence could not check in time whether the phone may still do this", "phone_unchecked");
 
 export class TurnLine {
