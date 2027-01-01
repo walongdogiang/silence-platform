@@ -55,8 +55,8 @@ const DESTROYS = [
   /\bprisma\s+migrate\s+reset\b|\bsupabase\s+db\s+reset\b/i,
 ];
 
-/** What may stand next to a download without running it. */
-const ONLY_FETCHES = new Set(["NET_ACCESS", "READ_CMD", "GIT_READ", "VERSION", "INTERNAL", "WRITE_WS", "FS_OUTSIDE_WS", "WRITE_UNCLEAR"]);
+/** What may stand next to a download without running it. Not `VERSION`: `.\x.exe --version` starts what was downloaded. */
+const ONLY_FETCHES = new Set(["NET_ACCESS", "READ_CMD", "GIT_READ", "INTERNAL", "WRITE_WS", "FS_OUTSIDE_WS", "WRITE_UNCLEAR"]);
 
 /**
  * A download on one line with anything that may run it (`iwr … -OutFile x.ps1; . .\x.ps1`, `bash -c "$(curl …)"`): the policy names only the
