@@ -18,7 +18,7 @@ export interface AccountHost {
   accountSwitched(cli: string): void;
   /** Which account (`Identity.key`) was in use and which is now, when known (T-387). */
   /** `ChatAccounts.leave` and `renewed`: chats and side runs that chose this account (T-418.2). */
-  leave(cli: string, id: string): { closed: Promise<number>; over: () => void } | undefined;
+  leave(cli: string, id: string): { closed: Promise<void>; over: () => void } | undefined;
   renewed(cli: string, id: string): boolean;
   accountTimes: { changed(cli: string, from?: string, to?: string, at?: number): void };
 }
@@ -619,7 +619,7 @@ export class Accounts {
     try {
       // A switch that began before the removal ends first: it may have put this account in use.
       await this.locked(cli, async () => undefined);
-      if (await left.closed) await new Promise((r) => setTimeout(r, this.o.lingerMs?.[cli] ?? 0));
+      await left.closed;
       return await this.forget(cli, id, slot);
     } finally {
       left.over();
@@ -633,6 +633,8 @@ export class Accounts {
     await this.o.store.remove(cli, id).catch(() => {
       throw new AccountError("not_found", "no such account");
     });
+    // One that just ended for any reason (this removal, a chat that took another account) would write its login back.
+    if (folder && this.o.lingerMs?.[cli]) await new Promise((r) => setTimeout(r, this.o.lingerMs![cli]));
     // One that cannot go now (a file still open) goes at the next start.
     if (folder) await slot?.dropFolder?.(folder).catch(() => undefined);
     if (this.lastIn.get(cli) === id) this.lastIn.delete(cli);

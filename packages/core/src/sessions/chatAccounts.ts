@@ -3,7 +3,7 @@
 import { ErrorCodes, RpcFailure } from "../api/jsonrpc.js";
 import type { AuditLog } from "../store/audit.js";
 import type { ChatLog } from "../store/chatLog.js";
-import { AccountTimes } from "./cacheMeter.js";
+import { AccountTimes, latestCache } from "./cacheMeter.js";
 import { obj, str } from "./common.js";
 import type { Session } from "./manager.js";
 import { chatBusy } from "./phoneMessage.js";
@@ -118,14 +118,21 @@ export class ChatAccounts {
       const moved = before !== id;
       const left = moved && cli === s.backend ? (s.background?.running.length ?? 0) : 0;
       if (left && p.force !== true) throw new RpcFailure(ErrorCodes.InvalidRequest, `${left} command(s) still run in the background of this chat`, { code: "background", count: left });
-      await this.m.chats.append(s.id, { type: "account", cli, id, ...(moved ? { moved: true as const } : {}) });
+      // Lost to a switch in Settings before this choice: from here on those are not looked at for this chat.
+      const cache = s.cache?.cli === cli ? s.cache : latestCache(await this.m.chats.read(s.id), cli);
+      const cold = moved || (!s.accounts.has(cli) && cache?.turn !== undefined && this.times.lost(cli, cache.at));
+      await this.m.chats.append(s.id, { type: "account", cli, id, ...(cold ? { moved: true as const } : {}) });
       const fresh = s.epoch === this.stamp(s);
       s.accounts.set(cli, id);
-      if (moved && s.cache?.cli === cli && s.cache.turn !== undefined) s.cache = { ...s.cache, moved: true };
+      if (cold && s.cache?.cli === cli && s.cache.turn !== undefined) s.cache = { ...s.cache, moved: true };
       if (cli === s.backend) {
         // The same account, by name now: its process is the right one.
         if (!moved && fresh) s.epoch = this.stamp(s);
-        else await this.close([s]);
+        else {
+          // The stamp does not tell: back on the first account it is the one of the handle closed here.
+          s.reopen = true;
+          await this.close([s]);
+        }
       }
       this.m.track(this.m.audit.append({ session: s.id, kind: "chat_account", detail: { cli, id, moved } }));
       return { ok: true };
@@ -144,9 +151,9 @@ export class ChatAccounts {
 
   /**
    * The account is about to be removed: undefined when something runs on it, else nothing starts on it until `over`, and the
-   * processes of the chats that chose it end (`closed` = how many, once told to).
+   * processes of the chats that chose it end (`closed`: told to).
    */
-  leave(cli: string, id: string): { closed: Promise<number>; over: () => void } | undefined {
+  leave(cli: string, id: string): { closed: Promise<void>; over: () => void } | undefined {
     const key = keyOf(cli, id);
     const chats = this.on(cli, id);
     // One that is busy with another AI, and does not have this one open, is in nobody's way.
@@ -154,8 +161,7 @@ export class ChatAccounts {
     if (this.leaving.has(key) || this.taking.has(key) || this.m.busyWith(cli, id) > 0 || chats.some(uses)) return undefined;
     this.leaving.add(key);
     this.bump(key);
-    const mine = chats.filter((s) => s.backend === cli);
-    return { closed: this.close(mine).then(() => mine.length), over: () => void this.leaving.delete(key) };
+    return { closed: this.close(chats.filter((s) => s.backend === cli)), over: () => void this.leaving.delete(key) };
   }
 
   /** Signed in to again, in another folder: chats that chose it open their AI anew. True while an open chat or a side run may still be in the old one. */

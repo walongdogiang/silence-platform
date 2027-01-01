@@ -83,6 +83,7 @@ function setup(o: { dataDir?: string; vault?: Vault } = {}) {
       const session = opts.resume && !opts.resume.fork ? opts.resume.backendSessionId : `${cli}-s${starts[cli].length}`;
       return {
         send: async () => {
+          if (st.closed) throw new Error("sent to a closed AI");
           st.answer = () => {
             hooks.emit({ type: "ready", backendSessionId: session, model: "m", tools: [], backendVersion: "0", auth: { source: "none" } });
             hooks.emit({ type: "message", role: "assistant", content: [{ type: "text", text: "ok" }], messageId: "m" });
@@ -182,6 +183,34 @@ describe("an account per chat (T-418.2)", () => {
     await t.pick(sid, await t.save("a"));
     await t.turn(sid);
     expect(t.starts.codex.at(-1)!.opts.account).toBeDefined();
+  });
+
+  it("to another account and back before the next message: the closed AI is not used again", async () => {
+    const t = setup();
+    const [a, b] = [await t.save("a"), await t.save("b")];
+    const sid = await t.open();
+    await t.pick(sid, a);
+    await t.turn(sid);
+    await t.pick(sid, b);
+    await t.pick(sid, a);
+    await t.turn(sid);
+    expect(t.errors(sid)).toEqual([]);
+    expect(t.starts.codex.at(-1)).toMatchObject({ closed: false, opts: { account: a, resume: { fork: false } } });
+  });
+
+  it("a cache lost to a switch in Settings stays lost when the chat takes that account by name", async () => {
+    const t = setup();
+    const sid = await t.open();
+    await t.turn(sid);
+    const s = t.core.sessions["sessions"].get(sid)!;
+    s.cache = { turn: 1, cli: "codex", at: Date.now(), read: 1, total: 2, model: "" };
+    const lost = () => t.core.sessions["cacheOf"]([], "codex", s).cache?.lost;
+    const b = await t.save("b");
+    await new Promise((r) => setTimeout(r, 5));
+    await t.client.call("accounts.switch", { cli: "codex", id: b });
+    expect(lost()).toBe("account");
+    await t.pick(sid, b);
+    expect(lost()).toBe("account");
   });
 
   it("kept after a restart, through a rewind, and in a copy", async () => {
@@ -300,6 +329,21 @@ describe("removing and signing in again (T-418.2)", () => {
     await t.pick(sid, b);
     await t.turn(sid);
     expect(t.starts.codex.at(-1)!.opts.account).toBe(b);
+  });
+
+  it("the folder goes only once a process closed just before had time to end", async () => {
+    const t = setup();
+    const [a, b] = [await t.save("a"), await t.save("b")];
+    t.core.accounts["o"].lingerMs = { codex: 150 };
+    const sid = await t.open();
+    await t.pick(sid, a);
+    await t.turn(sid);
+    await t.pick(sid, b);
+    const removing = t.remove(a);
+    await vi.waitFor(async () => expect((await t.store.list("codex")).map((e) => e.id)).toEqual([b]), { interval: 5 });
+    expect(t.slots.codex.dropped).toEqual([]);
+    await removing;
+    expect(t.slots.codex.dropped).toEqual(["f-a"]);
   });
 
   it("a chat that is being opened holds its account, and a change waits for it", async () => {

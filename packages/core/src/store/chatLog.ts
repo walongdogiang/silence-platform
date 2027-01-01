@@ -91,7 +91,7 @@ export type ChatBody =
    */
   /** `told`: the turns before it were copied from another chat, and `session` only hears of them in its first message (T-381). */
   | { type: "link"; cli: string; session: string; told?: true }
-  /** The account `cli` runs on in this chat from here on (T-418.2): an id of `accounts.list`, no email. `moved`: another one than before. Not in a fork's copy. */
+  /** The account `cli` runs on in this chat from here on (T-418.2): an id of `accounts.list`, no email. `moved`: what the AI had cached is lost, as it was on another one. Not in a fork's copy. */
   | { type: "account"; cli: string; id: string; moved?: true }
   /**
    * How full the session of `cli` was after turn `turn` (T-343); a later `link` of that CLI makes it void.
