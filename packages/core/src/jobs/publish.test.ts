@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { phoneOut } from "../sessions/turnLine.js";
 import { fakeGitHub, git, refusal, repoWith, stateOf, world } from "./jobs.testkit.js";
 import { clean, githubRepo } from "./publish.js";
 import type { FileChange } from "./repo.js";
@@ -461,6 +462,23 @@ describe.concurrent("for the phone (T-280.14)", () => {
     const plan = await s.jobs.pushCheck(ID, phone);
     expect(plan).toMatchObject({ ready: true, pushed: true });
     expect((await s.jobs.push(ID, plan.token!, stillIn)).pr!.number).toBe(7);
+  });
+
+  it("thrown out before the push begins: why the last try failed is still there", async () => {
+    const s = shop({ "a.txt": "two\n" });
+    s.hub.set({ fail: { "POST pulls": "no" } });
+    await expect(s.jobs.push(ID, (await s.jobs.pushCheck(ID)).token!)).rejects.toThrow("no");
+    const before = s.onDisk();
+    expect(before.result).toMatchObject({ push: { pushed: true }, push_error: "github_failed" });
+    s.hub.set({ fail: {} });
+    const { token } = await s.jobs.pushCheck(ID, phone);
+    const out = () => {
+      throw phoneOut();
+    };
+    await expect(s.jobs.push(ID, token!, out)).rejects.toMatchObject({ data: { code: "phone_out" } });
+    expect(s.onDisk()).toEqual(before);
+    expect((await s.jobs.push(ID, token!, stillIn)).pr!.number).toBe(7);
+    expect(s.onDisk().result).not.toHaveProperty("push_error");
   });
 
   it("looks for one job after the other", async () => {
