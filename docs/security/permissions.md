@@ -409,18 +409,17 @@ Cú pháp Claude Code: `Bash(npm test:*)` (tiền tố), `Bash(git status)` (đ�
 
 ## Lệnh user chạy từ thẻ (T-394)
 
-User bấm nút chạy trên lệnh AI viết trong câu trả lời. Chữ đó có thể do nội dung ngoài xui AI viết ra, nên lõi chấm như lệnh của AI (`terminal/runRisk.ts::judgeRun`, cùng `classify`), giống nhau ở mọi chế độ quyền:
+User bấm nút chạy trên lệnh AI viết trong câu trả lời. User đã đọc lệnh và tự bấm nên **bấm là chạy**; chỉ lệnh thật sự nguy hiểm mới hỏi lại (user chốt 2027-01-02, thay luật cũ hỏi cả lệnh lạ). Lõi chấm bằng cùng `classify` (`terminal/runRisk.ts::judgeRun`), giống nhau ở mọi chế độ quyền. Lệnh AI tự chạy không theo bảng này.
 
 | Lệnh | Bấm chạy thì |
 | --- | --- |
-| Mức an toàn; `git pull` / `git fetch` từ remote đã có, chỉ với tuỳ chọn thường; cài thư viện đã khai (`pnpm install`, không nêu tên gói) | chạy luôn |
-| Vàng khác (`git push`, `git clone`, `git submodule`, lệnh lạ…), và file script (`RUN_SCRIPT`) | hỏi kèm lý do; đúng lệnh đó trong dự án đó thì lần sau chạy luôn |
-| Đỏ, xoá dữ liệu, `git submodule foreach` (chạy lệnh bất kỳ bên trong), mã trong `never_remember` | lần nào cũng hỏi |
-| Chat đã taint và lệnh không chỉ đọc | lần nào cũng hỏi |
+| Còn lại, gồm lệnh lạ (`agy usage`), file script, `git push` nhánh, cài gói, lệnh khó phân tích | chạy luôn |
+| Mức đỏ (tải về rồi chạy, lệnh mã hoá, đổi hệ thống, push thẳng `main`, bỏ qua hook), xoá file, `GIT_DESTRUCTIVE`, `npm publish`, merge PR | lần nào cũng hỏi, chỉ nêu lý do nguy hiểm |
+| Xoá dữ liệu mà policy không có mã riêng (`DESTROYS`: `gh repo delete`, `docker … prune`, `kubectl delete`, `DROP TABLE`, `rmSync(`…), `git submodule foreach` | lần nào cũng hỏi |
 | Chặn cứng | không chạy |
 
+- Chat đã đọc nội dung ngoài (taint) **không** làm thẻ hỏi thêm. Rủi ro chấp nhận: nội dung ngoài có thể xui AI đưa một lệnh lạ độc hại, lớp chặn lúc đó là user đọc lệnh trước khi bấm.
 - Chỉ một dòng hiện đủ chữ (không ký tự ẩn, tối đa 4.000 ký tự). Client gửi lại đúng các mã lý do đã hiện (`confirmed`); khác thì hỏi lại. Thư mục khác với thư mục trên thẻ thì không chạy.
-- Lệnh đã nhớ nằm ở `run-commands.json` trong thư mục dữ liệu, chỉ có mã băm.
 - Output không tự tới AI. User bấm nhờ sửa thì 40 dòng cuối được che bí mật và chat bị taint.
 - Mọi lần chạy và lần bị chặn ghi audit `terminal.run`. Chỉ client ở máy gọi được; điện thoại nhờ AI chạy.
 - Đóng hay xoá chat, bỏ worktree, thoát app: dừng cả cây tiến trình, chờ tối đa 5 giây.

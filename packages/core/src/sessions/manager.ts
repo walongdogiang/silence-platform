@@ -1791,13 +1791,10 @@ export class SessionManager {
    * What a command the user runs from a card of chat `id` is judged by, and where it runs (T-394); also for a chat of an earlier run.
    * Null: the chat or its folder is not there.
    */
-  async runContext(id: string): Promise<{ cwd: string; tainted: boolean; chatDir: string; coreDir: string } | null> {
+  async runContext(id: string): Promise<{ cwd: string; chatDir: string; coreDir: string } | null> {
     const { folder } = await this.folder({ session_id: id });
     if (!folder) return null;
-    const live = this.sessions.get(id);
-    // Not readable: as if it had read something from outside, so it asks.
-    const tainted = live ? live.tainted : await this.o.chats.state(id).then((x) => x.tainted, () => true);
-    return { cwd: folder, tainted, chatDir: path.dirname(this.o.chats.file(id)), coreDir: this.o.chats.dataDir };
+    return { cwd: folder, chatDir: path.dirname(this.o.chats.file(id)), coreDir: this.o.chats.dataDir };
   }
 
   /**

@@ -62,7 +62,7 @@ function Live({ command, id, actions }: { command: string; id: CardId; actions: 
             <span className="cmd-text">
               {s.kind === "starting" ? t("cmd.starting") : null}
               {s.kind === "run" ? <RunText run={s.run} /> : null}
-              {s.kind === "ask" ? `${s.ask === "first" ? `${t("cmd.first")} ` : ""}${why(s.codes, t("cmd.unknown"))}` : null}
+              {s.kind === "ask" ? why(s.codes, t("cmd.destroys")) : null}
               {s.kind === "blocked" ? `${t("cmd.blocked")} ${why(s.codes, "")}` : null}
               {s.kind === "note" ? t(`cmd.${s.note}`, { detail: s.detail ?? "" }) : null}
             </span>
@@ -74,9 +74,9 @@ function Live({ command, id, actions }: { command: string; id: CardId; actions: 
           </div>
           {s.kind === "run" && s.run.tail.length ? <pre className="cmd-out">{s.run.tail.join("\n")}</pre> : null}
           {s.kind === "ask" ? (
-            <div className={`cmd-actions${s.ask === "always" ? " perm-level-danger" : ""}`}>
+            <div className="cmd-actions perm-level-danger">
               <button type="button" className="perm-btn perm-allow sm" onClick={() => go(s.codes)}>
-                {t(s.ask === "always" ? "cmd.anyway" : "cmd.go")}
+                {t("cmd.anyway")}
               </button>
               <button type="button" className="perm-btn perm-ghost sm" onClick={() => runs.cancel(id)}>
                 {t("common.cancel")}

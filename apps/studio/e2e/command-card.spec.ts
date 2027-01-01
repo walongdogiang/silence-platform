@@ -38,10 +38,8 @@ test("Studio: a command runs from its card, answers, stops, asks first and is st
   await expect(card("git show")).toContainText(/Failed after \d+s \(exit code 128\)/, RUN);
   await expect(card("git show").locator(".cmd-out")).toContainText("no-such-commit");
 
-  // Not known: asked once, then it runs and waits for an answer typed into the terminal.
+  // A click runs it, with no question; it waits for an answer typed into the terminal.
   await run("node ask.js").click();
-  await expect(card("node ask.js")).toContainText("First time in this project.");
-  await card("node ask.js").getByRole("button", { name: "Run", exact: true }).click();
   await expect(card("node ask.js")).toContainText("Your name?", RUN);
   await run("git reset").click();
   await expect(card("git reset").getByRole("button", { name: "Run anyway" })).toBeVisible();
@@ -72,7 +70,7 @@ test("Studio: a command runs from its card, answers, stops, asks first and is st
   await card("node ask.js").getByRole("button", { name: "Stop" }).click();
   await expect(card("node ask.js")).toContainText("Stopped after", { timeout: 10_000 });
   expect(Date.now() - at).toBeLessThan(5000);
-  await run("node ask.js").click(); // known by now
+  await run("node ask.js").click();
   await expect(card("node ask.js")).toContainText("Your name?", RUN);
   await card("node ask.js").getByRole("button", { name: "Stop" }).click();
   await expect(card("node ask.js")).toContainText("Stopped after", { timeout: 10_000 });

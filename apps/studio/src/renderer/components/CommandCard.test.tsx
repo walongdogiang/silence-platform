@@ -32,11 +32,14 @@ describe("CommandCard (T-394)", () => {
     expect(bad).toContain("Ask the AI to fix it");
   });
 
-  it("asks before what it does not know, and has no Run on what is blocked", async () => {
+  it("asks before what is dangerous, and has no Run on what is blocked", async () => {
     const block = `9:${text.indexOf("```")}`;
-    const ask = new CommandRuns(async () => ({ state: "ask", ask: "always", codes: ["GIT_DESTRUCTIVE"] }));
+    const ask = new CommandRuns(async () => ({ state: "ask", codes: ["GIT_DESTRUCTIVE"] }));
     await ask.run({ chat: "s", block }, "git pull", "D:/w");
     expect(html(ask)).toContain("Run anyway");
+    const unnamed = new CommandRuns(async () => ({ state: "ask", codes: [] }));
+    await unnamed.run({ chat: "s", block }, "git pull", "D:/w");
+    expect(html(unnamed)).toContain("This can destroy work or data for good.");
     const no = new CommandRuns(async () => ({ state: "blocked", codes: ["FS_DELETE_SYSTEM"] }));
     await no.run({ chat: "s", block }, "git pull", "D:/w");
     expect(html(no)).toContain("5ilence does not run this.");

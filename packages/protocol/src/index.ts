@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = "0.1.85";
+export const PROTOCOL_VERSION = "0.1.86";
 
 /** Schema version of one line in a session `events.jsonl`. */
 export const EVENT_LOG_VERSION = 1;
@@ -13,13 +13,13 @@ export type ReplyOffer = { id: string; items: string[] };
 /**
  * `terminal.run { session_id, run_id, command, cwd?, confirmed?, cols?, rows? }` (0.1.64, T-394), Studio only: the user clicked Run on a command
  * an AI wrote. It runs in the chat's folder, in a process of its own. `ask`: show `codes` and send the call again with `confirmed: codes`;
- * `first` = once per command and project, `always` = each time. `cwd`: the folder the card names; another one now → `moved`.
+ * empty `codes`: it can destroy data in a way no code names. Asked each time, and only for what is dangerous (0.1.86). `cwd`: the folder the card names; another one now → `moved`.
  * `terminal.run_report { session_id, run_id }` → `{ text }`: the end of its output for the AI, secrets masked.
  * Then `terminal.write` / `terminal.resize` with `run_id`, `terminal.run_stop { session_id, run_id }`, `terminal.runs { session_id }`.
  */
 export type TerminalRunResult =
   | { state: "started"; run: TerminalRun }
-  | { state: "ask"; ask: "first" | "always"; codes: string[] }
+  | { state: "ask"; codes: string[] }
   | { state: "blocked"; codes: string[] }
   | { state: "moved"; cwd: string }
   | { state: "no_folder" | "too_many" };

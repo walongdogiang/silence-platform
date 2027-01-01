@@ -1,17 +1,17 @@
 // What clicking Run on a command card does (T-394, docs/security/permissions.md → Lệnh user chạy từ thẻ). The words come from an AI, which may
-// repeat what a web page told it, so the Risk Engine judges them like the AI's own command. The same in every permission mode.
+// repeat what a web page told it. But the user reads the line and clicks: a click runs it. Only what destroys work or data, or hands the machine
+// over, asks again, each time. Not asked for being unknown, nor for outside text in the chat (the user, 2027-01-02). The same in every permission mode.
 import { unseen } from "../permissions/approval.js";
-import { impactOf, levelOf } from "../permissions/modes.js";
-import type { ToolCall } from "../backends/types.js";
+import { levelOf } from "../permissions/modes.js";
 import { classify, type RiskCtx } from "../risk/classify.js";
-import { policy, TIER_ORDER } from "../risk/policy.js";
+import { tierOf } from "../risk/policy.js";
 
-/** `run`: at once. `first`: ask, until the user has run this very command in this project. `always`: ask each time. `never`: it does not run. */
-export type RunAsk = "run" | "first" | "always" | "never";
+/** `run`: at once. `ask`: each time. `never`: it does not run. */
+export type RunAsk = "run" | "ask" | "never";
 
 export interface RunVerdict {
   ask: RunAsk;
-  /** Reason codes to show, the deciding one first. */
+  /** Why it asks or does not run, the deciding one first. Empty with `ask`: only `DESTROYS` knows it, which has no code. */
   codes: string[];
 }
 
@@ -22,39 +22,32 @@ export function runnable(command: string): boolean {
   return command.trim() !== "" && command.length <= MAX_COMMAND && !/[\r\n\t]/.test(command) && !unseen(command);
 }
 
+/** Besides the codes of tier `block`: work, files or a release that do not come back. */
+const DANGEROUS = new Set(["FS_DELETE", "GIT_DESTRUCTIVE", "PKG_PUBLISH", "GH_MERGE"]);
+
 /**
- * `git pull --ff-only`, `git fetch origin main`: getting code from a remote the repository already has. By its whole text, not by its code
- * (`GIT_NETWORK`): that one also covers `git submodule foreach <any command>`, `--upload-pack=<program>`, an address, and a push.
+ * What destroys data under a name the policy files elsewhere ("changes GitHub", "unknown program", "inline code"), and `git submodule foreach`,
+ * which runs any command in every submodule while the policy judges only the `git submodule` around it. Read from the text: a word in a
+ * quoted message only makes it ask once more.
  */
-function getsCode(command: string): boolean {
-  return /^\s*git\s+(?:pull|fetch)(?:\s+(?:--(?:ff-only|rebase|no-rebase|prune|tags|all|quiet|verbose|autostash)|-[pqv]|\w[\w./-]*))*\s*$/.test(command);
-}
+const DESTROYS = [
+  /\bgh(?:\.exe)?\s+[\w-]+\s+(?:delete|delete-asset)\b/i,
+  /\bgh(?:\.exe)?\s+api\b.*(?:-X[\s=]*|--method[\s=]+)["']?DELETE\b/i,
+  /\b(?:docker|podman)(?:\.exe)?\s.*(?<![-\w])(?:prune|rm|rmi)\b/i,
+  /\b(?:docker|podman)(?:\.exe|-compose)?\s.*\bdown\b.*\s(?:-v|--volumes)\b/i,
+  /\b(?:kubectl|helm)\s.*\b(?:delete|uninstall)\b/i,
+  /\b(?:terraform|tofu|pulumi)\s.*\bdestroy\b/i,
+  /\b(?:drop\s+(?:table|database|schema)|truncate\s+table|delete\s+from)\b/i,
+  /\bprisma\s+migrate\s+reset\b|\bsupabase\s+db\s+reset\b/i,
+  /\b(?:rm|rmdir|unlink)(?:Sync)?\s*\(|\brmtree\s*\(|\bos\.remove\s*\(|\]::Delete\s*\(/i,
+  /\bsubmodule\b.*\bforeach\b/i,
+];
 
-/** `pnpm install`, `npm ci`: what the project already lists. A named package is a new one. */
-function installsListed(command: string): boolean {
-  return /^\s*(?:pnpm|npm|yarn|bun)(?:\.cmd)?\s+(?:install|i|ci)(?:\s+--?(?:frozen-lockfile|prefer-offline|offline|no-audit|no-fund))*\s*$/i.test(command);
-}
-
-/** `git submodule foreach <command>` starts any command in every submodule, and the policy judges only the `git submodule` around it. */
-function inSubmodules(command: string): boolean {
-  return /\bsubmodule\b.*\bforeach\b/.test(command);
-}
-
-export function judgeRun(command: string, ctx: Pick<RiskCtx, "workspace" | "tainted" | "chatDir" | "coreDir">, platform: NodeJS.Platform = process.platform): RunVerdict {
+export function judgeRun(command: string, ctx: Pick<RiskCtx, "workspace" | "chatDir" | "coreDir">, platform: NodeJS.Platform = process.platform): RunVerdict {
   const args = { command };
-  const judge = (tainted: boolean) => classify("shell", args, { ...ctx, tainted, mcpReadOnly: false, sent: args, shell: platform === "win32" ? "powershell" : "posix" });
-  const clean = judge(false);
-  const reads = TIER_ORDER[clean.tier] <= TIER_ORDER.auto;
-  // Outside text in the chat may have asked for this command; one that only reads shows its output to nobody but the user.
-  const outside = ctx.tainted && !reads;
-  const v = outside ? judge(true) : clean;
-  const codes = v.shownCodes();
-  const level = levelOf(v);
-  if (level === "hard_block") return { ask: "never", codes };
-  const call: ToolCall = { callId: "", name: "shell", kind: "shell", args, cwd: ctx.workspace, raw: { tool: "shell", input: args } };
-  if (level === "danger" || v.neverRemember() || impactOf(v, call, false).deletes || inSubmodules(command) || outside) return { ask: "always", codes };
-  const asks = v.codes.filter((c) => TIER_ORDER[policy().codes[c]?.tier ?? "ask"] >= TIER_ORDER.ask);
-  const plain = asks.every((c) => (c === "GIT_NETWORK" && getsCode(command)) || (c === "PKG_INSTALL" && installsListed(command)));
-  // A script file is as good as an unknown program: its name says nothing of what it does.
-  return { ask: plain && !v.codes.includes("RUN_SCRIPT") ? "run" : "first", codes };
+  const v = classify("shell", args, { ...ctx, tainted: false, mcpReadOnly: false, sent: args, shell: platform === "win32" ? "powershell" : "posix" });
+  if (levelOf(v) === "hard_block") return { ask: "never", codes: v.shownCodes() };
+  // Only these on the card: "unknown program" next to them would hide what matters.
+  const codes = v.shownCodes().filter((c) => tierOf(c) === "block" || DANGEROUS.has(c));
+  return { ask: codes.length > 0 || DESTROYS.some((r) => r.test(command)) ? "ask" : "run", codes };
 }
