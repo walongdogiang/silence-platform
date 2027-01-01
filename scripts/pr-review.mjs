@@ -13,6 +13,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { readCodexUsage, usageReminder } from "./pr-review-usage.mjs";
 import { claimsPath } from "./todo-claims.mjs";
 import { load, update } from "./todo-store.mjs";
 
@@ -258,7 +259,8 @@ async function askBoth(dir, prompt) {
   // Không có `windows.sandbox` thì mọi lệnh đọc bị từ chối (--ignore-user-config bỏ luôn dòng đó trong cấu hình của máy).
   const codex = ["exec", "-s", "read-only", "--ephemeral", "--ignore-user-config", "-c", 'approval_policy="never"', "-c", 'windows.sandbox="unelevated"', "-c", "model_reasoning_effort=high", "--output-schema", schemaFile, "--json", "-"];
   const [a, b] = await Promise.all([runAi("claude", claude, dir, prompt), runAi(findCodex(), codex, dir, prompt)]);
-  return combine(a.error ? a : readClaude(a.stdout), b.error ? b : readCodex(b.stdout));
+  const remind = usageReminder(await readCodexUsage(findCodex()));
+  return { ...combine(a.error ? a : readClaude(a.stdout), b.error ? b : readCodex(b.stdout)), remind };
 }
 
 /**
@@ -299,6 +301,7 @@ export function describeRound(r) {
   return [
     `AI soát commit ${r.sha.slice(0, 8)} (${r.by.join(" + ")}): ${blocking(r).length} lỗi nặng, ${r.findings.length - blocking(r).length} lỗi nhỏ`,
     ...(r.note ? [r.note] : []),
+    ...(r.remind ? [r.remind] : []),
     ...r.findings.map((f) => `- [${f.severity === "blocking" ? "nặng" : "nhỏ"}] ${f.file}:${f.line} (${f.by}) ${f.problem}\n    Khi: ${f.scenario}`),
     ...r.needsUser.map((n) => `- [cần user] ${n}`),
     ...r.couldNotCheck.map((n) => `- [chưa kiểm được] ${n}`),
