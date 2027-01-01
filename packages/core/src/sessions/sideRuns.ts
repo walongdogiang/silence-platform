@@ -5,9 +5,9 @@ import { randomUUID } from "node:crypto";
 import type { AiList } from "../ais/list.js";
 import { OutOfQuota, type Backend, type BackendEvent, type Decision, type Effort, type SessionHandle, type ToolCall } from "../backends/types.js";
 import { CHILD_SYSTEM, childPrompt, MAX_DELEGATES_PER_TURN, MAX_RESEARCH_AT_ONCE, parseDelegateArgs, RESEARCH_SYSTEM, seesDiff, STOPPED_BY_USER, workspaceDiff, wrapResult } from "../delegate/delegate.js";
+import { RefusedCalls } from "../delegate/refused.js";
 import { ON_YOUR_OWN, type RoleId, type Roles, selfRefusal, Targets, withTarget } from "../delegate/roles.js";
 import type { Unasked, UnaskedHow } from "../permissions/unasked.js";
-import type { RuleSet } from "../permissions/rules.js";
 import type { RepoFiles } from "../repoConfig/review.js";
 import type { AuditLog } from "../store/audit.js";
 import type { ChatBody } from "../store/chatLog.js";
@@ -69,13 +69,12 @@ export function quotaEvent(cli: string, ev: Extract<BackendEvent, { type: "quota
   };
 }
 
-/** Same shape as in packages/protocol: a child of `delegate` that runs. `since` in ms; `waiting`: a permission card of it waits for the user. */
+/** Same shape as in packages/protocol: a child of `delegate` that runs. `since` in ms. */
 export interface ChildAi {
   id: string;
   cli: string;
   goal: string;
   since: number;
-  waiting?: true;
 }
 /** How a child ended. `why`: of one that failed. */
 export interface ChildEnd {
@@ -86,7 +85,7 @@ export interface ChildEnd {
 
 /** A child of `delegate`, from the call to its answer. */
 interface Child {
-  readonly at: Omit<ChildAi, "waiting">;
+  readonly at: ChildAi;
   readonly role: RoleId;
   /**
    * It is to end: the user stopped it, alone or with its chat; the turn of its chat broke off; or it took too long. Its own: the chat's `aborted` is
@@ -144,8 +143,6 @@ export interface SideHost {
   chatNow(s: Session, body: ChatBody): Promise<void>;
   track(p: Promise<unknown>): void;
   decide(s: Session, call: ToolCall, cli: string): Promise<Decision>;
-  /** Ends the cards of one child, as Stop does those of the chat. */
-  denyChild(s: Session, child: string): void;
   unasked(s: Session, calls: ToolCall[], cli: string, how?: UnaskedHow, off?: boolean): Unasked;
   outOfQuota(cli: string): boolean;
   quotaUntil(cli: string): number | undefined;
@@ -168,8 +165,6 @@ export class SideRuns {
   private readonly unready = new Map<string, { reason: Unready; until: number }>();
   /** Children that run, by chat id, oldest first. */
   private readonly children = new Map<string, Child[]>();
-  /** Per chat, the children told to wait for the user. */
-  private readonly toldWaiting = new Map<string, string>();
 
   /** Who gets each `delegate` call, from the gate to the run (T-413). */
   readonly targets: Targets;
@@ -222,20 +217,19 @@ export class SideRuns {
   /**
    * How a side AI (delegate child, reviewer) of chat `s` is decided: as `s` in Ask mode, one level only.
    * What the user can change while it runs is read live from `s`, since a copy taken when the side AI
-   * started would keep the old value: Stop and the turn's card generation (T-205), the permission mode,
-   * a remote turn, the rules, and the chat's taint (T-209). A rule saved from the side AI's card goes to `s`,
-   * so the chat uses it at once; the side AI's own taint stays its own (it never taints `s` through here).
+   * started would keep the old value: Stop (T-205), the permission mode, a remote turn, the rules, and the
+   * chat's taint (T-209). The side AI's own taint stays its own (it never taints `s` through here). It has no
+   * cards: `refused` collects what would have needed one (T-416).
    * `child`: its own Stop counts as the chat's does.
    */
   sideView(s: Session, id: string, child?: Child): Session {
-    const view: Session = { ...s, mode: "ask", delegateOf: id, toolNames: new Map(), delegates: { ...MAX_DELEGATES_PER_TURN }, children: new Set() };
+    const view: Session = { ...s, mode: "ask", delegateOf: id, refused: new RefusedCalls(), toolNames: new Map(), delegates: { ...MAX_DELEGATES_PER_TURN }, children: new Set() };
     let tainted = s.tainted; // the parent never goes back to untainted while a side AI runs; kept latched anyway
     return Object.defineProperties(view, {
       aborted: { get: () => s.aborted || Boolean(child?.stopped), enumerable: true },
-      cardGen: { get: () => s.cardGen + (child?.stopped ? 1 : 0), enumerable: true },
       permMode: { get: () => s.permMode, enumerable: true },
       remoteTurn: { get: () => s.remoteTurn, enumerable: true },
-      rules: { get: () => s.rules, set: (r: RuleSet) => void (s.rules = r), enumerable: true },
+      rules: { get: () => s.rules, enumerable: true },
       tainted: { get: () => tainted || s.tainted, set: (v: boolean) => void (tainted = v), enumerable: true },
     });
   }
@@ -290,7 +284,7 @@ export class SideRuns {
       const seen = (view = this.sideView(s, id, child));
       /**
        * Ask mode, no core tools, no questions to the user. Its tool calls are decided as the parent chat (same id, permission
-       * mode, rules and clients), so its permission cards appear in the parent's chat.
+       * mode and rules), but what would need the user is refused: the AI of the chat is told with the answer (T-416).
        */
       const decide = async (call: ToolCall): Promise<Decision> => {
         if (call.kind === "question") return { action: "deny", reason: "you cannot ask the user; write the question and your assumption in your answer." };
@@ -320,36 +314,24 @@ export class SideRuns {
     // What came from outside is in the answer, and may be in the error of an AI; 5ilence's own words never taint the chat.
     // An AI whose adapter does not vouch for what it read counts only here: tainted while it ran, it could not even run `git status`.
     const untrusted = (view?.tainted || (ran && !ais.can(a.cli, "tellsOutside"))) && (ok || !child.stopped) ? { untrusted: true } : {};
-    if (ok) return { text: wrapResult(a.cli, id, answer), ...untrusted };
-    return { text: answer === STOPPED_BY_USER ? answer : `delegate ${id} failed: ${answer}${a.self ? `. ${ON_YOUR_OWN}` : a.picked ? `. ${KEEP_PICK}` : ""}`, isError: true, ...untrusted };
+    const refused = view?.refused?.text();
+    if (ok) return { text: wrapResult(a.cli, id, answer, refused), ...untrusted };
+    if (answer === STOPPED_BY_USER) return { text: answer, isError: true };
+    const failed = `delegate ${id} failed: ${answer}${a.self ? `. ${ON_YOUR_OWN}` : a.picked ? `. ${KEEP_PICK}` : ""}`;
+    // A stop gives 5ilence's own words only, as `untrusted` says above.
+    return { text: refused && !child.stopped ? `${failed}\n\n${wrapResult(a.cli, id, "", refused)}` : failed, isError: true, ...untrusted };
   }
 
   // ---- the children, for the user --------------------------------------------------------------
 
   /** Those of chat `id` that run. */
   running(id: string): ChildAi[] {
-    const waits = this.waitingIn(this.m.open(id));
-    return (this.children.get(id) ?? []).map((c) => ({ ...c.at, ...(waits.has(c.at.id) ? { waiting: true as const } : {}) }));
-  }
-
-  private waitingIn(s: Session | undefined): Set<string | undefined> {
-    return new Set(s ? [...s.pending.values()].map((p) => p.event.child) : []);
+    return (this.children.get(id) ?? []).map((c) => ({ ...c.at }));
   }
 
   private tell(s: Session, ended?: ChildEnd): void {
     const children = this.running(s.id);
-    this.toldWaiting.set(s.id, children.filter((c) => c.waiting).map((c) => c.id).join());
-    if (!children.length) this.toldWaiting.delete(s.id);
     this.m.emit(s, { type: "children", children, ...(ended ? { ended } : {}) });
-  }
-
-  /** A card came or went: tell it when it is one of a child. `s` may be a child's view of the chat. */
-  noteCards(s: Session): void {
-    const all = this.children.get(s.id);
-    if (!all) return;
-    const waits = this.waitingIn(s);
-    const now = all.filter((c) => waits.has(c.at.id)).map((c) => c.at.id).join();
-    if (now !== (this.toldWaiting.get(s.id) ?? "")) this.tell(s);
   }
 
   private forget(s: Session, child: Child, ended: ChildEnd): void {
@@ -389,11 +371,10 @@ export class SideRuns {
     return { ok: true };
   }
 
-  /** Ends one child: its cards go, its next call is refused, and the AI of the chat goes on with `err`. */
+  /** Ends one child: its next call is refused, and the AI of the chat goes on with `err`. */
   private halt(s: Session, child: Child, why: "user" | "late", err: Error): void {
     if (child.stopped) return;
     child.stopped = why;
-    this.m.denyChild(s, child.at.id);
     child.leave(err);
     for (const r of s.children) if (r.child === child) r.stop(err);
   }
@@ -513,6 +494,7 @@ export class SideRuns {
             sessionId: `${s.id}~${id}`,
             cwd: s.cwd,
             mode: "ask",
+            beside: true,
             // A reviewer, or the AI of a role, runs the model it was picked with (T-133, T-413). Otherwise the chat's model names a
             // model of its own backend; another CLI uses its own default.
             ...(o.model || o.picked ? { ...(o.model ? { model: o.model } : {}), ...(o.effort ? { effort: o.effort } : {}) } : s.model && o.cli === s.backend ? { model: s.model } : {}),

@@ -13,6 +13,7 @@ import type { ClientEvent } from "../sessions/manager.js";
 import { ChatLog } from "../store/chatLog.js";
 import { EventLog } from "../store/eventLog.js";
 import { CHAT_SYSTEM, chatSystem, CHILD_SYSTEM, childPrompt, delegateTool, MAX_DELEGATES_PER_TURN, MAX_RESEARCH_AT_ONCE, parseDelegateArgs, RESEARCH_SYSTEM, workspaceDiff, wrapResult } from "./delegate.js";
+import { CHILD_NEEDS_USER, NO_PLAN } from "./refused.js";
 import { resolveTarget, Roles } from "./roles.js";
 import { AiList } from "../ais/list.js";
 import { coreToolCall } from "../backends/codex/toolMap.js";
@@ -112,12 +113,18 @@ function delegateCall(id: string, args: Record<string, unknown> = {}): ToolCall 
   return { callId: id, kind: "agent", name: "delegate", args, raw: { tool: "mcp__silence__delegate", input: args }, cwd: "" };
 }
 
-async function setup(permission: string, child: (hooks: BackendHooks, prompt: string) => Promise<void>, extra: Record<string, Backend> = {}, create: Record<string, unknown> = {}, parentOf?: Started[], sessions: Record<string, unknown> = {}, roles?: unknown) {
+/** Reading it needs the user in every mode but Bypass. */
+const OUTSIDE = path.join(os.homedir(), ".ssh", "config");
+const readCall = (id: string, file: string, cwd = ""): ToolCall => ({ callId: id, kind: "read", name: "read", args: { path: file }, raw: { tool: "Read", input: { file_path: file } }, cwd });
+
+async function setup(permission: string, child: (hooks: BackendHooks, prompt: string) => Promise<void>, extra: Record<string, Backend> = {}, create: Record<string, unknown> = {}, parentOf?: Started[], sessions: Record<string, unknown> = {}, roles?: unknown, settings?: unknown) {
   const ws = gitRepo();
+  const claudeDir = tmp("deleg-claude-");
+  if (settings) writeFileSync(path.join(claudeDir, "settings.json"), JSON.stringify(settings));
   const dataDir = tmp("deleg-data-");
   if (roles) writeFileSync(path.join(dataDir, "roles.json"), JSON.stringify(roles));
   const { backend, started } = fakeBackend(child);
-  const core = createCoreWithSessions({ host: "test", dataDir, home: tmp("deleg-home-"), sessions: { backends: { claude: backend, ...extra }, listExternal: async () => [], snapshot: async () => null, claudeDir: tmp("deleg-claude-"), ...sessions } });
+  const core = createCoreWithSessions({ host: "test", dataDir, home: tmp("deleg-home-"), sessions: { backends: { claude: backend, ...extra }, listExternal: async () => [], snapshot: async () => null, claudeDir, ...sessions } });
   const [a, b] = memoryPair();
   core.server.attach(a);
   const client = new RpcClient(b);
@@ -223,11 +230,10 @@ describe("delegate in a chat", () => {
     expect(t.started).toHaveLength(3); // parent + two children
   });
 
-  it("Manual asks before a delegate; a child's permission card shows in the parent chat with source delegate", async () => {
+  it("Manual asks before a delegate; what its child needs the user for is refused without a card, and told to the chat's AI, which is asked about as ever when it does it itself (T-416)", async () => {
+    let got: Decision | undefined;
     const t = await setup("manual", async (hooks) => {
-      // Reading outside the workspace is allowed in Ask mode but needs the user.
-      const outside = path.join(os.homedir(), ".ssh", "config");
-      await hooks.decide({ callId: "c1", kind: "read", name: "read", args: { path: outside }, raw: { tool: "Read", input: { file_path: outside } }, cwd: "" });
+      got = await hooks.decide(readCall("c1", OUTSIDE));
       answer(hooks, "done");
     });
     const asked = t.parent.hooks.decide(delegateCall("p1", { goal: "r" }));
@@ -237,49 +243,120 @@ describe("delegate in a chat", () => {
     await t.client.call("session.permission", { session_id: t.sid, request_id: card.request_id, allow: true });
     expect(await asked).toEqual({ action: "allow" });
 
-    const run = t.tool.run({ goal: "r" });
-    const childCard = await t.waitFor((e) => e.type === "permission" && e.request_id !== card.request_id);
-    if (childCard.type !== "permission") throw new Error("unreachable");
-    expect((childCard.risk as { source?: string } | undefined)?.source).toBe("delegate");
-    await t.client.call("session.permission", { session_id: t.sid, request_id: childCard.request_id, allow: false });
-    expect((await run).text).toContain("done");
+    const { text, isError } = await t.tool.run({ goal: "r" });
+    expect(got).toEqual({ action: "deny", reason: CHILD_NEEDS_USER });
+    expect(isError).toBeUndefined();
+    expect(text).toContain("done");
+    expect(text).toContain(JSON.stringify(`read ${OUTSIDE}`));
+    expect(t.events.filter((e) => e.type === "permission")).toHaveLength(1);
+
+    const own = t.parent.hooks.decide(readCall("p2", OUTSIDE));
+    const ownCard = await t.waitFor((e) => e.type === "permission" && e.request_id !== card.request_id);
+    if (ownCard.type !== "permission") throw new Error("unreachable");
+    await t.client.call("session.permission", { session_id: t.sid, request_id: ownCard.request_id, allow: false });
+    expect(await own).toMatchObject({ action: "deny" });
   });
 
-  it("Stop reaches a running child: its waiting card and every later call are refused as stopped, with no new card (T-205)", async () => {
-    const outside = path.join(os.homedir(), ".ssh", "config");
-    const read = (id: string): ToolCall => ({ callId: id, kind: "read", name: "read", args: { path: outside }, raw: { tool: "Read", input: { file_path: outside } }, cwd: "" });
+  it("no permission mode, rule or plan gets a card out of a child (T-416)", async () => {
+    const outside = readCall("c1", OUTSIDE);
+    const secret = readCall("c2", ".env");
+    const log: ToolCall = { callId: "c3", kind: "shell", name: "shell", args: { command: "git log --oneline" }, raw: { tool: "Bash", input: { command: "git log --oneline" } }, cwd: "" };
+    const plan: ToolCall = { callId: "c4", kind: "plan", name: "submit_plan", args: { markdown: "1. Delete it all" }, raw: { tool: "ExitPlanMode", input: { plan: "1. Delete it all" } }, cwd: "" };
+    for (const permission of ["auto", "manual", "accept_edits", "bypass"]) {
+      const got: Decision[] = [];
+      const t = await setup(permission, async (hooks) => {
+        for (const c of permission === "bypass" ? [log, plan] : [outside, secret, log, plan]) got.push(await hooks.decide(c));
+        answer(hooks, "done");
+      }, {}, {}, undefined, {}, undefined, { permissions: { ask: ["Bash(git log:*)"] } });
+      const { text } = await t.tool.run({ goal: "r" });
+      expect(got.map((d) => (d.action === "deny" ? d.reason : d.action)), permission).toEqual([...(permission === "bypass" ? [] : [CHILD_NEEDS_USER, CHILD_NEEDS_USER]), CHILD_NEEDS_USER, NO_PLAN]);
+      expect(t.events.filter((e) => e.type === "permission" || e.type === "plan"), permission).toEqual([]);
+      expect(text).toContain("git log --oneline");
+      expect(text).not.toContain("Delete it all");
+    }
+  }, 30_000);
+
+  it("a child that reads with commands, as Codex does, is told of too; a command that does more than read is only refused (T-416)", async () => {
+    const shell = (id: string, command: string): ToolCall => ({ callId: id, kind: "shell", name: "shell", args: { command }, raw: { tool: "PowerShell", input: { command } }, cwd: "" });
+    const got: Decision[] = [];
+    const t = await setup("auto", async (hooks) => {
+      for (const c of [`Get-Content "${OUTSIDE}"`, "Get-Content .env", "npm install left-pad", `Remove-Item "${OUTSIDE}"`]) got.push(await hooks.decide(shell(`c${got.length}`, c)));
+      answer(hooks, "done");
+    });
+    const { text } = await t.tool.run({ goal: "r" });
+    expect(got.map((d) => d.action === "deny" && d.reason === CHILD_NEEDS_USER)).toEqual([true, true, false, false]);
+    expect(got.every((d) => d.action === "deny")).toBe(true);
+    expect(text.match(/^- "shell Get-Content/gm)).toHaveLength(2);
+    expect(text).not.toMatch(/left-pad|Remove-Item/);
+    expect(t.events.filter((e) => e.type === "permission")).toEqual([]);
+
+    // The same in Bypass, where Ask mode holds for a child all the same.
+    const b = await setup("bypass", async (hooks) => {
+      await hooks.decide(shell("b1", `Get-Content "${OUTSIDE}"`));
+      answer(hooks, "done");
+    });
+    const bypassed = (await b.tool.run({ goal: "r" })).text;
+    expect(bypassed).toContain("shell Get-Content");
+    // What becomes of the call when the chat's AI makes it is not foretold: that depends on its mode and rules.
+    expect(bypassed).not.toContain("is asked");
+  });
+
+  it("a child of a chat nobody watches is told the same, and so is the chat's AI (T-416)", async () => {
+    const t = await setup("auto", async (hooks) => {
+      await hooks.decide(readCall("c1", OUTSIDE));
+      answer(hooks, "done");
+    }, {}, { unattended: true });
+    expect((await t.tool.run({ goal: "r" })).text).toContain(JSON.stringify(`read ${OUTSIDE}`));
+  });
+
+  it("children that run at once are each told of apart; one that fails is told of too (T-416)", async () => {
+    let n = 0;
+    let release!: () => void;
+    const both = new Promise<void>((r) => (release = r));
+    const t = await setup("auto", async (hooks, prompt) => {
+      const mine = /child (\w+)/.exec(prompt)![1]!;
+      await hooks.decide(readCall(`c-${mine}`, path.join(os.homedir(), `${mine}.txt`)));
+      if (++n === 2) release();
+      await both;
+      if (mine === "two") hooks.emit({ type: "error", code: "internal", message: "broke", retryable: false });
+      if (mine === "two") hooks.emit({ type: "turn.end", stop: "error", durationMs: 1 });
+      else answer(hooks, "done");
+    });
+    const [one, two] = await Promise.all([t.tool.run({ goal: "child one" }), t.tool.run({ goal: "child two" })]);
+    expect([one.text.includes("one.txt"), one.text.includes("two.txt"), two.text.includes("one.txt"), two.text.includes("two.txt")]).toEqual([true, false, false, true]);
+    expect(two).toMatchObject({ isError: true, text: expect.stringContaining("broke") });
+  });
+
+  it("Stop reaches a running child: every later call is refused as stopped (T-205)", async () => {
     const decided: Decision[] = [];
+    let next!: () => void;
+    const gate = new Promise<void>((r) => (next = r));
     const t = await setup("manual", async (hooks) => {
-      decided.push(await hooks.decide(read("c1")));
-      decided.push(await hooks.decide(read("c2")));
+      decided.push(await hooks.decide(readCall("c1", OUTSIDE)));
+      await gate;
+      decided.push(await hooks.decide(readCall("c2", OUTSIDE)));
+      decided.push(await hooks.decide(readCall("c3", "a.ts")));
       answer(hooks, "done");
     });
     const run = t.tool.run({ goal: "r" });
-    const card = await t.waitFor((e) => e.type === "permission");
-    if (card.type !== "permission") throw new Error("unreachable");
+    for (let i = 0; i < 200 && !decided.length; i++) await new Promise((r) => setTimeout(r, 10));
     await t.client.call("session.abort", { session_id: t.sid });
+    next();
+    for (let i = 0; i < 200 && decided.length < 3; i++) await new Promise((r) => setTimeout(r, 10));
+    const stopped = { action: "deny", reason: expect.stringContaining("stopped"), interrupt: true };
+    expect(decided).toEqual([{ action: "deny", reason: CHILD_NEEDS_USER }, stopped, stopped]);
     await run;
-    expect(decided).toEqual([
-      { action: "deny", reason: expect.stringContaining("stopped"), interrupt: true },
-      { action: "deny", reason: expect.stringContaining("stopped"), interrupt: true },
-    ]);
-    expect(t.events.filter((e) => e.type === "permission")).toHaveLength(1);
+    expect(t.events.filter((e) => e.type === "permission")).toEqual([]);
   });
 
-  it("a running child follows the chat's permission mode as it changes: Bypass -> Manual asks from the next call (T-209)", async () => {
-    const outside = path.join(os.homedir(), ".ssh", "config");
-    const read = (id: string): ToolCall => ({ callId: id, kind: "read", name: "read", args: { path: outside }, raw: { tool: "Read", input: { file_path: outside } }, cwd: "" });
+  it("a running child follows the chat's permission mode as it changes: Bypass -> Manual holds from the next call (T-209)", async () => {
     let next!: () => void;
     const gate = new Promise<void>((r) => (next = r));
     const decided: Decision[] = [];
     const t = await setup("bypass", async (hooks) => {
-      decided.push(await hooks.decide(read("c1")));
+      decided.push(await hooks.decide(readCall("c1", OUTSIDE)));
       await gate;
-      const second = hooks.decide(read("c2"));
-      const card = await t.waitFor((e) => e.type === "permission");
-      if (card.type !== "permission") throw new Error("unreachable");
-      await t.client.call("session.permission", { session_id: t.sid, request_id: card.request_id, allow: false });
-      decided.push(await second);
+      decided.push(await hooks.decide(readCall("c2", OUTSIDE)));
       answer(hooks, "done");
     });
     const run = t.tool.run({ goal: "r" });
@@ -288,32 +365,31 @@ describe("delegate in a chat", () => {
     await t.client.call("session.set_permission", { session_id: t.sid, permission: "manual" });
     next();
     await run;
-    expect(decided[1]).toMatchObject({ action: "deny" });
+    expect(decided[1]).toEqual({ action: "deny", reason: CHILD_NEEDS_USER });
   });
 
-  it("a rule saved from a child's card applies to the chat at once, not from the next turn (T-209)", async () => {
-    // A read-only child only gets cards it cannot save an allow rule from; "Deny always" on a secret read saves a deny rule.
-    const read = (id: string, file: string): ToolCall => ({ callId: id, kind: "read", name: "read", args: { path: file }, raw: { tool: "Read", input: { file_path: file } }, cwd: t.ws });
+  it("a rule saved from a card of the chat holds for a child that runs already (T-209)", async () => {
     let next!: () => void;
     const gate = new Promise<void>((r) => (next = r));
-    let childGot: Decision | undefined;
+    const got: Decision[] = [];
     const t = await setup("auto", async (hooks) => {
-      childGot = await hooks.decide(read("c1", ".env"));
+      got.push(await hooks.decide(readCall("c1", ".env", t.ws)));
       await gate;
+      got.push(await hooks.decide(readCall("c2", ".env", t.ws)));
       answer(hooks, "done");
     });
     const run = t.tool.run({ goal: "r" });
+    for (let i = 0; i < 200 && !got.length; i++) await new Promise((r) => setTimeout(r, 10));
+    const own = t.parent.hooks.decide(readCall("p1", ".env", t.ws));
     const card = await t.waitFor((e) => e.type === "permission");
     if (card.type !== "permission") throw new Error("unreachable");
     await t.client.call("session.permission", { session_id: t.sid, request_id: card.request_id, decision: "deny_always" });
-    for (let i = 0; i < 200 && !childGot; i++) await new Promise((r) => setTimeout(r, 10));
-    expect(childGot).toMatchObject({ action: "deny" });
-    // While the child still runs, the parent chat already follows the saved deny rule.
-    expect(await t.parent.hooks.decide(read("p2", ".env"))).toMatchObject({ action: "deny", reason: expect.stringContaining("Read(./.env)") });
+    expect(await own).toMatchObject({ action: "deny" });
     // The rule names that file only (T-210): other files stay readable.
-    expect(await t.parent.hooks.decide(read("p3", "a.ts"))).toEqual({ action: "allow" });
+    expect(await t.parent.hooks.decide(readCall("p2", "a.ts", t.ws))).toEqual({ action: "allow" });
     next();
     await run;
+    expect(got).toEqual([{ action: "deny", reason: CHILD_NEEDS_USER }, { action: "deny", reason: expect.stringContaining("Read(./.env)") }]);
   });
 
   it("a running child is tightened when the chat takes in outside content after it started (T-209)", async () => {
@@ -555,27 +631,28 @@ describe("reading the chat's AI hands over on its own (T-414)", () => {
     expect((await t.call({ goal: "ask-7", asked: "user" })).text).toContain("claude");
   });
 
-  it("one that takes too long is given up: its card goes, its next call is refused, and the chat goes on without the user", async () => {
-    let after: Decision | undefined;
+  it("one that takes too long is given up: its next call is refused, and the chat goes on without the user or anything the child wrote", async () => {
+    const got: Decision[] = [];
+    let givenUp = () => {};
+    const gone = new Promise<void>((r) => (givenUp = r));
     let over = () => {};
     const done = new Promise<void>((r) => (over = r));
-    const outside = path.join(os.homedir(), ".ssh", "config");
-    const ask = (h: BackendHooks, callId: string) => h.decide({ callId, kind: "read", name: "read", args: { path: outside }, raw: { tool: "Read", input: { file_path: outside } }, cwd: "" });
     const t = await start({ sessions: { selfTimeoutMs: 400 }, child: async (h) => {
-      await ask(h, "c1");
-      after = await ask(h, "c2");
+      got.push(await h.decide(readCall("c1", OUTSIDE)));
+      await gone;
+      got.push(await h.decide(readCall("c2", "a.ts")));
       answer(h, "late");
       over();
     } });
-    const run = t.call(SELF);
-    const card = (await t.waitFor((e) => e.type === "permission")) as Extract<ClientEvent, { type: "permission" }>;
-    const r = await run;
+    const r = await t.call(SELF);
     expect(r).toMatchObject({ isError: true, text: expect.stringContaining(YOURSELF) });
     expect(r.text).toContain("took too long");
+    expect(r.text).not.toContain(".ssh");
     expect(r).not.toHaveProperty("untrusted");
+    givenUp();
     await done;
-    expect(after).toMatchObject({ action: "deny" });
-    expect(t.events.filter((e) => e.type === "permission")).toEqual([card]);
+    expect(got).toEqual([{ action: "deny", reason: CHILD_NEEDS_USER }, { action: "deny", reason: expect.stringContaining("stopped"), interrupt: true }]);
+    expect(t.events.filter((e) => e.type === "permission")).toEqual([]);
     await t.waitFor((e) => e.type === "children" && e.ended?.how === "failed");
   });
 

@@ -30,8 +30,7 @@ Mã tiếp theo: T-431
 
 - T-418 Mỗi chat dùng tài khoản riêng, chat mới lấy tài khoản mặc định đặt trong Settings; Codex tách khỏi đăng nhập của terminal · [chi tiết](tasks/T-418-account-per-chat/README.md)
 - T-419 AI dự phòng tự làm tiếp khi AI của chat hết hạn mức: chọn AI, model, effort, tài khoản trong Settings, mặc định tắt · blocked-by: T-418 · [chi tiết](tasks/T-419-auto-backup-ai.md)
-- T-416 AI phụ cần quyền vượt phạm vi thì bị từ chối và báo về AI của chat, không hiện thẻ cho user; AI của chat tự bỏ qua, tìm cách khác, hoặc tự làm và tự xin user. Không để AI của chat duyệt thay (nó sẽ nhờ AI phụ làm điều chính nó phải hỏi). Sửa ADR 0007 Decision 6 và `docs/security/permissions.md` (user chọn 2026-12-31) · model: opus
-- T-136 Giao AI khác viết code: xin user một lần trước khi bắt đầu, **luôn** sửa trong thư mục riêng, xem thay đổi trước khi gộp; chạy nền, xong thì đưa kết quả vào lượt đang chạy hoặc tự mở lượt mới (học từ ShanFlow; user chọn đưa lên từ Ideas 2026-12-31; khi thiết kế phải sửa ADR 0007 Decision 4: AI chính tự viết code) · blocked-by: T-416 · model: opus · [thiết kế sẵn](tasks/archive/T-103-multi-ai/T-103.6-delegate-edit.md)
+- T-136 Giao AI khác viết code: xin user một lần trước khi bắt đầu, **luôn** sửa trong thư mục riêng, xem thay đổi trước khi gộp; chạy nền, xong thì đưa kết quả vào lượt đang chạy hoặc tự mở lượt mới (học từ ShanFlow; user chọn đưa lên từ Ideas 2026-12-31; khi thiết kế phải sửa ADR 0007 Decision 4: AI chính tự viết code) · model: opus · [thiết kế sẵn](tasks/archive/T-103-multi-ai/T-103.6-delegate-edit.md)
 
 
 

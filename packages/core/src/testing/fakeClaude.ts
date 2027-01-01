@@ -37,7 +37,8 @@
 //   "give-commands" → an answer with the commands of `FAKE_COMMANDS`, each in a block of its own (T-394);
 //   "hand-over <kind> <kind>" → gives each to an AI of its own with `delegate`, at once (T-372.7), and says "Fake reply: <n> answers, <n> stopped.".
 //            A child "reads" (says something, reads README.md, goes on until it is stopped), "ends" (the same, done after 4 s) or
-//            "asks" (needs approval to read a secret file, then is done);
+//            "asks" (wants to read a secret file, is refused without a card (T-416), then is done). Instead of an AI, "self": the
+//            chat's AI wants to read that file itself, which needs approval;
 //   the message of "Ask the AI to fix it" (T-372.6) → really merges the base branch into the chat's worktree, keeps both sides of
 //            README.md and commits; says "Fake reply: conflict resolved.";
 //   anything else → replies "Fake reply: <message>".
@@ -235,6 +236,7 @@ export const fakeClaudeQuery: QueryFn = ({ prompt, options }) => {
     if (kinds) {
       const got = await Promise.all(
         kinds.map(async (kind) => {
+          if (kind === "self") return (await hook("Read", { file_path: path.join(homedir(), ".ssh", "config") })) && "";
           const args = { goal: `Review the login fix (child-${kind})`, asked: "user" };
           const { out } = await hook("mcp__silence__delegate", args, { name: "silence", source: "sdk" });
           return denied(out) ? "" : String(((await (await wayTo(mcp.silence!.instance))("tools/call", { name: "delegate", arguments: args })).content as Msg[] | undefined)?.[0]?.text);

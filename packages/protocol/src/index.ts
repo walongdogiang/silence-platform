@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = "0.1.83";
+export const PROTOCOL_VERSION = "0.1.84";
 
 /** Schema version of one line in a session `events.jsonl`. */
 export const EVENT_LOG_VERSION = 1;
@@ -388,7 +388,7 @@ export type PermissionRisk = {
   codes?: string[];
   segments?: RiskSegment[];
   impact?: RiskImpact;
-  source?: "agent" | "subagent" | "delegate" | "verify" | "hook";
+  source?: "agent" | "subagent" | "verify" | "hook";
   tainted?: boolean;
   mode?: CorePermissionMode;
   /** Absent when "Always allow" would change nothing: red calls, `never_remember` codes, a `rule` below. */
@@ -430,7 +430,7 @@ export type SessionEvent =
    * notebook, a big file). Relative to the chat's folder; absolute only when `preview.path` is. Absent on
    * other cards, and for a file outside the chat's folder that has no preview.
    */
-  | { type: "permission"; request_id: string; name: string; input: unknown; reason: string; risk?: PermissionRisk; preview?: FilePreview; edit_path?: string; /** 0.1.68: the child AI that asks (`ChildAi.id`), or a reviewer. */ child?: string }
+  | { type: "permission"; request_id: string; name: string; input: unknown; reason: string; risk?: PermissionRisk; preview?: FilePreview; edit_path?: string }
   | { type: "plan"; markdown: string }
   /**
    * 0.1.46 (T-348): the steps the AI says it works through in this turn, always the whole list; each one replaces the last.
@@ -504,7 +504,7 @@ export type SessionEvent =
    * `reviewers` (T-133): each reviewer's state. `reviewer` / `cross` / `fallback`: one-reviewer reviews made
    * before T-133 only. `raw`: an answer without the json block (one reviewer; per reviewer in `reviewers`).
    */
-  | { type: "review"; id: string; phase: "running" | "fixing" | "done" | "skipped" | "failed"; reviewers?: ReviewerState[]; reviewer?: string; cross?: boolean; fallback?: string; reason?: string; findings?: ReviewItem[]; raw?: string }
+  | { type: "review"; id: string; phase: "running" | "fixing" | "done" | "skipped" | "failed"; reviewers?: ReviewerState[]; reviewer?: string; cross?: boolean; fallback?: string; reason?: string; findings?: ReviewItem[]; raw?: string; /** 0.1.84 (T-416): a reviewer was refused something that needs the user's permission. */ refused?: true }
   /** 0.1.42 (T-327.5): the phone opened this chat. `records`: what it held before, as in `session.history`; missing = ask for it. */
   | ({ type: "chat_opened"; records?: unknown[] } & OpenedChat)
   | { type: "error"; message: string; error?: ErrorInfo };
@@ -906,11 +906,11 @@ export type BackgroundTask = { id: string; kind: "command" | "agent" | "other"; 
 
 /**
  * An AI the chat's AI gave a task with `delegate` (0.1.68, T-372.7), from the call to its answer; read only. `goal`: at most 500
- * characters. `since` in ms. `waiting`: a permission card of it waits. Local clients only:
+ * characters. `since` in ms. It never has a permission card (0.1.84, T-416). Local clients only:
  * `session.child { session_id, id }` → `ChildAiResult`; `session.stop_child { session_id, id }` → `{ ok }`: ends it alone, the chat's AI
  * is told and goes on; `false` when it was over already.
  */
-export type ChildAi = { id: string; cli: string; goal: string; since: number; waiting?: true };
+export type ChildAi = { id: string; cli: string; goal: string; since: number };
 /** `stopped`: by the user, it alone or with its chat. `why`: of one that failed. */
 export type ChildAiEnd = { id: string; how: "finished" | "stopped" | "failed"; why?: string };
 /** A tool's output is cut at 4000 characters, the arguments of a call at about 12,000 in all, one piece of text at 100,000. */

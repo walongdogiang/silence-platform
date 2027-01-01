@@ -18,7 +18,7 @@ export type PermissionRisk = {
   codes?: string[];
   segments?: { text: string; level: RiskLevel; codes: string[] }[];
   impact?: { network: boolean; outside_workspace: boolean; deletes: boolean; admin: boolean; undoable: boolean };
-  source?: "agent" | "subagent" | "delegate" | "verify" | "hook";
+  source?: "agent" | "subagent" | "verify" | "hook";
   tainted?: boolean;
   mode?: string;
   /** Rule "Always allow" saves; absent for red calls and when a `rule` asks. */
@@ -136,7 +136,7 @@ export type SessionEvent =
   /** TS core: checks after a turn (protocol 0.1.21). `final` = no fix round follows. */
   | { type: "verify"; ok: boolean; round: number; final: boolean; source: "user" | "repo"; changed: number; checks: VerifyCheck[] }
   /** TS core: automatic review of the turn (T-103.8, T-133; copy of `@silence/protocol`). `reviewer`/`cross`/`fallback`: reviews before T-133. */
-  | { type: "review"; id: string; phase: "running" | "fixing" | "done" | "skipped" | "failed"; reviewers?: ReviewerState[]; reviewer?: string; cross?: boolean; fallback?: string; reason?: string; findings?: ReviewItem[]; raw?: string }
+  | { type: "review"; id: string; phase: "running" | "fixing" | "done" | "skipped" | "failed"; reviewers?: ReviewerState[]; reviewer?: string; cross?: boolean; fallback?: string; reason?: string; findings?: ReviewItem[]; raw?: string; refused?: true }
   | { type: "error"; message: string; error?: ErrorInfo };
 
 /** A reviewer's finding and what the writer did with it (copy of `@silence/protocol` `ReviewItem`). */
@@ -310,7 +310,7 @@ export type SessionOverview = { environment: ChatEnvironment | null; outputs: { 
 export type ChatBackground = { running: BackgroundTask[]; finished: number; failed: number; stopped: number };
 export type BackgroundTask = { id: string; kind: "command" | "agent" | "other"; title: string; command?: string; since: number };
 /** Copy of `ChildAi` and its parts (`packages/protocol`, 0.1.68, T-372.7): an AI that works for the chat's AI. */
-export type ChildAi = { id: string; cli: string; goal: string; since: number; waiting?: true };
+export type ChildAi = { id: string; cli: string; goal: string; since: number };
 export type ChildAiEnd = { id: string; how: "finished" | "stopped" | "failed"; why?: string };
 export type ChildAiEvent = Extract<SessionEvent, { type: "token" | "thinking" | "tool_start" | "tool_end" }>;
 /** Copy of `PrAttachResult` (`packages/protocol`, 0.1.27, T-194): answer of `pr.attach`. */

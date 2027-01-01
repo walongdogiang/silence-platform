@@ -60,6 +60,8 @@ export type ChatLine =
       reason?: string;
       findings?: ReviewItem[];
       raw?: string;
+      /** A reviewer was refused something that needs the user's permission (T-416). */
+      refused?: true;
     }
   | {
       kind: "narrate";

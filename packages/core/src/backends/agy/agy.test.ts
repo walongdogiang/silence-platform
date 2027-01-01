@@ -532,6 +532,20 @@ describe("AgyBackend turn", () => {
     expect(t.events.at(-1)).toMatchObject({ type: "turn.end", stop: "completed" });
   });
 
+  it("beside a chat, where nobody can say \"go on\", it is told up to 10 times (T-416)", async () => {
+    const t = await open(fakeAgy(), { beside: true }, async () => ({ action: "deny", reason: "no" }));
+    await t.h.send({ text: "review" });
+    for (let i = 0; i < 11; i++) {
+      await tick();
+      expect(t.events.some((e) => e.type === "turn.end"), String(i)).toBe(false);
+      await t.srv.request("session/request_permission", { sessionId: "s1", toolCall: WRITE, options: OPTIONS });
+      t.finish("s1", { stopReason: "end_turn" });
+    }
+    await tick();
+    expect(t.srv.sent("session/prompt").filter((m) => (m.params as Msg).sessionId === "s1")).toHaveLength(11);
+    expect(t.events.at(-1)).toMatchObject({ type: "turn.end", stop: "completed" });
+  });
+
   it("a call refused because the file changed is asked again, not given up; other refusals still are (T-274)", async () => {
     const t = await open(fakeAgy(), {}, async (c) => (c.kind === "write" ? { action: "deny", reason: "the file was changed; read it again", retry: true } : { action: "deny", reason: "the user declined" }));
     const last = () => ((t.srv.sent("session/prompt").at(-1)!.params as Msg).prompt as Array<{ text: string }>)[0]!.text;

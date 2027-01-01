@@ -1,5 +1,5 @@
-// T-372.7: the AIs that work for a chat's AI stand under its row in the list; one can be read, and stopped by itself. A card of one
-// is the chat's: it is never out of sight without a word, and one that lay under another comes up.
+// T-372.7: the AIs that work for a chat's AI stand under its row in the list; one can be read, and stopped by itself. They have no
+// cards (T-416); one of the chat is never out of sight without a word while a child is read.
 import type { Page } from "@playwright/test";
 import { blankChat, expect, newChatButton, test, type Studio } from "./fixtures";
 
@@ -82,29 +82,34 @@ test("stopping one leaves the other and the chat running; a page loaded again st
   await expect(reply(win, "0 answers, 2 stopped.")).toBeVisible();
 });
 
-test("a card of a child is told while another is read, and one that lay under it comes up when that child is stopped", async ({ studio }, info) => {
+test("a child that wants what needs the user gets no card: it goes on without it, and so does the chat (T-416)", async ({ studio }) => {
   const { win } = studio;
   await studio.send("hand-over asks asks");
-  await expect(rows(win)).toHaveCount(2, { timeout: 20_000 });
+  await expect(reply(win, "2 answers, 0 stopped.")).toBeVisible({ timeout: 20_000 }); // nobody clicked anything
+  await expect(card(win)).toHaveCount(0);
+});
+
+test("a card of the chat is told while a child is read", async ({ studio }, info) => {
+  const { win } = studio;
+  await studio.send("hand-over reads self");
+  await expect(rows(win)).toHaveCount(1, { timeout: 20_000 });
   await expect(card(win)).toBeVisible();
-  await expect(rows(win).locator(".history-dot.waiting")).toHaveCount(2);
-  await open(win, 1);
+  await open(win);
   await expect(view(win).getByRole("alert")).toContainText("is waiting for you");
   await shots(studio, "waits", (f) => info.outputPath(f));
   // Not on screen, so Esc is not for it.
   await win.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await win.keyboard.press("Escape");
-  await expect(rows(win).locator(".history-dot.waiting")).toHaveCount(2);
+  await expect(view(win).getByRole("alert")).toBeVisible();
   await view(win).getByRole("button", { name: "Open chat" }).click();
   await expect(card(win)).toBeVisible();
+  // A child that ends leaves the card of the chat as it is.
+  await stopIn(win, 0);
   await win.mouse.move(700, 5);
-  // Whichever of the two is on screen, the other is there once it is gone.
-  await stopIn(win, 1);
-  await win.mouse.move(700, 5);
-  await expect(rows(win)).toHaveCount(1);
+  await expect(rows(win)).toHaveCount(0);
   await expect(card(win)).toBeVisible();
   await card(win).getByRole("button", { name: /^Allow/ }).first().click();
-  await expect(reply(win, "1 answers, 1 stopped.")).toBeVisible();
+  await expect(reply(win, "0 answers, 1 stopped.")).toBeVisible();
 });
 
 test("a chat that moves up in the list leaves the name being typed in another as it is", async ({ studio }) => {
