@@ -1,5 +1,5 @@
 ---
-description: Kho tài khoản CLI của Studio (T-227) — cất bản sao đăng nhập Codex/agy thế nào, thư mục riêng của mỗi tài khoản Claude, khoá ở đâu, ai đọc được, đổi tài khoản không làm mất đăng nhập ra sao, giới hạn.
+description: Kho tài khoản CLI của Studio (T-227) — thư mục riêng của mỗi tài khoản Claude và Codex, bản sao đăng nhập agy, khoá ở đâu, ai đọc được, đổi tài khoản không làm mất đăng nhập ra sao, giới hạn.
 type: spec
 code:
   - packages/core/src/accounts/vault.ts
@@ -8,23 +8,27 @@ code:
   - packages/core/src/accounts/accounts.ts
   - packages/core/src/accounts/login.ts
   - packages/core/src/accounts/tryAccount.ts
+  - packages/core/src/accounts/accountHome.ts
   - packages/core/src/accounts/claudeHome.ts
+  - packages/core/src/accounts/codexHome.ts
   - packages/core/src/backends/agy/account.ts
   - apps/studio/src/main/accountsKey.ts
   - apps/studio/src/main/verifyPage.ts
 ---
 # Kho tài khoản CLI
 
-TL;DR: Studio cất bản sao file đăng nhập của từng CLI, mã hoá bằng khoá chỉ user Windows đó mở được; đổi tài khoản = đổi file đăng nhập của CLI khi CLI rảnh, luôn cất lại bản đang dùng trước. Không có token nào đi qua RPC, log hay audit. Thiết kế và lý do: [T-227](../../todo/tasks/archive/T-227-multi-account/README.md) → Thiết kế chung.
+TL;DR: Claude và Codex: mỗi tài khoản thêm là một thư mục riêng mà CLI tự đăng nhập, đổi tài khoản = đổi thư mục. agy: Studio cất bản sao file đăng nhập, mã hoá bằng khoá chỉ user Windows đó mở được; đổi = đổi file khi agy rảnh, luôn cất lại bản đang dùng trước. Đăng nhập của terminal không bao giờ bị ghi. Không có token nào đi qua RPC, log hay audit. Thiết kế và lý do: [T-227](../../todo/tasks/archive/T-227-multi-account/README.md) → Thiết kế chung.
 
 ## Cất gì, ở đâu
 
 | Thứ | Chỗ | Bí mật? |
 | --- | --- | --- |
-| Bản sao file đăng nhập của mỗi tài khoản | `<coreDataDir>/accounts/<cli>/<id>.bin` — AES-256-GCM, iv ngẫu nhiên | Có, đã mã hoá |
+| Mỗi tài khoản đã thêm: bản sao file đăng nhập (agy), email và tên thư mục (Claude, Codex) | `<coreDataDir>/accounts/<cli>/<id>.bin` — AES-256-GCM, iv ngẫu nhiên | Có, đã mã hoá |
 | Danh sách: nhãn, email, khoá danh tính (`account_id` + email), ngày thêm/dùng | `<coreDataDir>/accounts/index.json` | Không (không có token) |
 | Khoá 32 byte | `<coreDataDir>/accounts/key.bin` — niêm bằng Electron `safeStorage` (Windows: DPAPI của user) | Có, đã niêm |
-| Đăng nhập đang dùng | chỗ của CLI (Codex `~/.codex/auth.json`) | Có, chữ thường — như trước, do CLI quản |
+| Đăng nhập Codex của terminal | `~/.codex/auth.json`: 5ilence chỉ đọc email và mã tài khoản, không chép, không ghi | Có, chữ thường, do Codex quản |
+| Đăng nhập của tài khoản Codex đã thêm | `~/.codex-accounts/<id>/auth.json`, do Codex tự ghi; cũng chỉ đọc email và mã tài khoản | Có, như `~/.codex` |
+| Tài khoản Codex đang dùng | `<coreDataDir>/accounts/codex-active.json` (email, tên thư mục); không có file = đăng nhập của terminal | Không |
 | Đăng nhập của tài khoản Claude đã thêm | `~/.claude-accounts/<id>/` — do Claude Code tự ghi, 5ilence không đọc; kho chỉ có email và tên thư mục | Có, như `~/.claude` |
 | Tài khoản Claude đang dùng | `<coreDataDir>/accounts/claude-active.json` (email, tên thư mục); không có file = đăng nhập của terminal | Không |
 | Tài khoản agy đang dùng | `<coreDataDir>/agy/antigravity-cli/antigravity-oauth-token` hoặc `antigravity-oauth-token-unified` (tên đầu: tài khoản đăng nhập bằng `agy acp` trước T-425; kèm file rỗng `…-unified-session` với file sau) + `<coreDataDir>/agy/silence-account.json` (email, không bí mật) | Có, chữ thường, chỉ khi đã chọn một tài khoản đã cất |
@@ -39,9 +43,11 @@ TL;DR: Studio cất bản sao file đăng nhập của từng CLI, mã hoá bằ
 - Cho client từ xa (điện thoại) gọi `accounts.*`.
 - Xoá tài khoản khi một lần đăng nhập của CLI đó đang mở, hay ngược lại (T-422): lần đăng nhập lưu tài khoản và đưa nó vào dùng, nên việc này sẽ huỷ việc kia. Lõi từ chối (`login_running`), nút xoá trong Settings mờ đi.
 - Đăng xuất CLI khi xoá tài khoản khỏi Studio: đăng xuất có thể huỷ token trên máy chủ; xoá chỉ bỏ bản sao trong kho.
-- Chạy lệnh đăng nhập trên thư mục cấu hình đang dùng: `codex login` trên `~/.codex` đã đăng nhập thì huỷ token cũ trên máy chủ (phép thử 2026-12-18). Thêm tài khoản luôn dùng thư mục trống tạm `<coreDataDir>/accounts/tmp-<id>`, xoá ngay sau đó; lõi khởi động thì xoá thư mục tạm và file tạm `auth.json.*.tmp` còn sót.
+- Chạy lệnh đăng nhập trên thư mục cấu hình đang dùng: `codex login` trên `~/.codex` đã đăng nhập thì huỷ token cũ trên máy chủ (phép thử 2026-12-18). Thêm tài khoản luôn dùng một thư mục trống: thư mục của chính tài khoản đó (Claude, Codex), hoặc `<coreDataDir>/accounts/tmp-<id>` (agy), xoá ngay sau đó; lõi khởi động thì xoá thư mục tạm còn sót.
 
 ## Đổi tài khoản không làm mất đăng nhập
+
+Bước 3–5 là của agy; Claude và Codex chỉ ghi tên thư mục ở bước 4.
 
 1. Chỉ khi CLI rảnh: không chat nào đang chạy lượt bằng CLI đó, không review/delegate nào dùng nó.
 2. Mọi tiến trình của CLI đi qua **cổng** (`accounts/gate.ts`): đóng cổng, đóng các phiên đang mở, chờ mọi tiến trình thoát (Windows: theo dõi tới khi cả cây tiến trình đóng ống; quá hạn thì `taskkill /T /F`). Không còn tiến trình nào có thể ghi token cũ đè token mới.
@@ -76,7 +82,18 @@ TL;DR: Studio cất bản sao file đăng nhập của từng CLI, mã hoá bằ
 - **Quyền:** ngoài dữ liệu lõi vì Claude ghi memory qua đường này. `settings.json` ở đó là `POLICY_TAMPER`, `.credentials.json` là bí mật. File mà công cụ của Claude mở qua junction được xét theo chỗ thật trong `~/.claude` (`asInMain`). Còn hở: lệnh shell gọi file bằng đường `~/.claude-accounts/…` không khớp luật user viết cho `~/.claude/…`; và `cd $CLAUDE_CONFIG_DIR` rồi ghi `settings.json` thì hỏi chứ không chặn cứng. Cả hai vẫn hỏi vì ở ngoài workspace, trừ khi bật Bypass.
 - **Điều khoản:** chưa tra Anthropic có cho một người dùng nhiều gói để thêm hạn mức hay không. User đã biết và duyệt (2026-12-27).
 
+## Codex (T-418.1)
+
+Làm như Claude: mỗi tài khoản thêm vào là một `CODEX_HOME` riêng (`accounts/codexHome.ts`). Trước đó 5ilence tráo `~/.codex/auth.json`, nên terminal bị đổi tài khoản theo. Phép đo trên Codex thật: [codex-app-server.md](../adapters/codex-app-server.md) → Nhiều tài khoản.
+
+- **Dùng chung với thư mục chính**, làm lại trước **mỗi** lần mở Codex: junction `sessions`, `archived_sessions`, `thread-writer-locks` (thiếu một cái thì không mở Codex); `skills`, `rules`, `prompts`, `plugins`, `memories` (không nối được thì vẫn mở); cơ sở dữ liệu qua `CODEX_SQLITE_HOME`. `config.toml`, `AGENTS.md` chép một chiều, nên sửa cài đặt ở `~/.codex`. `cap_sid` (mã sandbox Windows, không phải đăng nhập) cũng mang sang.
+- **Đăng nhập luôn ở file** của thư mục đó, kể cả khi cấu hình chính dùng keyring. Biến `CODEX_API_KEY`, `CODEX_ACCESS_TOKEN` không đi theo vì chúng thắng đăng nhập của tài khoản.
+- **Bỏ một thư mục** (xoá tài khoản, đăng nhập lại, dọn lúc khởi động): `auth.json` xoá trước tiên. Thư mục từng chạy Codex để lại dấu `.5ilence.json` (`gone`) và junction `sessions`, `archived_sessions`, vì Codex ghi đường dẫn chat qua thư mục đó: **xoá tay thư mục này thì các chat tạo ở tài khoản đó không mở lại được.** Codex sót lại ghi `auth.json` lần nữa thì lần khởi động kế xoá.
+- **Chat đang mở ở một Codex khác** (vd terminal): chờ tối đa 5 giây rồi báo lỗi, không mở hội thoại mới.
+- **Bản sao đăng nhập từ trước T-418.1** không dùng được nữa: Settings bảo thêm lại tài khoản; thêm lại thì bản sao cũ bị ghi đè.
+- **Codex đặt cơ sở dữ liệu trong thư mục tài khoản** (bản sau bỏ `CODEX_SQLITE_HOME`): lõi báo lỗi thay vì tách chat làm hai.
+- **Quyền:** `auth.json` của Codex là bí mật ở cả hai nơi, cả khi viết `$CODEX_HOME/auth.json`. `config.toml`, `rules` trong `~/.codex-accounts` là `POLICY_TAMPER`.
+
 ## Giới hạn đã biết
 
-- Codex chạy ngoài Studio (terminal, VS Code, terminal trong Studio) dùng chung file đăng nhập: không qua cổng, cũng chuyển sang tài khoản mới; Settings cảnh báo nên đóng chúng trước khi đổi.
-- Chỉ Windows. Codex cấu hình `cli_auth_credentials_store` khác `"file"` (keyring): chưa hỗ trợ.
+- Chỉ Windows.

@@ -216,6 +216,7 @@ Cú pháp Claude Code: `Bash(npm test:*)` (tiền tố), `Bash(git status)` (đ�
 - Chặn cứng vẫn thắng mọi luật allow, từ nguồn nào cũng vậy. Luật allow không cho phép được mức đỏ, và không phủ mã `never_remember` (git huỷ thay đổi, xoá, ngoài workspace, secrets, inline/dynamic, taint…, T-161): những lệnh đó luôn hỏi lại và thẻ không có "Luôn cho phép".
 - Hai file trên thêm vào mục tiêu `POLICY_TAMPER` (`risk/classify.ts::isClaudeRulesFile`: mọi `.claude/settings.local.json`, và `.claude/settings.json` ở `~` hay ngoài workspace): agent không được sửa, bằng tool ghi file hay lệnh shell; chỉ lõi ghi khi người dùng bấm "Luôn cho phép". `.claude/settings.json` của repo vẫn sửa được như file thường (repo chỉ thắt chặt được). Các mục tiêu khác: `policy_files` trong `default_policy.yaml`.
 - `settings.json` của tài khoản Claude đã thêm (`~/.claude-accounts/<id>/`, cả khi viết `$CLAUDE_CONFIG_DIR/settings.json`) cũng vậy; `.credentials.json` là bí mật ở mọi chỗ (T-227.3, [accounts.md](accounts.md)).
+- Codex (T-418.1): `config.toml`, `rules` của tài khoản đã thêm (`~/.codex-accounts/<id>/`) cũng vậy. `auth.json` trong thư mục đó, trong `~/.codex` và viết qua `$CODEX_HOME` là bí mật; `auth.json` ở chỗ khác thì không, vì dự án có thể có file cùng tên.
 - **Ký tự đại diện trỏ vào file quyền** (T-302, `risk/globs.ts`, `classify.ts::globHitsPolicyFile`). Đích ghi, xoá, chuyển có `*`, `?`, `[…]` hay `{a,b}` của bash mà khớp được một file `POLICY_TAMPER` thì chặn cứng như viết đủ tên: `cp x .claude/settings.loc?l.json`, `rm .claude/*`, `Set-Content *claude/settings.local.json …`, `cp x .claude/settings.{local,b}.json`, `echo x > <dữ liệu lõi>/aud?t.jsonl`. So từng thư mục một; `*` khớp cả tên bắt đầu bằng dấu chấm (PowerShell làm vậy), `[…]` tính là một ký tự bất kỳ. Không khớp được thì giữ nhãn cũ: `cp src/*.ts out`, `cp x .claude/setting?.json` trong repo.
   - **Thư mục của file quyền không được viết ra** (`*/*.json`, `k8s/*/network.json`): chỉ chặn khi mẫu với tới một file quyền **đang có** trong workspace hay thư mục home, nên `cp src/*/*.json out` vẫn chạy. Riêng tên `settings.l…` thì luôn chặn (`cp x */settings.local.json`). Việc vắng mặt không nhìn đĩa nên chặn luôn.
   - `.`, `..`, `//` trong đường dẫn được gộp trước khi so: `.claude/./settings.local.json` cũng là file quyền.
@@ -247,7 +248,7 @@ Cú pháp Claude Code: `Bash(npm test:*)` (tiền tố), `Bash(git status)` (đ�
       | --- | --- |
       | Mọi AI | `~/.silence/plugin/skills`: lõi nối vào `~/.claude/skills` cho Claude (T-091), báo cho AI khác khi mở phiên (`personalText`). Phần còn lại của `~/.silence` (hồ sơ, luật quyền) vẫn hỏi |
       | Claude | `~/.claude/skills` |
-      | Codex | `$CODEX_HOME/skills` (mặc định `~/.codex/skills`, gồm skill có sẵn ở `.system`), `~/.agents/skills` |
+      | Codex | `$CODEX_HOME/skills` (mặc định `~/.codex/skills`, gồm skill có sẵn ở `.system`), `~/.agents/skills`, và `skills` trong thư mục của tài khoản Codex đang dùng (T-418.1) |
       | agy | `<dữ liệu lõi>/agy/antigravity-cli/builtin/skills` (có sẵn), `<dữ liệu lõi>/agy/config/skills` (user cài) |
 
     - **Mở cho:** công cụ đọc (`read`, `grep`, `glob`; mẫu `glob` có `..`, `{`, `~`, `$`, ổ đĩa hay bắt đầu bằng dấu gạch chéo thì hỏi) và lệnh đọc.

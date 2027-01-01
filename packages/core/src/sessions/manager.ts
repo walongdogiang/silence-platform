@@ -9,7 +9,7 @@ import path from "node:path";
 import { createdPr, opensPr, type PrWatch } from "../github/prs.js";
 import { RpcFailure, ErrorCodes, type CallContext } from "../api/jsonrpc.js";
 import type { Backend, BackendEvent, BackendModel, BackgroundTask, Connector, ContextRow, ContextSnapshot, CoreTool, Decision, Effort, Mode, OneShotResult, SessionHandle, ToolCall, UserMessage } from "../backends/types.js";
-import { CannotResume, LoginNeeded, OutOfQuota, VerifyNeeded, type AiAccount } from "../backends/types.js";
+import { CannotResume, LoginNeeded, SessionBusy, OutOfQuota, VerifyNeeded, type AiAccount } from "../backends/types.js";
 import { changedSince, deleteSnapshots, dropSnapshot, fileAt, fileDiff, listSnapshots, takeSnapshot, turnDiff, type SnapshotName } from "../git/snapshot.js";
 import { AUTO_REVIEW_SETTINGS, DAILY_LIMIT, forUser, mergeFindings, parseDecisions, parseFindings, parseReviewers, REVIEW_TIMEOUT_MS, REVIEWER_SYSTEM, reviewPrompt, shouldReview, testTampered, writerPrompt, type AutoReviewSetting, type Finding, type Reviewer, type WriterDecision } from "../review/auto.js";
 import { changedPaths, changedReason, watchFiles, type FileChange } from "./fileState.js";
@@ -211,6 +211,8 @@ export interface SessionManagerOptions {
   home: string;
   /** Claude Code config folder (`~/.claude`): its `settings.json` permission rules apply too. Tests set it. */
   claudeDir?: string;
+  /** Skills folder of the added Codex account in use (T-418.1). */
+  codexSkills?: () => string | undefined;
   /** Lists the backend's own sessions (Claude: SDK `listSessions`). */
   listExternal?: (opts: { dir?: string; limit?: number }) => Promise<ExternalSession[]>;
   /** Approved repo-config hashes (roadmap 1.6). */
@@ -1202,6 +1204,7 @@ export class SessionManager {
     }
     if (e instanceof OutOfQuota) return { code: "quota_exhausted", retryable: false, detail, cli };
     if (e instanceof VerifyNeeded) return { code: "verify_required", retryable: false, detail, cli, account: e.account };
+    if (e instanceof SessionBusy) return { code: "internal", retryable: true, detail, cli };
     if (e instanceof LoginNeeded) return { code: "auth_required", retryable: false, detail: e.hint, cli };
     return undefined;
   }
@@ -1209,7 +1212,7 @@ export class SessionManager {
   /** Ends a turn whose AI could not start. */
   private failStart(s: Session, cli: string, e: unknown, error: ErrorInfo | undefined): void {
     if (e instanceof OutOfQuota) this.spent(s, cli, e);
-    else if (error) this.limits.table.notReady(cli);
+    else if (error && !(e instanceof SessionBusy)) this.limits.table.notReady(cli);
     this.emit(s, { type: "error", message: e instanceof Error ? e.message : String(e), ...(error ? { error } : {}) });
     this.finishTurn(s, e instanceof OutOfQuota ? "quota" : "error");
   }
@@ -2395,7 +2398,7 @@ export class SessionManager {
       try {
         s.handle = await this.startHandle(s, link ? { backendSessionId: link, fork: false } : undefined);
       } catch (e) {
-        if (!link) throw e;
+        if (!link || e instanceof SessionBusy) throw e;
         s.handle = await this.startHandle(s);
       }
     } catch (e) {
@@ -2463,9 +2466,10 @@ export class SessionManager {
       if (held) await this.dropAi(s);
       else try {
         s.handle = await this.startHandle(s, bid ? { backendSessionId: bid, fork: false } : undefined);
-      } catch {
+      } catch (busy) {
         resumed = false;
         try {
+          if (busy instanceof SessionBusy) throw busy;
           s.handle = await this.startHandle(s);
         } catch (e) {
           // Back to the main checkout, where the CLI session still is.
@@ -2610,7 +2614,7 @@ export class SessionManager {
         resumed = true;
       } catch (e) {
         // Signed out or out of quota: a new session would fail the same way. Not for a missing CLI: Codex says so for any ENOENT.
-        if (e instanceof OutOfQuota || e instanceof AiSilent || NEEDS_USER.has(this.startError(s, s.backend, e)?.code ?? "")) throw e;
+        if (e instanceof OutOfQuota || e instanceof AiSilent || e instanceof SessionBusy || NEEDS_USER.has(this.startError(s, s.backend, e)?.code ?? "")) throw e;
         console.warn(`[core] resume ${s.backend}: ${whyFailed(e)}`);
       }
     }
@@ -3759,7 +3763,7 @@ export class SessionManager {
   private async decideInner(s: Session, call: ToolCall, gen: number, cli: string, asked?: AskedMcp): Promise<Decision> {
     const handsOver = call.kind === "agent" && call.name === "delegate";
     if (handsOver) this.side.targets.settle(s.id, call.callId, call.args, cli); // the card and the run mean the same AI (T-413)
-    const v = classify(call.name, call.args, { workspace: s.cwd, tainted: s.tainted, mcpReadOnly: call.mcp?.readOnly ?? false, sent: call.raw.input, browserOrigins: s.browserOrigins, appPaths: s.appPaths, chatDir: path.dirname(this.o.chats.file(s.id)), coreDir: this.o.chats.dataDir, skillDirs: skillDirs(cli, { claudeDir: this.o.claudeDir ?? defaultClaudeDir(), home: this.o.home, coreDir: this.o.chats.dataDir }), shell: shellOf(call), ...(call.ownFile ? { ownFile: true } : {}) });
+    const v = classify(call.name, call.args, { workspace: s.cwd, tainted: s.tainted, mcpReadOnly: call.mcp?.readOnly ?? false, sent: call.raw.input, browserOrigins: s.browserOrigins, appPaths: s.appPaths, chatDir: path.dirname(this.o.chats.file(s.id)), coreDir: this.o.chats.dataDir, skillDirs: skillDirs(cli, { claudeDir: this.o.claudeDir ?? defaultClaudeDir(), home: this.o.home, coreDir: this.o.chats.dataDir, codexSkills: this.o.codexSkills?.() }), shell: shellOf(call), ...(call.ownFile ? { ownFile: true } : {}) });
     const level = levelOf(v);
     // An allow rule goes by the name of a server, which another one may have had (T-379.3): "Always allow" for a shared one is kept with it.
     const shared = call.mcp?.shared !== undefined;

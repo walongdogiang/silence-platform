@@ -34,8 +34,6 @@ describe("AccountsView (T-227.2)", () => {
     expect(out).toContain("In use");
     expect(useButton(out, "Work")).toBeUndefined();
     expect(useButton(out, "Home")).not.toContain("disabled");
-    expect(out).toContain("also changes Codex in a terminal");
-    expect(html({ accounts: [A] })).not.toContain("also changes Codex");
   });
 
   it("locks Use while chats run on the CLI, and says why", () => {
@@ -94,6 +92,7 @@ describe("AccountsView (T-227.2)", () => {
     expect(out).toContain("claude auth login");
     expect(out).not.toContain("In use");
     expect(html({ cli: "agy", shared: { active: true, signedOut: true } })).toContain("agy login");
+    expect(html({ cli: "codex", shared: { active: true, signedOut: true } })).toContain("codex login");
     const away = html({ cli: "claude", shared: { active: false, signedOut: true }, accounts: [{ ...B, active: true }] });
     expect(away).not.toContain("Not signed in");
     expect(away.match(/In use/g)).toHaveLength(1);
@@ -110,7 +109,11 @@ describe("AccountsView (T-227.2)", () => {
     const adding = html({ cli: "claude", shared: { active: true, email: "t@example.invalid" }, login: { login_id: "l" } });
     expect(adding).toContain("their history is sent with it");
     expect(adding).toContain("MCP servers");
-    expect(html({ login: { login_id: "l" } })).not.toContain("their history");
+    const codex = html({ login: { login_id: "l" } });
+    expect(codex).toContain("their history is sent with it");
+    expect(codex).toContain("keeps its own account");
+    expect(codex).not.toContain("MCP servers");
+    expect(html({ cli: "agy", login: { login_id: "l" } })).not.toContain("their history");
     expect(failedText("same_account", "Claude", translator("en"))).toContain("already in the list");
   });
 

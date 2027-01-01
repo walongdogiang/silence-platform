@@ -211,6 +211,9 @@ export const cannotRead = (model: string): string => `${model} cannot read image
 /** The CLI has the conversation, but it must not go on with it (T-326): the caller starts another one and hands the chat over. */
 export class CannotResume extends Error {}
 
+/** Another process of the CLI has the conversation open (T-418.1): a new one would leave it behind, so the user hears of it instead. */
+export class SessionBusy extends Error {}
+
 /** Thrown by `Backend.start` when the CLI is not installed (T-173), so callers tell it from other failures. */
 export class CliNotFoundError extends Error {
   readonly code = "backend_not_found";

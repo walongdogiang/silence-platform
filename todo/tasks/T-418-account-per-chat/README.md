@@ -54,7 +54,7 @@ Hai chat của cùng một AI chạy song song bằng hai tài khoản mà khôn
 - Đạt: hai tiến trình mở cùng lúc trên cơ sở dữ liệu trống; 60 lượt song song (6 chat); mỗi bên gửi đúng đăng nhập của mình; chat tạo ở A làm tiếp ở B rồi về A, còn đủ lịch sử, cả khi A còn chạy; fork chéo; B bị giết giữa lượt; danh sách chat hai bên giống nhau; `integrity_check` của 7 cơ sở dữ liệu đều `ok`.
 - **Lỗi 1:** không chung `thread-writer-locks` thì hai tài khoản cùng ghi được vào một chat. Nối chung thư mục đó thì bên thứ hai bị từ chối (`already has an active writer`), bên kia đóng xong thì mở được.
 - **Lỗi 2:** cơ sở dữ liệu lưu đường dẫn đầy đủ qua thư mục của B (`rollout_path`). Xoá thư mục B thì chat tạo ở B không mở lại được; `thread/resume` kèm `path` cũng bị từ chối. Để lại thư mục B chỉ có junction `sessions` thì mở được.
-- **Chưa thử:** hai tài khoản ChatGPT thật. Lệnh trong sandbox của Codex: thư mục thứ hai chọn đúng kiểu sandbox, không đòi cài lại, nhưng `command/exec` treo ở **cả hai** thư mục (giống lỗi treo T-145), nên chưa có kết luận.
+- **Chưa thử:** hai tài khoản ChatGPT thật. Lệnh trong sandbox của Codex: thư mục thứ hai chọn đúng kiểu sandbox, không đòi cài lại, và chạy xong khi mang theo `cap_sid` (T-418.1).
 
 **Đã chốt:**
 - **Codex làm như Claude:** mỗi tài khoản thêm vào có thư mục riêng `~/.codex-accounts/<id>/`, Codex tự đăng nhập trong đó. Đăng nhập của terminal là một hàng riêng, 5ilence không ghi đè, không chép.
@@ -71,7 +71,7 @@ Hai chat của cùng một AI chạy song song bằng hai tài khoản mà khôn
 
 ## Việc con
 
-- [ ] T-418.1 Codex: mỗi tài khoản thêm có đăng nhập riêng, không đổi terminal · [chi tiết](T-418.1-codex-homes.md)
+- [x] T-418.1 Codex: mỗi tài khoản thêm có đăng nhập riêng, không đổi terminal · [chi tiết](T-418.1-codex-homes.md)
 - [ ] T-418.2 Lõi: mỗi chat nhớ tài khoản của nó, chat mới lấy tài khoản mặc định · [chi tiết](T-418.2-chat-account.md) · blocked-by: T-418.1, T-415.2
 - [ ] T-418.3 Lõi: hạn mức và trạng thái đăng nhập theo từng tài khoản · [chi tiết](T-418.3-limits-per-account.md) · blocked-by: T-418.2
 - [ ] T-418.4 Studio: chọn tài khoản trong chat, đặt mặc định trong Settings · [chi tiết](T-418.4-studio.md) · blocked-by: T-418.3

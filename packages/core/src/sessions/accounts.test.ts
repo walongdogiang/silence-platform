@@ -1,5 +1,5 @@
-// Switching the Codex account of open chats (T-227): only when Codex is idle, every Codex handle is
-// closed and the next turn resumes; the login in use is saved back into its own entry first.
+// Switching the account of open chats where the login is a file that is swapped (T-227; agy does so, Codex did until T-418.1 and lends its
+// name here): only when the CLI is idle, every handle is closed and the next turn resumes; the login in use is saved back first.
 import { mkdtempSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -11,13 +11,28 @@ import { memoryPair } from "../api/transport.js";
 import type { Backend, StartOptions } from "../backends/types.js";
 import { createCoreWithSessions } from "../core.js";
 import { Vault } from "../accounts/vault.js";
-import { CodexSlot } from "../accounts/slots.js";
+import { codexWho, type CredentialSlot, type Identity } from "../accounts/slots.js";
 import type { ClientEvent } from "./manager.js";
 import { fakeInfo } from "../testing/fakeInfo.js";
 
 const tmp = (p: string) => mkdtempSync(path.join(os.tmpdir(), p));
 const jwt = (claims: Record<string, unknown>) => `h.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.sig`;
 const auth = (email: string, n = 0) => JSON.stringify({ tokens: { id_token: jwt({ email }), access_token: `AT-${email}-${n}`, refresh_token: `RT-${email}-${n}`, account_id: `acc-${email}` } });
+
+class FileSlot implements CredentialSlot {
+  readonly cli = "codex";
+  readonly unsupported = null;
+  constructor(private readonly home: string) {}
+  read(): Promise<Buffer | null> {
+    return readFile(path.join(this.home, "auth.json")).catch(() => null);
+  }
+  async write(data: Buffer): Promise<void> {
+    await writeFile(path.join(this.home, "auth.json"), data);
+  }
+  identity(data: Buffer): Identity | null {
+    return codexWho(data);
+  }
+}
 
 interface Started {
   opts: StartOptions;
@@ -59,12 +74,12 @@ function fakeCodex(o: { slow?: boolean } = {}) {
   return { backend, started, release, ctl };
 }
 
-function setup(o: { slow?: boolean; slot?: (home: string) => CodexSlot; origin?: "remote" } = {}) {
+function setup(o: { slow?: boolean; slot?: (home: string) => FileSlot; origin?: "remote" } = {}) {
   const codex = fakeCodex(o);
   const home = tmp("acc-codexhome-");
   const vault = new Vault();
   vault.setKey(randomBytes(32));
-  const slot = o.slot?.(home) ?? new CodexSlot({ CODEX_HOME: home });
+  const slot = o.slot?.(home) ?? new FileSlot(home);
   const dataDir = tmp("acc-data-");
   const core = createCoreWithSessions({
     host: "test",
@@ -163,7 +178,7 @@ describe("accounts.switch (T-227)", () => {
     const writeStarted = new Promise<void>((r) => (writing = r));
     const t = setup({
       slot: (home) => {
-        const s = new CodexSlot({ CODEX_HOME: home });
+        const s = new FileSlot(home);
         const write = s.write.bind(s);
         s.write = async (data) => {
           writing();
@@ -195,7 +210,7 @@ describe("accounts.switch (T-227)", () => {
   it("a failed write keeps the old login and opens the gate again", async () => {
     const t = setup({
       slot: (home) => {
-        const s = new CodexSlot({ CODEX_HOME: home });
+        const s = new FileSlot(home);
         s.write = async () => {
           throw new Error("disk full");
         };

@@ -1,0 +1,146 @@
+// Folders of added Codex accounts (T-418.1): `~/.codex-accounts/<id>/`, each one a CODEX_HOME in which Codex itself signed in. Chats are
+// shared with the main folder (`~/.codex`), so one goes on under any account; the terminal's login is never written.
+// What was measured with Codex 0.178.0: docs/adapters/codex-app-server.md → Nhiều tài khoản.
+import { lstat, readdir, readFile, rm, unlink, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { LoginNeeded } from "../backends/types.js";
+import { AccountHomes, holds, keep, MARKER, missing } from "./accountHome.js";
+
+export const CODEX_ACCOUNTS_DIR = ".codex-accounts";
+/** The chats. Codex's database names a chat's file by the way through the account's folder, so these links outlive the account. */
+const CHATS = ["sessions", "archived_sessions"];
+/** Says who writes a chat: kept apart, two accounts could write the same one at once. */
+const LOCKS = "thread-writer-locks";
+const LINKS = ["skills", "rules", "prompts", "plugins", "memories"];
+const LOGIN = "auth.json";
+/** Codex's ids for its Windows sandbox (no login): with new ones it first gives each of them rights on all of Temp, which takes minutes. */
+const SANDBOX_IDS = "cap_sid";
+
+const GONE = "the folder of this Codex account is gone: add the account again in Settings → Accounts, or use another one";
+
+/** Codex on an added account. */
+export interface CodexAccount {
+  home: string;
+  env: NodeJS.ProcessEnv;
+}
+
+export class CodexHomes extends AccountHomes {
+  constructor(
+    coreDir: string,
+    private readonly env: NodeJS.ProcessEnv = process.env,
+  ) {
+    super(coreDir, env.SILENCE_CODEX_ACCOUNTS || path.join(os.homedir(), CODEX_ACCOUNTS_DIR), env.CODEX_HOME || path.join(os.homedir(), ".codex"));
+  }
+
+  /** What Codex needs to keep the chats of `folder` with those of the main one. Also for signing in, or it makes a database there. */
+  async envOf(folder: string): Promise<Record<string, string>> {
+    const dir = this.dir(folder);
+    // Where the user's own settings put the database, both folders' settings say so.
+    const own = topLevel(await this.mainConfig()).some((l) => /^\s*sqlite_home\s*=/.test(l));
+    return { CODEX_HOME: dir, ...(own ? {} : { CODEX_SQLITE_HOME: this.env.CODEX_SQLITE_HOME || this.main }) };
+  }
+
+  /** The folder brought up to date, and the environment to start Codex with. */
+  async open(folder: string): Promise<CodexAccount> {
+    const home = await this.prepare(folder);
+    const env: NodeJS.ProcessEnv = { ...this.env, ...(await this.envOf(folder)) };
+    // They would come before the account's own login.
+    delete env.CODEX_API_KEY;
+    delete env.CODEX_ACCESS_TOKEN;
+    return { home, env };
+  }
+
+  private async mainConfig(): Promise<string> {
+    return (await readFile(path.join(this.main, "config.toml"), "utf8").catch(missing)) ?? "";
+  }
+
+  protected async bring(folder: string): Promise<string> {
+    const dir = this.dir(folder);
+    if (!(await this.ours(folder)) || (await this.left(folder))) throw new LoginNeeded("the folder of the Codex account is gone", GONE);
+    // Empty at each start of Codex, so what it made here itself is no chat and not worth keeping.
+    const locks = await lstat(path.join(dir, LOCKS)).catch(missing);
+    if (locks && !locks.isSymbolicLink()) await rm(path.join(dir, LOCKS), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    for (const name of [...CHATS, LOCKS]) await this.link(dir, name);
+    for (const name of LINKS) await this.link(dir, name).catch((e: unknown) => console.warn(`[core] Codex account: "${name}" is not shared: ${e instanceof Error ? e.message : String(e)}`));
+    await keep(path.join(dir, "config.toml"), withFileLogin(await this.mainConfig()));
+    const rules = await readFile(path.join(this.main, "AGENTS.md"), "utf8").catch(missing);
+    if (rules === null) await rm(path.join(dir, "AGENTS.md"), { force: true });
+    else await keep(path.join(dir, "AGENTS.md"), rules);
+    await this.bringSandboxIds(dir).catch((e: unknown) => console.warn(`[core] Codex account: sandbox ids not shared: ${e instanceof Error ? e.message : String(e)}`));
+    return dir;
+  }
+
+  /** The main folder's ids go before the account's own; those it made for other workspaces stay. */
+  private async bringSandboxIds(dir: string): Promise<void> {
+    const main = await readFile(path.join(this.main, SANDBOX_IDS), "utf8").catch(missing);
+    if (main === null) return;
+    const file = path.join(dir, SANDBOX_IDS);
+    await keep(file, mergeIds(main, await readFile(file, "utf8").catch(missing)));
+  }
+
+  /** The account was removed, and what stays of its folder only leads to the chats. */
+  private async left(folder: string): Promise<boolean> {
+    try {
+      return (JSON.parse(await readFile(path.join(this.dir(folder), MARKER), "utf8")) as { gone?: unknown }).gone === true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Remove the account's folder: its login first. Links to the chats stay when it ever ran, see `CHATS`. */
+  async remove(folder: string): Promise<void> {
+    if (!(await this.ours(folder))) return;
+    const dir = this.dir(folder);
+    await rm(path.join(dir, LOGIN), { force: true, maxRetries: 5, retryDelay: 200 });
+    const entries = await readdir(dir, { withFileTypes: true });
+    const ran = entries.some((e) => CHATS.includes(e.name) && e.isSymbolicLink());
+    const stays = (name: string) => ran && CHATS.includes(name);
+    for (const e of entries) if (e.isSymbolicLink() && !stays(e.name)) await unlink(path.join(dir, e.name));
+    const rest: string[] = [];
+    for (const e of await readdir(dir, { withFileTypes: true })) {
+      if (e.name === MARKER || (e.isSymbolicLink() && stays(e.name))) continue;
+      if (e.isSymbolicLink()) throw new Error(`${dir} still has links: not removed`);
+      rest.push(e.name);
+    }
+    // Written under a shared name while it was no link: the user's.
+    for (const name of [...CHATS, ...LINKS]) if (rest.includes(name) && (await holds(path.join(dir, name)))) await this.carry(path.join(dir, name), path.join(this.main, name));
+    const held = (await Promise.allSettled(rest.map((name) => rm(path.join(dir, name), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })))).find((r) => r.status === "rejected");
+    if (held) throw held.reason;
+    if (!ran) return rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    for (const name of CHATS) await this.link(dir, name);
+    if (!(await this.left(folder))) await writeFile(path.join(dir, MARKER), JSON.stringify({ core: this.coreDir, gone: true }));
+  }
+}
+
+/** Codex made a database in the account's folder: it does not take `CODEX_SQLITE_HOME`, and chats would be kept apart. */
+export async function ownDatabase(home: string): Promise<boolean> {
+  return (await readdir(home).catch(() => [] as string[])).some((n) => /^state_\d+\.sqlite$/.test(n));
+}
+
+/** The lines before the first table. */
+const topLevel = (toml: string): string[] => {
+  const lines = toml.replace(/^\uFEFF/, "").split(/\r?\n/);
+  const i = lines.findIndex((l) => /^\s*\[/.test(l));
+  return i < 0 ? lines : lines.slice(0, i);
+};
+
+/** The user's settings, with the login in the account's own file: the system keyring has one place for all. */
+export function withFileLogin(toml: string): string {
+  const top = topLevel(toml);
+  const rest = toml.replace(/^\uFEFF/, "").split(/\r?\n/).slice(top.length);
+  return ['cli_auth_credentials_store = "file"', ...top.filter((l) => !/^\s*["']?cli_auth_credentials_store["']?\s*=/.test(l)), ...rest].join("\n");
+}
+
+/** `main` with the workspaces only `mine` knows; whatever is no such file → as the main folder has it. */
+export function mergeIds(main: string, mine: string | null): string {
+  try {
+    const [a, b] = [JSON.parse(main) as Record<string, unknown>, JSON.parse(mine ?? "{}") as Record<string, unknown>];
+    const map = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+    const out: Record<string, unknown> = { ...a };
+    for (const [k, v] of Object.entries(b)) if (map(v) && map(a[k])) out[k] = { ...v, ...(a[k] as Record<string, unknown>) };
+    return JSON.stringify(out);
+  } catch {
+    return main;
+  }
+}

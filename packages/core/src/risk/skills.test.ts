@@ -40,6 +40,28 @@ describe("skillDirs", () => {
   });
 });
 
+describe("an added Codex account (T-418.1)", () => {
+  it.skipIf(process.platform !== "win32")("its skills are read through its own folder without a card; its login is a secret, its settings are the user's", () => {
+    const dir = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), "skill-acc-")));
+    const main = path.join(dir, "main", "skills");
+    const acc = path.join(dir, ".codex-accounts", "1234");
+    mkdirSync(path.join(main, "one"), { recursive: true });
+    writeFileSync(path.join(main, "one", "SKILL.md"), "# One\n");
+    mkdirSync(acc, { recursive: true });
+    symlinkSync(main, path.join(acc, "skills"), "junction");
+    const ws = mkdtempSync(path.join(os.tmpdir(), "skill-ws-"));
+    const sh = (command: string, codexSkills?: string) => classify("shell", { command }, { workspace: ws, tainted: false, mcpReadOnly: false, skillDirs: skillDirs("codex", { claudeDir: dir, home: dir, coreDir: dir, codexSkills }, {}) }).codes;
+    const read = `Get-Content '${path.join(acc, "skills", "one", "SKILL.md")}'`;
+    expect(sh(read)).toContain("FS_OUTSIDE_WS");
+    expect(sh(read, path.join(acc, "skills"))).not.toContain("FS_OUTSIDE_WS");
+    for (const f of [path.join(acc, "auth.json"), "~/.codex/auth.json", "$CODEX_HOME/auth.json", "$env:CODEX_HOME\\auth.json", "${CODEX_HOME}/auth.json"]) expect(sh(`cat "${f}"`, path.join(acc, "skills")), f).toContain("SECRET_READ");
+    expect(sh("cat src/locales/auth.json")).not.toContain("SECRET_READ");
+    const write = (p: string) => classify("write", { path: p }, { workspace: ws, tainted: false, mcpReadOnly: false }).codes;
+    for (const f of ["config.toml", "rules/default.rules"]) expect(write(path.join(acc, f)), f).toContain("POLICY_TAMPER");
+    expect(sh(`echo x > '${path.join(acc, "config.toml")}'`)).toContain("POLICY_TAMPER");
+  });
+});
+
 describe("reading a skill", () => {
   it("the user's own skills: every AI reads them, also one nobody knows; nothing else next to them, and writing is judged as before", () => {
     for (const cli of ["claude", "codex", "agy", "acp-other"]) {

@@ -37,14 +37,20 @@ function AccountLine(props: { id: string; mark: ReactNode; label: string; desc?:
 }
 
 /** One saved account: name, email, and Use / Rename / Remove. */
+/** AIs whose added accounts each have a folder of their own, in which the AI signed in by itself. */
+const OWN: Partial<Record<string, { why: "accounts.remove.why.claude" | "accounts.remove.why.codex"; signedOut: "accounts.signedOut.claude" | "accounts.signedOut.codex"; login: "accounts.login.desc.claude" | "accounts.login.desc.codex" }>> = {
+  claude: { why: "accounts.remove.why.claude", signedOut: "accounts.signedOut.claude", login: "accounts.login.desc.claude" },
+  codex: { why: "accounts.remove.why.codex", signedOut: "accounts.signedOut.codex", login: "accounts.login.desc.codex" },
+};
+
 function AccountRow(props: {
   account: AccountView;
   busy: number;
   verify?: boolean;
   /** What Studio runs on once this one, in use now, is removed (Claude, agy). */
   back?: string;
-  /** Claude: its sign-in lives in a folder that goes with the account. */
-  ownFolder?: boolean;
+  /** What goes with the account; none = Studio's saved copy only. */
+  why?: "accounts.remove.why.claude" | "accounts.remove.why.codex";
   /** An action of this page is running; `switching`: it is the switch to this account. */
   working: boolean;
   switching: boolean;
@@ -131,7 +137,7 @@ function AccountRow(props: {
         <span className="acct-mark" aria-hidden="true">{mark}</span>
         <div className="set-row-text">
           <div className="set-row-label">{t("accounts.remove.ask", { label: a.label })}</div>
-          <div className="set-row-desc">{[t(props.ownFolder ? "accounts.remove.why.claude" : "accounts.remove.why"), props.back ?? ""].filter(Boolean).join(" ")}</div>
+          <div className="set-row-desc">{[t(props.why ?? "accounts.remove.why"), props.back ?? ""].filter(Boolean).join(" ")}</div>
           <div className="acct-actions">
             <button type="button" className="btn-light" autoFocus onClick={stay}>{t("common.cancel")}</button>
             <button
@@ -216,7 +222,6 @@ export function AccountsView(props: {
   const t = useT();
   const { state: s } = props;
   const cli = aiName(s.cli);
-  const claude = s.cli === "claude";
   const head = `accounts-${s.cli}`;
   // The terminal's own sign-in is an account like the others: this row is the way back to it (Claude's cannot be added a second time).
   // Signed out it has a row only while Studio runs on it (as in the quota bar, `otherAccounts`).
@@ -226,7 +231,7 @@ export function AccountsView(props: {
   const twice = mainEmail !== undefined && s.accounts.some((a) => a.email?.toLowerCase() === mainEmail.toLowerCase());
   const verify = (active: boolean) => active && s.needsVerify === true;
   const mainVerify = verify(main?.active === true && !main.signedOut);
-  const mainDesc = mainVerify ? t("verify.account") : main?.signedOut ? t(claude ? "accounts.signedOut.claude" : "accounts.signedOut.agy") : twice ? t("accounts.terminal.same") : "";
+  const mainDesc = mainVerify ? t("verify.account") : main?.signedOut ? t(OWN[s.cli]?.signedOut ?? "accounts.signedOut.agy") : twice ? t("accounts.terminal.same") : "";
   const canSwitch = s.accounts.some((a) => !a.active) || main?.active === false;
   if (!s.supported)
     return (
@@ -263,7 +268,7 @@ export function AccountsView(props: {
           busy={s.busy}
           verify={verify(a.active)}
           back={s.shared && a.active ? (s.shared.signedOut ? t("accounts.remove.backOut", { cli }) : t("accounts.remove.back", { label: s.shared.email ?? t("accounts.terminal") })) : undefined}
-          ownFolder={claude}
+          why={OWN[s.cli]?.why}
           working={props.working}
           switching={props.switchingTo === a.id}
           signingIn={s.login !== undefined}
@@ -277,14 +282,13 @@ export function AccountsView(props: {
       ) : null}
       {s.accounts.length > 0 && !s.unsaved && !main?.active && !s.accounts.some((a) => a.active) ? <p className="set-row-desc">{t("accounts.none")}</p> : null}
       {canSwitch && s.busy > 0 ? <p className="set-row-desc">{t("accounts.busy", { n: s.busy, cli })}</p> : null}
-      {canSwitch && !s.shared ? <p className="set-row-desc">{t("accounts.shared", { cli })}</p> : null}
       {props.notice}
       {s.login && (s.login.verify || s.login.checking) ? (
         <SettingRow id={`accounts-add-${s.cli}`} wide label={t("accounts.login.title", { cli })}>
           <SignInSteps login={s.login} ai={cli} busy={props.working} onOpen={props.onVerify} onContinue={props.onContinue} onCancel={props.onCancelAdd} />
         </SettingRow>
       ) : s.login ? (
-        <SettingRow id={`accounts-add-${s.cli}`} wide label={t("accounts.login.title", { cli })} desc={[browserText(s.login, t) || t("accounts.login.desc"), claude ? t("accounts.login.desc.claude") : ""].filter(Boolean).join(" ")}>
+        <SettingRow id={`accounts-add-${s.cli}`} wide label={t("accounts.login.title", { cli })} desc={[browserText(s.login, t) || t("accounts.login.desc"), OWN[s.cli] ? t(OWN[s.cli]!.login) : ""].filter(Boolean).join(" ")}>
           <div className="phone-code">
             {s.login.url ? <code className="phone-link">{s.login.url}</code> : <p className="set-row-desc">{t("accounts.login.starting")}</p>}
             <div className="acct-actions">

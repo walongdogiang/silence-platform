@@ -25,7 +25,7 @@ import type { Tailscale } from "./api/tailscale.js";
 import { parsePrInput, PrWatch, readGithubRepos, type GhRun, type PrAttachResult, type PrDetachResult } from "./github/prs.js";
 import { AccountStore, Vault } from "./accounts/vault.js";
 import { CliGate, gatedBackend, type GateTimings } from "./accounts/gate.js";
-import { ClaudeSlot, defaultSlots, type CredentialSlot } from "./accounts/slots.js";
+import { ClaudeSlot, CodexSlot, defaultSlots, type CredentialSlot } from "./accounts/slots.js";
 import { AccountError, Accounts } from "./accounts/accounts.js";
 import { tryAgy } from "./accounts/tryAccount.js";
 import { CHECK, checkAnswers, oneCheck, VerifyMarks, verifyTerminal } from "./accounts/verify.js";
@@ -130,11 +130,12 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   const store = new AccountStore(dataDir, vault);
   const slots = opts.accounts?.slots ?? defaultSlots(dataDir);
   const claudeSlot = slots.claude instanceof ClaudeSlot ? slots.claude : undefined;
+  const codexSlot = slots.codex instanceof CodexSlot ? slots.codex : undefined;
   const claudeAccount = async () => {
     const home = await claudeSlot?.home();
     return { ...(home ? { home } : {}), added: home !== undefined || (await store.list("claude").catch(() => [])).length > 0 };
   };
-  const rawBackends = opts.sessions?.backends ?? { claude: new ClaudeBackend({ account: claudeAccount }), codex: new CodexBackend({ spawnFn: codexGate.wrapSpawn(codexSpawn) }), agy: new AgyBackend({ dataDir: join(dataDir, "agy"), spawnFn: agyGate.wrapSpawn(agySpawn) }) };
+  const rawBackends = opts.sessions?.backends ?? { claude: new ClaudeBackend({ account: claudeAccount }), codex: new CodexBackend({ spawnFn: codexGate.wrapSpawn(codexSpawn), ...(codexSlot ? { account: () => codexSlot.account() } : {}) }), agy: new AgyBackend({ dataDir: join(dataDir, "agy"), spawnFn: agyGate.wrapSpawn(agySpawn) }) };
   // Accounts Google wants verified (T-417). Every chat opens agy anew then, and again when that is done: a process keeps the login it read.
   const marks: VerifyMarks = new VerifyMarks({
     changed: () => void tellAis().catch(() => undefined),
@@ -158,6 +159,7 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   // Shared MCP servers (T-379): their keys stay in here.
   const mcp = new McpServers({ dataDir, vault, audit: (kind, detail) => void audit.append({ session: "", kind, detail }).catch(() => undefined) });
   const sessions: SessionManager = new SessionManager({
+    codexSkills: () => codexSlot?.skills,
     backends,
     added,
     mcp,
