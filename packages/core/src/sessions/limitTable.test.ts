@@ -157,14 +157,29 @@ describe("asking an AI", () => {
     expect(t.limits.table.get("agy")).toMatchObject({ out: { at: T0 }, use: { at: T0 + FRESH_MS } });
   });
 
-  it("all used up, and it does not say until when: out, and not asked in a loop", async () => {
+  it("does not say by itself that the AI is out, nor take a reset away that the AI named", async () => {
     const t = setup();
     t.limits.fresh(["agy"]);
     t.asked[0]!.answer([group(1)]);
     await tick();
-    expect(t.limits.table.get("agy")).toEqual({ out: { at: T0 }, use: { at: T0, used: 1 } });
-    expect(t.limits.isOut("agy")).toBe(true);
-    expect(t.asked).toHaveLength(1);
+    expect(t.limits.table.get("agy")).toEqual({ use: { at: T0, used: 1 } });
+    t.limits.note("agy", { type: "quota", status: "exhausted", resetsAt: T0 + 139 * HOUR });
+    t.go(FRESH_MS);
+    t.limits.fresh(["agy"]);
+    t.asked[1]!.answer([group(1)]);
+    await tick();
+    expect(t.limits.table.get("agy").out).toEqual({ at: T0, resets_at: T0 + 139 * HOUR });
+    expect(t.limits.until("agy")).toBe(T0 + 139 * HOUR);
+  });
+
+  it("an answer that comes after a turn that ended well does not lock the AI", async () => {
+    const t = setup();
+    t.over();
+    t.limits.back("agy");
+    t.asked[0]!.answer([group(1, T0 + HOUR)]);
+    await tick();
+    expect(t.limits.table.get("agy").out).toBeUndefined();
+    expect(t.limits.isOut("agy")).toBe(false);
   });
 
   it("the answer of the old account is dropped", async () => {
@@ -184,20 +199,6 @@ describe("asking an AI", () => {
     t.asked[0]!.answer(groups);
     await tick();
     expect(t.limits.shown("a")).toMatchObject({ off: "unknown" });
-    expect(t.limits.table.get("agy").out).toEqual({ at: T0 });
-  });
-
-  it("it has quota again: seen by a later look, not by the one right after", async () => {
-    const t = setup();
-    t.over();
-    t.asked[0]!.answer([group(0.4, T0 + HOUR)]);
-    await tick();
-    expect(t.limits.table.get("agy").out).toBeDefined();
-    t.go(FRESH_MS);
-    t.limits.fresh(["agy"]);
-    t.asked[1]!.answer([group(0.4, T0 + HOUR)]);
-    await tick();
-    expect(t.limits.table.get("agy").out).toBeUndefined();
-    expect(t.limits.isOut("agy")).toBe(false);
+    expect(t.limits.table.get("agy"), "and no number: it depends on the model").toEqual({ out: { at: T0 } });
   });
 });
