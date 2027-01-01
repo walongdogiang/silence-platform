@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-437
+Mã tiếp theo: T-438
 
 ## Now
 
@@ -95,6 +95,7 @@ Mã tiếp theo: T-437
 - T-409 Cài lại sandbox khi thùng rác có cây thư mục AI tạo: đường dẫn dài quá 32.767 ký tự thì `install` báo lỗi mãi, thư mục rất rộng thì xoá chậm (`native/sandbox/src/win/tree.rs` → `erase`, `all_of`). Hiếm gặp. Phát sinh T-280.15, user chọn 2026-12-30 · model: opus
 - T-410 [kit] Test lõi để lại thư mục `core-repo-*`, `fake-repo-*` trong thư mục dữ liệu thật `%LOCALAPPDATA%\silence\worktrees` (115 cái, 2026-12-30): cho test ghi vào thư mục tạm, rồi dọn số đã có sau khi user đồng ý. Phát sinh T-280.15, user chọn 2026-12-30 · model: sonnet
 - T-411 Dọn file `%LOCALAPPDATA%\silence\spike-sbx.pwd` còn sót từ phép thử sandbox 2026-11-15 (theo tên có thể là mật khẩu, chưa mở xem): kiểm còn tài khoản hay code nào dùng không, rồi hỏi user trước khi xoá. Phát sinh T-280.15, user chọn 2026-12-30 · model: sonnet
+- T-437 5ilence có đăng nhập riêng cho mọi AI, không chạy bằng đăng nhập của terminal nữa; đổi bên này không đổi bên kia, thêm được tài khoản trùng với terminal · blocked-by: T-418.4 · [chi tiết](tasks/T-437-own-logins.md)
 
 ## Ideas
 
