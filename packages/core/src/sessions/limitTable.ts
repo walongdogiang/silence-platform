@@ -187,9 +187,9 @@ export class UsageReads {
     const gone = groups.filter((g) => g.used >= 1);
     const all = gone.length === groups.length;
     const { out } = this.table.get(cli);
-    if (ranOut && out && out.resets_at === undefined) {
+    if (out && out.resets_at === undefined) {
       // A busy minute of one model is no reason to lock the AI for the days another one needs.
-      const mine = all ? most : gone.find((g) => g === groupOf(groups, ranOut.model));
+      const mine = all ? most : ranOut && gone.find((g) => g === groupOf(groups, ranOut.model));
       if (mine?.resetsAt !== undefined && mine.resetsAt > this.o.now()) this.o.out(cli, mine.resetsAt, out.at);
     }
     // Some models have none left and others do: no one number is true of the AI.

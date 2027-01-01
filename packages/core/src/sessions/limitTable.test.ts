@@ -172,6 +172,22 @@ describe("asking an AI", () => {
     expect(t.limits.until("agy")).toBe(T0 + 139 * HOUR);
   });
 
+  it("a later look gives the chat its time when the first answer failed or came too early", async () => {
+    for (const first of [(a: { fail: () => void }) => a.fail(), (a: { answer: (g: UsageGroup[]) => void }) => a.answer([group(0.99, T0 + HOUR)])]) {
+      const t = setup();
+      t.over();
+      first(t.asked[0]!);
+      await tick();
+      expect(t.limits.shown("a")).toMatchObject({ off: "unknown" });
+      t.go(FRESH_MS);
+      t.limits.fresh(["agy"]);
+      t.asked[1]!.answer([group(1, T0 + HOUR)]);
+      await tick();
+      expect(t.limits.shown("a")).toMatchObject({ resets_at: T0 + HOUR, at: expect.any(Number) });
+      expect(t.limits.table.get("agy").out).toEqual({ at: T0, resets_at: T0 + HOUR });
+    }
+  });
+
   it("an answer that comes after a turn that ended well does not lock the AI", async () => {
     const t = setup();
     t.over();
