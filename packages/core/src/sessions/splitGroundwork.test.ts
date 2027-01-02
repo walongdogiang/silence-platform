@@ -65,7 +65,7 @@ describe("split groundwork (T-228.2)", () => {
     const t = setup();
     const a = await t.client.call<Created>("session.create", { workspace: root });
     await t.client.call("session.close", { session_id: a.session_id });
-    const w = await createWorktree(root, "shop", "forced", t.base, "mv1");
+    const w = await createWorktree(root, "shop", "forced", t.base, { name: "mv1" });
     await t.log.append(a.session_id, { type: "session.move", cwd: w.path, turn: 1, from: path.resolve(root) });
 
     const again = await t.client.call<Created>("session.create", { workspace: root, reopen_session_id: a.session_id });

@@ -16,12 +16,11 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-442
+Mã tiếp theo: T-443
 
 ## Now
 
 <!-- Mỗi việc đang làm do đúng một chat giữ (scripts/todo-claims.mjs). -->
-
 
 
 ## Next
@@ -29,6 +28,7 @@ Mã tiếp theo: T-442
 <!-- Có thứ tự, 3–7 việc. Việc tiếp theo = việc đầu tiên không bị blocked-by. -->
 
 - T-437 5ilence có đăng nhập riêng cho mọi AI, không chạy bằng đăng nhập của terminal nữa; đổi bên này không đổi bên kia, thêm được tài khoản trùng với terminal · [chi tiết](tasks/T-437-own-logins/README.md)
+- T-435 Worktree theo quy định của dự án (`CLAUDE.md` / `AGENTS.md`), không quy định thì ở thư mục chính như Claude desktop; đặt ở `.5ilence/worktrees`, có tên dễ hiểu; vẫn giữ mức Auto. User chọn 2027-01-02 · [chi tiết](tasks/T-435-worktree-by-project-rules/README.md)
 - T-418 Mỗi chat dùng tài khoản riêng, chat mới lấy tài khoản mặc định đặt trong Settings; Codex tách khỏi đăng nhập của terminal · blocked-by: T-437 · [chi tiết](tasks/T-418-account-per-chat/README.md)
 - T-419 AI dự phòng tự làm tiếp khi AI của chat hết hạn mức: chọn AI, model, effort, tài khoản trong Settings, mặc định tắt · blocked-by: T-418 · [chi tiết](tasks/T-419-auto-backup-ai.md)
 - T-136 Giao AI khác viết code: xin user một lần trước khi bắt đầu, **luôn** sửa trong thư mục riêng, xem thay đổi trước khi gộp; chạy nền, xong thì đưa kết quả vào lượt đang chạy hoặc tự mở lượt mới (học từ ShanFlow; user chọn đưa lên từ Ideas 2026-12-31; khi thiết kế phải sửa ADR 0007 Decision 4: AI chính tự viết code) · model: opus · [thiết kế sẵn](tasks/archive/T-103-multi-ai/T-103.6-delegate-edit.md)
@@ -52,6 +52,7 @@ Mã tiếp theo: T-442
 - T-430 [kit] Test "Verify runs agy in an empty folder" (`packages/core/src/accounts/verify.test.ts`) đỏ chập chờn trên CI ở PR 711: đọc `audit.jsonl` trước khi lõi ghi xong. Sửa: chờ tới khi có dòng `accounts.verify`. Phát sinh T-415.5, user chọn 2027-01-01 · model: opus
 - T-432 [kit] Test "a job waits for a look that is still going on in the sandbox" (`packages/core/src/jobs/codex.test.ts`) đỏ chập chờn trên CI ở PR 721: `calls()` trong `jobs.testkit.ts` đọc `calls.jsonl` lúc file còn trống hoặc ghi dở nên `JSON.parse` lỗi. Sửa: bỏ qua dòng rỗng và dòng cuối chưa có xuống dòng. Phát sinh T-429 · model: opus
 - T-433 [kit] Test "green checks → review → the writer's fix is checked again" (`packages/core/src/review/autoReview.test.ts`) đỏ chập chờn trên CI ở PR 715: helper `turn` chỉ chờ 15 giây mà máy CI chậm hơn. Sửa: chờ tới gần hạn của test (60 giây). Phát sinh T-429 · model: opus
+- T-442 [kit] Cửa sổ thử app điện thoại sập trên CI (`page.routeWebSocket: Target crashed`, `apps/studio/e2e/phoneApp.ts` → `openPhone`) ở PR 739: 4 bài đỏ trong một lượt (`limit-continue` 2 bài, `replies`, `verify-account`), chạy lại thì xanh. Chưa rõ nguyên nhân: xem trace của lượt 53243194808, tìm thứ chung của 4 bài (hết bộ nhớ, GPU, thứ tự chạy) trước khi sửa. Phát sinh T-438, user chọn 2027-01-02 · model: opus
 - T-431 [kit] Script soát PR che mất lỗi thật khi Claude hết hạn mức: nó báo cảnh báo "workspace has not been trusted" (dòng cuối của stderr) thay vì "hết hạn mức, mở lại lúc …". Hướng: `scripts/pr-review.mjs` → `runAi` đọc câu trả lời trong stdout (`is_error`, `api_error_status` 429, `result`) trước stderr. Gặp ở PR 716 · model: sonnet
 <!-- Không xếp thứ tự. Việc mới mặc định vào đây. Lên Next chỉ khi giải chỗ đau đã gặp khi dùng Studio trong 2 tuần gần nhất. -->
 - T-404 Ảnh trên app điện thoại chưa hiện số (tin đã gửi chỉ ghi "2 pictures"), dù lõi đã đánh số và AI đã được báo: hiện số và bấm để chèn `[Image #n]` như ở Studio (`apps/studio/src/renderer/imageNumbers.ts`, `apps/studio/src/remote/Add.tsx` → `Thumbs`). Phát sinh T-372.16, user chọn 2026-12-30 · model: opus
@@ -69,7 +70,6 @@ Mã tiếp theo: T-442
 - T-364 Cài sandbox khi Studio chạy bằng quyền quản trị (hoặc máy tắt UAC): đóng Studio giữa chừng thì việc cài bị ngắt, mà trang ghi "đóng 5ilence vẫn chạy tiếp"; mở lại thì không thấy tiến độ, bấm cài tiếp có thể báo lỗi đang bận. Do bộ cài khi đó ghi tiến độ ra stdout của Studio, không ra file `progress-<pid>.jsonl` (`native/sandbox/src/win/install.rs` → `ask`, lõi `jobs/setup.ts` → `installUnderWay`). AI soát thấy ở PR 575, chưa tái hiện. Phát sinh T-286, user chọn 2026-12-27 · model: opus
 - T-365 Khi đóng gói Studio phải kèm `silence-sandbox.exe` trong `resources`, nếu không máy mới không có nút cài sandbox: lõi tìm nó ở `process.resourcesPath` (`packages/core/src/jobs/sandbox.ts` → `findInstaller`), chưa thấy cấu hình đóng gói nào chép nó vào. Làm cùng lúc dựng bản đóng gói. Phát sinh T-286, user chọn 2026-12-27 · model: sonnet
 - T-434 Claude chạy bằng cách gọi thẳng CLI trên máy như Codex và agy, thay Agent SDK; thử trước xem CLI có cho 5ilence xét quyền mọi lệnh không, không được thì dừng. User chọn 2027-01-02 · model: opus · [chi tiết](tasks/T-434-claude-direct-cli.md)
-- T-435 Worktree theo quy định của dự án (`CLAUDE.md` / `AGENTS.md`), không quy định thì ở thư mục chính như Claude desktop; đặt ở `.5ilence/worktrees`, có tên dễ hiểu; vẫn giữ mức Auto. User chọn 2027-01-02 · [chi tiết](tasks/T-435-worktree-by-project-rules/README.md)
 - T-436 Xem có nên có thư mục `.5ilence` trong mỗi dự án, giữ skill, quy định và lệnh kiểm tra dùng chung cho mọi AI; chỉ kết luận, chưa code · blocked-by: T-435 · [chi tiết](tasks/T-436-project-folder-5ilence.md)
 - T-412 Bản cài đặt Windows: cài 5ilence như app bình thường, không cần mã nguồn hay `pnpm`; làm cùng T-365. User chọn 2026-12-31 · model: opus · [chi tiết](tasks/T-412-windows-installer.md)
 - T-188 [điện thoại, tạm ngưng] Đọc file từ điện thoại (`fs.*` từ xa, T-014 khoá): mở lại chỉ khi `workspace` bằng `cwd` của chat đang chạy và đường dẫn không khớp `isSecret`; làm khi app điện thoại có màn hình cần xem file (tách từ T-015, 2026-12-12)

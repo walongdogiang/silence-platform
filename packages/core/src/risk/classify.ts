@@ -18,6 +18,7 @@ import { grepTree, secretScan, type TreeRead } from "./secretTrees.js";
 import { plainlyReads, skillReader } from "./skills.js";
 import type { Shell } from "./shellVars.js";
 import { aroundShell, dashC, insideLimit, insideReadings, inTicks, isKnown, namesScript, otherReadings, passesOver, posixInner, runsEncoded, shellRuns, splitLines, stdinCode, unwrapShell, writtenOut } from "./unwrap.js";
+import { inWorktrees, losesWorktrees } from "./worktreeLoss.js";
 import { ASSIGNMENT, isWrapper, requote, unwrapWrapper } from "./wrappers.js";
 
 export interface RiskCtx {
@@ -244,7 +245,7 @@ export function classify(tool: string, args: Record<string, unknown>, ctx: RiskC
         // The names that a search looks into; `!x` leaves them out.
         if (masks.some((g) => !g.startsWith("!") && g.toLowerCase().split(/[\\/]/).some(namesSecret))) v.add("SECRET_READ");
         // Another folder asks anyway, and is not looked at. An away job never looks at the disk.
-        else if (v.away === null && dir !== null && withinDir(normalize(dir), normalize(ctx.workspace)) && secretScan(isSecret)(grepTree(dir, ctx.workspace, masks, str("type").toLowerCase()), true)) v.add("SECRET_READ");
+        else if (v.away === null && dir !== null && inProject(normalize(dir), normalize(ctx.workspace)) && secretScan(isSecret)(grepTree(dir, ctx.workspace, masks, str("type").toLowerCase()), true)) v.add("SECRET_READ");
       }
       const leaves = tool === "glob" && /[{}~$:]|\.\.|^[\\/]/.test(str("pattern"));
       for (const p of argPaths(args)) checkPath(p, ctx.workspace, "read", v, { dir: ctx.chatDir, reads: true, ...(leaves ? {} : { skills }) }, ctx.coreDir);
@@ -361,7 +362,7 @@ export function localOrigin(raw: unknown): string | null {
 export function appKey(raw: unknown, ws: string): string | null {
   const p = typeof raw === "string" && raw.trim() ? raw.trim() : ".";
   const abs = resolvePath(p, ws);
-  return abs !== null && withinDir(abs, normalize(ws)) ? abs : null;
+  return abs !== null && inProject(abs, normalize(ws)) ? abs : null;
 }
 
 /** `%2Eenv` → `.env`; a malformed escape keeps the raw text. */
@@ -613,7 +614,9 @@ function checkPath(raw: string, ws: string, how: PathUse, v: Verdict, chat?: Cha
   // The chat's own folder is the second root, open to reading only (ADR 0007 Decision 2).
   if (how === "read" && chat?.reads && chat.dir !== undefined && abs !== null && inOwnChat(abs, p0, ws, chat.dir)) return;
   const root = normalize(ws);
-  if (abs !== null && withinDir(abs, root)) {
+  // A link or a short name (`5ILENC~1`) may lead into a worktree as well.
+  const aside = () => v.away === null && (how !== "read" || p0.includes("~")) && inWorktrees(realOf(abs!), rootOf(ws));
+  if (abs !== null && inProject(abs, root) && !aside()) {
     if (typeof how === "object" && how.delete.recursive && abs === root) v.add("FS_DELETE");
   } else if (how === "read" && chat?.reads && chat.skills?.(p0)) {
     v.skillRead = true;
@@ -685,7 +688,7 @@ function judgeWrites(command: string, cx: Judging): void {
   // No shell takes a line that long, and reading it takes seconds.
   if (command.length > 100_000) return unclear();
   let all: FileUse[];
-  const more: MoreUses = { trees: [], unclearOut: false };
+  const more: MoreUses = { trees: [], unclearOut: false, runs: [] };
   try {
     all = fileUses(command, ws, ws, (c) => shellView(c).lines, cx.shell, more);
   } catch {
@@ -693,6 +696,7 @@ function judgeWrites(command: string, cx: Judging): void {
     return unclear();
   }
   if (more.unclearOut) unclear();
+  if (!away && losesWorktrees(all, more.runs!, ws)) v.add("WORKTREE_LOSS");
   const uses = all.filter((u) => u.kind === "write");
   // Each one is looked up on the disk.
   if (uses.length > MAX_WRITES) unclear();
@@ -889,6 +893,9 @@ export function withinDir(abs: string, root: string): boolean {
   if (abs === root) return true;
   return abs.startsWith(root.endsWith("/") ? root : `${root}/`);
 }
+
+/** `abs` is in the project at `root`. The worktrees of other chats that lie in it are not (T-435.1). */
+const inProject = (abs: string, root: string): boolean => withinDir(abs, root) && !inWorktrees(abs, root);
 
 /** `abs` is in `root`, or its wildcards can stand for the names that lead there (T-302). */
 function mayReach(abs: string, root: string): boolean {
@@ -1580,7 +1587,7 @@ function hasDashFile(dir: string): boolean {
 function ownShell(exe: string, ws: string): boolean {
   if (!isOwnShell(exe)) return false;
   const abs = resolvePath(exe, ws);
-  return abs !== null && withinDir(abs, normalize(ws));
+  return abs !== null && inProject(abs, normalize(ws));
 }
 
 /** Classify a shell command line. `headRead`: the caller also judges what the `sh -c` at its start runs (`otherReadings`). `shell`: the one that runs it, when that is sure. */
@@ -1642,7 +1649,7 @@ function classifyCommand(cmd: string, cx: Judging, headRead = false, shell?: She
       for (const name of wrapped.names) {
         if (!name.includes("/") && !name.includes("\\")) continue;
         const abs = resolvePath(name, ws);
-        v.add((abs !== null && withinDir(abs, root)) || insideWall(name, abs, v) ? "RUN_SCRIPT" : "FS_OUTSIDE_WS");
+        v.add((abs !== null && inProject(abs, root)) || insideWall(name, abs, v) ? "RUN_SCRIPT" : "FS_OUTSIDE_WS");
       }
       for (const a of wrapped.assigns) checkAssignment(a, ws, v, coreDir);
       for (const o of wrapped.optionValues) if (looksLikePath(o.value)) checkPath(o.value, ws, o.write ? "write" : "read", v, undefined, coreDir);
@@ -1660,7 +1667,7 @@ function classifyCommand(cmd: string, cx: Judging, headRead = false, shell?: She
     // Program given as a path: a script/binary inside the workspace or outside it.
     if (first.includes("/") || first.includes("\\")) {
       const abs = resolvePath(first, ws);
-      if (!(abs !== null && withinDir(abs, root)) && !insideWall(first, abs, v)) v.add("FS_OUTSIDE_WS");
+      if (!(abs !== null && inProject(abs, root)) && !insideWall(first, abs, v)) v.add("FS_OUTSIDE_WS");
     }
 
     // Exec sinks fed from a pipe.

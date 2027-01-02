@@ -11,6 +11,8 @@ describe("changedDirs", () => {
 
   it("drops node_modules anywhere in the path", () => {
     expect(changedDirs(["node_modules/x/index.js", "pkg/node_modules/y.js"])).toEqual({ dirs: [], git: false });
+    expect(changedDirs([".5ilence\\worktrees\\fix\\a.ts", ".5ilence/worktrees"])).toEqual({ dirs: [], git: false });
+    expect(changedDirs([".5ilence/notes.md"])).toEqual({ dirs: [".5ilence"], git: true });
   });
 
   it("flags git for index/HEAD/refs but ignores the object store and logs", () => {

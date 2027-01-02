@@ -398,7 +398,7 @@ function readSettingsRules(text: string, file: string, source: RuleSource, behav
 
 /** Load every rule that applies to a session in `workspace` of `project`. */
 /** `localWorkspace`: where `.claude/settings.local.json` is read (a worktree chat reads its main checkout's, T-228.2). */
-export async function loadRules(home: string, project: string, workspace: string, claudeDir: string = defaultClaudeDir(), localWorkspace: string = workspace): Promise<RuleSet> {
+export async function loadRules(home: string, project: string, workspace: string, claudeDir: string = defaultClaudeDir(), localWorkspace: string = workspace, mainWorkspace: string = localWorkspace): Promise<RuleSet> {
   const rules: Rule[] = [];
   const errors: string[] = [];
   for (const [file, source] of [
@@ -426,6 +426,10 @@ export async function loadRules(home: string, project: string, workspace: string
     const tracked = await gitTracks(localFile);
     readSettingsRules(localText, localFile, "claude-local", tracked ? ["ask", "deny"] : ["allow", "ask", "deny"], rules, errors);
   }
+  // Of the main checkout only what forbids or asks, when the chat's own rules come from elsewhere.
+  const mainFile = claudeLocalSettings(mainWorkspace);
+  const mainText = path.resolve(mainFile).toLowerCase() === path.resolve(localFile).toLowerCase() ? null : await readMaybe(mainFile);
+  if (mainText !== null) readSettingsRules(mainText, mainFile, "claude-local", ["ask", "deny"], rules, errors);
   return { rules, errors };
 }
 

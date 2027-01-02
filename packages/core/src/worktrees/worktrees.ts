@@ -1,11 +1,15 @@
 // Git worktrees for parallel chats (roadmap 1.11). A chat that would share a checkout with another
-// running chat gets its own worktree on branch `silence/<name>`, outside the repo
-// (`%LOCALAPPDATA%/silence/worktrees/<project>/<name>`). The merge card brings the work back.
-import { execFile } from "node:child_process";
-import { cp, mkdir, readdir, readFile, realpath, stat } from "node:fs/promises";
+// running chat gets its own worktree on branch `silence/<name>`, in `.5ilence/worktrees/<name>` of the main checkout
+// (`place.ts`, T-435.1; before: `%LOCALAPPDATA%/silence/worktrees/<project>/<name>`). The merge card brings the work back.
+import { cp, mkdir, readdir, readFile, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { redact } from "../store/redact.js";
 import { generateCommitMessage, type CommitMessageOptions } from "./commitMessage.js";
+import { git, isAncestor, isInside, realPath } from "./git.js";
+import { giveBack, isNested, mainCheckout, nestedPlace, takeName, WORKTREES_DIR } from "./place.js";
+
+export { isInside } from "./git.js";
 
 export interface WorktreeInfo {
   /** Checkout the chat works in. */
@@ -22,6 +26,8 @@ export interface WorktreeInfo {
   root: string;
   /** Why the chat was split off (shown to the user). */
   reason: WorktreeReason;
+  /** The commit it started from, only when that was not in `base` then: others' work, neither counted nor merged as the chat's. */
+  start?: string;
 }
 
 /** `write`: split when the AI first changed something (T-228); `other_running` / `dirty`: the old Auto, kept for older chats. */
@@ -35,17 +41,7 @@ export interface FileChange {
   isNew?: boolean;
 }
 
-function git(cwd: string, args: string[], timeoutMs = 60_000): Promise<{ ok: boolean; out: string }> {
-  return new Promise((resolve) => {
-    execFile("git", args, { cwd, timeout: timeoutMs, windowsHide: true, maxBuffer: 16 * 1024 * 1024 }, (err, stdout, stderr) => {
-      const out = err ? `${stdout}${stderr}` : stdout;
-      // A name in a `-z` list may start or end with a space.
-      resolve({ ok: !err, out: !err && args.includes("-z") ? out : out.trim() });
-    });
-  });
-}
-
-/** `SILENCE_WORKTREES` or `%LOCALAPPDATA%/silence/worktrees` (outside every repo). */
+/** `SILENCE_WORKTREES` or `%LOCALAPPDATA%/silence/worktrees` (outside every repo): the place of older worktrees, and of those that cannot be in the repo. */
 export function worktreeBase(env: NodeJS.ProcessEnv = process.env): string {
   if (env.SILENCE_WORKTREES) return env.SILENCE_WORKTREES;
   return path.join(env.LOCALAPPDATA || path.join(os.homedir(), ".local", "share"), "silence", "worktrees");
@@ -127,19 +123,53 @@ export function worktreeName(now = new Date(), rand = Math.random().toString(16)
   return `${now.getFullYear()}${p(now.getMonth() + 1)}${p(now.getDate())}-${p(now.getHours())}${p(now.getMinutes())}-${rand}`;
 }
 
-/** New worktree + branch `silence/<name>` from the main checkout's HEAD (its commits, not its uncommitted edits). */
-export async function createWorktree(root: string, project: string, reason: WorktreeReason, base = worktreeBase(), name = worktreeName()): Promise<WorktreeInfo> {
-  const branchName = `silence/${name}`;
-  const dir = path.join(base, project, name);
-  await mkdir(path.dirname(dir), { recursive: true });
+export interface NewWorktree {
+  /** Folder name, already fit for one (`slugName`); a number is added when it is taken. Without one: date and time. */
+  name?: string;
+  /** Branch to make instead of `silence/<name>`. */
+  branch?: string;
+  /** Commit or branch to start from instead of HEAD. */
+  from?: string;
+  /** A worktree was at this path before: a chat of then must not find itself in the new one. */
+  used?: (dir: string) => boolean;
+}
+
+/** New worktree + branch from the main checkout's HEAD (its commits, not its uncommitted edits). `base`: a folder of its own for worktrees (tests). */
+export async function createWorktree(root: string, project: string, reason: WorktreeReason, base = process.env.SILENCE_WORKTREES, o: NewWorktree = {}): Promise<WorktreeInfo> {
   const head = await git(root, ["rev-parse", "HEAD"]);
   if (!head.ok) throw new Error("the repository has no commit yet; a worktree needs one");
+  const from = o.from === undefined ? head : await git(root, ["rev-parse", "--verify", "-q", "--end-of-options", `${o.from}^{commit}`]);
+  if (!from.ok || !from.out) throw new Error(`there is no commit ${o.from}`);
+  const taken = (branch: string) => git(root, ["show-ref", "--verify", "-q", `refs/heads/${branch}`]).then((r) => r.ok);
+  if (o.branch !== undefined) {
+    if (o.branch.startsWith("-") || !(await git(root, ["check-ref-format", "--branch", o.branch])).ok) throw new Error(`${o.branch} is not a branch name`);
+    if (await taken(o.branch)) throw new Error(`there is a branch ${o.branch} already`);
+  }
+  const main = base ? null : await mainCheckout(root);
+  const parent = (main && (await nestedPlace(main))) ?? path.join(base || worktreeBase(), project);
+  await mkdir(parent, { recursive: true });
+  // The core knows its worktrees from the audit log, which masks what looks like a secret: such a name would be lost.
+  const safe = o.name && redact(path.join(parent, o.name)) === path.join(parent, o.name) ? o.name : worktreeName();
   const cur = await git(root, ["rev-parse", "--abbrev-ref", "HEAD"]);
-  const add = await git(root, ["worktree", "add", "-q", "-b", branchName, dir, "HEAD"]);
-  if (!add.ok) throw new Error(`git worktree add failed: ${add.out.slice(0, 300)}`);
-  await copyIncluded(root, dir);
-  // Spelled as git reports it later (`base` may be an 8.3 name or a junction), so paths compare equal (T-195).
-  return { path: await realPath(dir), branch: branchName, base: cur.ok ? cur.out : "HEAD", baseSha: head.out, root, reason };
+  for (let n = 1; ; ) {
+    const got = await takeName(parent, safe, async (name) => !o.used?.(path.join(parent, name)) && (o.branch !== undefined || !(await taken(`silence/${name}`))), n);
+    const dir = path.join(parent, got.name);
+    const branch = o.branch ?? `silence/${got.name}`;
+    const add = await git(root, ["worktree", "add", "-q", "-b", branch, dir, from.out]);
+    if (!add.ok) {
+      await giveBack(dir);
+      // Another chat took the branch just now, or git still lists a worktree that somebody deleted there.
+      if (o.branch === undefined && /already (?:exists|registered)/.test(add.out) && got.n < 1000) {
+        n = got.n + 1;
+        continue;
+      }
+      throw new Error(`git worktree add failed: ${add.out.slice(0, 300)}`);
+    }
+    await copyIncluded(root, dir);
+    const outside = o.from !== undefined && !(await isAncestor(root, from.out, head.out));
+    // Spelled as git reports it later (`parent` may be an 8.3 name or a junction), so paths compare equal (T-195).
+    return { path: await realPath(dir), branch, base: cur.ok ? cur.out : "HEAD", baseSha: from.out, root, reason, ...(outside ? { start: from.out } : {}) };
+  }
 }
 
 /** One line of `.worktreeinclude` (gitignore syntax). */
@@ -247,6 +277,8 @@ export async function copyIncluded(root: string, dir: string): Promise<string[]>
   for (const entry of ls.out.split("\n").map((l) => l.trim()).filter(Boolean)) {
     const isDir = entry.endsWith("/");
     const rel = entry.replace(/\/+$/, "");
+    // `*` must not copy the worktrees of other chats into this one.
+    if (`${WORKTREES_DIR}/`.startsWith(`${rel}/`) || rel.startsWith(`${WORKTREES_DIR}/`)) continue;
     if (isIncluded(rules, rel, isDir)) {
       await copy(rel);
       continue;
@@ -274,7 +306,7 @@ export async function newFileLines(file: string): Promise<number> {
 /** What the worktree changed since it was made: committed and uncommitted, new files included. */
 export async function worktreeChanges(w: WorktreeInfo): Promise<{ files: FileChange[]; commits: number }> {
   // Another chat in the same worktree (a fork) may have merged since (T-166): count from what the base has now.
-  const since = await mergeBase(w);
+  const since = await splitPoint(w);
   if (since) w.baseSha = since;
   const files: FileChange[] = [];
   const numstat = await git(w.path, ["diff", "--numstat", "--no-renames", w.baseSha]);
@@ -357,6 +389,9 @@ export async function mergeWorktree(w: WorktreeInfo, title: string, ai?: CommitM
     const where = on.ok && on.out ? `on ${on.out}` : "not on a branch";
     return { ok: false, message: `the worktree is ${where}, not ${w.branch}; switch it back to ${w.branch} to merge` };
   }
+  if (w.start && !(await isAncestor(w.root, w.start, w.base))) {
+    return { ok: false, message: `this worktree started from commit ${w.start.slice(0, 8)}, which is not in ${w.base} yet: merging would bring in that work too. Bring ${w.base} up to date with it first, then merge again` };
+  }
   const busy = await rootBusy(w.root);
   if (busy) return { ok: false, message: busy };
   // Before `add`, which takes a file full of conflict markers for a resolved one.
@@ -367,7 +402,7 @@ export async function mergeWorktree(w: WorktreeInfo, title: string, ai?: CommitM
   // One file git cannot take in, and it takes in none: what is committed already must not go in as if it were all.
   const all = await git(w.path, ["add", "-A"]);
   if (!all.ok) return { ok: false, message: `git could not take in every file of the worktree; nothing was merged: ${all.out.slice(-300)}` };
-  const from = taking ?? (await mergeBase(w));
+  const from = taking ?? (await splitPoint(w));
   const marked = from ? await markedFiles(w.path, from) : null;
   if (!marked) return { ok: false, message: "git could not compare the worktree with its base; nothing was merged" };
   const markers = marked.filter((f) => !o.allowMarkers?.includes(f));
@@ -427,26 +462,20 @@ export interface FoundWorktree {
 /** Why a deleted chat's worktree was kept: uncommitted files, commits on no other branch, or another chat works there. */
 export type KeepReason = "dirty" | "unmerged" | "shared";
 
-async function realPath(p: string): Promise<string> {
-  try {
-    return await realpath(p);
-  } catch {
-    return path.resolve(p);
-  }
-}
-
-/** `child` is `parent` or inside it (case-insensitive on Windows). */
-export function isInside(parent: string, child: string): boolean {
-  const n = (x: string) => (process.platform === "win32" ? path.resolve(x).toLowerCase() : path.resolve(x));
-  const rel = path.relative(n(parent), n(child));
-  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+/** What the audit log says of a worktree that was made and not removed since. */
+export interface WorktreeRecord {
+  branch?: string;
+  base?: string;
+  reason?: WorktreeReason;
+  start?: string;
 }
 
 /**
- * The worktree 5ilence made that `cwd` is in (T-146): under `base`, on a `silence/` branch, not the
- * main checkout. Null for anything else, so a checkout 5ilence did not make is never touched.
+ * The worktree 5ilence made that `cwd` is in (T-146), not the main checkout: under `base` on a `silence/` branch, or in
+ * `.5ilence/worktrees` with a record (`known`) of this folder on this branch. Null for anything else, so a checkout 5ilence did
+ * not make is never touched.
  */
-export async function findWorktree(cwd: string, base = worktreeBase()): Promise<FoundWorktree | null> {
+export async function findWorktree(cwd: string, known: (path: string) => Promise<WorktreeRecord | null>, base = worktreeBase()): Promise<FoundWorktree | null> {
   try {
     await stat(cwd);
   } catch {
@@ -455,13 +484,16 @@ export async function findWorktree(cwd: string, base = worktreeBase()): Promise<
   const top = await repoRoot(cwd);
   if (!top) return null;
   const [rb, rt] = [await realPath(base), await realPath(top)];
-  if (!isInside(rb, rt) || isInside(rt, rb)) return null;
+  const inBase = isInside(rb, rt) && !isInside(rt, rb);
+  if (!inBase && path.basename(path.dirname(rt)) !== path.basename(WORKTREES_DIR)) return null;
   const br = await git(top, ["symbolic-ref", "--short", "-q", "HEAD"]);
-  if (!br.ok || !br.out.startsWith("silence/")) return null;
+  if (!br.ok || !br.out) return null;
   const common = await git(top, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
   if (!common.ok || !common.out) return null;
   const root = path.dirname(path.resolve(common.out));
   if (isInside(top, root)) return null; // the main checkout itself
+  const old = inBase && br.out.startsWith("silence/");
+  if (!old && !((await isNested(root, top)) && (await known(top).catch(() => null))?.branch === br.out)) return null;
   return { path: top, branch: br.out, root };
 }
 
@@ -493,13 +525,19 @@ async function mergeBase(w: Pick<WorktreeInfo, "root" | "base" | "branch">): Pro
   return r.ok && r.out ? r.out : null;
 }
 
+/** Where the chat's own work begins: `mergeBase`, or `start` until the base has that. */
+async function splitPoint(w: Pick<WorktreeInfo, "root" | "base" | "branch" | "start">): Promise<string | null> {
+  const since = await mergeBase(w);
+  return w.start && (!since || (await isAncestor(w.root, since, w.start))) ? w.start : since;
+}
+
 /**
  * The worktree of a chat that is not new (T-166): reopened after a restart, or forked from a chat that
  * worked in it. `known` gives the base and reason recorded when the worktree was made; without it the
  * base is the branch of the main checkout now.
  */
-export async function restoreWorktree(cwd: string, known: (path: string) => Promise<{ base?: string; reason?: WorktreeReason } | null>, base = worktreeBase()): Promise<WorktreeInfo | null> {
-  const found = await findWorktree(cwd, base);
+export async function restoreWorktree(cwd: string, known: (path: string) => Promise<WorktreeRecord | null>, base = worktreeBase()): Promise<WorktreeInfo | null> {
+  const found = await findWorktree(cwd, known, base);
   if (!found) return null;
   const rec = await known(found.path).catch(() => null);
   let b = rec?.base;
@@ -508,9 +546,10 @@ export async function restoreWorktree(cwd: string, known: (path: string) => Prom
     if (!cur.ok || !cur.out) return null;
     b = cur.out;
   }
-  const sha = await mergeBase({ root: found.root, base: b, branch: found.branch });
+  const start = rec?.start ? { start: rec.start } : {};
+  const sha = await splitPoint({ root: found.root, base: b, branch: found.branch, ...start });
   if (!sha) return null;
-  return { path: found.path, branch: found.branch, base: b, baseSha: sha, root: found.root, reason: rec?.reason ?? "forced" };
+  return { path: found.path, branch: found.branch, base: b, baseSha: sha, root: found.root, reason: rec?.reason ?? "forced", ...start };
 }
 
 /** Remove the worktree folder and its branch (the work in it is lost). */

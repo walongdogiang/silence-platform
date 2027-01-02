@@ -60,7 +60,7 @@ describe("worktrees", () => {
     writeFileSync(path.join(root, "secrets", "deep", "k.pem"), "pem\n");
     mkdirSync(path.join(root, "node_modules", "x"), { recursive: true });
     writeFileSync(path.join(root, "node_modules", "x", "i.js"), "x\n");
-    const w = await createWorktree(root, "shop", "forced", tmp("wt-base-"), "inc");
+    const w = await createWorktree(root, "shop", "forced", tmp("wt-base-"), { name: "inc" });
     expect(readFileSync(path.join(w.path, ".env"), "utf8")).toBe("KEY=1\n");
     expect(readFileSync(path.join(w.path, "config", "local.json"), "utf8")).toBe("{}\n");
     expect(readFileSync(path.join(w.path, "secrets", "deep", "k.pem"), "utf8")).toBe("pem\n");
@@ -77,7 +77,7 @@ describe("worktrees", () => {
     sh(root, "add", ".");
     sh(root, "commit", "-q", "-m", "ignore");
     writeFileSync(path.join(root, ".env"), "KEY=1\n");
-    const w = await createWorktree(root, "shop", "forced", tmp("wt-base-"), "none");
+    const w = await createWorktree(root, "shop", "forced", tmp("wt-base-"), { name: "none" });
     expect(existsSync(path.join(w.path, ".env"))).toBe(false);
   });
 
@@ -99,7 +99,7 @@ describe("worktrees", () => {
     const base = tmp("wt-base-");
     // git and the worktree spell paths the real way; the temp folder may not (8.3 name on the CI runner).
     expect(await repoRoot(path.join(root))).toBe(realpathSync.native(root));
-    const w = await createWorktree(root, "shop", "forced", base, "n1");
+    const w = await createWorktree(root, "shop", "forced", base, { name: "n1" });
     expect(w).toMatchObject({ path: path.join(realpathSync.native(base), "shop", "n1"), branch: "silence/n1", base: "main", reason: "forced" });
     expect(path.relative(root, w.path).startsWith("..")).toBe(true);
     writeFileSync(path.join(w.path, "a.txt"), "one\ntwo\n");
@@ -115,7 +115,7 @@ describe("worktrees", () => {
 
   it("merge commits the leftovers and merges into the base branch", async () => {
     const root = repo();
-    const w = await createWorktree(root, "shop", "forced", tmp("wt-base-"), "n2");
+    const w = await createWorktree(root, "shop", "forced", tmp("wt-base-"), { name: "n2" });
     writeFileSync(path.join(w.path, "a.txt"), "one\nfrom chat\n");
     const res = await mergeWorktree(w, "Add a line");
     expect(res.ok).toBe(true);
@@ -126,7 +126,7 @@ describe("worktrees", () => {
 
   it("after a merge the card counts only what changed since, and a second merge brings that in", async () => {
     const root = repo();
-    const w = await createWorktree(root, "shop", "forced", tmp("wt-base-"), "n5");
+    const w = await createWorktree(root, "shop", "forced", tmp("wt-base-"), { name: "n5" });
     writeFileSync(path.join(w.path, "a.txt"), "ONE\n");
     expect((await mergeWorktree(w, "first")).ok).toBe(true);
     expect(await worktreeChanges(w)).toEqual({ files: [], commits: 0 });
@@ -140,7 +140,7 @@ describe("worktrees", () => {
 
   it("refuses to merge when the agent switched the worktree to another branch, and says which (T-166)", async () => {
     const root = repo();
-    const w = await createWorktree(root, "shop", "forced", tmp("wt-base-"), "n6");
+    const w = await createWorktree(root, "shop", "forced", tmp("wt-base-"), { name: "n6" });
     const before = w.baseSha;
     sh(w.path, "checkout", "-q", "-b", "feature/x");
     writeFileSync(path.join(w.path, "a.txt"), "one\non another branch\n");
@@ -153,7 +153,7 @@ describe("worktrees", () => {
 
   it("does not report a merge when there is nothing to merge (T-166)", async () => {
     const root = repo();
-    const w = await createWorktree(root, "shop", "forced", tmp("wt-base-"), "n7");
+    const w = await createWorktree(root, "shop", "forced", tmp("wt-base-"), { name: "n7" });
     const head = sh(root, "rev-parse", "HEAD");
     const res = await mergeWorktree(w, "x");
     expect(res.ok).toBe(false);
@@ -162,7 +162,7 @@ describe("worktrees", () => {
 
   it("a conflict aborts the merge, lists the files and leaves the main checkout as it was", async () => {
     const root = repo();
-    const w = await createWorktree(root, "shop", "forced", tmp("wt-base-"), "n3");
+    const w = await createWorktree(root, "shop", "forced", tmp("wt-base-"), { name: "n3" });
     const before = w.baseSha;
     writeFileSync(path.join(w.path, "a.txt"), "chat version\n");
     writeFileSync(path.join(root, "a.txt"), "main version\n");
@@ -177,7 +177,7 @@ describe("worktrees", () => {
   /** Main and the chat both changed a.txt; the chat's worktree is in the middle of taking main in. */
   async function midMerge(name: string) {
     const root = repo();
-    const w = await createWorktree(root, "shop", "forced", tmp("wt-base-"), name);
+    const w = await createWorktree(root, "shop", "forced", tmp("wt-base-"), { name });
     writeFileSync(path.join(w.path, "a.txt"), "chat version\n");
     sh(w.path, "commit", "-q", "-am", "chat edit");
     writeFileSync(path.join(root, "a.txt"), "main version\n");
@@ -188,7 +188,7 @@ describe("worktrees", () => {
 
   it("leaves a merge the user has under way in the main checkout alone (T-372.6)", async () => {
     const root = repo();
-    const w = await createWorktree(root, "shop", "forced", tmp("wt-base-"), "u1");
+    const w = await createWorktree(root, "shop", "forced", tmp("wt-base-"), { name: "u1" });
     writeFileSync(path.join(w.path, "new.txt"), "chat\n");
     sh(root, "checkout", "-q", "-b", "theirs");
     writeFileSync(path.join(root, "a.txt"), "theirs\n");
@@ -226,14 +226,14 @@ describe("worktrees", () => {
 
   it("does not take a heading underline for a conflict marker (T-372.6)", async () => {
     const root = repo();
-    const w = await createWorktree(root, "shop", "forced", tmp("wt-base-"), "u4");
+    const w = await createWorktree(root, "shop", "forced", tmp("wt-base-"), { name: "u4" });
     writeFileSync(path.join(w.path, "doc.md"), "Heading\n=======\n\n<<<<<<< is how a conflict starts\n");
     expect(await mergeWorktree(w, "x")).toMatchObject({ ok: true });
   }, 60_000);
 
   it("refuses when git cannot take in everything the worktree has, instead of merging a part of it (T-372.6)", async () => {
     const root = repo();
-    const w = await createWorktree(root, "shop", "forced", tmp("wt-base-"), "u6");
+    const w = await createWorktree(root, "shop", "forced", tmp("wt-base-"), { name: "u6" });
     writeFileSync(path.join(w.path, "b.txt"), "committed\n");
     sh(w.path, "add", ".");
     sh(w.path, "commit", "-q", "-m", "b");
@@ -250,7 +250,7 @@ describe("worktrees", () => {
     writeFileSync(path.join(root, ".gitattributes"), "*.lock -diff\n");
     sh(root, "add", ".");
     sh(root, "commit", "-q", "-m", "attributes");
-    const w = await createWorktree(root, "shop", "forced", tmp("wt-base-"), "u7");
+    const w = await createWorktree(root, "shop", "forced", tmp("wt-base-"), { name: "u7" });
     const marked = "<<<<<<< HEAD\nx\n=======\ny\n>>>>>>> main\n";
     writeFileSync(path.join(w.path, "x.lock"), marked);
     writeFileSync(path.join(w.path, " b.txt"), marked);
@@ -263,7 +263,7 @@ describe("worktrees", () => {
 
   it("does not touch the main checkout once the core is quitting (T-372.6)", async () => {
     const root = repo();
-    const w = await createWorktree(root, "shop", "forced", tmp("wt-base-"), "u8");
+    const w = await createWorktree(root, "shop", "forced", tmp("wt-base-"), { name: "u8" });
     writeFileSync(path.join(w.path, "a.txt"), "chat\n");
     const head = sh(root, "rev-parse", "HEAD");
     expect(await mergeWorktree(w, "x", undefined, { stop: () => true })).toMatchObject({ ok: false });
@@ -281,7 +281,7 @@ describe("worktrees", () => {
 
   it("discard removes the folder and the branch", async () => {
     const root = repo();
-    const w = await createWorktree(root, "shop", "forced", tmp("wt-base-"), "n4");
+    const w = await createWorktree(root, "shop", "forced", tmp("wt-base-"), { name: "n4" });
     await discardWorktree(w);
     expect(existsSync(w.path)).toBe(false);
     expect(sh(root, "branch", "--list", "silence/n4")).toBe("");
