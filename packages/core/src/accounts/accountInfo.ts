@@ -97,15 +97,15 @@ export async function tellAccounts(o: InfoSources, chat: { cli: string; id?: str
     if (!rows.length) lines.push("- no account");
     const profiles = await o.accounts.profiles(c).catch((): Record<string, AccountProfile> => ({}));
     const limits = o.limits.table.byAccount().accounts[cli] ?? {};
-    const seenOf = (id: string) => o.limits.table.windows({ cli, account: id });
-    const last = (id: string) => Math.max(0, limits[id]?.use?.at ?? 0, limits[id]?.out?.at ?? 0, ...seenOf(id).map((w) => w.at));
-    // One account signed in to twice has one limit: what was said last, on either login, is of both.
     const same = c.shared?.same;
-    const twice = same === undefined ? undefined : last(SHARED) > last(same) ? SHARED : same;
     for (const r of rows) {
-      const from = twice !== undefined && (r.id === SHARED || r.id === same) ? twice : r.id;
-      const raw = limits[from] ?? {};
-      const seen = seenOf(from);
+      // One account signed in to twice has one limit: of each number the newest, on either login. Nobody can say whether agy's terminal is
+      // still the same person, so its numbers are told only while it is in use, and asked anew.
+      const ids = same !== undefined && (r.id === SHARED || r.id === same) ? [SHARED, same] : [r.id];
+      const from = ids.filter((id) => !(cli === "agy" && id === SHARED && !c.shared?.active));
+      const raws = from.map((id) => limits[id] ?? {}).sort((a, b) => Math.max(a.use?.at ?? 0, a.out?.at ?? 0) - Math.max(b.use?.at ?? 0, b.out?.at ?? 0));
+      const raw = raws.at(-1) ?? {};
+      const seen = [...new Map(from.flatMap((id) => o.limits.table.windows({ cli, account: id })).sort((a, b) => a.at - b.at).map((w) => [w.name, w])).values()];
       // A later report that named no limit.
       const windows = raw.use && seen.every((w) => w.at < raw.use!.at) ? [...seen, { name: "nearest one", ...raw.use }] : seen;
       const { out } = stillHolds(raw, now);

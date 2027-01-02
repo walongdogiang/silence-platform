@@ -87,6 +87,19 @@ describe("the answer", () => {
     expect(text.match(/5-hour limit 30% used/g)).toHaveLength(2);
     expect(text).toContain("the same account as one saved in 5ilence");
     expect(text).toMatch(/most first: \S+ one@x\.test, named "L-one" 70%\.$/);
+    // The other login tells of one limit only: what the first one said of the week still counts.
+    t.table.report({ cli: "claude", account: "shared" }, { type: "quota", status: "ok", utilization: 0.9, windows: [{ name: "seven_day", used: 0.9, resetsAt: NOW + 90 * HOUR }] });
+    t.clock.now += 1000;
+    t.table.report({ cli: "claude", account: "one" }, { type: "quota", status: "ok", utilization: 0.1, windows: [{ name: "five_hour", used: 0.1, resetsAt: NOW + HOUR }] });
+    expect(await t.tell()).toMatch(/5-hour limit 10% used[^]*weekly limit 90% used[^]*named "L-one" 10%\.$/);
+  });
+
+  it("agy's terminal login, not in use: its numbers may be of somebody else, so they are not told", async () => {
+    const t = setup([{ cli: "agy", shared: { active: false, email: "b@x.test" }, accounts: [acc("one", true)] }]);
+    t.table.used({ cli: "agy", account: "shared" }, { used: 0.4, resetsAt: NOW + 9 * HOUR }, [{ name: "Gemini Models", used: 0.4, resetsAt: NOW + 9 * HOUR }]);
+    const text = await t.tell("agy");
+    expect(text).not.toContain("40%");
+    expect(text).toMatch(/Not compared.*b@x\.test/);
   });
 
   it("a locked store, an AI of the user's own, another system: not told as if there were no account", async () => {
