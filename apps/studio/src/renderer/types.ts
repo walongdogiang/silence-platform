@@ -324,8 +324,8 @@ export type CliAccounts = {
   reason?: string;
   accounts: AccountView[];
   unsaved?: { email?: string };
-  /** The CLI can also use the login it shares with the terminal (`accounts.switch` with id "shared"). */
-  shared?: { active: boolean; email?: string; signedOut?: boolean };
+  /** The CLI can also use the login it shares with the terminal (`accounts.switch` with id "shared"). `same` (0.1.88): the account of `accounts` that is the same one. */
+  shared?: { active: boolean; email?: string; signedOut?: boolean; same?: string };
   busy: number;
   /** The account in use has to be verified with Google first (0.1.75, T-417). */
   needsVerify?: true;

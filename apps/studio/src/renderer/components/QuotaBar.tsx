@@ -10,10 +10,11 @@ import type { T } from "../i18n";
 /** Buttons for other accounts in the bar; the rest are in Settings → Accounts. */
 const MAX_ACCOUNTS = 3;
 
-/** The accounts the bar offers: every other one that can be used, the terminal's sign-in last (agy, Claude). */
+/** The accounts the bar offers: every other one that can be used, the terminal's sign-in last. Never the one in use under its other name: it has the same limits (T-437.1; the core: `Accounts.others`). */
 export function otherAccounts(c: CliAccounts, t: T): AccountView[] {
-  const saved = c.accounts.filter((a) => !a.active && !a.broken);
-  if (!c.shared || c.shared.active || c.shared.signedOut) return saved;
+  const twin = c.accounts.find((a) => a.id === c.shared?.same);
+  const saved = c.accounts.filter((a) => !a.active && !a.broken && !(c.shared?.active && a === twin));
+  if (!c.shared || c.shared.active || c.shared.signedOut || (twin && (twin.active || !twin.broken))) return saved;
   const { email } = c.shared;
   // Before the cut at `MAX_ACCOUNTS`: it is the way back.
   return [...saved.slice(0, MAX_ACCOUNTS - 1), { id: "shared", label: email ?? t("quota.terminalAccount"), ...(email ? { email } : {}), active: false }];

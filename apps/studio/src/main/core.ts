@@ -1,7 +1,7 @@
 // Start the TS harness core (packages/core, ADR 0004) in an Electron utility process and talk to it
 // over a MessagePort. The only backend of the Studio since T-034 (the Rust Engine is gone).
 import { MessageChannelMain, safeStorage, utilityProcess, type UtilityProcess } from "electron";
-import { accountsKey } from "./accountsKey";
+import { accountsKey, resetKey as newKey } from "./accountsKey";
 import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
@@ -15,6 +15,8 @@ export interface CoreHandle {
   call<T = unknown>(method: string, params?: unknown): Promise<T>;
   /** Ask the core to stop the running chats and exit (T-279); resolves when the process is gone. */
   quit(): Promise<void>;
+  /** Give the core a new key for the saved accounts (`accountsKey.ts` → `resetKey`); resolves once it has it. */
+  resetKey(): Promise<void>;
   stop(): void;
 }
 
@@ -127,6 +129,16 @@ export async function startCore(onExit: (code: number) => void): Promise<CoreHan
       pending.add(reject);
       client.call<T>(method, params).then(resolve, reject).finally(() => pending.delete(reject));
     });
+  const resetKey = async () => {
+    const { dataDir } = await loadCoreDataDirs();
+    proc.postMessage({ type: "vault-key", key: await newKey(dataDir, safeStorage) });
+    // Not on the port of the calls, so one sent now could be there first.
+    for (let i = 0; i < 50; i++) {
+      if ((await call<{ available?: boolean }>("accounts.list")).available) return;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    throw new Error("the core did not take the new key: restart Studio");
+  };
   const quit = () =>
     new Promise<void>((resolve) => {
       stopping = true;
@@ -155,5 +167,5 @@ export async function startCore(onExit: (code: number) => void): Promise<CoreHan
     clearTimeout(timer);
   }
 
-  return { client, call, quit, stop };
+  return { client, call, quit, resetKey, stop };
 }
