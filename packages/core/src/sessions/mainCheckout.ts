@@ -80,36 +80,47 @@ export async function touchesMain(s: Moved, call: ToolCall): Promise<boolean> {
   /** Above the worktree: from there a plain name may lead to the main checkout, and git works on it. */
   const above = (p: string) => nested && isInside(p, own) && !isInside(own, p);
   const more: MoreUses = { trees: [], unclearOut: false, runs: [] };
+  /** Where it surely works: looked at on the disk too, a link in the worktree may lead to the main checkout. */
+  const ends: string[] = [];
   try {
     const shell = shellOf(call);
     const uses = fileUses(command, start, start, (c) => shellView(c).lines, shell === "direct" ? undefined : shell, more);
-    if (uses.some((u) => u.sure && u.path !== null && reaches(u.path))) return true;
+    for (const u of uses) if (u.sure && u.path !== null) ends.push(u.path);
   } catch {
     // Nested too deep to read.
     return climbs(command);
   }
   for (const { cwd, words } of more.runs!) {
-    if (cwd !== null && (reaches(cwd) || above(cwd))) return true;
     const to = goesTo(words);
+    const at = to.map((w) => resolvePath(w, cwd ?? start, true)).filter((p) => p !== null);
+    if ([...at, ...(cwd === null ? [] : [cwd])].some((p) => reaches(p) || above(p))) return true;
+    ends.push(...at, ...(cwd === null ? [] : [cwd]));
     if (nested && to.some((w) => UNKNOWN.test(w.replace(PWD, ".")) || (!isAbsolute(w) && levelsUp(w) > 0))) return true;
     for (const w of words) {
-      const t = w.replace(PWD, ".");
+      const t = w.replace(/\b(?!file:)[a-z][a-z\d+.-]+:\/\/[^\s"'`]+/gi, "").replace(PWD, ".");
       if (!/(?:^|[\\/"'`(){},=>\s])\.[.*?[]/.test(t)) continue;
       // `$(git rev-parse --git-common-dir)/..`, `$X/../a`: where that is, nobody can tell.
       if (climbs(t.replace(/["'`(){},]/g, "/")) && VARIABLE.test(t)) return true;
+      // Three in a row, also glued to an option or a `:` (`-o../../../x`, `-v ../../..:/w`).
+      if (nested && /\.\.(?:[\\/]+(?:\.[\\/]+)*\.\.){2}/.test(t)) return true;
       // `{..,a}/{..,b}`: any of them.
       if (nested && t.includes("{") && (t.match(/\.\./g) ?? []).length >= CLIMB) return true;
-      for (const p of new Set([t, ...t.split(/[\s"'`();|&<>=,]+/)])) {
-        if (p.includes("://")) continue;
+      for (const p of new Set([t, ...t.split(/[\s"'`();|&<>=,]+|(?<=[^A-Za-z]|[A-Za-z]{2}):|^-[A-Za-z](?=\.)/)])) {
         if (nested && !isAbsolute(p) && levelsUp(p) >= CLIMB) return true;
-        const at = isAbsolute(p) || !nested ? resolvePath(p, cwd ?? start, true) : null;
-        if (at !== null && climbs(p) && reaches(at)) return true;
+        const there = isAbsolute(p) || !nested ? resolvePath(p, cwd ?? start, true) : null;
+        if (there !== null && climbs(p) && reaches(there)) return true;
       }
     }
   }
+  // So many are looked up on the disk; a command that names more is not one to be read at a glance either.
+  // A share is not: that would go over the network.
+  const real = [...new Set(ends)].filter((p) => !/^[\\/]{2}/.test(p));
+  if (real.length > MAX_LOOKS || real.some(reaches) || (await Promise.all(real.map(realExistingPrefix))).some(reaches)) return true;
   // From a folder elsewhere the way to it goes by its name.
   return new RegExp(`\\.\\./(?:[^\\s"'\`;|&]*/)?${literal(spelled(path.basename(main)))}(?![\\w.-])`).test(text);
 }
+
+const MAX_LOOKS = 500;
 
 /** Levels from the top of a worktree up to the main checkout. */
 const CLIMB = WORKTREES_DIR.split("/").length + 1;
@@ -141,7 +152,9 @@ function goesTo(words: string[]): string[] {
   if (/^(?:cd|chdir)[.\\/]/i.test(name)) return [name.replace(/^[a-z]+/i, "")];
   // `cd` alone goes home.
   const nav = name !== "" && (NAV.includes(canonical(name)) || /^chdir$/i.test(name));
-  const to = nav ? words.slice(first + 1).filter((w) => !/^[-+]/.test(w)) : [];
+  const to = nav ? words.slice(first + 1).map((w) => w.replace(/^-\w+:(?=.)/, "")).filter((w) => !/^[-+]/.test(w)) : [];
   if (nav && to.length === 0 && words.length === first + 1 && !/^(?:push|pop)/i.test(canonical(name))) to.push("~");
-  return [...to, ...words.flatMap((w, i) => (/^(?:-C|--chdir|--directory)$/.test(w) && words[i + 1] !== undefined ? [words[i + 1]!] : (/^(?:-C|--(?:chdir|directory)=)(.+)$/.exec(w)?.slice(1) ?? [])))];
+  const sudo = /^(?:sudo|doas)$/i.test(name);
+  const folder = (w: string, i: number) => (/^(?:-C|--chdir|--directory)$/.test(w) || (sudo && w === "-D") ? words[i + 1] : /^(?:-C(?=[.\\/~$%"'`]|[A-Za-z]:)|--(?:chdir|directory)=)(.+)$/.exec(w)?.[1]);
+  return [...to, ...words.map(folder).filter((w) => w !== undefined)];
 }

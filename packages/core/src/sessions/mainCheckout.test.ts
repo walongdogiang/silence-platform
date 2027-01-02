@@ -1,4 +1,6 @@
 // T-435.1: the chat's worktree lies inside the main checkout, which stays off limits. Paths only, nothing is run.
+import { mkdirSync, mkdtempSync, realpathSync, symlinkSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { ToolCall } from "../backends/types.js";
@@ -41,7 +43,10 @@ describe("touchesMain", () => {
       "cd $X && echo x > a.txt", "cd \"$X\"; rm a.txt", "cd $(git rev-parse --git-common-dir)", "git -C $X reset --hard", "cd `cat f`", "Set-Location $env:X; ni a", "cd ~", "cd", "cd */x",
       "awk '/x/{print > \"../../../../src/a\"}' f", "sed -n '/x/w ../../../a' f", "echo x > {..,a}/../../a", "ls .*/.*/.*",
       "cd ..", "cd ../..", "cd ../other", "cd..", "cd src && cd ../..", "pushd ..", "builtin cd ..", "if true; then cd ..; fi", "git -C .. reset --hard", "env -C .. git reset --hard", "env --chdir=.. git reset --hard",
-      `cd "${u(path.dirname(own))}"`, `cd "${u(path.dirname(main))}"`, "cat ../shop/a", "cp a ../../proj/shop/a", "python x.py > ../../../out", "echo x > ../../../../../src/a", "echo x > $PWD/../../../a",
+      `cd "${u(path.dirname(own))}"`, `cd "${u(path.dirname(main))}"`, "cat ../shop/a", "cp a ../../proj/shop/a",
+      'docker run --rm -v "$PWD/../../..:/w" alpine rm -rf /w/src', "docker run -v ../../..:/w x", "cd src; curl -o../../../a.txt http://x", "tar xf a.tar -C../..", "x --out:../../../a",
+      `env -C ${u(own)}/.. git reset --hard`, `env --chdir=${u(own)}/../.. git reset --hard`, `git -C ${u(own)}/.. reset --hard`, "sudo -D .. git reset --hard",
+      "python x.py > ../../../out", "echo x > ../../../../../src/a", "echo x > $PWD/../../../a",
     ];
     for (const c of off) expect([c, await touchesMain(chat(), sh(c))]).toEqual([c, true]);
     const fine = [
@@ -49,6 +54,23 @@ describe("touchesMain", () => {
       "cd $PWD && ls", "echo $HOME", "grep cd $file", "git commit -m 'cd .. and popd'", "git diff HEAD~3..HEAD", "node -e \"require('../a'); require('../b'); require('../c')\"", "for f in *; do echo $f; done", `ls ${u(path.resolve("/other/x"))}`,
     ];
     for (const c of fine) expect([c, await touchesMain(chat(), sh(c))]).toEqual([c, false]);
+    const ps = (c: string) => touchesMain(chat(), sh(c, "PowerShell"));
+    expect(await ps("Set-Location -Path:$env:X; Set-Content a.txt x")).toBe(true);
+    expect(await ps("Set-Location -LiteralPath:..")).toBe(true);
+    expect(await ps("Set-Location -Path:src; Get-ChildItem")).toBe(false);
+    expect(await ps("Remove-Item dist -Recurse -Force -Confirm:$false")).toBe(false);
+  });
+
+  it("looks through a link in the worktree that leads to the main checkout", async () => {
+    const top = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), "main-link-")));
+    const wt = path.join(top, ".5ilence", "worktrees", "fix");
+    mkdirSync(path.join(wt, "src"), { recursive: true });
+    mkdirSync(path.join(top, "docs"));
+    symlinkSync(top, path.join(wt, "up"), "junction");
+    symlinkSync(path.join(wt, "src"), path.join(wt, "in"), "junction");
+    const at = (c: string) => touchesMain({ cwd: wt, splitFrom: top, linked: { top: wt, main: top, there: top } }, { ...sh(c), cwd: wt });
+    for (const c of ["cd up && echo x > README.md", "cd up/docs", "echo x > up/README.md", "git -C up reset --hard", "env -C up git reset --hard", "rm up/docs/a"]) expect([c, await at(c)]).toEqual([c, true]);
+    for (const c of ["cd in && echo x > a", "echo x > in/a", "ls"]) expect([c, await at(c)]).toEqual([c, false]);
   });
 
   it("judges edits by where they land", async () => {
