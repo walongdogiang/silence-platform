@@ -102,6 +102,15 @@ function setup(o: { dataDir?: string; root?: string } = {}) {
   return { store: new AccountStore(dataDir, vault), core, client, dataDir, root, main, homes, slot, events, add, list, folders, history, changed, terminalIs: (name: string) => void (terminal = name), answersAfter: (p: Promise<void>) => void (answer = p) };
 }
 
+/** Every look at the terminal so far is over, however slow the disk is: a fixed wait was too short on CI. */
+function looksOf(t: ReturnType<typeof setup>): () => Promise<void> {
+  const looks = vi.spyOn(t.core.accounts, "lookAtTerminal");
+  return async () => {
+    await Promise.all(looks.mock.results.map((r) => r.value as Promise<void>));
+    await new Promise((r) => setTimeout(r, 5));
+  };
+}
+
 describe.skipIf(process.platform !== "win32")("Claude accounts (T-227.3)", () => {
   it("adds, uses, and removes an account; the main folder's history stays", async () => {
     const t = setup();
@@ -149,7 +158,7 @@ describe.skipIf(process.platform !== "win32")("Claude accounts (T-227.3)", () =>
     const made = (at: number) => ({ type: "cache", turn: 1, cli: "claude", at, read: 1, total: 2, model: "" });
     const seen = (r: object) => (t.core.sessions as unknown as { cacheOf(r: unknown[], cli: string): { cache: object } }).cacheOf([r], "claude").cache;
     const old = made(Date.now());
-    const wait = () => new Promise((r) => setTimeout(r, 20));
+    const wait = looksOf(t);
     // What a client asks when the chat is opened, when a turn ended, and when the user comes back to the window.
     const look = () => t.client.call("session.context", { session_id: "none" }).catch(() => undefined).then(wait);
     t.core.sessions.onTurnEnd!("claude");
@@ -181,7 +190,8 @@ describe.skipIf(process.platform !== "win32")("Claude accounts (T-227.3)", () =>
     const t = setup();
     const made = { type: "cache", turn: 1, cli: "claude", at: Date.now(), read: 1, total: 2, model: "" };
     const settle = vi.spyOn(t.core.sessions.limits, "settle").mockReturnValue(new Promise(() => {}));
-    const look = async () => (t.core.accounts.lookAtTerminals(), await new Promise((r) => setTimeout(r, 50)));
+    const over = looksOf(t);
+    const look = () => (t.core.accounts.lookAtTerminals(), over());
     const lost = () => (t.core.sessions as unknown as { cacheOf(r: unknown[], cli: string): { cache: object } }).cacheOf([made], "claude").cache;
     for (const who of ["c", "d"]) {
       await look();
@@ -194,9 +204,10 @@ describe.skipIf(process.platform !== "win32")("Claude accounts (T-227.3)", () =>
 
   it("session.context does not wait for who is signed in in the terminal; a change is told once it is known (T-387)", async () => {
     const t = setup();
+    const over = looksOf(t);
     const look = () => t.client.call("session.context", { session_id: "none" }).catch(() => undefined);
     await look();
-    await new Promise((r) => setTimeout(r, 20));
+    await over();
     expect(t.changed).toEqual([]);
 
     t.terminalIs("c");
@@ -209,8 +220,9 @@ describe.skipIf(process.platform !== "win32")("Claude accounts (T-227.3)", () =>
     answer();
     await vi.waitFor(() => expect(t.changed).toEqual([{ cli: "claude" }]));
     // The question that follows finds nothing new: no endless asking.
+    await over();
     await look();
-    await new Promise((r) => setTimeout(r, 20));
+    await over();
     expect(t.changed).toHaveLength(1);
   });
 
