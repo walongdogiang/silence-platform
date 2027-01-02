@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = "0.1.88";
+export const PROTOCOL_VERSION = "0.1.89";
 
 /** Schema version of one line in a session `events.jsonl`. */
 export const EVENT_LOG_VERSION = 1;
@@ -57,8 +57,9 @@ export type BuiltInCli = "claude" | "codex" | "agy";
  * One AI of `ai.list` (0.1.55, T-367.2), also for the phone. `id` = what `cli` takes elsewhere. `installed`: its program is on this PC;
  * whether it is signed in shows only once it is used. `features` hold what it can do in a chat; missing = it cannot.
  * `needsVerify` (0.1.75, T-417): the provider wants the account in use verified before it answers; it can still be picked.
+ * `signedOut` (0.1.89, T-437.2): no login it could run on, as far as the core can tell; it can still be picked. Not beside `needsVerify`.
  */
-export type AiInfo = { id: CliId; name: string; installed: boolean; features: AiFeatures; needsVerify?: true };
+export type AiInfo = { id: CliId; name: string; installed: boolean; features: AiFeatures; needsVerify?: true; signedOut?: true };
 export type AiFeatures = { /** Takes pictures with a message. */ images?: true; /** The model of a turn can be picked. */ model?: true };
 /** `default`: the AI a new chat gets when nobody picks one. `ai.changed` brings the same to a local client that asked for the list, whenever it changes. */
 export type AiListResult = {

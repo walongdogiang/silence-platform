@@ -90,6 +90,11 @@ export function isGone(id: string): boolean {
   return now.known && !now.ais.some((a) => a.id === id);
 }
 
+/** It has no login to run on (T-437.2). Only a warning: it may have been signed in to just now. */
+export function isSignedOut(id: string): boolean {
+  return now.ais.some((a) => a.id === id && a.signedOut === true);
+}
+
 export function aiCan(id: string, feature: keyof AiFeatures): boolean {
   const ai = now.ais.find((a) => a.id === id);
   return ai ? ai.features[feature] === true : !now.known;

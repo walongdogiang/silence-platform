@@ -10,6 +10,7 @@ export interface AiInfo {
   installed: boolean;
   features: { images?: true; model?: true };
   needsVerify?: true;
+  signedOut?: true;
 }
 
 export interface AiListResult {

@@ -219,6 +219,9 @@ describe("AccountsView (T-227.2)", () => {
       expect(blockedText(other, undefined, t)).toBe("");
       open = { login_id: "a", expect: "a@x.invalid" };
       expect(await ask(), "it is that one").toBeUndefined();
+      const shown: unknown[] = [];
+      await signInInSettings("agy", undefined, (b) => shown.push(b));
+      expect(shown, "any account will do").toEqual([undefined]);
       open = undefined;
       expect(blockedText(await ask(), undefined, t)).toContain("already open");
     } finally {

@@ -53,7 +53,9 @@ const { server, sessions, jobs, mcp, ais, runs } = createCoreWithSessions({
   vault,
   host: fakeAi ? "electron-utility+fake-ai" : "electron-utility",
   ...(fakeAi ? { sessions: fakeAiSessions() } : {}),
-  ...(fakeAi && process.env.SILENCE_E2E_AGY ? { accounts: { loginSpawn: fakeAgyLogin(process.env.SILENCE_E2E_AGY) } } : {}),
+  ...(fakeAi
+    ? { accounts: { ...(process.env.SILENCE_E2E_AGY ? { loginSpawn: fakeAgyLogin(process.env.SILENCE_E2E_AGY) } : {}), ...(process.env.SILENCE_E2E_LOOKS ? { looks: [process.env.SILENCE_E2E_LOOKS] } : {}) } }
+    : {}),
   ...(remoteWebDir ? { remoteWebDir } : {}),
   ...(remotePort ? { remotePort } : {}),
   ...(tailscale ? { tailscale } : {}),

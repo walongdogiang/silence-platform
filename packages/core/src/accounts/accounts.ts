@@ -709,6 +709,18 @@ export class Accounts {
     return who ? (await this.o.store.byKey(cli, who.key))?.id : undefined;
   }
 
+  /** Has `cli` no login it could run on? undefined = nobody can say now. `fresh` as in `CredentialSlot.sharedWho`. */
+  async signedOut(cli: string, fresh = false): Promise<boolean | undefined> {
+    const slot = this.o.slots[cli];
+    if (!slot || slot.unsupported) return false;
+    if (this.switching.has(cli)) return undefined;
+    if (await slot.usesShared?.()) return slot.sharedWho ? (await slot.sharedWho(fresh)).signedOut === true : undefined;
+    if (await slot.read()) return false;
+    // It may have been caught while it was written.
+    await new Promise((r) => setTimeout(r, 300));
+    return !this.switching.has(cli) && !(await slot.usesShared?.()) ? (await slot.read()) === null : undefined;
+  }
+
   /** The accounts `cli` could be put on instead of the one in use: not that same one under its other name (T-437.1). Studio: `QuotaBar.tsx` → `otherAccounts`. */
   async others(cli: string): Promise<Array<{ id: string; label?: string; email?: string }>> {
     const c = (await this.list()).clis.find((x) => x.cli === cli);

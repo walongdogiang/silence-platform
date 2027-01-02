@@ -32,6 +32,7 @@ import { AccountError, Accounts, SHARED } from "./accounts/accounts.js";
 import { mostLeft } from "./sessions/limitTable.js";
 import { retry } from "./store/retry.js";
 import { tryAgy } from "./accounts/tryAccount.js";
+import { SignedOut } from "./accounts/signedOut.js";
 import { CHECK, checkAnswers, oneCheck, VerifyMarks, verifyTerminal } from "./accounts/verify.js";
 import { McpServers } from "./mcp/servers.js";
 import { McpError, type McpServerInput } from "./mcp/types.js";
@@ -47,6 +48,9 @@ import { isRole, parsePick, type RolePick, ROLES } from "./delegate/roles.js";
 import { inCheckoutOf, inProject, PhoneSettings, type PhoneProject } from "./phone/settings.js";
 import { Push, type PushOptions } from "./push/push.js";
 import { stopAll } from "./stopAll.js";
+
+/** The longest the list of AIs waits, for a phone, to hear which ones are signed out. */
+const PHONE_WAIT_MS = 5_000;
 
 export const CORE_VERSION = "0.1.0";
 
@@ -81,7 +85,7 @@ export interface CoreOptions {
   /** Tests: the process of an added AI, and short times for its check (T-367.6). */
   ais?: Pick<AddedAisOptions, "start" | "acp" | "times">;
   /** Tests: login slots, login command, gate timings of the saved accounts (T-227). */
-  accounts?: { slots?: Record<string, CredentialSlot>; loginSpawn?: LoginSpawn; gate?: GateTimings; killTree?: (pid: number) => Promise<void>; /** What a fake agy says to an account that has to be verified. */ agySays?: () => string };
+  accounts?: { slots?: Record<string, CredentialSlot>; loginSpawn?: LoginSpawn; gate?: GateTimings; killTree?: (pid: number) => Promise<void>; /** What a fake agy says to an account that has to be verified. */ agySays?: () => string; /** AIs to ask who is signed in although they are fakes. */ looks?: string[] };
   /** Tests: the fake sandbox of away jobs (T-280.3). Without it only the real Studio core uses the installed one. */
   jobs?: Partial<Pick<JobsOptions, "sandbox" | "tools" | "port" | "queryFn" | "codexTalk" | "agyTalk" | "clock" | "github">>;
   /** Tests: stands in for the push services of Apple and Google (T-280.10). */
@@ -157,6 +161,12 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
       sessions.outdate(cli);
       tellOfAccount(waits);
     },
+  });
+  /** AIs without a login (T-437.2). */
+  const signedOut: SignedOut = new SignedOut({
+    clis: Object.keys(slots),
+    ask: async (cli, fresh) => (askWho || opts.accounts?.looks?.includes(cli) ? accounts.signedOut(cli, fresh) : false),
+    changed: () => void tellAis().catch(() => undefined),
   });
   const backends: Record<string, Backend> = { ...rawBackends, ...(rawBackends.claude ? { claude: gatedBackend(rawBackends.claude, claudeGate) } : {}), ...(rawBackends.codex ? { codex: gatedBackend(rawBackends.codex, codexGate) } : {}), ...(rawBackends.agy ? { agy: gatedBackend(rawBackends.agy, agyGate, marks) } : {}) };
   // AIs the user added (T-367.6): those that may be used are put among the backends.
@@ -332,7 +342,7 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
       const id = text(session_id, "session_id");
       const ai = text(cli, "cli");
       if (typeof request_id !== "string" || !/^[0-9a-f-]{8,64}$/.test(request_id)) throw new RpcFailure(ErrorCodes.InvalidParams, "request_id is required");
-      const usable = async () => (await sessions.aiList()).ais.some((a) => a.id === ai && a.installed) && !marks.get(ai);
+      const usable = async () => (await sessions.aiList()).ais.some((a) => a.id === ai && a.installed) && !marks.get(ai) && !signedOut.has(ai);
       const res = await sessions.limits.during(id, () => sessions.goOnWith({ id, cli: ai, request: request_id }, ctx, call, mayUseFolder, usable));
       remoteAudit("session.go_on_with", id, { cli: ai });
       return res;
@@ -455,7 +465,7 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     // Commands and what a check found: for Studio alone.
     const mine = added.view();
     const known = await sessions.aiList();
-    const list = { ...known, ais: known.ais.map((a) => (marks.get(a.id) ? { ...a, needsVerify: true as const } : a)), ...(mine.length ? { added: mine } : {}) };
+    const list = { ...known, ais: known.ais.map((a) => (marks.get(a.id) ? { ...a, needsVerify: true as const } : a.installed && signedOut.has(a.id) ? { ...a, signedOut: true as const } : a)), ...(mine.length ? { added: mine } : {}) };
     const now = JSON.stringify(list);
     if (now !== aisTold) {
       aisTold = now;
@@ -471,7 +481,10 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     return list;
   }
   server.register("ai.list", async (_p, ctx) => {
+    const look = signedOut.lookAll();
     if (ctx.origin === "remote") {
+      // A phone hears of no change: better a little late than what was so before.
+      await Promise.race([look, new Promise((r) => setTimeout(r, PHONE_WAIT_MS).unref())]);
       const { added: _a, ...list } = await tellAis();
       return list;
     }
@@ -994,6 +1007,7 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
         sessions.limits.account(cli, id);
         sessions.accountSwitched(cli);
         marks.clear(cli);
+        void signedOut.look(cli);
       },
       removed: (cli, id) => sessions.limits.gone({ cli, account: id }),
       onTerminal: (cli) => sessions.accounts.onTerminal(cli) || sessions.limits.waitsFor({ cli, account: SHARED }),
@@ -1047,7 +1061,8 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   const askWho = Boolean(opts.accounts?.slots) || !opts.sessions?.backends;
   sessions.onTurnEnd = (cli) => {
     void accounts.saveBack(cli);
-    if (askWho) void accounts.lookAtTerminal(cli).catch(() => undefined);
+    // One after the other: what the first one hears is kept for the second.
+    if (askWho) void accounts.lookAtTerminal(cli).catch(() => undefined).then(() => signedOut.look(cli));
   };
   void accounts.sweep().catch(() => undefined);
   // Nothing goes on by itself before it is known which account each AI is on, nor on one that is gone or somebody else's by now (T-418.3).

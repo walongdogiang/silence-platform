@@ -8,7 +8,7 @@ import type { AccountView, AiInfo, AiLimits, CliAccounts, CliId, LimitWait } fro
 import type { T } from "../i18n";
 
 /** Buttons for other accounts in the bar; the rest are in Settings → Accounts. */
-const MAX_ACCOUNTS = 3;
+export const MAX_ACCOUNTS = 3;
 
 /** The accounts the bar offers: every other one that can be used, the terminal's sign-in last. Never the one in use under its other name: it has the same limits (T-437.1; the core: `Accounts.others`). */
 export function otherAccounts(c: CliAccounts, t: T): AccountView[] {

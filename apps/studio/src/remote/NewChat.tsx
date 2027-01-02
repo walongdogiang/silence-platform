@@ -2,7 +2,7 @@
 // project, and that it can be a background job instead, stands above it once the user writes.
 import { ArrowUp } from "lucide-react";
 import { type ReactNode, useCallback, useRef, useState } from "react";
-import { aiCan, aiName, useAis } from "../renderer/ais";
+import { aiCan, aiName, isSignedOut, useAis } from "../renderer/ais";
 import { Add, Thumbs } from "./Add";
 import type { ChatItem } from "./chatState";
 import { type ConnState, type RemoteClient, RpcError } from "./client";
@@ -155,6 +155,7 @@ export function NewChat({ client, conn, mayWrite, onChat, onJob, children }: { c
           )}
         </div>
       )}
+      {writing && mayWrite && isSignedOut(ai) && <p className="next-turn">{t("chat.signedOut", { ai: aiName(ai) })}</p>}
       {mayWrite && noSend && <p className="err">{noImages}</p>}
       {mayWrite && <Thumbs images={images} onRemove={busy || reading ? undefined : (at) => pictures(images.filter((_, i) => i !== at))} />}
       <div className="row">

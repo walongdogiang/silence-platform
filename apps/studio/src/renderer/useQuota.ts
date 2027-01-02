@@ -1,12 +1,16 @@
 // What Studio keeps about the usage limits of the AIs, for the whole app: which is out (T-103.7), how much each has used
 // (T-372.15), the other accounts of the open chat's AI (T-227.2), and the chats that wait for a limit (T-415.1).
 import { useEffect, useMemo, useState } from "react";
+import { isSignedOut, setAis, useAis } from "./ais";
 import { otherAccounts } from "./components/QuotaBar";
 import type { T } from "./i18n";
 import { nextReset, outNow } from "./quotaState";
 import { nextExpiry } from "./quotaUse";
 import { readLimits } from "./switchOrder";
 import type { AccountsListResult, AccountView, AiLimits, CliId, LimitWait } from "./types";
+
+/** The AIs again: the core looks beside it who is signed in. */
+export const askAis = () => void window.silence?.rpc("ai.list").then(setAis, () => undefined);
 
 export function useQuota(o: {
   coreOn: boolean;
@@ -66,6 +70,15 @@ export function useQuota(o: {
   }, [coreOn]);
   // The bar comes up: the numbers on its buttons should be new. What changes comes as an event.
   const barUp = outAt !== undefined;
+  /** `SignInBar` is up (T-437.2). */
+  useAis();
+  const signedOut = coreOn && isSignedOut(activeCli);
+  useEffect(() => {
+    if (!coreOn) return;
+    // The user may come back from signing in or out in a terminal.
+    window.addEventListener("focus", askAis);
+    return () => window.removeEventListener("focus", askAis);
+  }, [coreOn]);
   useEffect(() => {
     if (barUp) void window.silence?.rpc("ai.limits", { fresh: true }).catch(() => undefined);
   }, [barUp]);
@@ -73,7 +86,7 @@ export function useQuota(o: {
     setAccounts(null);
     setSwitching((s) => (s?.busy ? s : null));
     // Read again when Settings closes: an account may have been added there.
-    if (outAt === undefined || settingsOpen) return;
+    if ((outAt === undefined && !signedOut) || settingsOpen) return;
     let live = true;
     window.silence
       ?.rpc("accounts.list")
@@ -85,7 +98,7 @@ export function useQuota(o: {
     return () => {
       live = false;
     };
-  }, [activeCli, outAt, settingsOpen, accountsAdded]);
+  }, [activeCli, outAt, signedOut, settingsOpen, accountsAdded]);
   // The numbers of the new account came with `ai.limits_changed` (T-418.3).
   const switched = () => o.onSwitched();
   async function useAccount(cli: CliId, id: string) {
@@ -110,11 +123,14 @@ export function useQuota(o: {
     waitOf(sid: string, wait: LimitWait | null) {
       setWaits(({ [sid]: _old, ...rest }) => (wait ? { ...rest, [sid]: wait } : rest));
     },
+    /** No login the AI of the open chat could run on. */
+    signedOut,
     /** The part of `QuotaBar` that is about the AI of the open chat. */
     bar: {
       limits,
       now,
-      hidden: hidden[activeCli] !== undefined && hidden[activeCli] === quota[activeCli]?.at,
+      // Without a login the limit does not matter.
+      hidden: signedOut || (hidden[activeCli] !== undefined && hidden[activeCli] === quota[activeCli]?.at),
       onDismiss: () => setHidden((h) => ({ ...h, [activeCli]: quota[activeCli]?.at ?? 0 })),
       accounts: accounts?.cli === activeCli ? accounts.list : [],
       onUseAccount: (id: string) => void useAccount(activeCli, id),

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { errorCopy, errorDetail, errorReason, resetTime } from "./errorCopy";
+import { errorCopy, errorDetail, errorReason, ofSettings, resetTime } from "./errorCopy";
 import { translator } from "./i18n";
 import type { ErrorInfo } from "./types";
 
@@ -53,13 +53,14 @@ describe("errorCopy", () => {
     }
   });
 
-  it("auth_required: signed out, each AI's own command, Retry although the core says not retryable (T-253)", () => {
-    const commands: Record<string, string[]> = { claude: ["`claude`", "`/login`"], codex: ["`codex login`"], agy: ["`agy login`"] };
+  it("auth_required: signed out, where to sign in, Retry although the core says not retryable (T-253)", () => {
     for (const [cli, name] of AIS) {
       const c = errorCopy({ code: "auth_required", retryable: false, detail: `${name} login required`, cli }, enT);
       expect(c).toMatchObject({ title: `${name} is not signed in`, canRetry: true });
-      for (const cmd of commands[cli]!) expect(c.hint).toContain(cmd);
+      expect(c.hint).toContain("Settings → Accounts");
     }
+    // An AI the user added keeps its own login.
+    expect(errorCopy({ code: "auth_required", retryable: false, detail: "x", cli: "mine" }, enT).hint).toContain("in a terminal");
     // A chat saved before the core sent the AI's name.
     expect(errorCopy({ code: "auth_required", retryable: false, detail: "x" }, enT)).toMatchObject({ title: "This AI is not signed in", canRetry: true });
   });
@@ -69,6 +70,9 @@ describe("errorCopy", () => {
     const c = errorCopy({ code: "auth_required", retryable: false, detail: 'Claude is using credential source "apiKeyHelper", not the subscription login', cli: "claude" }, enT);
     expect(c.title).toBe("Claude is not using your subscription");
     expect(c.body).toContain("apiKeyHelper");
+    // What the phone and the card ask before they send the user to Settings (T-437.2).
+    const inSettings = (cli: string, detail: string) => ofSettings({ code: "auth_required", retryable: false, detail, cli });
+    expect([inSettings("claude", "x"), inSettings("claude", 'credential source "apiKeyHelper"'), inSettings("mine", "x")]).toEqual([true, false, false]);
     expect(c.canRetry).toBe(true);
     expect(errorCopy({ code: "auth_required", retryable: false, detail: 'Claude is using credential source "", not the subscription login', cli: "claude" }, enT).body).toContain("another source");
   });

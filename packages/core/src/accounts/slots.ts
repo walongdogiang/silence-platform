@@ -72,8 +72,8 @@ export interface CredentialSlot {
    * `usesShared` says it does now, `useShared` goes back to it.
    */
   usesShared?(): Promise<boolean>;
-  /** Who that shared login is; `signedOut` when there is none, nothing known → `{}`. `key`: its `Identity.key`, not for a client. */
-  sharedWho?(): Promise<SharedWho>;
+  /** Who that shared login is; `signedOut` when there is none, nothing known → `{}`. `key`: its `Identity.key`, not for a client. `fresh`: not an answer that was kept. */
+  sharedWho?(fresh?: boolean): Promise<SharedWho>;
   useShared?(): Promise<void>;
   /** The plan and the like (T-438), of the account in `folder`, null = the shared login. Nothing known → `{}`. Never an id or a token. */
   profile?(folder: string | null): Promise<AccountProfile>;
@@ -214,8 +214,8 @@ export class AgySlot implements CredentialSlot {
   private shared: { at: number; who: Promise<SharedWho> } | undefined;
 
   /** Asks agy itself (about a second), at most every `SHARED_WHO_MS`: the terminal may change it any time. */
-  sharedWho(): Promise<SharedWho> {
-    if (!this.shared || Date.now() - this.shared.at > SHARED_WHO_MS) {
+  sharedWho(fresh = false): Promise<SharedWho> {
+    if (fresh || !this.shared || Date.now() - this.shared.at > SHARED_WHO_MS) {
       const { [AGY_FILE_LOGIN]: _off, ...env } = this.env;
       const who = this.status(env).then(
         (text) => {
@@ -397,8 +397,8 @@ export class ClaudeSlot implements CredentialSlot {
 
   private shared: { at: number; who: Promise<SharedWho> } | undefined;
 
-  sharedWho(): Promise<SharedWho> {
-    if (!this.shared || Date.now() - this.shared.at > SHARED_WHO_MS)
+  sharedWho(fresh = false): Promise<SharedWho> {
+    if (fresh || !this.shared || Date.now() - this.shared.at > SHARED_WHO_MS)
       this.shared = { at: Date.now(), who: this.status(claudeEnv(this.env)).then((s) => (s.loggedIn && str(s.email) ? { email: s.email!, key: claudeKey(s) } : s.loggedIn === false ? { signedOut: true } : {}), () => ({})) };
     return this.shared.who;
   }
@@ -410,8 +410,7 @@ export class ClaudeSlot implements CredentialSlot {
   }
 
   async sharedKey(): Promise<string | undefined> {
-    const s = await this.status(claudeEnv(this.env)).catch((): ClaudeStatus => ({}));
-    return s.loggedIn && str(s.email) ? claudeKey(s) : undefined;
+    return (await this.sharedWho(true)).key;
   }
 
   async useShared(): Promise<void> {
@@ -464,6 +463,7 @@ export class CodexSlot implements CredentialSlot {
   constructor(
     coreDir: string,
     readonly homes: CodexHomes,
+    private readonly env: NodeJS.ProcessEnv = process.env,
   ) {
     this.activeFile = path.join(coreDir, "accounts", "codex-active.json");
   }
@@ -520,7 +520,15 @@ export class CodexSlot implements CredentialSlot {
   async sharedWho(): Promise<SharedWho> {
     const data = await this.terminal();
     const who = data ? codexWho(data) : null;
-    return data === null ? { signedOut: true } : who ? { key: who.key, ...(who.email ? { email: who.email } : {}) } : {};
+    if (data === null) return (await this.otherWay()) ? {} : { signedOut: true };
+    return who ? { key: who.key, ...(who.email ? { email: who.email } : {}) } : {};
+  }
+
+  /** Codex can answer without `auth.json`: on a key of the environment, or with a provider of the user's own. */
+  private async otherWay(): Promise<boolean> {
+    if (this.env.CODEX_API_KEY || this.env.CODEX_ACCESS_TOKEN || this.env.OPENAI_API_KEY) return true;
+    const config = await readFile(path.join(this.homes.main, "config.toml"), "utf8").catch(() => "");
+    return /^\s*model_provider\s*=\s*["'](?!openai["'])/m.test(config);
   }
 
   async profile(folder: string | null): Promise<AccountProfile> {
@@ -582,7 +590,7 @@ export function defaultSlots(coreDir: string, env: NodeJS.ProcessEnv = process.e
   const notWin = "only Windows is supported for now";
   return {
     claude: win ? new ClaudeSlot(coreDir, new ClaudeHomes(coreDir, env), env) : new Unsupported("claude", notWin),
-    codex: win ? new CodexSlot(coreDir, new CodexHomes(coreDir, env)) : new Unsupported("codex", notWin),
+    codex: win ? new CodexSlot(coreDir, new CodexHomes(coreDir, env), env) : new Unsupported("codex", notWin),
     agy: win ? new AgySlot(path.join(coreDir, "agy"), env) : new Unsupported("agy", notWin),
   };
 }

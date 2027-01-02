@@ -14,7 +14,6 @@ const ALLOWED: Record<string, string> = {
   "renderer/ais.ts::OLD_CHAT_AI": "chats and jobs from when Claude was the only AI",
   "renderer/types.ts::BuiltInCli": "copy of the protocol's type",
   "renderer/chatPick.ts::DEFAULT_CHAT_PICK": "the user's choice (T-132); `usualPick` takes another AI when Claude is not there",
-  "renderer/errorCopy.ts::SIGN_IN_HINT": "a table of commands to type; an AI that is not in it gets a hint without one",
   "renderer/errorCopy.ts::VERIFY_IN_TERMINAL": "a table of what `accounts.verify` takes; an AI that is not in it gets a card without those buttons (T-417)",
   "renderer/fileIcons.ts::BY_NAME": "names of icons",
   "main/coreRoute.ts::coreModel": "model ids of Claude saved before T-034",

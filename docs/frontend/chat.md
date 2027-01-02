@@ -232,7 +232,7 @@ Trong lúc lượt còn live, dòng summary là run pulse `Working · 1m 12s · 
   | Mã | Tiêu đề | Hướng xử lý | Retry |
   | --- | --- | --- | --- |
   | `quota_exhausted` | <AI> usage limit reached | giờ reset nếu `detail` có (`resetTime`); đổi AI ở dải trên ô nhập (`composer.md` → Hết quota, T-103.7) | không |
-  | `auth_required` | <AI> is not signed in | lệnh đăng nhập: `claude` rồi `/login`, `codex login`, `agy login` | có, dù lõi báo `retryable: false` |
+  | `auth_required` | <AI> is not signed in | nút **Sign in** (T-437.2): bắt đầu đăng nhập và mở Settings → Accounts, như dải `SignInBar`; với Antigravity các bước ở đó gồm cả xác minh. Không có nút khi Claude lấy khoá API thay đăng nhập, hoặc AI do user tự thêm | có, dù lõi báo `retryable: false` |
   | `verify_required` | Verify your <AI> account | tên tài khoản; nút **Verify** mở `agy` trong terminal của chat để user mở link nó hiện. Tài khoản thêm trong Settings (`account.saved`): **Verify** bắt đầu đăng nhập lại đúng tài khoản đó và mở Settings → Accounts, nơi duy nhất có các bước; thẻ không giữ trạng thái nào (user chọn 2027-01-01, T-421). Thấy **Ready** thì đóng Settings, bấm Retry | có |
   | `rate_limited`, `overloaded` | <AI> is getting too many requests / is overloaded | Wait a minute, then retry | có |
   | `network` | No connection to <AI> | Check your connection, then retry | có |

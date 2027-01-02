@@ -210,10 +210,10 @@ export function ModelMenu(props: ModelMenuProps & { onClose: () => void }) {
     props.onClose();
   }
 
-  function showWhy(e: ReactMouseEvent<HTMLElement>, name: string) {
+  function showWhy(e: ReactMouseEvent<HTMLElement>, text: string) {
     const menu = menuRef.current?.getBoundingClientRect();
     const icon = e.currentTarget.getBoundingClientRect();
-    if (menu) setWhy({ text: t("verify.why", { ai: name }), left: Math.max(8, Math.min(icon.left - menu.left - 100, menu.width - 248)), bottom: menu.bottom - icon.top + 4 });
+    if (menu) setWhy({ text, left: Math.max(8, Math.min(icon.left - menu.left - 100, menu.width - 248)), bottom: menu.bottom - icon.top + 4 });
   }
 
   return (
@@ -235,14 +235,14 @@ export function ModelMenu(props: ModelMenuProps & { onClose: () => void }) {
             <div className="model-cli" role="group" aria-label={t("cli.pick")}>
               {list.ais.map((c) => {
                 const limit = props.aiLimit?.(c.id);
-                const said = c.needsVerify ? t("verify.needed") : (limit?.text ?? "");
+                const said = c.needsVerify ? t("verify.needed") : c.signedOut ? t("accounts.signedOut") : (limit?.text ?? "");
                 return (
                   <button
                     key={c.id}
                     type="button"
                     role="menuitemradio"
                     aria-checked={cli === c.id}
-                    title={c.needsVerify ? undefined : said ? `${c.name}: ${said}` : t("cli.tip")}
+                    title={c.needsVerify || c.signedOut ? undefined : said ? `${c.name}: ${said}` : t("cli.tip")}
                     aria-label={c.name}
                     aria-description={said || undefined}
                     className={`model-cli-item${cli === c.id ? " active" : ""}`}
@@ -253,8 +253,8 @@ export function ModelMenu(props: ModelMenuProps & { onClose: () => void }) {
                     }}
                   >
                     <span>{c.name}</span>
-                    {c.needsVerify ? (
-                      <span className="model-cli-verify" aria-hidden="true" onMouseEnter={(e) => showWhy(e, c.name)} onMouseLeave={() => setWhy(null)}>
+                    {c.needsVerify || c.signedOut ? (
+                      <span className="model-cli-verify" aria-hidden="true" onMouseEnter={(e) => showWhy(e, t(c.needsVerify ? "verify.why" : "signIn.why", { ai: c.name }))} onMouseLeave={() => setWhy(null)}>
                         <TriangleAlert size={15} />
                       </span>
                     ) : limit?.short ? (
