@@ -36,7 +36,7 @@ const holds = (w: WindowSeen, now: number) => now < (w.resets_at ?? w.at + USE_M
 
 function limitText(w: WindowSeen, now: number): string {
   if (holds(w, now)) return `${nameOf(w)} ${percent(w.used)}% used${w.resets_at ? `, resets ${at(w.resets_at)}` : ""} (measured ${at(w.at)})`;
-  return w.resets_at ? `${nameOf(w)} has reset since (${at(w.resets_at)}), not known how much is used now` : `${nameOf(w)} not known now (${percent(w.used)}% used at ${at(w.at)})`;
+  return `${nameOf(w)} was ${percent(w.used)}% used (measured ${at(w.at)})${w.resets_at ? `, has reset since (${at(w.resets_at)})` : ""}: not known how much is used now`;
 }
 
 interface Row {

@@ -64,8 +64,7 @@ describe("the answer", () => {
     t.table.report({ cli: "claude", account: "two" }, { type: "quota", status: "exhausted", resetsAt: NOW + 9 * HOUR });
     t.clock.now = NOW + 2 * HOUR;
     const text = await t.tell();
-    expect(text).toContain("5-hour limit has reset since (2027-01-02 11:00), not known how much is used now");
-    expect(text).not.toContain("95%");
+    expect(text).toContain("5-hour limit was 95% used (measured 2027-01-02 10:00), has reset since (2027-01-02 11:00): not known how much is used now");
     expect(text).toContain("OUT of its limit until 2027-01-02 19:00");
   });
 
