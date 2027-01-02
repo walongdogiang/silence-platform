@@ -27,6 +27,7 @@ import { parsePrInput, PrWatch, readGithubRepos, type GhRun, type PrAttachResult
 import { AccountStore, Vault } from "./accounts/vault.js";
 import { CliGate, gatedBackend, type GateTimings } from "./accounts/gate.js";
 import { ClaudeSlot, CodexSlot, defaultSlots, type CredentialSlot } from "./accounts/slots.js";
+import { tellAccounts } from "./accounts/accountInfo.js";
 import { AccountError, Accounts, SHARED } from "./accounts/accounts.js";
 import { mostLeft } from "./sessions/limitTable.js";
 import { retry } from "./store/retry.js";
@@ -174,6 +175,7 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   const sessions: SessionManager = new SessionManager({
     codexSkills: () => [...(codexSlot?.skills ?? [])],
     accountNow: (cli, id) => accounts.runsAs(cli, id, askWho),
+    accountsTold: (cli, id) => tellAccounts({ accounts, backends, limits: sessions.limits, ask: askWho, verify: (c) => marks.get(c) !== undefined }, { cli, id }),
     backends,
     accountsOf: Object.keys(slots),
     added,

@@ -14,6 +14,7 @@ import { retry } from "../store/retry.js";
 import { ClaudeHomes } from "./claudeHome.js";
 import { type CodexAccount, CodexHomes } from "./codexHome.js";
 import { LoginRefused } from "./login.js";
+import { type AccountProfile, claudeProfile, codexProfile, jwtPayload } from "./profile.js";
 import { replace } from "./vault.js";
 
 export interface Identity {
@@ -74,21 +75,10 @@ export interface CredentialSlot {
   /** Who that shared login is; `signedOut` when there is none, nothing known → `{}`. `key`: its `Identity.key`, not for a client. */
   sharedWho?(): Promise<SharedWho>;
   useShared?(): Promise<void>;
+  /** The plan and the like (T-438), of the account in `folder`, null = the shared login. Nothing known → `{}`. Never an id or a token. */
+  profile?(folder: string | null): Promise<AccountProfile>;
   /** The identity key of that shared login, asked now; undefined when nobody can say. */
   sharedKey?(): Promise<string | undefined>;
-}
-
-/** Payload of a JWT, without checking its signature (only labels are read from it). */
-export function jwtPayload(token: unknown): Record<string, unknown> | null {
-  if (typeof token !== "string") return null;
-  const part = token.split(".")[1];
-  if (!part) return null;
-  try {
-    const j = JSON.parse(Buffer.from(part, "base64url").toString("utf8")) as unknown;
-    return j && typeof j === "object" ? (j as Record<string, unknown>) : null;
-  } catch {
-    return null;
-  }
 }
 
 const str = (v: unknown): string | undefined => (typeof v === "string" && v ? v : undefined);
@@ -413,6 +403,12 @@ export class ClaudeSlot implements CredentialSlot {
     return this.shared.who;
   }
 
+  /** Claude keeps it beside its login: in the home folder, unless `CLAUDE_CONFIG_DIR` is set. */
+  async profile(folder: string | null): Promise<AccountProfile> {
+    const dir = folder === null ? this.env.CLAUDE_CONFIG_DIR || os.homedir() : this.homes.dir(folder);
+    return claudeProfile(await readFile(path.join(dir, ".claude.json"), "utf8").catch(() => ""));
+  }
+
   async sharedKey(): Promise<string | undefined> {
     const s = await this.status(claudeEnv(this.env)).catch((): ClaudeStatus => ({}));
     return s.loggedIn && str(s.email) ? claudeKey(s) : undefined;
@@ -525,6 +521,11 @@ export class CodexSlot implements CredentialSlot {
     const data = await this.terminal();
     const who = data ? codexWho(data) : null;
     return data === null ? { signedOut: true } : who ? { key: who.key, ...(who.email ? { email: who.email } : {}) } : {};
+  }
+
+  async profile(folder: string | null): Promise<AccountProfile> {
+    const data = folder === null ? await this.terminal() : await readFile(path.join(this.homes.dir(folder), "auth.json")).catch(() => null);
+    return data ? codexProfile(data) : {};
   }
 
   async sharedKey(): Promise<string | undefined> {

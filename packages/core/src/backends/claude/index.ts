@@ -474,6 +474,7 @@ class ClaudeSession implements SessionHandle {
     const spent = Object.entries(windows).flatMap(([name, w]) => ((name === "five_hour" || name === "seven_day" || name === info.rateLimitType) && w?.resetsAt && (w.status === "rejected" || (w.utilization ?? 0) >= 1) ? [w.resetsAt] : []));
     const resetsAt = status === "rejected" && spent.length ? Math.max(...spent) : (worst?.resetsAt ?? (info.resetsAt as number | undefined));
     const utilization = worst?.utilization ?? (info.utilization as number | undefined);
+    const all = Object.entries(windows).flatMap(([name, w]) => (typeof w?.utilization === "number" ? [{ name, used: w.utilization, ...(w.resetsAt ? { resetsAt: w.resetsAt * 1000 } : {}) }] : []));
     // Paid extra usage keeps the turn going after the plan's limit: a warning, not out of quota (T-103.7).
     const out = status === "rejected" && info.isUsingOverage !== true;
     if (out) this.quotaOut = true;
@@ -483,6 +484,7 @@ class ClaudeSession implements SessionHandle {
       ...(resetsAt ? { resetsAt: resetsAt * 1000 } : {}),
       ...(utilization !== undefined ? { utilization } : {}),
       ...(worst ? { window: worst.name } : info.rateLimitType ? { window: String(info.rateLimitType) } : {}),
+      ...(all.length ? { windows: all } : {}),
     });
   }
 

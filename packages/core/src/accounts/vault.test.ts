@@ -4,7 +4,8 @@ import path from "node:path";
 import { randomBytes } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { AccountStore, AccountsUnavailable, Vault } from "./vault.js";
-import { codexWho, jwtPayload } from "./slots.js";
+import { jwtPayload } from "./profile.js";
+import { codexWho } from "./slots.js";
 
 const SECRET = "tok-SECRET-123456789";
 let dir: string;

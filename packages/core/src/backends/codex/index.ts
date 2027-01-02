@@ -754,13 +754,19 @@ class CodexSession implements SessionHandle {
     const used = worst?.usedPercent;
     // Both reached: the one that resets last keeps the account out.
     const resetsAt = Math.max(0, ...windows.filter((w) => w === worst || (w.usedPercent ?? 0) >= 100).map((w) => w.resetsAt ?? 0));
-    const mins = worst?.windowDurationMins ?? undefined;
+    const nameOf = (mins?: number | null) => (mins ? (mins % 1440 === 0 ? `${mins / 1440}d` : mins % 60 === 0 ? `${mins / 60}h` : `${mins}m`) : undefined);
+    const window = nameOf(worst?.windowDurationMins);
+    const all = windows.flatMap((w) => {
+      const name = nameOf(w.windowDurationMins);
+      return name ? [{ name, used: w.usedPercent! / 100, ...(w.resetsAt ? { resetsAt: w.resetsAt * 1000 } : {}) }] : [];
+    });
     this.emit({
       type: "quota",
       status: reached || (used ?? 0) >= 100 ? "exhausted" : (used ?? 0) >= 80 ? "warning" : "ok",
       ...(used !== undefined ? { utilization: used / 100 } : {}),
       ...(resetsAt ? { resetsAt: resetsAt * 1000 } : {}),
-      ...(mins ? { window: mins % 1440 === 0 ? `${mins / 1440}d` : mins % 60 === 0 ? `${mins / 60}h` : `${mins}m` } : {}),
+      ...(window ? { window } : {}),
+      ...(all.length ? { windows: all } : {}),
     });
   }
 

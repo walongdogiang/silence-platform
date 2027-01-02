@@ -247,6 +247,13 @@ export class LimitWaits {
     this.free(this.key(x));
   }
 
+  /** As `fresh`, and waits for the answers, at most `ms`. */
+  async looked(clis: readonly string[], ms: number): Promise<void> {
+    let timer: NodeJS.Timeout | undefined;
+    await Promise.race([this.usage.looked(clis), new Promise<void>((r) => (timer = setTimeout(r, ms)))]);
+    clearTimeout(timer);
+  }
+
   /** For somebody who looks at the numbers: an AI that can be asked is, when its number is old. */
   fresh(clis: Iterable<string>): void {
     this.usage.look(clis);

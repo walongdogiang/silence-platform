@@ -288,7 +288,8 @@ export type BackendEvent =
   /** `background`: the command goes on by itself, so `ok` only says that it was started (Claude). */
   | { type: "tool.end"; callId: string; ok: boolean; output: string; files?: string[]; untrusted: boolean; background?: true }
   | { type: "usage"; inputTokens: number; outputTokens: number; cacheRead: number; cacheWrite: number; usd: number; usdKind: "exact" | "estimate" | "none"; model: string }
-  | { type: "quota"; status: "ok" | "warning" | "exhausted"; resetsAt?: number; utilization?: number; window?: string }
+  /** `windows`: every limit it told of (`used`: 0 to 1), where `utilization` and `window` are of the one nearest to its end. */
+  | { type: "quota"; status: "ok" | "warning" | "exhausted"; resetsAt?: number; utilization?: number; window?: string; windows?: LimitWindow[] }
   /** The CLI cannot reach its API, or it is overloaded, and tries again (Claude, T-306); `null` = that is over. */
   | { type: "retrying"; retry: { why: "network" | "overloaded"; attempt: number } | null }
   /**
@@ -443,6 +444,9 @@ export interface OneShotResult {
 }
 
 /** The usage limit that a group of models shares. `used`: 0 to 1. `models`: as the AI calls them. Times in ms. */
+/** One limit of an account (5 hours, a week…), named as the AI names it. Time in ms. */
+export type LimitWindow = { name: string; used: number; resetsAt?: number };
+
 export type UsageGroup = { name: string; models: string[]; used: number; resetsAt?: number };
 
 export interface Backend {

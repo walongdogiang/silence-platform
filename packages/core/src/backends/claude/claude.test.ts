@@ -462,7 +462,7 @@ describe("ClaudeBackend events", () => {
     }, async () => ({ action: "allow" }));
     expect(events[0]).toMatchObject({ type: "ready", backendSessionId: "b-1", auth: { source: "none" } });
     expect(events.filter((e) => e.type === "text.delta")).toEqual([{ type: "text.delta", text: "Hel" }]);
-    expect(events.find((e) => e.type === "quota")).toEqual({ type: "quota", status: "warning", resetsAt: 200_000, utilization: 0.92, window: "seven_day" });
+    expect(events.find((e) => e.type === "quota")).toEqual({ type: "quota", status: "warning", resetsAt: 200_000, utilization: 0.92, window: "seven_day", windows: [{ name: "five_hour", used: 0.24, resetsAt: 100_000 }, { name: "seven_day", used: 0.92, resetsAt: 200_000 }] });
     expect(events.find((e) => e.type === "usage")).toMatchObject({ inputTokens: 5, outputTokens: 7, cacheRead: 100, cacheWrite: 40000, usd: 0.009, usdKind: "estimate" });
     expect(events.at(-1)).toEqual({ type: "turn.end", stop: "completed", backendStop: "end_turn", durationMs: 1234 });
   });

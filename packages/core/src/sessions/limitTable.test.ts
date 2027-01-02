@@ -36,6 +36,37 @@ describe("the table", () => {
     expect(table(t.dir).table.all()).toEqual({ agy: { out: { at: 5 } } });
   });
 
+  it("keeps every limit that was told, apart from what decides when a chat goes on (T-438)", async () => {
+    const t = table();
+    const on = (account: string) => ({ cli: "claude", account });
+    t.table.report(on("a"), { type: "quota", status: "ok", utilization: 0.9, windows: [{ name: "five_hour", used: 1, resetsAt: T0 + HOUR }, { name: "seven_day", used: 0.9, resetsAt: T0 + 90 * HOUR }] });
+    expect(t.table.get(on("a"))).toEqual({ use: { at: T0, used: 0.9 } });
+    expect(JSON.stringify(t.table.byAccount())).not.toContain("five_hour");
+    t.table.worked(on("a"), T0 + 5); // says nothing of which limit it counted in
+    expect(t.table.windows(on("a"))).toHaveLength(2);
+    t.now += 1000;
+    t.table.report(on("a"), { type: "quota", status: "ok", utilization: 0.1, windows: [{ name: "five_hour", used: 0.1 }] });
+    await t.table.settle();
+    const again = table(t.dir).table;
+    expect(again.windows(on("a"))).toEqual([{ name: "five_hour", used: 0.1, at: T0 + 1000 }]);
+    expect(again.windows(on("b"))).toEqual([]);
+    t.table.report(on("a"), { type: "quota", status: "ok", utilization: 0.2 });
+    expect(t.table.windows(on("a")), "a report that names none").toEqual([]);
+    t.table.report(on("a"), { type: "quota", status: "ok", utilization: 0.1, windows: [{ name: "30d", used: 0.1 }] });
+    t.table.forget(on("a"));
+    await t.table.settle();
+    expect(table(t.dir).table.windows(on("a"))).toEqual([]);
+  });
+
+  it("a used-up group of agy is still told after a turn in another group; number and groups have one time (T-438)", () => {
+    let now = T0;
+    const t = new LimitTable(dirOf(), () => now++);
+    t.used("agy", { used: 0.2 }, [{ name: "A", used: 1, resetsAt: T0 + 72 * HOUR }, { name: "B", used: 0.2 }]);
+    expect(t.windows("agy").map((w) => w.at)).toEqual([t.get("agy").use!.at, t.get("agy").use!.at]);
+    t.worked("agy", T0 + HOUR);
+    expect(t.windows("agy").map((w) => w.name)).toEqual(["A", "B"]);
+  });
+
   it("two reports at once: the file has the last one", async () => {
     const t = table();
     for (const u of [0.1, 0.2, 0.3]) t.table.report("codex", { type: "quota", status: "ok", utilization: u });
