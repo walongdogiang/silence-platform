@@ -35,13 +35,13 @@ describe("CommandRuns", () => {
   });
 
   it("asks, sends back what was read, and does not start twice", async () => {
-    const rpc = vi.fn(async (_m: string, p: unknown) => ((p as { confirmed?: string[] }).confirmed ? started(p as never) : { state: "ask", ask: "first", codes: ["UNKNOWN_COMMAND"] }));
+    const rpc = vi.fn(async (_m: string, p: unknown) => ((p as { confirmed?: string[] }).confirmed ? started(p as never) : { state: "ask", codes: ["FS_DELETE"] }));
     const r = new CommandRuns(rpc, () => 1);
     await Promise.all([r.run(card, "x", undefined), r.run(card, "x", undefined)]);
     expect(rpc).toHaveBeenCalledTimes(1);
-    expect(r.card(card)).toEqual({ kind: "ask", ask: "first", codes: ["UNKNOWN_COMMAND"] });
-    await r.run(card, "x", undefined, ["UNKNOWN_COMMAND"]);
-    expect(rpc).toHaveBeenLastCalledWith("terminal.run", expect.objectContaining({ confirmed: ["UNKNOWN_COMMAND"] }));
+    expect(r.card(card)).toEqual({ kind: "ask", codes: ["FS_DELETE"] });
+    await r.run(card, "x", undefined, ["FS_DELETE"]);
+    expect(rpc).toHaveBeenLastCalledWith("terminal.run", expect.objectContaining({ confirmed: ["FS_DELETE"] }));
     await r.run(card, "x", undefined);
     expect(rpc).toHaveBeenCalledTimes(2);
   });

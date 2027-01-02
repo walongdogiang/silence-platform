@@ -14,12 +14,12 @@ import { RepoApprovals } from "./repoConfig/review.js";
 import { VerifyApprovals } from "./verify/verify.js";
 import { SessionManager, type SessionManagerOptions } from "./sessions/manager.js";
 import { type PhoneCall, phoneOut } from "./sessions/turnLine.js";
-import { coreDataDir, projectFolder, silenceHome } from "./sessions/personal.js";
+import { coreDataDir, silenceHome } from "./sessions/personal.js";
 import { RpcFailure, ErrorCodes } from "./api/jsonrpc.js";
 import * as wsFs from "./fs/workspaceFs.js";
 import { WorkspaceWatcher } from "./fs/watch.js";
 import { judgeRun, runnable } from "./terminal/runRisk.js";
-import { KnownCommands, type Run, Runs, type RunResult } from "./terminal/runs.js";
+import { type Run, Runs, type RunResult } from "./terminal/runs.js";
 import { nodePtySpawn, samePath, Terminals, type SpawnPty } from "./terminal/terminals.js";
 import { REMOTE_ALLOW, RemoteServer } from "./api/remote.js";
 import type { Tailscale } from "./api/tailscale.js";
@@ -117,7 +117,6 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
   const dataDir = opts.dataDir ?? coreDataDir();
   const terminals = new Terminals(opts.spawnPty);
   const runs = new Runs(opts.spawnPty ?? nodePtySpawn, opts.killRun);
-  const knownCommands = new KnownCommands(dataDir);
   const audit = new AuditLog(dataDir);
   // PRs the chats opened (T-101). Tests never reach GitHub: without an injected `gh` only the Studio core reads.
   const prs = new PrWatch({
@@ -945,19 +944,17 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     if (!at) return { state: "no_folder" };
     // The chat moved (into its worktree) since the card was drawn: it would run somewhere else than the card says.
     if (typeof q.cwd === "string" && !samePath(q.cwd, at.cwd)) return { state: "moved", cwd: at.cwd };
-    const { ask, codes } = judgeRun(command, { workspace: at.cwd, tainted: at.tainted, chatDir: at.chatDir, coreDir: at.coreDir });
-    const project = await projectFolder(at.cwd);
+    const { ask, codes } = judgeRun(command, { workspace: at.cwd, chatDir: at.chatDir, coreDir: at.coreDir });
     const told = Array.isArray(q.confirmed) && q.confirmed.length === codes.length && codes.every((c) => (q.confirmed as unknown[]).includes(c));
     const note = (result: string) => void audit.append({ session: sid, kind: "terminal.run", detail: { command, cwd: at.cwd, codes, ask, result } }).catch(() => undefined);
     if (ask === "never") {
       note("blocked");
       return { state: "blocked", codes };
     }
-    if (ask !== "run" && !told && !(ask === "first" && (await knownCommands.has(project, command)))) return { state: "ask", ask, codes };
+    if (ask === "ask" && !told) return { state: "ask", codes };
     const run = runs.start(sid, runId, command, { cwd: at.cwd, cols: termSize(q.cols, 120), rows: termSize(q.rows, 24) }, (event) => ctx.notify("session.event", { session_id: sid, event }));
     if (!run) return { state: "too_many" };
     note("started");
-    if (ask === "first") await knownCommands.add(project, command).catch(() => undefined); // not kept: it asks again
     return { state: "started", run };
   });
   server.register("terminal.run_stop", async (p, ctx) => {

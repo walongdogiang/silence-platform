@@ -1,17 +1,17 @@
 // What clicking Run on a command card does (T-394, docs/security/permissions.md → Lệnh user chạy từ thẻ). The words come from an AI, which may
-// repeat what a web page told it, so the Risk Engine judges them like the AI's own command. The same in every permission mode.
+// repeat what a web page told it. But the user reads the line and clicks: a click runs it. Only what destroys work or data, or hands the machine
+// over, asks again, each time. Not asked for being unknown, nor for outside text in the chat (the user, 2027-01-02). The same in every permission mode.
 import { unseen } from "../permissions/approval.js";
-import { impactOf, levelOf } from "../permissions/modes.js";
-import type { ToolCall } from "../backends/types.js";
+import { levelOf } from "../permissions/modes.js";
 import { classify, type RiskCtx } from "../risk/classify.js";
-import { policy, TIER_ORDER } from "../risk/policy.js";
+import { tierOf } from "../risk/policy.js";
 
-/** `run`: at once. `first`: ask, until the user has run this very command in this project. `always`: ask each time. `never`: it does not run. */
-export type RunAsk = "run" | "first" | "always" | "never";
+/** `run`: at once. `ask`: each time. `never`: it does not run. */
+export type RunAsk = "run" | "ask" | "never";
 
 export interface RunVerdict {
   ask: RunAsk;
-  /** Reason codes to show, the deciding one first. */
+  /** Why it asks or does not run, the deciding one first. Empty with `ask`: only `DESTROYS` knows it, which has no code. */
   codes: string[];
 }
 
@@ -22,39 +22,78 @@ export function runnable(command: string): boolean {
   return command.trim() !== "" && command.length <= MAX_COMMAND && !/[\r\n\t]/.test(command) && !unseen(command);
 }
 
+/** Besides the codes of tier `block`: work, files or a release that do not come back. */
+const DANGEROUS = new Set(["FS_DELETE", "GIT_DESTRUCTIVE", "PKG_PUBLISH", "GH_MERGE"]);
+
+/** The rest of one command, up to the next one on the line. */
+const REST = String.raw`\b[^;&|]*?\s["']?`;
+const says = (program: string, words: string) => new RegExp(String.raw`\b(?:${program})(?:\.exe|\.cmd)?${REST}(?:${words})`, "i");
+
 /**
- * `git pull --ff-only`, `git fetch origin main`: getting code from a remote the repository already has. By its whole text, not by its code
- * (`GIT_NETWORK`): that one also covers `git submodule foreach <any command>`, `--upload-pack=<program>`, an address, and a push.
+ * What destroys data under a name the policy files elsewhere ("changes GitHub", "unknown program", "inline code") or spelled in a way its rules
+ * do not match (`pnpm --filter x publish`, `git push origin +main`), and `git submodule foreach`, which runs any command in every submodule.
+ * Read from the text, by broad words: one in a quoted message only makes it ask once more. A help against the usual ways to write it, not a
+ * wall: a command can always be written in a way no list knows, and the user reads it before the click (the user, 2027-01-02).
  */
-function getsCode(command: string): boolean {
-  return /^\s*git\s+(?:pull|fetch)(?:\s+(?:--(?:ff-only|rebase|no-rebase|prune|tags|all|quiet|verbose|autostash)|-[pqv]|\w[\w./-]*))*\s*$/.test(command);
+const DESTROYS = [
+  // The word itself, as a method, an option or a subcommand, not in the name of a file or a branch (`src/delete.ts`, `feat/delete-x`).
+  /(?<![\w\/\\])(?:delete|destroy|erase|purge|wipe)(?:\w*\s*\(|(?![\w.\/\\]))/i,
+  // The programs, also handed to another one (`find -exec rm`, `npx rimraf`, `forfiles /c "cmd /c del …"`); not the option `--rm`.
+  /(?:^|[\s;&|({'"`\/\\])(?:rm|rmi|rmdir|rd|ri|del|rimraf|shred|unlink|dropdb|remove-item|clear-disk|clear-recyclebin)(?:\.exe|\.cmd)?(?=\s|$)/i,
+  /\b(?:rm|rmdir|unlink)(?:Sync)?\s*\(|\brmtree\s*\(|\bos\.remove\s*\(/i,
+  /\brobocopy\b.*\s\/(?:mir|purge|move?)\b/i,
+  /\brsync\b.*\s--remove-source/i,
+  says("git", String.raw`push\b[^;&|]*\s["']?(?:--force|--mirror|--delete|--prune|-[a-z]*[fd][a-z]*\b|[+:]\S)`),
+  says("git", String.raw`(?:worktree\s+remove\b[^;&|]*\s(?:--force|-f)|update-ref\b[^;&|]*\s-d|filter-(?:branch|repo)|reflog\s+(?:expire|delete)|submodule\b.*\bforeach)\b`),
+  says("gh", String.raw`merge\b`),
+  says("npm|pnpm|yarn|bun|cargo|deno|poetry|uv|hatch|pdm|flit|vsce", String.raw`(?:publish|unpublish|yank)\b`),
+  /\b(?:gem|nuget)\b[^;&|]*\spush\b|\btwine\b[^;&|]*\supload\b/i,
+  says("docker|podman", String.raw`prune\b`),
+  /\b(?:docker|podman)(?:\.exe|-compose)?\s[^;&|]*\bdown\b[^;&|]*\s(?:-v|--volumes)\b/i,
+  says("kubectl|helm|terraform|tofu|pulumi|aws|az|gcloud|gsutil|rclone|firebase|heroku|flyctl|fly|vercel|netlify|wrangler|supabase|doctl", String.raw`(?:uninstall|remove|rb|terminate)\b`),
+  /\b(?:drop\s+(?:table|database|schema)|truncate\s+table|flushall|flushdb)\b/i,
+  /\bprisma\s+migrate\s+reset\b|\bsupabase\s+db\s+reset\b/i,
+];
+
+/** What may stand next to a download without running it. Not `VERSION`: `.\x.exe --version` starts what was downloaded. */
+const ONLY_FETCHES = new Set(["NET_ACCESS", "READ_CMD", "GIT_READ", "INTERNAL", "WRITE_WS", "FS_OUTSIDE_WS", "WRITE_UNCLEAR"]);
+
+/**
+ * A download on one line with anything that may run it (`iwr … -OutFile x.ps1; . .\x.ps1`, `bash -c "$(curl …)"`): the policy names only the
+ * piped form. Whatever else the line does counts, so a harmless `curl … | some-tool` asks too.
+ */
+function runsDownload(codes: string[], command: string): boolean {
+  if (codes.includes("NET_ACCESS")) return codes.some((c) => !ONLY_FETCHES.has(c));
+  const hidden = codes.some((c) => ["INLINE_CODE", "DYNAMIC_EXEC", "UNPARSED"].includes(c));
+  return hidden && /\b(?:curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod|download(?:string|file))\b/i.test(command);
 }
 
-/** `pnpm install`, `npm ci`: what the project already lists. A named package is a new one. */
-function installsListed(command: string): boolean {
-  return /^\s*(?:pnpm|npm|yarn|bun)(?:\.cmd)?\s+(?:install|i|ci)(?:\s+--?(?:frozen-lockfile|prefer-offline|offline|no-audit|no-fund))*\s*$/i.test(command);
+/** Folders a build or an install makes again. Not `build`, `release` or `tmp`: some projects keep sources or results there. */
+const MADE_AGAIN = new Set(["dist", "out", "target", "coverage", "node_modules", ".next", ".nuxt", ".turbo", ".cache", ".vite", "__pycache__"]);
+
+/**
+ * A delete that costs nothing, asked for by the user not to ask (2027-01-02). One plain command and nothing else on the line, so every word of
+ * it is read: folders of `MADE_AGAIN` by their path inside the project, or `git branch -d`, where git itself refuses a branch not merged.
+ */
+function losesNothing(command: string): boolean {
+  if (/^\s*git\s+branch\s+-d(?:\s+\w[\w./-]*)+\s*$/.test(command)) return true;
+  const said = /^\s*(?:rm|rmdir|remove-item|npx\s+rimraf|rimraf)((?:\s+-(?:r|f|rf|fr|recurse|force))*)((?:\s*,\s*|\s+)[\w.@\\/,\s-]+)$/i.exec(command);
+  if (!said) return false;
+  const paths = said[2]!.split(/[\s,]+/).filter((p) => p && !/^-(?:r|f|rf|fr|recurse|force)$/i.test(p));
+  return paths.length > 0 && paths.every((p) => {
+    const parts = p.replace(/[\\/]$/, "").split(/[\\/]/);
+    return MADE_AGAIN.has(parts.at(-1)!) && parts.every((x, i) => /^[\w.@][\w.@-]*$/.test(x) && (x !== "." || i === 0) && x !== "..");
+  });
 }
 
-/** `git submodule foreach <command>` starts any command in every submodule, and the policy judges only the `git submodule` around it. */
-function inSubmodules(command: string): boolean {
-  return /\bsubmodule\b.*\bforeach\b/.test(command);
-}
-
-export function judgeRun(command: string, ctx: Pick<RiskCtx, "workspace" | "tainted" | "chatDir" | "coreDir">, platform: NodeJS.Platform = process.platform): RunVerdict {
+export function judgeRun(command: string, ctx: Pick<RiskCtx, "workspace" | "chatDir" | "coreDir">, platform: NodeJS.Platform = process.platform): RunVerdict {
   const args = { command };
-  const judge = (tainted: boolean) => classify("shell", args, { ...ctx, tainted, mcpReadOnly: false, sent: args, shell: platform === "win32" ? "powershell" : "posix" });
-  const clean = judge(false);
-  const reads = TIER_ORDER[clean.tier] <= TIER_ORDER.auto;
-  // Outside text in the chat may have asked for this command; one that only reads shows its output to nobody but the user.
-  const outside = ctx.tainted && !reads;
-  const v = outside ? judge(true) : clean;
-  const codes = v.shownCodes();
-  const level = levelOf(v);
-  if (level === "hard_block") return { ask: "never", codes };
-  const call: ToolCall = { callId: "", name: "shell", kind: "shell", args, cwd: ctx.workspace, raw: { tool: "shell", input: args } };
-  if (level === "danger" || v.neverRemember() || impactOf(v, call, false).deletes || inSubmodules(command) || outside) return { ask: "always", codes };
-  const asks = v.codes.filter((c) => TIER_ORDER[policy().codes[c]?.tier ?? "ask"] >= TIER_ORDER.ask);
-  const plain = asks.every((c) => (c === "GIT_NETWORK" && getsCode(command)) || (c === "PKG_INSTALL" && installsListed(command)));
-  // A script file is as good as an unknown program: its name says nothing of what it does.
-  return { ask: plain && !v.codes.includes("RUN_SCRIPT") ? "run" : "first", codes };
+  const v = classify("shell", args, { ...ctx, tainted: false, mcpReadOnly: false, sent: args, shell: platform === "win32" ? "powershell" : "posix" });
+  if (levelOf(v) === "hard_block") return { ask: "never", codes: v.shownCodes() };
+  // Only these on the card: "unknown program" next to them would hide what matters.
+  const codes = v.shownCodes().filter((c) => tierOf(c) === "block" || DANGEROUS.has(c));
+  // By its codes too: whatever else the Risk Engine saw in it still asks.
+  if (losesNothing(command) && codes.every((c) => c === "FS_DELETE" || c === "GIT_DESTRUCTIVE") && !v.codes.includes("FS_OUTSIDE_WS")) return { ask: "run", codes: [] };
+  if (codes.length === 0 && runsDownload(v.codes, command)) codes.push("NET_DOWNLOAD_EXEC");
+  return { ask: codes.length > 0 || DESTROYS.some((r) => r.test(command)) ? "ask" : "run", codes };
 }

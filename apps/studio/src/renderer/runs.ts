@@ -21,14 +21,14 @@ export interface CommandRun {
 export type CardState =
   | { kind: "idle" }
   | { kind: "starting" }
-  | { kind: "ask"; ask: "first" | "always"; codes: string[] }
+  | { kind: "ask"; codes: string[] }
   | { kind: "blocked"; codes: string[] }
   | { kind: "note"; note: "moved" | "no_folder" | "too_many" | "other_account" | "failed"; detail?: string }
   | { kind: "run"; run: CommandRun };
 
 type Answer =
   | { state: "started"; run: Omit<CommandRun, "output" | "tail"> }
-  | { state: "ask"; ask: "first" | "always"; codes: string[] }
+  | { state: "ask"; codes: string[] }
   | { state: "blocked"; codes: string[] }
   | { state: "moved"; cwd: string }
   | { state: "no_folder" | "too_many" | "other_account" };
@@ -148,7 +148,7 @@ export class CommandRuns {
         // Its first output can come before the answer.
         const early = this.byChat.get(id.chat)?.get(run_id);
         this.put(id.chat, { output: "", tail: [], ...early, ...a.run, ...(early?.ended ? { ended: early.ended } : {}) });
-      } else if (a.state === "ask") this.set(id, { kind: "ask", ask: a.ask, codes: a.codes });
+      } else if (a.state === "ask") this.set(id, { kind: "ask", codes: a.codes });
       else if (a.state === "blocked") this.set(id, { kind: "blocked", codes: a.codes });
       else this.set(id, { kind: "note", note: a.state, ...(a.state === "moved" ? { detail: a.cwd } : {}) });
     } catch (e) {

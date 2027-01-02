@@ -1,8 +1,5 @@
 // Commands the user runs from a card in an answer (T-394): each in a process of its own, not typed into the chat's shell, so a dev
 // server there is not in the way and the exit code is known. The core keeps them, so a page that reloads still sees and stops them.
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import path from "node:path";
-import { createHash } from "node:crypto";
 import { killTree } from "../browser/electron.js";
 import { redact } from "../store/redact.js";
 import { plainTail } from "./plain.js";
@@ -51,7 +48,7 @@ export interface OwnProgram {
 /** Answer of `terminal.run` (packages/protocol → `TerminalRunResult`). */
 export type RunResult =
   | { state: "started"; run: Run }
-  | { state: "ask"; ask: "first" | "always"; codes: string[] }
+  | { state: "ask"; codes: string[] }
   | { state: "blocked"; codes: string[] }
   | { state: "moved"; cwd: string }
   | { state: "no_folder" | "too_many" };
@@ -186,45 +183,3 @@ export class Runs {
 }
 
 const view = ({ run_id, command, cwd, started_at, ended, account }: Live): Run => ({ run_id, command, cwd, started_at, ...(ended ? { ended } : {}), ...(account ? { account } : {}) });
-
-/** Commands the user let run once, per project (its main checkout): `first` of `judgeRun` does not ask for them again. Hashes only, as a command can hold a secret. */
-export class KnownCommands {
-  private last: Promise<unknown> = Promise.resolve();
-  constructor(private readonly dataDir: string) {}
-
-  async has(project: string, command: string): Promise<boolean> {
-    await this.last;
-    return (await this.read()).includes(key(project, command));
-  }
-
-  add(project: string, command: string): Promise<void> {
-    const next = this.last.then(async () => {
-      const all = await this.read();
-      const k = key(project, command);
-      if (all.includes(k)) return;
-      await mkdir(this.dataDir, { recursive: true });
-      const tmp = `${this.file}.tmp`;
-      await writeFile(tmp, JSON.stringify([...all, k].slice(-2000)));
-      await rename(tmp, this.file);
-    });
-    this.last = next.catch(() => undefined);
-    return next;
-  }
-
-  private get file(): string {
-    return path.join(this.dataDir, "run-commands.json");
-  }
-
-  /** Missing or broken: nothing is known, so it asks. */
-  private async read(): Promise<string[]> {
-    try {
-      const v: unknown = JSON.parse(await readFile(this.file, "utf8"));
-      return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
-    } catch {
-      return [];
-    }
-  }
-}
-
-const key = (project: string, command: string) =>
-  createHash("sha256").update(`${process.platform === "win32" ? path.resolve(project).toLowerCase() : path.resolve(project)}\n${command.trim()}`).digest("hex");

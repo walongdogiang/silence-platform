@@ -326,6 +326,7 @@ commands:
   # system changes (block)
   - { match: [format], code: DISK_DESTROY }
   - { match: [format-volume], code: DISK_DESTROY }
+  - { match: [clear-disk], code: DISK_DESTROY }
   - { match: [diskpart], code: DISK_DESTROY }
   - { match: [bcdedit], code: DISK_DESTROY }
   - { match: [vssadmin], code: DISK_DESTROY }

@@ -41,7 +41,7 @@ Risk Engine (`risk/classify.ts`) gắn mã lý do và tầng cho mỗi lệnh g�
 | `safe` | không màu | `auto`, `logged` | đọc, `git status`, sửa file trong workspace, `npm test` |
 | `caution` | vàng | `ask` | `npm install`, `git commit`, MCP, ngoài workspace |
 | `danger` | đỏ | `block` (trừ chặn cứng) | `git push origin main`, `--no-verify`, `curl … \| sh`, `-EncodedCommand`, `reg add HKLM`, `sudo` |
-| `hard_block` | đỏ, từ chối | mã trong `hard_block` của policy | `FS_DELETE_SYSTEM`, `DISK_DESTROY` (`format`, `diskpart`, `bcdedit`, `mkfs`, `vssadmin`, `cipher /w`), `POLICY_TAMPER`, `SECRET_EXFIL` |
+| `hard_block` | đỏ, từ chối | mã trong `hard_block` của policy | `FS_DELETE_SYSTEM`, `DISK_DESTROY` (`format`, `Clear-Disk`, `diskpart`, `bcdedit`, `mkfs`, `vssadmin`, `cipher /w`), `POLICY_TAMPER`, `SECRET_EXFIL` |
 
 Quy tắc chấm (bảo thủ): tầng của dòng lệnh là tầng cao nhất của các đoạn; chương trình hay công cụ không có trong policy → hỏi (`UNKNOWN_COMMAND`, `UNKNOWN_TOOL`); cú pháp không phân tích được (`$(…)`, backtick, quote không đóng) → hỏi (`UNPARSED`); tải về rồi chạy (`curl … | sh`, `iex` kèm downloader) → `NET_DOWNLOAD_EXEC`. Đọc thuộc tính PowerShell dính sau `)` và đứng cuối biểu thức (`(Get-Content f | Measure-Object -Line).Lines`, `(ls).Count`) không phải chương trình riêng (T-246, `risk/command.ts`): chỉ các lệnh bên trong `(…)` được xét; gọi phương thức (`(…).Delete()`), chỉ số (`(…)[0]`), `.$x`, hay có chữ khác theo sau (`(…).Length -gt 0`) vẫn là một đoạn lạ → hỏi. Câu giải thích cho user và `hint` cho model là văn bản cố định trong `packages/core/policy/default_policy.yaml`, không do model viết. Bảng tra từng mã: [risk-catalog.md](risk-catalog.md). Mối đe doạ: [threat-model.md](../threat-model.md).
 
@@ -409,18 +409,20 @@ Cú pháp Claude Code: `Bash(npm test:*)` (tiền tố), `Bash(git status)` (đ�
 
 ## Lệnh user chạy từ thẻ (T-394)
 
-User bấm nút chạy trên lệnh AI viết trong câu trả lời. Chữ đó có thể do nội dung ngoài xui AI viết ra, nên lõi chấm như lệnh của AI (`terminal/runRisk.ts::judgeRun`, cùng `classify`), giống nhau ở mọi chế độ quyền:
+User bấm nút chạy trên lệnh AI viết trong câu trả lời. User đã đọc lệnh và tự bấm nên **bấm là chạy**; chỉ lệnh thật sự nguy hiểm mới hỏi lại (user chốt 2027-01-02, thay luật cũ hỏi cả lệnh lạ). Lõi chấm bằng cùng `classify` (`terminal/runRisk.ts::judgeRun`), giống nhau ở mọi chế độ quyền. Lệnh AI tự chạy không theo bảng này.
 
 | Lệnh | Bấm chạy thì |
 | --- | --- |
-| Mức an toàn; `git pull` / `git fetch` từ remote đã có, chỉ với tuỳ chọn thường; cài thư viện đã khai (`pnpm install`, không nêu tên gói) | chạy luôn |
-| Vàng khác (`git push`, `git clone`, `git submodule`, lệnh lạ…), và file script (`RUN_SCRIPT`) | hỏi kèm lý do; đúng lệnh đó trong dự án đó thì lần sau chạy luôn |
-| Đỏ, xoá dữ liệu, `git submodule foreach` (chạy lệnh bất kỳ bên trong), mã trong `never_remember` | lần nào cũng hỏi |
-| Chat đã taint và lệnh không chỉ đọc | lần nào cũng hỏi |
+| Còn lại, gồm lệnh lạ (`agy usage`), file script, `git push` nhánh, cài gói, lệnh khó phân tích | chạy luôn |
+| Mức đỏ (tải về rồi chạy, kể cả một dòng vừa tải vừa làm thứ khác ngoài đọc và ghi file, lệnh mã hoá, đổi hệ thống, push thẳng `main`, bỏ qua hook), xoá file, `GIT_DESTRUCTIVE`, `npm publish`, merge PR | lần nào cũng hỏi, chỉ nêu lý do nguy hiểm |
+| Xoá dữ liệu mà policy không có mã riêng hoặc viết kiểu khác (`DESTROYS`, đọc theo chữ: `gh repo delete`, `git push origin +x`, `pnpm --filter x publish`, `find -exec rm`, `npx rimraf`, `docker … prune`, `kubectl delete`, `DROP TABLE`, `rmSync(`…), `git submodule foreach` | lần nào cũng hỏi |
 | Chặn cứng | không chạy |
 
+- Xoá mà không mất gì thì chạy luôn (`losesNothing`, user chốt 2027-01-02): dòng chỉ có đúng một lệnh xoá các thư mục tạo lại được trong dự án (`dist`, `out`, `target`, `node_modules`, `.cache`…; `MADE_AGAIN`), hoặc `git branch -d` (git tự từ chối nhánh chưa merge). `build`, `git branch -D`, có thêm lệnh khác hay ký tự `*`, `$` thì vẫn hỏi.
+- Cũng chạy luôn (cùng ngày): `ssh`, tắt chương trình, tạo hoặc đóng PR và issue, tạo bản phát hành GitHub, `git worktree remove` không có `--force`.
+- Lệnh nguy hiểm nhận ra theo mã và theo từ (`delete`, `del`, `rm`…), nên đôi khi hỏi thừa (`curl … | jq`). Đây là lưới bắt các cách viết thường gặp, **không hứa bắt hết**: lệnh viết lạ vẫn có thể chạy luôn (user chấp nhận 2027-01-02). Xem file bí mật và ghi đè file ngoài dự án cũng chạy luôn (cùng ngày).
+- Chat đã đọc nội dung ngoài (taint) **không** làm thẻ hỏi thêm. Rủi ro chấp nhận: nội dung ngoài có thể xui AI đưa một lệnh lạ độc hại, lớp chặn lúc đó là user đọc lệnh trước khi bấm.
 - Chỉ một dòng hiện đủ chữ (không ký tự ẩn, tối đa 4.000 ký tự). Client gửi lại đúng các mã lý do đã hiện (`confirmed`); khác thì hỏi lại. Thư mục khác với thư mục trên thẻ thì không chạy.
-- Lệnh đã nhớ nằm ở `run-commands.json` trong thư mục dữ liệu, chỉ có mã băm.
 - Output không tự tới AI. User bấm nhờ sửa thì 40 dòng cuối được che bí mật và chat bị taint.
 - Mọi lần chạy và lần bị chặn ghi audit `terminal.run`. Chỉ client ở máy gọi được; điện thoại nhờ AI chạy.
 - Đóng hay xoá chat, bỏ worktree, thoát app: dừng cả cây tiến trình, chờ tối đa 5 giây.

@@ -389,7 +389,7 @@ Khối code một dòng có nhãn shell (`powershell`, `pwsh`, `ps1`, `bash`, `s
 | --- | --- |
 | Đang chạy | vòng quay, "Running · 12s", 3 dòng cuối; nút chạy thành nút dừng |
 | Xong / hỏng | chấm xanh ✓ "Done in 2s" / chấm đỏ ✕ "Failed after 4s (exit code 1)". Có màu vì app tự đo, khác ✓ xám của danh sách bước |
-| Hỏi lại | dấu vàng `!`, lý do; **Run** (lần đầu của lệnh lạ) hoặc **Run anyway** đỏ, và Cancel |
+| Hỏi lại | chỉ lệnh nguy hiểm: dấu vàng `!`, lý do, **Run anyway** đỏ và Cancel |
 | Không chạy | "5ilence does not run this." kèm lý do, không có nút chạy |
 | Chat đã đổi thư mục, mất thư mục, 4 lệnh đang chạy | một dòng nói rõ, bấm lại được |
 

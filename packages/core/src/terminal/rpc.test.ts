@@ -130,15 +130,14 @@ describe("terminal.run (T-394)", () => {
     await expect(t.client.call("terminal.runs", { session_id: t.session_id })).resolves.toMatchObject({ runs: [{ run_id: "r1", output: "clean", ended: { code: 2 } }] });
   });
 
-  it("asks for an unknown command once, for a deleting one each time, and never runs a hard block", async () => {
+  it("runs an unknown command at once, asks for a deleting one each time, and never runs a hard block", async () => {
     const t = await cardOf();
-    const asked = await t.run("some-tool --go");
-    expect(asked).toMatchObject({ state: "ask", ask: "first" });
-    await expect(t.run("some-tool --go", { confirmed: ["GIT_READ"] })).resolves.toMatchObject({ state: "ask" });
-    await expect(t.run("some-tool --go", { confirmed: asked.codes })).resolves.toMatchObject({ state: "started" });
-    await expect(t.run("some-tool --go", { run_id: "r2" })).resolves.toMatchObject({ state: "started" });
+    await expect(t.run("some-tool --go")).resolves.toMatchObject({ state: "started" });
+    await expect(t.run("docker system prune", { run_id: "r2" })).resolves.toEqual({ state: "ask", codes: [] });
+    await expect(t.run("docker system prune", { run_id: "r2", confirmed: [] })).resolves.toMatchObject({ state: "started" });
     const reset = await t.run("git reset --hard", { run_id: "r3" });
-    expect(reset).toMatchObject({ state: "ask", ask: "always" });
+    expect(reset).toEqual({ state: "ask", codes: ["GIT_DESTRUCTIVE"] });
+    await expect(t.run("git reset --hard", { run_id: "r3", confirmed: [] })).resolves.toMatchObject({ state: "ask" });
     await expect(t.run("git reset --hard", { run_id: "r3", confirmed: reset.codes })).resolves.toMatchObject({ state: "started" });
     await expect(t.run("git reset --hard", { run_id: "r4" })).resolves.toMatchObject({ state: "ask" });
     const blocked = await t.run("rm -rf /", { run_id: "r5" });
@@ -154,14 +153,14 @@ describe("terminal.run (T-394)", () => {
     expect(t.ptys).toHaveLength(0);
   });
 
-  it("gives the AI the end of the output with secrets masked, and the chat asks for more from then on", async () => {
+  it("gives the AI the end of the output with secrets masked; a click still runs after that", async () => {
     const t = await cardOf();
     await t.run("git status");
     t.ptys[0]!.emit("API_KEY=sk-ant-api03-abcdefghijklmnopqrstuvwxyz\r\nfailed\r\n");
     const { text } = await t.client.call<{ text: string }>("terminal.run_report", { session_id: t.session_id, run_id: "r1" });
     expect(text).toContain("failed");
     expect(text).not.toContain("abcdefghijklmnop");
-    await expect(t.run("git pull", { run_id: "r2" })).resolves.toMatchObject({ state: "ask", ask: "always" });
+    await expect(t.run("git pull", { run_id: "r2" })).resolves.toMatchObject({ state: "started" });
   });
 
   it("runs for a chat that is not open any more; closing one ends its commands first", async () => {

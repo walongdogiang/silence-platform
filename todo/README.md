@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-435
+Mã tiếp theo: T-439
 
 ## Now
 
@@ -65,7 +65,10 @@ Mã tiếp theo: T-435
 - T-287 Trang Away jobs: AI đề xuất 1–5 tiêu chí xong từ yêu cầu, user sửa hoặc đồng ý (thiết kế T-280, mục 8, chưa thuộc việc con nào). Phát sinh T-280.9 · model: opus
 - T-364 Cài sandbox khi Studio chạy bằng quyền quản trị (hoặc máy tắt UAC): đóng Studio giữa chừng thì việc cài bị ngắt, mà trang ghi "đóng 5ilence vẫn chạy tiếp"; mở lại thì không thấy tiến độ, bấm cài tiếp có thể báo lỗi đang bận. Do bộ cài khi đó ghi tiến độ ra stdout của Studio, không ra file `progress-<pid>.jsonl` (`native/sandbox/src/win/install.rs` → `ask`, lõi `jobs/setup.ts` → `installUnderWay`). AI soát thấy ở PR 575, chưa tái hiện. Phát sinh T-286, user chọn 2026-12-27 · model: opus
 - T-365 Khi đóng gói Studio phải kèm `silence-sandbox.exe` trong `resources`, nếu không máy mới không có nút cài sandbox: lõi tìm nó ở `process.resourcesPath` (`packages/core/src/jobs/sandbox.ts` → `findInstaller`), chưa thấy cấu hình đóng gói nào chép nó vào. Làm cùng lúc dựng bản đóng gói. Phát sinh T-286, user chọn 2026-12-27 · model: sonnet
+- T-438 AI ở chat nào cũng trả lời được thông tin mọi tài khoản AI trong 5ilence: email, gói, hạn mức, giờ đặt lại; mã tài khoản chỉ AI của chính nó xem, token thì không AI nào. User chọn 2027-01-02 · blocked-by: T-418.3 · model: opus · [chi tiết](tasks/T-438-account-info-for-ai.md)
 - T-434 Claude chạy bằng cách gọi thẳng CLI trên máy như Codex và agy, thay Agent SDK; thử trước xem CLI có cho 5ilence xét quyền mọi lệnh không, không được thì dừng. User chọn 2027-01-02 · model: opus · [chi tiết](tasks/T-434-claude-direct-cli.md)
+- T-435 Worktree theo quy định của dự án (`CLAUDE.md` / `AGENTS.md`), không quy định thì ở thư mục chính như Claude desktop; đặt ở `.5ilence/worktrees`, có tên dễ hiểu; vẫn giữ mức Auto. User chọn 2027-01-02 · size L, tách việc con khi bắt đầu · [chi tiết](tasks/T-435-worktree-by-project-rules.md)
+- T-436 Xem có nên có thư mục `.5ilence` trong mỗi dự án, giữ skill, quy định và lệnh kiểm tra dùng chung cho mọi AI; chỉ kết luận, chưa code · blocked-by: T-435 · [chi tiết](tasks/T-436-project-folder-5ilence.md)
 - T-412 Bản cài đặt Windows: cài 5ilence như app bình thường, không cần mã nguồn hay `pnpm`; làm cùng T-365. User chọn 2026-12-31 · model: opus · [chi tiết](tasks/T-412-windows-installer.md)
 - T-188 [điện thoại, tạm ngưng] Đọc file từ điện thoại (`fs.*` từ xa, T-014 khoá): mở lại chỉ khi `workspace` bằng `cwd` của chat đang chạy và đường dẫn không khớp `isSecret`; làm khi app điện thoại có màn hình cần xem file (tách từ T-015, 2026-12-12)
 - T-181 Side chat hỏi nhanh: hỏi về chat đang chạy ở khung bên cạnh, chỉ đọc, không ghi vào chat chính, không ngắt lượt đang chạy; tuỳ chọn "trả lời ngắn, lời thường" (ý tưởng ShanFlow, 2026-12-09)
@@ -73,7 +76,7 @@ Mã tiếp theo: T-435
 - T-160 [kit] Hướng dẫn cho agent: skill `todo` tự phản biện và tra công cụ có sẵn trước khi đưa phương án, ghi ý user, gộp luật viết câu trả lời; `phan-bien` có chế độ chấm điểm; skill chạy/kiểm Studio bằng Playwright; nhắc khi chat lẫn việc và khi sửa trùng file chat khác; gộp T-071, T-077, T-092, T-108, T-158 (T-023) · model: opus · [chi tiết](tasks/T-160-design-reply-rules.md)
 
 - T-127 Hội đồng AI 2 vòng cho quyết định thiết kế: ý kiến độc lập + phê bình chéo ẩn danh, bất đồng lên user; khi làm, thêm dòng tiến độ nhóm AI "3 done · 1 running · 1 queued" (ý tưởng ShanFlow); gộp T-128 (skill `todo` gọi hội đồng ở cổng thiết kế) · [chi tiết](tasks/T-127-ai-council.md)
-- T-089 Luồng giao code của chat: worktree riêng ngay khi mở chat (mang file sửa dở sang, cài thư viện khi cần, tự dọn worktree rỗng) → nút Push + mở PR trong mục Changes (số dòng đã đổi và nút gộp ở máy do T-372.6 làm) → theo dõi PR và tự sửa CI, xung đột, review (gộp T-009) → merge → dọn worktree; lõi quản lý cho mọi CLI (ADR 0007); size L, tách việc con khi bắt đầu · [chi tiết](tasks/T-089-worktree-split-gap.md)
+- T-089 Luồng giao code của chat: worktree của chat (lúc nào tách: T-435; mang file sửa dở sang, cài thư viện khi cần, tự dọn worktree rỗng) → nút Push + mở PR trong mục Changes (số dòng đã đổi và nút gộp ở máy do T-372.6 làm) → theo dõi PR và tự sửa CI, xung đột, review (gộp T-009) → merge → dọn worktree; lõi quản lý cho mọi CLI (ADR 0007); size L, tách việc con khi bắt đầu · [chi tiết](tasks/T-089-worktree-split-gap.md)
 - T-001 Thử bước Apply của 1.9 (commit + push `~/.silence` thật — cần user đồng ý trước)
 
 <!-- [kit]: tối đa 1 PR mỗi tuần, gom nhiều mục vào một PR; chỉ làm mục tiết kiệm được thời gian đo được (vd /context trước và sau). -->
@@ -93,6 +96,7 @@ Mã tiếp theo: T-435
 - T-409 Cài lại sandbox khi thùng rác có cây thư mục AI tạo: đường dẫn dài quá 32.767 ký tự thì `install` báo lỗi mãi, thư mục rất rộng thì xoá chậm (`native/sandbox/src/win/tree.rs` → `erase`, `all_of`). Hiếm gặp. Phát sinh T-280.15, user chọn 2026-12-30 · model: opus
 - T-410 [kit] Test lõi để lại thư mục `core-repo-*`, `fake-repo-*` trong thư mục dữ liệu thật `%LOCALAPPDATA%\silence\worktrees` (115 cái, 2026-12-30): cho test ghi vào thư mục tạm, rồi dọn số đã có sau khi user đồng ý. Phát sinh T-280.15, user chọn 2026-12-30 · model: sonnet
 - T-411 Dọn file `%LOCALAPPDATA%\silence\spike-sbx.pwd` còn sót từ phép thử sandbox 2026-11-15 (theo tên có thể là mật khẩu, chưa mở xem): kiểm còn tài khoản hay code nào dùng không, rồi hỏi user trước khi xoá. Phát sinh T-280.15, user chọn 2026-12-30 · model: sonnet
+- T-437 5ilence có đăng nhập riêng cho mọi AI, không chạy bằng đăng nhập của terminal nữa; đổi bên này không đổi bên kia, thêm được tài khoản trùng với terminal · blocked-by: T-418.4 · [chi tiết](tasks/T-437-own-logins.md)
 
 ## Ideas
 
