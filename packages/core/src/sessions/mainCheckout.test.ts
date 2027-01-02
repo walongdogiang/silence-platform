@@ -43,14 +43,14 @@ describe("touchesMain", () => {
       "cd $X && echo x > a.txt", "cd \"$X\"; rm a.txt", "cd $(git rev-parse --git-common-dir)", "git -C $X reset --hard", "cd `cat f`", "Set-Location $env:X; ni a", "cd ~", "cd", "cd */x",
       "awk '/x/{print > \"../../../../src/a\"}' f", "sed -n '/x/w ../../../a' f", "echo x > {..,a}/../../a", "ls .*/.*/.*",
       "cd ..", "cd ../..", "cd ../other", "cd..", "cd src && cd ../..", "pushd ..", "builtin cd ..", "if true; then cd ..; fi", "git -C .. reset --hard", "env -C .. git reset --hard", "env --chdir=.. git reset --hard",
-      `cd "${u(path.dirname(own))}"`, `cd "${u(path.dirname(main))}"`, "cat ../shop/a", "cp a ../../proj/shop/a",
+      `cd "${u(path.dirname(own))}"`, `cd "${u(path.dirname(main))}"`, "cp a ../../proj/shop/a", `cd "${u(path.join(path.dirname(main), "other"))}" && ls`,
       'docker run --rm -v "$PWD/../../..:/w" alpine rm -rf /w/src', "docker run -v ../../..:/w x", "cd src; curl -o../../../a.txt http://x", "tar xf a.tar -C../..", "x --out:../../../a",
       `env -C ${u(own)}/.. git reset --hard`, `env --chdir=${u(own)}/../.. git reset --hard`, `git -C ${u(own)}/.. reset --hard`, "sudo -D .. git reset --hard",
       "python x.py > ../../../out", "echo x > ../../../../../src/a", "echo x > $PWD/../../../a",
     ];
     for (const c of off) expect([c, await touchesMain(chat(), sh(c))]).toEqual([c, true]);
     const fine = [
-      "cat ../a.txt", "cat ../../package.json", "cd src && npm test", "pushd src && ls && popd", "cd -", "popd", "cd packages/core; cat ../../README.md", `cd "${own}"`, `cd "${u(own)}/packages/core/src" && cat ../../README.md`,
+      "cat ../a.txt", "cat ../../package.json", "cd src && npm test", "cat ../shop/package.json", "node -e \"require('../shop/x')\"", `cd "${u(path.resolve("/other/x"))}" && ls`, `cmd /c "cd /d ${own} && npm test"`, "pushd src && ls && popd", "cd -", "popd", "cd packages/core; cat ../../README.md", `cd "${own}"`, `cd "${u(own)}/packages/core/src" && cat ../../README.md`,
       "cd $PWD && ls", "echo $HOME", "grep cd $file", "git commit -m 'cd .. and popd'", "git diff HEAD~3..HEAD", "node -e \"require('../a'); require('../b'); require('../c')\"", "for f in *; do echo $f; done", `ls ${u(path.resolve("/other/x"))}`,
     ];
     for (const c of fine) expect([c, await touchesMain(chat(), sh(c))]).toEqual([c, false]);
@@ -68,9 +68,11 @@ describe("touchesMain", () => {
     mkdirSync(path.join(top, "docs"));
     symlinkSync(top, path.join(wt, "up"), "junction");
     symlinkSync(path.join(wt, "src"), path.join(wt, "in"), "junction");
+    symlinkSync(path.dirname(wt), path.join(wt, "beside"), "junction");
+    mkdirSync(path.join(wt, "app", "[slug]"), { recursive: true });
     const at = (c: string) => touchesMain({ cwd: wt, splitFrom: top, linked: { top: wt, main: top, there: top } }, { ...sh(c), cwd: wt });
-    for (const c of ["cd up && echo x > README.md", "cd up/docs", "echo x > up/README.md", "git -C up reset --hard", "env -C up git reset --hard", "rm up/docs/a"]) expect([c, await at(c)]).toEqual([c, true]);
-    for (const c of ["cd in && echo x > a", "echo x > in/a", "ls"]) expect([c, await at(c)]).toEqual([c, false]);
+    for (const c of ["cd up && echo x > README.md", "cd up/docs", "echo x > up/README.md", "git -C up reset --hard", "env -C up git reset --hard", "rm up/docs/a", "cd beside && git reset --hard", "git -C beside reset --hard"]) expect([c, await at(c)]).toEqual([c, true]);
+    for (const c of ["cd in && echo x > a", "echo x > in/a", "ls", "cd 'app/[slug]' && ls", `cd "${u(wt)}/app/[slug]" && ls`, "git -C 'app/[slug]' status"]) expect([c, await at(c)]).toEqual([c, false]);
   });
 
   it("judges edits by where they land", async () => {
@@ -86,5 +88,8 @@ describe("touchesMain", () => {
     const far = chat({ cwd: old, linked: { top: old, main, there: main } });
     expect(await touchesMain(far, { ...sh("cat ../x"), cwd: old })).toBe(false);
     expect(await touchesMain(far, { ...sh(`cat ${u(main)}/a`), cwd: old })).toBe(true);
+    // The way out of it is shut as well: the next command would start there.
+    for (const c of [`cd "${u(path.dirname(main))}"`, `cd "${u(path.parse(main).root)}"`, "cd ..", "cd $X", "git -C $X reset --hard", "cat ../../../../proj/shop/a"]) expect([c, await touchesMain(far, { ...sh(c), cwd: old })]).toEqual([c, true]);
+    for (const c of ["cd src && npm test", `cd "${u(old)}"`, "cat ../../x"]) expect([c, await touchesMain(far, { ...sh(c), cwd: old })]).toEqual([c, false]);
   });
 });

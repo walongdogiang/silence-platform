@@ -1,5 +1,6 @@
 // A chat that moved into its own worktree keeps off the main checkout (T-228). Since the worktree lies inside that checkout
 // (T-435.1), `../../..` leads there too, and the worktree's own path starts with the checkout's: both are told apart here.
+import { existsSync } from "node:fs";
 import path from "node:path";
 import type { ToolCall } from "../backends/types.js";
 import { realExistingPrefix } from "../fs/workspaceFs.js";
@@ -77,11 +78,14 @@ export async function touchesMain(s: Moved, call: ToolCall): Promise<boolean> {
   const nested = isInside(main, own);
   // `../../x` lands in `.5ilence` from the top of the worktree, and in the worktree from further down.
   const reaches = (p: string) => isInside(main, p) && !isInside(path.join(main, path.dirname(WORKTREES_DIR)), p) && !isInside(own, p);
-  /** Above the worktree: from there a plain name may lead to the main checkout, and git works on it. */
-  const above = (p: string) => nested && isInside(p, own) && !isInside(own, p);
+  /** No place to work in: around the main checkout or beside it a plain name leads there, and between it and the worktree git works on it. */
+  const off = (p: string) => reaches(p) || isInside(p, main) || (isInside(main, p) && !isInside(own, p));
+  const beside = (p: string) => isInside(path.dirname(main), p) && !isInside(own, p);
   const more: MoreUses = { trees: [], unclearOut: false, runs: [] };
   /** Where it surely works: looked at on the disk too, a link in the worktree may lead to the main checkout. */
   const ends: string[] = [];
+  /** Folders it works in. */
+  const folders: string[] = [];
   try {
     const shell = shellOf(call);
     const uses = fileUses(command, start, start, (c) => shellView(c).lines, shell === "direct" ? undefined : shell, more);
@@ -91,11 +95,15 @@ export async function touchesMain(s: Moved, call: ToolCall): Promise<boolean> {
     return climbs(command);
   }
   for (const { cwd, words } of more.runs!) {
-    const to = goesTo(words);
-    const at = to.map((w) => resolvePath(w, cwd ?? start, true)).filter((p) => p !== null);
-    if ([...at, ...(cwd === null ? [] : [cwd])].some((p) => reaches(p) || above(p))) return true;
-    ends.push(...at, ...(cwd === null ? [] : [cwd]));
-    if (nested && to.some((w) => UNKNOWN.test(w.replace(PWD, ".")) || (!isAbsolute(w) && levelsUp(w) > 0))) return true;
+    const { to, stays } = goesTo(words);
+    for (const w of to) {
+      const p = resolvePath(w, cwd ?? start, true);
+      if (UNKNOWN.test(w.replace(PWD, ".")) || (!isAbsolute(w) && levelsUp(w) > 0) || (p !== null && stays && beside(p))) return true;
+      // `app/[slug]` is a folder of that name, or a wildcard.
+      if (/[[{]/.test(w) && (p === null || !existsSync(p))) return true;
+      if (p !== null) folders.push(p);
+    }
+    if (cwd !== null) folders.push(cwd);
     for (const w of words) {
       const t = w.replace(/\b(?!file:)[a-z][a-z\d+.-]+:\/\/[^\s"'`]+/gi, "").replace(PWD, ".");
       if (!/(?:^|[\\/"'`(){},=>\s])\.[.*?[]/.test(t)) continue;
@@ -114,10 +122,14 @@ export async function touchesMain(s: Moved, call: ToolCall): Promise<boolean> {
   }
   // So many are looked up on the disk; a command that names more is not one to be read at a glance either.
   // A share is not: that would go over the network.
-  const real = [...new Set(ends)].filter((p) => !/^[\\/]{2}/.test(p));
-  if (real.length > MAX_LOOKS || real.some(reaches) || (await Promise.all(real.map(realExistingPrefix))).some(reaches)) return true;
-  // From a folder elsewhere the way to it goes by its name.
-  return new RegExp(`\\.\\./(?:[^\\s"'\`;|&]*/)?${literal(spelled(path.basename(main)))}(?![\\w.-])`).test(text);
+  const local = (of: string[]) => [...new Set(of)].filter((p) => !/^[\\/]{2}/.test(p));
+  const [files, dirs] = [local(ends), local(folders)];
+  if (files.length + dirs.length > MAX_LOOKS || files.some(reaches) || dirs.some(off)) return true;
+  if ((await Promise.all(files.map(realExistingPrefix))).some(reaches) || (await Promise.all(dirs.map(realExistingPrefix))).some(off)) return true;
+  // From a folder elsewhere the way to it goes by its name. Beside it no shell of a worktree in it stays, so there it takes more than the last one.
+  const up = path.basename(path.dirname(main));
+  const name = spelled(nested && up ? `${up}/${path.basename(main)}` : path.basename(main));
+  return new RegExp(`\\.\\./(?:[^\\s"'\`;|&]*/)?${literal(name)}(?![\\w.-])`).test(text);
 }
 
 const MAX_LOOKS = 500;
@@ -128,7 +140,7 @@ const isAbsolute = (w: string) => /^["']?(?:[\\/]|[A-Za-z]:)/.test(w);
 const PWD = new RegExp(PWD_VAR.source.replace("^", ""), "gi");
 const VARIABLE = /\$[\w({]|`|%\w+%|^~/;
 /** Nobody can tell which folder that is. */
-const UNKNOWN = /[$`%*?[{]|^~/;
+const UNKNOWN = /[$`*?]|%\w+%|^~/;
 
 /** How far `p` goes up, by its text alone. A wildcard such as `.*` stands for `..` in some shells. */
 function levelsUp(p: string): number {
@@ -144,17 +156,22 @@ function levelsUp(p: string): number {
 
 const BEFORE = new Set(["builtin", "command", "exec", "time", "if", "then", "else", "elif", "while", "until", "do", "!", "{", "("]);
 
-/** The folders a command goes to or works in: `cd x`, `git -C x`, `env --chdir=x`. */
-function goesTo(words: string[]): string[] {
+/**
+ * The folders a command goes to or works in: `cd x`, `git -C x`, `env --chdir=x`. Not `popd` and `cd -`: they go back to where this shell was,
+ * and it was never in the main checkout, as the chat's CLI is closed and started anew when it moves (`splitAndContinue`).
+ */
+function goesTo(words: string[]): { to: string[]; /** The shell may be there for the next command too. */ stays: boolean } {
   const first = words.findIndex((w) => !BEFORE.has(w.toLowerCase()) && !/^\w+=/.test(w));
   const name = words[first] ?? "";
   // PowerShell and cmd.exe also take `cd..`.
-  if (/^(?:cd|chdir)[.\\/]/i.test(name)) return [name.replace(/^[a-z]+/i, "")];
+  if (/^(?:cd|chdir)[.\\/]/i.test(name)) return { to: [name.replace(/^[a-z]+/i, "")], stays: true };
   // `cd` alone goes home.
   const nav = name !== "" && (NAV.includes(canonical(name)) || /^chdir$/i.test(name));
   const to = nav ? words.slice(first + 1).map((w) => w.replace(/^-\w+:(?=.)/, "")).filter((w) => !/^[-+]/.test(w)) : [];
+  // `cd /d D:\\x` of cmd.exe.
+  if (to.length > 1 && /^\/d$/i.test(to[0]!)) to.shift();
   if (nav && to.length === 0 && words.length === first + 1 && !/^(?:push|pop)/i.test(canonical(name))) to.push("~");
   const sudo = /^(?:sudo|doas)$/i.test(name);
   const folder = (w: string, i: number) => (/^(?:-C|--chdir|--directory)$/.test(w) || (sudo && w === "-D") ? words[i + 1] : /^(?:-C(?=[.\\/~$%"'`]|[A-Za-z]:)|--(?:chdir|directory)=)(.+)$/.exec(w)?.[1]);
-  return [...to, ...words.map(folder).filter((w) => w !== undefined)];
+  return { to: [...to, ...words.map(folder).filter((w) => w !== undefined)], stays: nav };
 }
