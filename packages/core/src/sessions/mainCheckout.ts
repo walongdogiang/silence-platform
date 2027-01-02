@@ -99,19 +99,24 @@ export async function touchesMain(s: Moved, call: ToolCall): Promise<boolean> {
     // Nested too deep to read.
     return climbs(command);
   }
+  const none = madeUp(command, shellOf(call) === "powershell");
+  const skip = new Set<string>();
   for (const { cwd, words: typed } of more.runs!) {
     // `$(git rev-parse --show-toplevel)` is the top of the worktree, wherever in it the shell is.
     const words = typed.map((w) => (w.startsWith(TOP_VAR) ? own + w.slice(TOP_VAR.length) : w));
     const { to, stays } = goesTo(words);
     for (const w of to) {
-      if (MADE_UP.test(w)) continue;
       const p = resolvePath(w, cwd ?? start, true);
+      if (none(w)) {
+        if (p !== null) skip.add(p);
+        continue;
+      }
       if (UNKNOWN.test(w.replace(PWD, ".")) || (!isAbsolute(w) && levelsUp(w) > 0) || (p !== null && stays && beside(p))) return true;
       // `[.][.]`, `{..,a}`: may stand for `..`. Else `app/[slug]` is a folder of that name, or leads to one beside it.
       if (/\[[^\]]*\.|\{[^}]*\.\./.test(w)) return true;
       if (p !== null) folders.push(p);
     }
-    if (cwd !== null && !MADE_UP.test(cwd)) folders.push(cwd);
+    if (cwd !== null && !skip.has(cwd)) folders.push(cwd);
     for (const w of words) {
       const t = w.replace(/\b(?!file:)[a-z][a-z\d+.-]+:\/\/[^\s"'`]+/gi, "").replace(PWD, ".");
       if (!/(?:^|[\\/"'`(){},=>\s])\.[.*?[]/.test(t)) continue;
@@ -139,8 +144,19 @@ export async function touchesMain(s: Moved, call: ToolCall): Promise<boolean> {
 }
 
 const MAX_LOOKS = 500;
-/** A command is read in several ways, in case a shell reads it so. One that takes the next command for a part of the folder is none. */
-const MADE_UP = /["|\n]|[;&]\s/;
+
+/**
+ * Whether a folder was only made up. A command is read in several ways, in case a shell reads it so: one takes the `\\"` at the end of
+ * `"D:\\x\\"; npm test` for an escaped quote, and the next words for a part of the folder. Such a name is not in the command.
+ */
+function madeUp(command: string, powershell: boolean): (w: string) => boolean {
+  const bare = (s: string) => s.replace(/["'`\\/]/g, "").toLowerCase();
+  // In PowerShell a `\` is never an escape: `D:\x\; npm test` ends the folder there. In bash `R\ \&\ D` is a name.
+  const text = bare(command.replace(powershell ? /\\(?=["'\s;&|])/g : /\\["']/g, "\0"));
+  // A `\` at the end of a line glues the next one on: no blank shows it. A variable, `..` and `~` are looked at in any case.
+  const odd = (w: string) => /[\s;&|]/.test(w) || (powershell && !/[$~]|\.\./.test(w));
+  return (w) => w.includes('"') || (odd(w) && !text.includes(bare(w)));
+}
 
 /** Levels from the top of a worktree up to the main checkout. */
 const CLIMB = WORKTREES_DIR.split("/").length + 1;
@@ -181,5 +197,6 @@ function goesTo(words: string[]): { to: string[]; /** The shell may be there for
   if (nav && to.length === 0 && words.length === first + 1 && !/^(?:push|pop)/i.test(canonical(name))) to.push("~");
   const sudo = /^(?:sudo|doas)$/i.test(name);
   const folder = (w: string, i: number) => (/^(?:-C|--chdir|--directory)$/.test(w) || (sudo && w === "-D") ? words[i + 1] : /^(?:-C(?=[.\\/~$%"'`]|[A-Za-z]:)|--(?:chdir|directory)=)(.+)$/.exec(w)?.[1]);
-  return { to: [...to, ...words.map(folder).filter((w) => w !== undefined)], stays: nav };
+  // Only one: what follows belongs to a reading that took the next command along.
+  return { to: [...to.slice(0, 1), ...words.map(folder).filter((w) => w !== undefined)], stays: nav };
 }

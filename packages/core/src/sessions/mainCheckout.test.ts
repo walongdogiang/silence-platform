@@ -78,6 +78,30 @@ describe("touchesMain", () => {
     }
   });
 
+  it.runIf(process.platform === "win32")("knows a folder however it is written, whatever command follows", async () => {
+    const wrong: string[] = [];
+    for (const top of ["D:\\shop", "D:\\proj\\shop", "D:\\R & D\\shop", "C:\\Users\\An B; C\\shop"]) {
+      const wt = `${top}\\.5ilence\\worktrees\\fix`;
+      const s = { cwd: wt, splitFrom: top, linked: { top: wt, main: top, there: top } };
+      const plainName = !/[\s;&]/.test(top);
+      const forms = (p: string, ps: boolean) => [`"${p}"`, `'${p}'`, `"${u(p)}"`, `"${u(p)}/"`, ...(ps ? [`"${p}\\"`, `'${p}\\'`] : []), ...(plainName ? [u(p), ...(ps ? [p, `${p}\\`] : [])] : [])];
+      const tails = ["; npm test", ";npm test", "; echo $HOME", "; git status", "\nnpm test", ""];
+      for (const ps of [true, false]) {
+        const tool = ps ? "PowerShell" : "Bash";
+        const lines = (p: string) => forms(p, ps).flatMap((f) => [...[...tails, ...(ps ? [] : [" && npm test", " && ls | head"])].map((t) => `cd ${f}${t}`), `git -C ${f} status`, `git -C ${f} log -1 --format=%s`, `git -C ${f} diff HEAD~1 -- a.txt`, ...(ps ? [`Set-Location -LiteralPath ${f}; npm test`, `Push-Location ${f}; npm test; Pop-Location`] : [`(cd ${f} && npm test)`])]);
+        const ask = (c: string) => touchesMain(s, { ...sh(c, tool), cwd: wt });
+        for (const p of [wt, `${wt}\\src`, "src", "packages\\core"]) for (const c of lines(p)) if (await ask(c)) wrong.push(`refused: ${tool} ${c}`);
+        for (const p of [top, `${top}\\src`, path.win32.dirname(top), path.win32.dirname(wt), `${top}\\.5ilence`]) for (const c of lines(p)) if (!(await ask(c))) wrong.push(`let through: ${tool} ${c}`);
+      }
+    }
+    const amp = "D:\\R & D\\shop";
+    const own = `${amp}\\.5ilence\\worktrees\\fix`;
+    for (const c of ["cd D:/R\\ \\&\\ D && ls", "cd D:/'R & D'; ls", 'cd "D:/R & D"/shop', `bash -c "cd \\"D:/R & D\\" && ls"`]) {
+      if (!(await touchesMain({ cwd: own, splitFrom: amp, linked: { top: own, main: amp, there: amp } }, { ...sh(c), cwd: own }))) wrong.push(`let through: ${c}`);
+    }
+    expect(wrong.slice(0, 40)).toEqual([]);
+  }, 60_000);
+
   it("looks through a link in the worktree that leads to the main checkout", async () => {
     const top = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), "main-link-")));
     const wt = path.join(top, ".5ilence", "worktrees", "fix");
