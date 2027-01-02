@@ -13,7 +13,7 @@ const u = (p: string) => p.replace(/\\/g, "/");
 
 describe("touchesMain", () => {
   it.each([
-    "npm test", "echo x > a.txt", "cd src && cat ../a.txt", "cd packages/core/src && cat ../../../README.md", "(cd src && ls); cat a.txt", "git diff main..HEAD", "git log -1",
+    "npm test", "echo x > a.txt", "cd src && cat ../a.txt", "cd packages/core/src && cat ../../README.md", "(cd src && ls); cat a.txt", "git diff main..HEAD", "git log -1",
     `cat "${u(own)}/a.txt"`, `cd ${u(own)} && npm test`, `cd "${own}"; npm test`, "node -e \"require('./x/../y')\"", "curl https://a.b/c/../../../../d", "echo ...", "sed 's/../x/' a.txt",
   ])("leaves the chat's own worktree alone: %s", async (c) => {
     expect(await touchesMain(chat(), sh(c))).toBe(false);
@@ -35,14 +35,20 @@ describe("touchesMain", () => {
     expect(await touchesMain(chat(), sh("Set-Location src; Get-Content ..\\a.txt", "PowerShell"))).toBe(false);
   });
 
-  it("needs not know where an earlier command left the shell", async () => {
-    // From any folder of the worktree: nothing that climbs as far as the main checkout, and no way out of the worktree.
-    for (const c of ["echo x > ../../../../../src/a", "cat ../../../../README.md", "cd ..", "cd ../..", "cd ../other", "cd src && cd ../..", "pushd ..", `cd "${u(path.dirname(own))}"`, `cd "${u(path.dirname(main))}"`, "cat ../shop/a", "cp a ../../proj/shop/a", "python x.py > ../../../out", "git -C .. reset --hard" /* git finds the main checkout from there */]) {
-      expect([c, await touchesMain(chat(), sh(c))]).toEqual([c, true]);
-    }
-    for (const c of ["cat ../a.txt", "cat ../../package.json", "cd src && npm test && cd ..", "pushd src && ls && popd", "cd -", "popd", `cd "${own}"`, `cd "${u(own)}/packages/core/src" && cat ../../../README.md`, "cd src/a/b && cat ../../../README.md", "git commit -m 'fix popd'", `ls ${u(path.resolve("/other/x"))}`]) {
-      expect([c, await touchesMain(chat(), sh(c))]).toEqual([c, false]);
-    }
+  it("needs not know where the shell is: not after an earlier command, nor after a `cd` that may have failed", async () => {
+    const off = [
+      "cd src/a/b; echo x > ../../../a.txt", "cd packages/core/src/sessions; echo x > ../../../../notes.md", "cd a/b/c && cat ../../../x", "cd src\necho x > ../../../a",
+      "cd $X && echo x > a.txt", "cd \"$X\"; rm a.txt", "cd $(git rev-parse --git-common-dir)", "git -C $X reset --hard", "cd `cat f`", "Set-Location $env:X; ni a", "cd ~", "cd", "cd */x",
+      "awk '/x/{print > \"../../../../src/a\"}' f", "sed -n '/x/w ../../../a' f", "echo x > {..,a}/../../a", "ls .*/.*/.*",
+      "cd ..", "cd ../..", "cd ../other", "cd..", "cd src && cd ../..", "pushd ..", "builtin cd ..", "if true; then cd ..; fi", "git -C .. reset --hard", "env -C .. git reset --hard", "env --chdir=.. git reset --hard",
+      `cd "${u(path.dirname(own))}"`, `cd "${u(path.dirname(main))}"`, "cat ../shop/a", "cp a ../../proj/shop/a", "python x.py > ../../../out", "echo x > ../../../../../src/a", "echo x > $PWD/../../../a",
+    ];
+    for (const c of off) expect([c, await touchesMain(chat(), sh(c))]).toEqual([c, true]);
+    const fine = [
+      "cat ../a.txt", "cat ../../package.json", "cd src && npm test", "pushd src && ls && popd", "cd -", "popd", "cd packages/core; cat ../../README.md", `cd "${own}"`, `cd "${u(own)}/packages/core/src" && cat ../../README.md`,
+      "cd $PWD && ls", "echo $HOME", "grep cd $file", "git commit -m 'cd .. and popd'", "git diff HEAD~3..HEAD", "node -e \"require('../a'); require('../b'); require('../c')\"", "for f in *; do echo $f; done", `ls ${u(path.resolve("/other/x"))}`,
+    ];
+    for (const c of fine) expect([c, await touchesMain(chat(), sh(c))]).toEqual([c, false]);
   });
 
   it("judges edits by where they land", async () => {

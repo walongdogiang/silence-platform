@@ -5,7 +5,7 @@ import type { ToolCall } from "../backends/types.js";
 import { realExistingPrefix } from "../fs/workspaceFs.js";
 import { shellOf } from "../permissions/rules.js";
 import { canonical, NAV, PWD_VAR, resolvePath } from "../risk/classify.js";
-import { type FileUse, fileUses, type MoreUses } from "../risk/fileUses.js";
+import { fileUses, type MoreUses } from "../risk/fileUses.js";
 import { shellView } from "../risk/shellView.js";
 import { isInside } from "../worktrees/git.js";
 import { mainCheckout, WORKTREES_DIR } from "../worktrees/place.js";
@@ -70,33 +70,40 @@ export async function touchesMain(s: Moved, call: ToolCall): Promise<boolean> {
   // No shell takes a line that long, and reading it takes seconds.
   if (command.length > 100_000) return climbs(command);
 
-  // 2. It runs there, or a path of it leads there. The shell of Claude stays where an earlier command went, which nobody tells the
-  // core, and following it by guess leaves gaps (a `cd` can fail, go back, be refused later). So nothing is remembered: no `cd`
-  // leaves the worktree, and from wherever in it the shell is, fewer than `CLIMB` levels up do not reach the main checkout.
+  // 2. A path of it leads there, or it goes where that may be. Where the shell is, nobody tells the core: the one of Claude stays where
+  // an earlier command went, and a `cd` can fail. So that is never worked out. Each path is looked at by itself: from any folder of a
+  // worktree, fewer than `CLIMB` levels up do not reach the main checkout, as long as no command takes the shell out of the worktree.
   const start = call.cwd || s.cwd;
   const nested = isInside(main, own);
   // `../../x` lands in `.5ilence` from the top of the worktree, and in the worktree from further down.
   const reaches = (p: string) => isInside(main, p) && !isInside(path.join(main, path.dirname(WORKTREES_DIR)), p) && !isInside(own, p);
   /** Above the worktree: from there a plain name may lead to the main checkout, and git works on it. */
-  const above = (p: string) => isInside(p, own) && !isInside(own, p);
-  const up = (p: string) => path.relative(start, p).split(path.sep).filter((n) => n === "..").length;
+  const above = (p: string) => nested && isInside(p, own) && !isInside(own, p);
   const more: MoreUses = { trees: [], unclearOut: false, runs: [] };
-  let uses: FileUse[];
   try {
     const shell = shellOf(call);
-    uses = fileUses(command, start, start, (c) => shellView(c).lines, shell === "direct" ? undefined : shell, more);
+    const uses = fileUses(command, start, start, (c) => shellView(c).lines, shell === "direct" ? undefined : shell, more);
+    if (uses.some((u) => u.sure && u.path !== null && reaches(u.path))) return true;
   } catch {
     // Nested too deep to read.
     return climbs(command);
   }
-  if (uses.some((u) => u.sure && u.path !== null && reaches(u.path))) return true;
   for (const { cwd, words } of more.runs!) {
-    if (cwd !== null && (reaches(cwd) || (nested && above(cwd)))) return true;
-    const goes = nested && words[0] !== undefined && NAV.includes(canonical(words[0]));
+    if (cwd !== null && (reaches(cwd) || above(cwd))) return true;
+    const to = goesTo(words);
+    if (nested && to.some((w) => UNKNOWN.test(w.replace(PWD, ".")) || (!isAbsolute(w) && levelsUp(w) > 0))) return true;
     for (const w of words) {
-      for (const p of led(w, cwd)) {
-        if (p === null || reaches(p)) return true;
-        if (nested && !isAbsolute(w) && (cwd === null || isInside(own, cwd)) && up(p) >= (goes ? 1 : CLIMB)) return true;
+      const t = w.replace(PWD, ".");
+      if (!/(?:^|[\\/"'`(){},=>\s])\.[.*?[]/.test(t)) continue;
+      // `$(git rev-parse --git-common-dir)/..`, `$X/../a`: where that is, nobody can tell.
+      if (climbs(t.replace(/["'`(){},]/g, "/")) && VARIABLE.test(t)) return true;
+      // `{..,a}/{..,b}`: any of them.
+      if (nested && t.includes("{") && (t.match(/\.\./g) ?? []).length >= CLIMB) return true;
+      for (const p of new Set([t, ...t.split(/[\s"'`();|&<>=,]+/)])) {
+        if (p.includes("://")) continue;
+        if (nested && !isAbsolute(p) && levelsUp(p) >= CLIMB) return true;
+        const at = isAbsolute(p) || !nested ? resolvePath(p, cwd ?? start, true) : null;
+        if (at !== null && climbs(p) && reaches(at)) return true;
       }
     }
   }
@@ -107,12 +114,34 @@ export async function touchesMain(s: Moved, call: ToolCall): Promise<boolean> {
 /** Levels from the top of a worktree up to the main checkout. */
 const CLIMB = WORKTREES_DIR.split("/").length + 1;
 const isAbsolute = (w: string) => /^["']?(?:[\\/]|[A-Za-z]:)/.test(w);
+const PWD = new RegExp(PWD_VAR.source.replace("^", ""), "gi");
+const VARIABLE = /\$[\w({]|`|%\w+%|^~/;
+/** Nobody can tell which folder that is. */
+const UNKNOWN = /[$`%*?[{]|^~/;
 
-/** Where the paths with a `..` in the word `w` lead from `cwd`; null = nobody can tell. Also those in code: `require('../../x')`. */
-function led(w: string, cwd: string | null): Array<string | null> {
-  if (!climbs(w.replace(/["'`()]/g, "/"))) return [];
-  const parts = w.split(/[\s"'`();|&<>=,{}[\]]+/).filter((p) => climbs(p) && !p.includes("://"));
-  // What a command or a variable stands for is not known: `$(git rev-parse --git-common-dir)/..`.
-  if (/\$[({]|`/.test(w.replace(new RegExp(PWD_VAR.source.replace("^", ""), "gi"), "")) && climbs(w)) return [null];
-  return [...new Set([...(climbs(w) ? [w] : []), ...parts])].map((p) => (cwd === null && !/^(?:[\\/]|[A-Za-z]:)/.test(p) ? null : resolvePath(p, cwd ?? "", true)));
+/** How far `p` goes up, by its text alone. A wildcard such as `.*` stands for `..` in some shells. */
+function levelsUp(p: string): number {
+  let at = 0;
+  let top = 0;
+  for (const n of p.split(/[\\/]+/)) {
+    if (n === "" || n === ".") continue;
+    at += n === ".." || /^\.[*?[]/.test(n) ? -1 : 1;
+    top = Math.min(top, at);
+  }
+  return -top;
+}
+
+const BEFORE = new Set(["builtin", "command", "exec", "time", "if", "then", "else", "elif", "while", "until", "do", "!", "{", "("]);
+
+/** The folders a command goes to or works in: `cd x`, `git -C x`, `env --chdir=x`. */
+function goesTo(words: string[]): string[] {
+  const first = words.findIndex((w) => !BEFORE.has(w.toLowerCase()) && !/^\w+=/.test(w));
+  const name = words[first] ?? "";
+  // PowerShell and cmd.exe also take `cd..`.
+  if (/^(?:cd|chdir)[.\\/]/i.test(name)) return [name.replace(/^[a-z]+/i, "")];
+  // `cd` alone goes home.
+  const nav = name !== "" && (NAV.includes(canonical(name)) || /^chdir$/i.test(name));
+  const to = nav ? words.slice(first + 1).filter((w) => !/^[-+]/.test(w)) : [];
+  if (nav && to.length === 0 && words.length === first + 1 && !/^(?:push|pop)/i.test(canonical(name))) to.push("~");
+  return [...to, ...words.flatMap((w, i) => (/^(?:-C|--chdir|--directory)$/.test(w) && words[i + 1] !== undefined ? [words[i + 1]!] : (/^(?:-C|--(?:chdir|directory)=)(.+)$/.exec(w)?.slice(1) ?? [])))];
 }
