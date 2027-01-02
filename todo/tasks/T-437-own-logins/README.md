@@ -62,7 +62,7 @@ Terminal và 5ilence mỗi bên giữ tài khoản của mình; đăng nhập, �
 
 ## Việc con
 
-- [ ] T-437.1 Lúc nào cũng thêm được tài khoản, kể cả đúng tài khoản terminal đang dùng; thử thật hai nơi cùng lúc · [chi tiết](T-437.1-same-account.md)
+- [x] T-437.1 Lúc nào cũng thêm được tài khoản, kể cả đúng tài khoản terminal đang dùng; thử thật hai nơi cùng lúc · [chi tiết](T-437.1-same-account.md)
 - [ ] T-437.2 AI chưa đăng nhập: ô chọn AI và chat báo rõ, có nút đăng nhập (gộp T-424) · [chi tiết](T-437.2-sign-in-prompt.md)
 - [ ] T-437.3 Bỏ hẳn đăng nhập của terminal: lõi, Settings, dải hết hạn mức, điện thoại · [chi tiết](T-437.3-leave-terminal.md) · blocked-by: T-437.1, T-437.2
 - [ ] T-437.4 Dọn phần theo dõi terminal đổi người và xác minh tài khoản qua terminal · [chi tiết](T-437.4-drop-terminal-watch.md) · blocked-by: T-437.3
@@ -82,3 +82,4 @@ Terminal và 5ilence mỗi bên giữ tài khoản của mình; đăng nhập, �
 - Một AI riêng rà kế hoạch: 2 lỗi nặng, 6 vừa, 6 nhỏ. Hai lỗi nặng: kho không mở khoá được thì hết đường vào; agy chặn bằng biến môi trường chưa đủ. Đã kiểm lại các lỗi nặng và vừa bằng code, đưa vào Thiết kế chung và các con.
 - Chưa kiểm: hành vi thật của hai lần đăng nhập cùng một tài khoản (T-437.1).
 - 👤 **Duyệt** cách chia, kèm ba hành vi: tài khoản đầu tiên được dùng ngay; đã lưu mà chưa dùng thì phải bấm **Use**; xoá tài khoản đang dùng thì về "chưa đăng nhập".
+- T-437.1 xong phần code. Còn chờ user đăng nhập Claude và Codex bằng tài khoản của terminal trong Settings, rồi hỏi lại hai bên sau ít nhất một ngày; ghi kết quả vào `docs/security/accounts.md`. Chưa có kết quả thì không merge T-437.3.

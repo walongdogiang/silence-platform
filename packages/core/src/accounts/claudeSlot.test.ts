@@ -236,12 +236,38 @@ describe.skipIf(process.platform !== "win32")("Claude accounts (T-227.3)", () =>
     expect(all.join("\n") + JSON.stringify(t.events)).not.toContain(SECRET);
   });
 
-  it("a sign-in that fails, or is the terminal's own account, leaves no folder", async () => {
+  it("a sign-in that fails leaves no folder", async () => {
     const t = setup();
     expect(await t.add("b", 1)).toMatchObject({ status: "failed", reason: "failed" });
-    expect(await t.add("a")).toMatchObject({ status: "failed", reason: "same_account" });
     expect(t.folders()).toEqual([]);
     expect((await t.list()).accounts).toEqual([]);
+  });
+
+  it("the account of the terminal can be added too, with a sign-in of its own (T-437.1)", async () => {
+    const t = setup();
+    const { account } = await t.add("a");
+    const id = account!.id;
+    const both = async () => (await t.list()) as { accounts: unknown[]; shared?: { same?: string } };
+    expect(await both()).toMatchObject({ accounts: [{ id, email: "a@x.invalid", active: false }], shared: { active: true, same: id } });
+    // One person under two names is no way out of a usage limit.
+    expect(await t.core.accounts.others("claude")).toEqual([]);
+
+    const lost = () => t.core.sessions.accountTimes.lost("claude", 0);
+    await t.client.call("accounts.switch", { cli: "claude", id });
+    expect(path.basename((await t.slot.home())!)).toBe(t.folders()[0]);
+    expect(lost(), "the same account reads the cache").toBe(false);
+    expect(await t.core.accounts.others("claude")).toEqual([]);
+    await t.client.call("accounts.switch", { cli: "claude", id: "shared" });
+    expect(await t.slot.home()).toBeUndefined();
+    expect(lost()).toBe(false);
+
+    // Neither is in use: offered once.
+    const { account: b } = await t.add("b");
+    await t.client.call("accounts.switch", { cli: "claude", id: b!.id });
+    expect((await t.core.accounts.others("claude")).map((x) => x.id)).toEqual([id]);
+    await t.client.call("accounts.remove", { cli: "claude", id });
+    expect((await both()).shared).not.toHaveProperty("same");
+    expect(t.history()).toBe("history");
   });
 
   it("signing in to a saved account again keeps its entry and drops the old folder", async () => {

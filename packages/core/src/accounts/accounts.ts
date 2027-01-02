@@ -41,6 +41,14 @@ export interface AccountView {
   broken?: boolean;
 }
 
+/** `same`: the added account (its `id`) that is the same one, so it has the same usage limits (T-437.1). */
+export interface SharedView {
+  active: boolean;
+  email?: string;
+  signedOut?: boolean;
+  same?: string;
+}
+
 export interface CliAccounts {
   cli: string;
   supported: boolean;
@@ -49,7 +57,7 @@ export interface CliAccounts {
   /** Logged in with an account not saved yet (it is saved by the next switch). */
   unsaved?: { email?: string };
   /** The CLI can also run on the login it shares with the terminal (id `SHARED`); `active` = it does now. */
-  shared?: { active: boolean; email?: string; signedOut?: boolean };
+  shared?: SharedView;
   busy: number;
   /** The account in use has to be verified with the provider first (T-417). */
   needsVerify?: true;
@@ -181,10 +189,6 @@ export class Accounts {
     for (const [cli, slot] of Object.entries(this.o.slots)) {
       if (slot.sweepFolders) {
         await this.locked(cli, async () => {
-          // Saved before accounts had folders, and the terminal's own by now: that row has its place, and adding it again is refused (T-418.1).
-          const old = (await this.o.store.list(cli)).filter((e) => !e.folder);
-          const terminal = old.length ? await slot.sharedKey?.() : undefined;
-          for (const e of old) if (e.key === terminal) await this.o.store.remove(cli, e.id);
           await slot.sweepFolders!(new Set((await this.o.store.list(cli)).flatMap((e) => (e.folder ? [e.folder] : []))));
         }).catch(() => undefined);
         continue;
@@ -311,7 +315,10 @@ export class Accounts {
   async runsAs(cli: string, id?: string, ask = true): Promise<AccountNow | undefined> {
     const slot = this.o.slots[cli];
     if (!slot || slot.unsupported) return undefined;
-    if (id === SHARED || (id === undefined && (await slot.usesShared?.()))) return { from: "terminal", ...(ask ? await slot.sharedWho?.() : {}) };
+    if (id === SHARED || (id === undefined && (await slot.usesShared?.()))) {
+      const { key: _key, ...who } = (ask ? await slot.sharedWho?.() : undefined) ?? {};
+      return { from: "terminal", ...who };
+    }
     const entries = await this.o.store.list(cli);
     const data = id === undefined ? await slot.read() : null;
     const who = data ? this.who(slot, data) : null;
@@ -347,7 +354,12 @@ export class Accounts {
         );
         accounts.push({ id: e.id, label: e.label, ...(e.email ? { email: e.email } : {}), active: e.id === activeId, ...(broken ? { broken } : {}) });
       }
-      const shared = slot.usesShared ? { shared: { active: await slot.usesShared(), ...(await slot.sharedWho?.()) } } : {};
+      let shared: { shared?: SharedView } = {};
+      if (slot.usesShared) {
+        const { key, ...who } = (await slot.sharedWho?.()) ?? {};
+        const same = key ? entries.find((e) => e.key === key)?.id : undefined;
+        shared = { shared: { active: await slot.usesShared(), ...who, ...(same ? { same } : {}) } };
+      }
       clis.push({ ...base, supported: true, accounts, ...shared, ...(data && who && !activeId ? { unsaved: who.email ? { email: who.email } : {} } : {}) });
     }
     return { available, clis };
@@ -680,14 +692,15 @@ export class Accounts {
     return who ? (await this.o.store.byKey(cli, who.key))?.id : undefined;
   }
 
-  /** The accounts `cli` could be put on instead of the one in use. */
+  /** The accounts `cli` could be put on instead of the one in use: not that same one under its other name (T-437.1). Studio: `QuotaBar.tsx` → `otherAccounts`. */
   async others(cli: string): Promise<Array<{ id: string; label?: string; email?: string }>> {
     const c = (await this.list()).clis.find((x) => x.cli === cli);
     if (!c?.supported) return [];
     const { shared } = c;
+    const twin = c.accounts.find((a) => a.id === shared?.same);
     return [
-      ...(shared && !shared.active && !shared.signedOut ? [{ id: SHARED, ...(shared.email ? { email: shared.email } : {}) }] : []),
-      ...c.accounts.flatMap((a) => (a.active || a.broken ? [] : [{ id: a.id, label: a.label, ...(a.email ? { email: a.email } : {}) }])),
+      ...(shared && !shared.active && !shared.signedOut && (!twin || (twin.broken && !twin.active)) ? [{ id: SHARED, ...(shared.email ? { email: shared.email } : {}) }] : []),
+      ...c.accounts.flatMap((a) => (a.active || a.broken || (shared?.active && a === twin) ? [] : [{ id: a.id, label: a.label, ...(a.email ? { email: a.email } : {}) }])),
     ];
   }
 

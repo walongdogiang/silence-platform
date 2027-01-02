@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = "0.1.87";
+export const PROTOCOL_VERSION = "0.1.88";
 
 /** Schema version of one line in a session `events.jsonl`. */
 export const EVENT_LOG_VERSION = 1;
@@ -1003,8 +1003,8 @@ export type AutoSlot = "small" | "strong" | "frontier";
 
 /** One saved account; `active` = the CLI's login file holds it now. `broken`: the saved copy cannot be opened (log in again). */
 export type AccountView = { id: string; label: string; email?: string; active: boolean; broken?: boolean };
-/** A CLI's accounts. `supported: false` → `reason`; `busy` = chats using it now (a switch waits for 0); `unsaved` = logged in with an account not saved yet; `shared` = the CLI can also use the login it shares with the terminal (`accounts.switch` with id `"shared"`). */
-export type CliAccounts = { cli: BuiltInCli; supported: boolean; reason?: string; accounts: AccountView[]; unsaved?: { email?: string }; shared?: { active: boolean; email?: string; signedOut?: boolean }; busy: number; /** As in `AiInfo`, of the account in use (0.1.75). */ needsVerify?: true; login?: AccountsLogin };
+/** A CLI's accounts. `supported: false` → `reason`; `busy` = chats using it now (a switch waits for 0); `unsaved` = logged in with an account not saved yet; `shared` = the CLI can also use the login it shares with the terminal (`accounts.switch` with id `"shared"`), `same` (0.1.88) = the one of `accounts` that is the same account, so with the same limits. */
+export type CliAccounts = { cli: BuiltInCli; supported: boolean; reason?: string; accounts: AccountView[]; unsaved?: { email?: string }; shared?: { active: boolean; email?: string; signedOut?: boolean; same?: string }; busy: number; /** As in `AiInfo`, of the account in use (0.1.75). */ needsVerify?: true; login?: AccountsLogin };
 /**
  * A sign-in under way; `url` = the page to sign in at. `verify` (0.1.76, T-421): the provider wants the account verified first, `link` = there is a page to
  * open for it, `opened` = the user did; the link itself is in no call or event of the renderer. `checking`: signed in and saved, the AI is asked whether it

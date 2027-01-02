@@ -37,6 +37,7 @@ TL;DR: Claude và Codex: mỗi tài khoản thêm là một thư mục riêng m�
 
 - Studio main mở khoá rồi gửi cho lõi qua `parentPort` (`{type: "vault-key"}`) trước `connect`; **không** qua biến môi trường (lõi truyền env cho CLI con). Lõi chỉ giữ khoá trong bộ nhớ.
 - Không mở được khoá (user Windows khác, hồ sơ bị đặt lại) → kho báo `unavailable`, không xoá gì; mục không giải mã được hiện "cần đăng nhập lại".
+- **Làm lại khoá** (T-437.1, `accountsKey.ts::resetKey`): chỉ khi user bấm **Start over** trong Settings. Studio main thử mở khoá cũ lần nữa, mở được thì dùng lại; không thì đổi tên `key.bin` thành `key.bin.<giờ>.old`, tạo khoá mới rồi gửi cho lõi. Mọi tài khoản đã thêm phải đăng nhập lại; danh sách máy chủ MCP dùng chung cũng niêm bằng khoá này nên phải nhập lại. Lõi, điện thoại và AI không gọi được lệnh này.
 - Ai đọc được: process chạy dưới đúng user Windows đó (DPAPI). Kho chống lộ qua bản sao lưu / thư mục dữ liệu bị chép đi; **không** chống mã độc chạy dưới cùng user (nó đọc được cả file đăng nhập chữ thường của CLI).
 
 ## Không bao giờ
@@ -76,6 +77,10 @@ Claude và Codex: hai chat chạy cùng lúc bằng hai tài khoản được, v
 - **Terminal đổi người:** lõi hỏi terminal là ai sau mỗi lượt chạy bằng terminal và trước khi một lịch của nó tự chạy (Claude, Codex; agy không cho biết). Khác người thì bỏ số và lịch của hàng terminal, mở lại AI ở tin kế. `<coreDataDir>/accounts/terminal.json` nhớ người lần trước bằng mã băm, không email. Lượt (hay AI phụ) bắt đầu trước khi đổi người thì số của nó không tính cho ai và chat đó chờ user bấm (`AccountsInUse.former`): tài khoản đã thêm luôn là một người, terminal chỉ là một chỗ đăng nhập.
 - Lõi chỉ đề xuất tài khoản còn nhiều nhất (`accounts.best`), không tự đổi.
 
+### Cùng một tài khoản ở terminal và 5ilence (T-437.1)
+
+Thêm được đúng tài khoản terminal đang dùng (Claude, Codex, agy): đó là một lần đăng nhập mới, có token riêng, không bên nào đọc hay ghi token của bên kia. Hai hàng là cùng một người theo khoá danh tính, không theo email (một email có thể ở hai tổ chức), nên chung hạn mức: 5ilence không mời đổi qua lại khi hết. **Chưa kiểm với tài khoản thật** hai lần đăng nhập có sống cùng nhau lâu dài không; kiểm xong trước khi T-437.3 bỏ hàng terminal.
+
 ## agy (T-227.4)
 
 - Đăng nhập agy của terminal và app Antigravity nằm ở Windows Credential Manager. Studio **không đọc, không sửa** nó; đó là hàng đầu của Antigravity trong Settings → Accounts, mang email của nó (chưa biết email thì "Terminal account"), mặc định.
@@ -95,7 +100,7 @@ Claude và Codex: hai chat chạy cùng lúc bằng hai tài khoản được, v
 - **Không tráo file đăng nhập:** Anthropic không cho nhà phát triển cất đăng nhập Claude.ai. Mỗi tài khoản thêm vào là một `CLAUDE_CONFIG_DIR` riêng, Claude Code tự đăng nhập trong đó. Đổi tài khoản = đổi thư mục cho lần mở Claude kế; đăng nhập của terminal là hàng riêng, không bao giờ bị đụng.
 - **Dùng chung với thư mục chính** (`accounts/claudeHome.ts`, làm lại trước **mỗi** lần mở Claude): junction `projects` (lịch sử, memory), `skills`, `plans`, `agents`, `agent-memory`, `commands`, `plugins`, `rules`, `output-styles` (thư mục chính thiếu thì tạo, trừ `output-styles`; không nối được thì chỉ `projects` mới chặn mở Claude); `CLAUDE.md` là một dòng import, chữ Claude ghi thêm vào đó được chuyển vào cuối `CLAUDE.md` chính ở lần mở kế hoặc khi xoá tài khoản (`bringRules`); `settings.json` chép một chiều từ thư mục chính, nên sửa cài đặt ở `~/.claude`. Chép settings trước khi nối: `cleanupPeriodDays` quyết định Claude giữ lịch sử bao lâu.
 - **Không theo sang:** connector claude.ai, MCP server cấp user.
-- **Thêm:** `claude auth login` của bản kèm Agent SDK, trong thư mục mới. Link in ra màn hình kết thúc bằng một mã phải dán, nên lõi lấy link quay về máy này qua `BROWSER` giả (`login.ts::browserStandIn`). Trùng tài khoản của terminal thì từ chối (`same_account`).
+- **Thêm:** `claude auth login` của bản kèm Agent SDK, trong thư mục mới. Link in ra màn hình kết thúc bằng một mã phải dán, nên lõi lấy link quay về máy này qua `BROWSER` giả (`login.ts::browserStandIn`).
 - **Chat của tài khoản khác:** Claude Code ghi chủ vào transcript (`session-owner`). Lõi truyền cờ chính thức `--allow-account-switch` khi resume, chỉ khi user từng thêm tài khoản (kể cả đã xoá hết); không sửa dòng chủ. Resume hỏng thì một lỗi, tin kế mở phiên mới kèm cả chat và một dòng báo. Ở terminal, mở chat của tài khoản kia bằng `claude --resume` ra một bản sao.
 - **Không mất file của user:** thư mục mang tên dùng chung mà lại là thư mục thật (vd Claude tự tạo `output-styles`) thì nội dung được chép về thư mục chính trước khi nối hay xoá (`carry`; trùng tên khác nội dung thì giữ cả hai). Chép không được thì giữ thư mục đó, đăng nhập vẫn xoá. Đăng nhập lại cùng tài khoản: MCP server cấp user của nó được mang theo (`succeed`).
 - **Xoá:** gỡ từng junction trước, chỉ khi không còn liên kết nào mới xoá thư mục. Lõi chỉ xoá thư mục có dấu `.5ilence.json` của chính nó (Studio thử với `SILENCE_CORE_DATA` khác không đụng tài khoản thật). Test đổi chỗ bằng `SILENCE_CLAUDE_ACCOUNTS`.
@@ -116,7 +121,7 @@ Làm như Claude: mỗi tài khoản thêm vào là một `CODEX_HOME` riêng (`
 - **Đăng nhập luôn ở file**, chữ thường (user duyệt 2027-01-01; trước T-418.1 bản cất được mã hoá, nhưng Codex chỉ đọc được file thường), trong thư mục đó, kể cả khi cấu hình chính dùng keyring. Biến `CODEX_API_KEY`, `CODEX_ACCESS_TOKEN` không đi theo, để không thắng đăng nhập của tài khoản. `OPENAI_API_KEY` để nguyên cho lệnh của user: Codex 0.178.0 không dùng nó khi đã có `auth.json` (đo trong `codexHome.live.test.ts`).
 - **Bỏ một thư mục** (xoá tài khoản, đăng nhập lại, dọn lúc khởi động): `auth.json` xoá trước tiên. Thư mục từng chạy Codex để lại dấu `.5ilence.json` (`gone`) và junction `sessions`, `archived_sessions`, `generated_images` (ảnh Codex tạo không mất; user chọn 2027-01-01), vì Codex ghi đường dẫn chat và ảnh qua thư mục đó. Nhật ký và file tạm của Codex ở đó thì mất. **Xoá tay thư mục này thì các chat tạo ở tài khoản đó không mở lại được.** Codex sót lại ghi `auth.json` lần nữa thì lần khởi động kế xoá.
 - **Chat đang mở ở một Codex khác** (vd terminal): chờ tối đa 5 giây rồi báo lỗi, không mở hội thoại mới.
-- **Bản sao đăng nhập từ trước T-418.1** không dùng được nữa: Settings bảo thêm lại tài khoản; thêm lại thì bản sao cũ bị ghi đè. Bản sao của chính tài khoản đang đăng nhập ở terminal thì bị bỏ lúc khởi động, vì tài khoản đó đã có hàng riêng.
+- **Bản sao đăng nhập từ trước T-418.1** không dùng được nữa: Settings bảo thêm lại tài khoản; thêm lại thì bản sao cũ bị ghi đè. Kể cả bản sao của chính tài khoản đang đăng nhập ở terminal (T-437.1).
 - **Codex đặt cơ sở dữ liệu trong thư mục tài khoản** (bản sau bỏ `CODEX_SQLITE_HOME`): lõi thấy ngay khi Codex khởi động, trước khi mở chat, và báo lỗi thay vì tách chat làm hai.
 - **Quyền:** `auth.json` của Codex là bí mật ở cả hai nơi, cả khi viết `$CODEX_HOME/auth.json` hay đường đầy đủ tới thư mục user đặt ở `CODEX_HOME`. `config.toml`, `hooks.json`, `rules` trong `~/.codex-accounts`, hay viết qua `$CODEX_HOME`, là `POLICY_TAMPER`; viết thẳng `~/.codex/config.toml` thì hỏi.
 

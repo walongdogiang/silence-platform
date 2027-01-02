@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { LangContext, translator } from "../../i18n";
 import type { CliAccounts } from "../../types";
 import { addedText, blockedText, failedText, loginAfter, type SignInBlocked, signInInSettings } from "../SignInSteps";
-import { AccountsPage, AccountsView } from "./AccountsSection";
+import { AccountsPage, AccountsView, LockedAccounts } from "./AccountsSection";
 
 const noop = () => {};
 const html = (state: Partial<CliAccounts>) =>
@@ -114,7 +114,14 @@ describe("AccountsView (T-227.2)", () => {
     expect(codex).toContain("keeps its own account");
     expect(codex).not.toContain("MCP servers");
     expect(html({ cli: "agy", login: { login_id: "l" } })).not.toContain("their history");
-    expect(failedText("same_account", "Claude", translator("en"))).toContain("already in the list");
+  });
+
+  it("a locked store: what starting over costs is told before it is done (T-437.1)", () => {
+    const at = (asked: boolean) => renderToStaticMarkup(<LangContext.Provider value="en"><LockedAccounts working={false} asked={asked} error="no luck" onReset={noop} /></LangContext.Provider>);
+    expect(at(false)).toContain("Start over");
+    expect(at(false)).toContain("no luck");
+    expect(at(false)).not.toContain("sign in again");
+    for (const x of ["sign in again to every account", "MCP servers", "old key file is kept", "Cancel"]) expect(at(true)).toContain(x);
   });
 
   it("says so when no account is in use", () => {
@@ -256,6 +263,7 @@ describe("AccountsPage (T-378)", () => {
           onSwitched={noop}
           onCopy={noop}
           act={noop}
+          onReset={noop}
           {...more}
         />
       </LangContext.Provider>,
@@ -277,9 +285,10 @@ describe("AccountsPage (T-378)", () => {
     expect(p.Antigravity).not.toContain("It broke");
   });
 
-  it("no secure storage: one reason for the page, and no buttons", () => {
+  it("no key for the store: one reason for the page, and only the way to start over", () => {
     const out = page({ list: { available: false, clis: [cli("claude"), cli("codex"), cli("agy")] } });
-    expect(out.match(/Saved accounts are off/g)).toHaveLength(1);
-    expect(out).not.toContain("<button");
+    expect(out.match(/Saved accounts are locked/g)).toHaveLength(1);
+    expect(out.match(/<button/g)).toHaveLength(1);
+    expect(out).toContain("Start over");
   });
 });

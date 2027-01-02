@@ -5,6 +5,7 @@ import { useT, type T } from "../../i18n";
 import type { AccountsListResult, AccountsLoginEvent, AccountView, CliAccounts, CliId } from "../../types";
 import { addedText, blockedText, browserText, failedText, loginAfter, Ready, type SignInBlocked, SignInSteps } from "../SignInSteps";
 import { SettingRow } from "./SettingRow";
+import { Ask } from "./ToolServer";
 
 /** While chats use the CLI, look again this often so Use comes back by itself. */
 const BUSY_POLL_MS = 3000;
@@ -223,7 +224,7 @@ export function AccountsView(props: {
   const { state: s } = props;
   const cli = aiName(s.cli);
   const head = `accounts-${s.cli}`;
-  // The terminal's own sign-in is an account like the others: this row is the way back to it (Claude's cannot be added a second time).
+  // The terminal's own sign-in is an account like the others: this row is the way back to it.
   // Signed out it has a row only while Studio runs on it (as in the quota bar, `otherAccounts`).
   const main = s.shared && (s.shared.active || !s.shared.signedOut) ? s.shared : undefined;
   const mainEmail = main?.email;
@@ -308,6 +309,23 @@ export function AccountsView(props: {
 
 type Notice = { text: string; bad: boolean; /** The AI answered on the account just added. */ ready?: boolean };
 
+/** The key of the saved accounts cannot be opened (T-437.1): what starting over costs is told before it is done. */
+export function LockedAccounts(props: { working: boolean; error?: string; onReset: () => void; /** Asked already, for a test. */ asked?: boolean }) {
+  const t = useT();
+  const [asking, setAsking] = useState(props.asked ?? false);
+  return (
+    <>
+      <p className="tool-note">{t("accounts.unavailable")}</p>
+      {asking ? (
+        <Ask ask={t("accounts.reset.ask")} why={t("accounts.reset.why")} yes={t("accounts.reset")} busy={props.working} onYes={props.onReset} onNo={() => setAsking(false)} />
+      ) : (
+        <button type="button" className="btn-light" onClick={() => setAsking(true)}>{t("accounts.reset")}</button>
+      )}
+      {props.error ? <p className="set-row-desc accounts-error" role="alert">{props.error}</p> : null}
+    </>
+  );
+}
+
 /** Every AI in its place. What is going on is kept with its AI: ids such as `"shared"` are not of one AI only. */
 export function AccountsPage(props: {
   list: AccountsListResult;
@@ -319,10 +337,13 @@ export function AccountsPage(props: {
   onSwitched: (cli: CliId) => void;
   onCopy: (cli: CliId, url: string) => void;
   act: (cli: CliId, method: string, params: Record<string, unknown>, after?: () => void) => void;
+  onReset: () => void;
+  /** Why starting over did not work. */
+  resetError?: string;
 }) {
   const t = useT();
   const { list, act } = props;
-  if (!list.available && list.clis.some((c) => c.supported)) return <p className="set-empty">{t("accounts.unavailable")}</p>;
+  if (!list.available && list.clis.some((c) => c.supported)) return <LockedAccounts working={props.working} error={props.resetError} onReset={props.onReset} />;
   return BUILT_IN_AIS.map((cli) => {
     const state = list.clis.find((c) => c.cli === cli);
     if (!state) return null;
@@ -451,6 +472,15 @@ export function AccountsSection(props: { /** A chat asked for a sign-in that did
     if (mine) setSwitchingTo((now) => (now === mine ? null : now));
   }
 
+  const [resetError, setResetError] = useState("");
+  async function reset() {
+    setRunning((n) => n + 1);
+    setResetError("");
+    await window.silence.rpc("accounts.reset_key").catch((e: unknown) => setResetError(errText(e)));
+    await load();
+    setRunning((n) => n - 1);
+  }
+
   return (
     <div ref={rootRef} className="accounts" tabIndex={-1}>
       <p className="set-row-desc" data-setting="accounts">{t("accounts.saved.desc")}</p>
@@ -465,6 +495,8 @@ export function AccountsSection(props: { /** A chat asked for a sign-in that did
           onSwitched={props.onSwitched}
           onCopy={(cli, url) => void navigator.clipboard.writeText(url).then(() => setCopied(cli)).catch(() => setCopied(null))}
           act={(...a) => void act(...a)}
+          onReset={() => void reset()}
+          resetError={resetError}
         />
       ) : null}
       {!list && !loadError ? <p className="set-empty">{t("accounts.loading")}</p> : null}

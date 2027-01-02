@@ -92,7 +92,6 @@ export function blockedText(b: SignInBlocked | undefined, login: AccountsLogin |
 export function failedText(reason: string, cli: string, t: T, detail?: string): string {
   if (reason === "cancelled") return t("accounts.login.cancelled");
   if (reason === "timeout") return t("accounts.login.timeout");
-  if (reason === "same_account") return t("accounts.login.same", { cli });
   if (reason === "other_account") return t("signIn.otherAccount", { account: detail ?? t("err.VERIFY.account") });
   if (reason === "not_found") return t("accounts.login.notFound", { cli });
   return detail ? t("accounts.login.failedWhy", { cli, detail }) : t("accounts.login.failed", { cli });

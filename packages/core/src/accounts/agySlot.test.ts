@@ -196,7 +196,7 @@ describe("agy accounts (T-227.4)", () => {
     const answers = ["Signed in as T@x.invalid (Google OAuth).", "Error: not signed in; run 'agy login' to sign in", "boom"];
     const ask = (i: number) => new AgySlot(tmp("agyacc-"), { [AGY_FILE_LOGIN]: "true", X: "1" }, async (env) => (envs.push(env), answers[i]!));
     const s = ask(0);
-    expect(await s.sharedWho()).toEqual({ email: "t@x.invalid" });
+    expect(await s.sharedWho()).toEqual({ email: "t@x.invalid", key: "agy:t@x.invalid" });
     await s.sharedWho();
     expect(envs).toEqual([{ X: "1" }]);
     expect(await ask(1).sharedWho()).toEqual({ signedOut: true });

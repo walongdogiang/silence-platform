@@ -50,11 +50,16 @@ describe("QuotaBar (T-103.7)", () => {
   it("offers the way back to the terminal's sign-in, also with many accounts (T-227.3)", () => {
     const t = translator("en");
     const saved = ["b", "c", "d"].map((id) => ({ id, label: id, active: false }));
-    const at = (shared: { active: boolean; email?: string; signedOut?: boolean }, accounts: AccountView[]) => otherAccounts({ cli: "claude", supported: true, busy: 0, accounts, shared }, t).map((a) => a.id);
+    const at = (shared: { active: boolean; email?: string; signedOut?: boolean; same?: string }, accounts: AccountView[]) => otherAccounts({ cli: "claude", supported: true, busy: 0, accounts, shared }, t).map((a) => a.id);
     expect(at({ active: false, email: "a@x.invalid" }, [{ ...saved[0]!, active: true }])).toEqual(["shared"]);
     expect(at({ active: false }, saved)).toEqual(["b", "c", "shared"]);
     expect(at({ active: true }, saved)).toEqual(["b", "c", "d"]);
     expect(at({ active: false, signedOut: true }, saved)).toEqual(["b", "c", "d"]);
+    // One person in the terminal and in Settings: one limit, so offered once, and not at all from one to the other (T-437.1).
+    expect(at({ active: true, same: "b" }, saved)).toEqual(["c", "d"]);
+    expect(at({ active: false, same: "b" }, [{ ...saved[0]!, active: true }, saved[1]!])).toEqual(["c"]);
+    expect(at({ active: false, same: "b" }, saved)).toEqual(["b", "c", "d"]);
+    expect(at({ active: false, same: "b" }, [{ ...saved[0]!, broken: true }, { ...saved[1]!, active: true }])).toEqual(["shared"]);
   });
 
   it("a chat that waits: Try again always, Cancel while it goes on by itself, and it cannot be hidden (T-415.1)", () => {
