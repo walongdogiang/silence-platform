@@ -504,8 +504,8 @@ export interface Session {
   /** What git says of the worktree the chat is in; null in a main checkout. */
   inWorktree?: Linked | null;
   askedAt?: string;
-  /** Where its shell may be (`touchesMain`). */
-  folders?: Set<string>;
+  /** Where its shells may be (`touchesMain`). */
+  shells?: Map<string, string[] | null>;
   splitTurn?: number;
   /** Known: this checkout can split (only a yes is kept: a repo without a commit may get one). */
   canSplit?: boolean;
@@ -3834,7 +3834,7 @@ export class SessionManager {
     if (noMcp) return deny(noMcp, "policy");
     // `ownFile` is no change to the project, even when the core data sits inside the repo.
     // 2b. T-228: after a split the main checkout is the user's again, in every permission mode (Bypass too).
-    if (s.splitFrom && !call.ownFile && (await touchesMain({ cwd: s.cwd, splitFrom: s.splitFrom, linked: s.inWorktree, folders: (s.folders ??= new Set()) }, call))) {
+    if (s.splitFrom && !call.ownFile && (await touchesMain({ cwd: s.cwd, splitFrom: s.splitFrom, linked: s.inWorktree, shells: (s.shells ??= new Map()) }, call))) {
       await this.record(s, call, v, level, "deny", "policy", { moved: true });
       return { action: "deny", reason: movedReason(s.splitFrom, s.cwd), quiet: true };
     }

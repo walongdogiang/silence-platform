@@ -46,6 +46,35 @@ describe("touchesMain", () => {
     expect(await touchesMain(t, sh("cd ../.."))).toBe(true);
   });
 
+  it("lets harmless commands through after a `cd` that was refused, or that went down and up again", async () => {
+    const plain = ["npm test", "ls", "cat a.txt", "echo x > a.txt", "cd src && ls", `cd "${own}" && npm test`];
+    const s = chat();
+    expect(await touchesMain(s, sh("cd ../../.. && npm run build"))).toBe(true);
+    for (const c of plain) expect([c, await touchesMain(s, sh(c))]).toEqual([c, false]);
+    const t = chat();
+    for (const c of ["cd packages/core && ls", "cd ../..", ...plain, "cd packages/core", "cd ../.. && cat a.txt", ...plain]) expect([c, await touchesMain(t, sh(c))]).toEqual([c, false]);
+  });
+
+  it("follows the shell step by step, each sub-agent by itself", async () => {
+    const s = chat();
+    for (const c of ["cd ..", "ls", "cd .."]) expect(await touchesMain(s, sh(c))).toBe(false);
+    expect(await touchesMain(s, sh("cat a.txt"))).toBe(true); // `.5ilence/a.txt` is the main checkout's
+    expect(await touchesMain(s, sh("cd .."))).toBe(true);
+    const t = chat();
+    await touchesMain(t, sh("cd packages/core"));
+    await touchesMain(t, { ...sh(`cd "${own}/src"`), parentCallId: "sub" });
+    expect(await touchesMain(t, sh("echo x > ../../../../../src/a"))).toBe(true);
+  });
+
+  it("takes no `..` while nobody knows where the shell is, until it goes to a known folder", async () => {
+    const s = chat();
+    expect(await touchesMain(s, sh("cd $X"))).toBe(false);
+    expect(await touchesMain(s, sh("npm test"))).toBe(false);
+    expect(await touchesMain(s, sh("cat ../../../../../a"))).toBe(true);
+    expect(await touchesMain(s, sh(`cd "${own}" && ls`))).toBe(false);
+    expect(await touchesMain(s, sh("cat src/../a.txt"))).toBe(false);
+  });
+
   it("judges edits by where they land", async () => {
     for (const p of ["a.txt", path.join(own, "a.txt"), "src/../a.txt"]) expect(await touchesMain(chat(), edit(p))).toBe(false);
     for (const p of ["../../../a.txt", path.join(main, "a.txt"), "../other/a.txt"]) expect(await touchesMain(chat(), edit(p))).toBe(true);

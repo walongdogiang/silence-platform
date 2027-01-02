@@ -35,6 +35,12 @@ describe("the worktrees of other chats", () => {
     expect(judge(root, c).codes).not.toContain("WORKTREE_LOSS");
   });
 
+  it("are found under any spelling of their folder", () => {
+    for (const c of ["Remove-Item .5Ilence -Recurse -Force", "rm -rf .5ilence/Worktrees", "rm -rf .5ILENCE", "mv .5Ilence old", "rm -rf ./.5I*"]) expect([c, judge(root, c).codes.includes("WORKTREE_LOSS")]).toEqual([c, true]);
+    symlinkSync(path.join(root, ".5ilence"), path.join(root, "other"), "junction"); // stands in for a short name, which not every disk has
+    expect(judge(root, "rm -rf other/worktrees").codes).toContain("WORKTREE_LOSS");
+  });
+
   it("are found from a folder below the checkout and from one above", () => {
     expect(judge(path.join(root, "pkg"), "git stash -a").codes).toContain("WORKTREE_LOSS");
     expect(judge(path.dirname(root), "rm -rf shop").codes).toContain("WORKTREE_LOSS");
