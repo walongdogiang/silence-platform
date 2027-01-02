@@ -94,11 +94,23 @@ describe("touchesMain", () => {
         for (const p of [top, `${top}\\src`, path.win32.dirname(top), path.win32.dirname(wt), `${top}\\.5ilence`]) for (const c of lines(p)) if (!(await ask(c))) wrong.push(`let through: ${tool} ${c}`);
       }
     }
-    const amp = "D:\\R & D\\shop";
-    const own = `${amp}\\.5ilence\\worktrees\\fix`;
-    for (const c of ["cd D:/R\\ \\&\\ D && ls", "cd D:/'R & D'; ls", 'cd "D:/R & D"/shop', `bash -c "cd \\"D:/R & D\\" && ls"`]) {
-      if (!(await touchesMain({ cwd: own, splitFrom: amp, linked: { top: own, main: amp, there: amp } }, { ...sh(c), cwd: own }))) wrong.push(`let through: ${c}`);
+    const at = (top: string, c: string, tool: string) => {
+      const wt = `${top}\\.5ilence\\worktrees\\fix`;
+      return touchesMain({ cwd: wt, splitFrom: top, linked: { top: wt, main: top, there: top } }, { ...sh(c, tool), cwd: wt });
+    };
+    const TOP = "$(git rev-parse --show-toplevel)";
+    for (const top of ["D:\\shop", "D:\\R & D\\shop", "D:\\My Projects\\shop"]) {
+      const up = u(path.win32.dirname(top));
+      for (const tool of ["Bash", "PowerShell", "command", "other"]) {
+        const off = [`git -C "${TOP}/.." reset --hard`, `cd "${TOP}/../.."`, `cd "${u(top)}/.5ilence/worktrees/fix"; cd "${TOP}/.."`, `d="${up}"; cd "$d"; ls`, `$d = "${up}"; cd $d`, "cd \\", "Set-Location \\; ls", "cd /", `cd "\\${up.slice(3)}"`,
+          `cd "FileSystem::${up}"`, `cd "\\\\?\\${up.replaceAll("/", "\\")}"`, `cd "\\\\localhost\\d$"`, `cd "/mnt/d${up.slice(2)}"`, `cd "/d${up.slice(2)}"`, `env -C "/mnt/d${up.slice(2)}" git reset --hard`, "env -C / rm -rf shop", `cd "${up.replace(/\/$/, "")}/"`];
+        for (const c of off) if (!(await at(top, c, tool))) wrong.push(`let through: ${tool} ${c}`);
+        const fine = [`cd "${TOP}" && ls`, `cd "${TOP}/src"; ls`, `git -C "${TOP}" status`];
+        for (const c of fine) if (await at(top, c, tool)) wrong.push(`refused: ${tool} ${c}`);
+      }
     }
+    for (const tool of ["PowerShell", "command", "other"]) for (const c of ["Set-Location D:\\shop\\.5ilence\\worktrees\\fix\\; npm test", "git -C D:\\shop\\.5ilence\\worktrees\\fix\\ status"]) if (await at("D:\\shop", c, tool)) wrong.push(`refused: ${tool} ${c}`);
+    for (const c of ["cd D:/R\\ \\&\\ D && ls", "cd D:/'R & D'; ls", 'cd "D:/R & D"/shop', `bash -c "cd \\"D:/R & D\\" && ls"`]) if (!(await at("D:\\R & D\\shop", c, "Bash"))) wrong.push(`let through: ${c}`);
     expect(wrong.slice(0, 40)).toEqual([]);
   }, 60_000);
 

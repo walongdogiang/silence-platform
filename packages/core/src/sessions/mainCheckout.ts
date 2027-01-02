@@ -87,8 +87,8 @@ export async function touchesMain(s: Moved, call: ToolCall): Promise<boolean> {
   /** Folders it works in. */
   const folders: string[] = [];
   try {
-    const shell = shellOf(call);
-    const uses = fileUses(command, start, start, (c) => shellView(c).lines, shell === "direct" ? undefined : shell, more);
+    const sent = shellOf(call);
+    const uses = fileUses(command, start, start, (c) => shellView(c).lines, sent === "direct" ? undefined : sent, more);
     for (const u of uses) {
       if (!u.sure || u.path === null) continue;
       // What lies in `.5ilence` itself is the main checkout's: to be read from there by a slip, not to be written.
@@ -99,14 +99,20 @@ export async function touchesMain(s: Moved, call: ToolCall): Promise<boolean> {
     // Nested too deep to read.
     return climbs(command);
   }
-  const none = madeUp(command, shellOf(call) === "powershell");
-  const skip = new Set<string>();
-  for (const { cwd, words: typed } of more.runs!) {
+  const shell = shellOf(call);
+  const runs = more.runs!.map(({ cwd, words }) => {
     // `$(git rev-parse --show-toplevel)` is the top of the worktree, wherever in it the shell is.
-    const words = typed.map((w) => (w.startsWith(TOP_VAR) ? own + w.slice(TOP_VAR.length) : w));
-    const { to, stays } = goesTo(words);
+    const known = words.map((w) => (w.startsWith(TOP_VAR) ? own + w.slice(TOP_VAR.length) : w));
+    return { cwd, words: known, ...goesTo(known) };
+  });
+  // Which shell runs it is not always said. On Windows it may be PowerShell, unless a blank in the checkout's path makes that matter.
+  const backslash = shell !== "posix" && (shell === "powershell" || !/[\s;&|]/.test(main));
+  const none = madeUp(command, backslash, runs.flatMap((run) => run.to));
+  const skip = new Set<string>();
+  for (const { cwd, words, to, stays } of runs) {
     for (const w of to) {
-      const p = resolvePath(w, cwd ?? start, true);
+      // WSL and Cygwin name drive D `/mnt/d`, `/cygdrive/d`.
+      const p = resolvePath(w.replace(/^\/(?:mnt|cygdrive)(?=\/[A-Za-z](?:\/|$))/, ""), cwd ?? start, true);
       if (none(w)) {
         if (p !== null) skip.add(p);
         continue;
@@ -146,16 +152,17 @@ export async function touchesMain(s: Moved, call: ToolCall): Promise<boolean> {
 const MAX_LOOKS = 500;
 
 /**
- * Whether a folder was only made up. A command is read in several ways, in case a shell reads it so: one takes the `\\"` at the end of
- * `"D:\\x\\"; npm test` for an escaped quote, and the next words for a part of the folder. Such a name is not in the command.
+ * Whether a folder was only made up. A command is read in several ways, in case a shell reads it so: one takes the `\"` at the end of
+ * `"D:\x\"; npm test` for an escaped quote, and the next words for a part of the folder. Such a name is not in the command, and it
+ * starts with a folder that is: `real`, which is judged itself. Without that one nothing is passed over.
  */
-function madeUp(command: string, powershell: boolean): (w: string) => boolean {
+function madeUp(command: string, backslash: boolean, targets: string[]): (w: string) => boolean {
   const bare = (s: string) => s.replace(/["'`\\/]/g, "").toLowerCase();
-  // In PowerShell a `\` is never an escape: `D:\x\; npm test` ends the folder there. In bash `R\ \&\ D` is a name.
-  const text = bare(command.replace(powershell ? /\\(?=["'\s;&|])/g : /\\["']/g, "\0"));
-  // A `\` at the end of a line glues the next one on: no blank shows it. A variable, `..` and `~` are looked at in any case.
-  const odd = (w: string) => /[\s;&|]/.test(w) || (powershell && !/[$~]|\.\./.test(w));
-  return (w) => w.includes('"') || (odd(w) && !text.includes(bare(w)));
+  // Where a `\` is no escape, `D:\x\; npm test` ends the folder there. In bash `R\ \&\ D` is a name.
+  const text = bare(command.replace(backslash ? /\\(?=["'\s;&|])/g : /\\["']/g, "\0"));
+  const known = (w: string) => !w.includes('"') && text.includes(bare(w));
+  const real = [...new Set(targets.filter(known).map(spelled))];
+  return (w) => !known(w) && real.some((q) => q !== "" && spelled(w).startsWith(q) && /^[^/]/.test(spelled(w).slice(q.length)));
 }
 
 /** Levels from the top of a worktree up to the main checkout. */
