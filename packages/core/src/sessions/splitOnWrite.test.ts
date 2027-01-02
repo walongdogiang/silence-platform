@@ -53,7 +53,7 @@ function repo(commit = true): string {
 type Start = { o: StartOptions; h: BackendHooks; sent: string[]; closed: boolean };
 type Ev = { sid: string; ev: Record<string, unknown> };
 
-function setup(opts: { realSnapshots?: boolean; base?: string } = {}) {
+function setup(opts: { realSnapshots?: boolean; base?: string; nested?: true } = {}) {
   const starts: Start[] = [];
   const ctl: { busy?: boolean; fail?: (o: StartOptions) => boolean; gate?: Promise<void> } = {};
   const fake: Backend = {
@@ -75,7 +75,7 @@ function setup(opts: { realSnapshots?: boolean; base?: string } = {}) {
     host: "test",
     dataDir,
     home: tmp("sow-home-"),
-    sessions: { backends: { claude: fake }, listExternal: async () => [], ...(opts.realSnapshots ? {} : { snapshot: async () => null }), worktreeBase: base, newId: () => `sow-${++n}` },
+    sessions: { backends: { claude: fake }, listExternal: async () => [], ...(opts.realSnapshots ? {} : { snapshot: async () => null }), ...(opts.nested ? {} : { worktreeBase: base }), newId: () => `sow-${++n}` },
   });
   const [a, b] = memoryPair();
   core.server.attach(a);
@@ -310,6 +310,35 @@ describe("split on first write (T-228)", { timeout: TEST_TIMEOUT_MS }, () => {
     await t.client.call("session.create", { workspace: root, reopen_session_id: c.session_id });
     await t.client.call("session.prompt", { session_id: c.session_id, text: "again" });
     expect(await t.starts.at(-1)!.h.decide(edit(split.folder, main))).toMatchObject({ action: "deny", quiet: true });
+  });
+
+  it("moves into `.5ilence/worktrees` under the chat's name, works there, and keeps off the main checkout around it (T-435.1)", async () => {
+    const t = setup({ nested: true });
+    const root = repo();
+    mkdirSync(path.join(root, ".claude"));
+    writeFileSync(path.join(root, ".claude", "settings.local.json"), JSON.stringify({ permissions: { deny: ["Bash(npm publish:*)"] } }));
+    writeFileSync(path.join(root, ".gitignore"), ".claude/\n");
+    const { c, second, split } = await splitOnce(t, root, { permission: "bypass" });
+    expect(path.relative(sh(root, "rev-parse", "--show-toplevel"), split.folder).replace(/\\/g, "/")).toBe(".5ilence/worktrees/change-a-txt");
+    const check = async (d: Start["h"]) => {
+      expect(await d.decide(edit(split.folder, "a.txt"))).toEqual({ action: "allow" });
+      expect(await d.decide(shell(split.folder, `echo x > "${path.join(split.folder, "b.txt")}"`))).toEqual({ action: "allow" });
+      const off = { action: "deny", quiet: true };
+      expect(await d.decide(edit(split.folder, path.join(root, "a.txt")))).toMatchObject(off);
+      expect(await d.decide(edit(split.folder, "../../../a.txt"))).toMatchObject(off);
+      expect(await d.decide(shell(split.folder, "cd ../../.. && echo x > a.txt"))).toMatchObject(off);
+      // The user's own deny rule is only in the main checkout.
+      expect(await d.decide(shell(split.folder, "npm publish"))).toMatchObject({ action: "deny" });
+    };
+    await check(second.h);
+    t.end(second);
+    await t.until(() => t.of(c.session_id, "done").length > 0, "done");
+    await t.client.call("session.close", { session_id: c.session_id });
+    // The AI changed the branch: it is no longer known as ours, and still the chat's own folder.
+    sh(split.folder, "switch", "-q", "-c", "feat/x");
+    await t.client.call("session.create", { workspace: root, reopen_session_id: c.session_id, permission: "bypass" });
+    await t.client.call("session.prompt", { session_id: c.session_id, text: "again" });
+    await check(t.starts.at(-1)!.h);
   });
 
   it("names the user's uncommitted files, and the next turn does not ask to review the repo config again", async () => {

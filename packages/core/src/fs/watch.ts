@@ -2,6 +2,7 @@
 // (T-109), like VS Code. One recursive `fs.watch` (Node's own; no extra dependency), events grouped
 // for a short delay, then one `fs.changed` with the folders whose content changed.
 import { watch, type FSWatcher } from "node:fs";
+import { WORKTREES_DIR } from "../worktrees/place.js";
 import { workspaceRoot } from "./workspaceFs.js";
 
 /** Events are grouped this long before one notification goes out. */
@@ -17,7 +18,7 @@ const GIT_NOISE = [".git/objects/", ".git/logs/", ".git/lfs/"];
 /**
  * Changed paths (relative to the workspace root, `/` or `\`) → the folders whose listing may have
  * changed (parent folder, `""` = root) and whether git status may have changed. Paths under
- * `node_modules` and git's object store are dropped; other `.git/` paths only flag git.
+ * `node_modules`, `.5ilence/worktrees` and git's object store are dropped; other `.git/` paths only flag git.
  */
 export function changedDirs(paths: readonly string[]): { dirs: string[]; git: boolean } {
   const dirs = new Set<string>();
@@ -27,6 +28,8 @@ export function changedDirs(paths: readonly string[]): { dirs: string[]; git: bo
     if (!p) continue;
     const parts = p.split("/");
     if (parts.includes("node_modules")) continue;
+    // Chats at work in their own worktrees (T-435.1): git does not see them here, and neither does the tree.
+    if (`${p}/`.startsWith(`${WORKTREES_DIR}/`)) continue;
     if (parts[0] === ".git") {
       if (!GIT_NOISE.some((n) => `${p}/`.startsWith(n))) git = true;
       continue;

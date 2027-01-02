@@ -37,7 +37,10 @@ import type { RewindPreview } from "./rewindCode.js";
 import type { ChildEvent } from "./childLog.js";
 import { CHILD_MAX_TURNS, notReadyText, quotaEvent, SIDE_QUOTA, SIDE_TIMEOUT, SideFailure, SideRuns, type ChildAi, type ChildEnd, type SideRun, type Unready } from "./sideRuns.js";
 import { realExistingPrefix } from "../fs/workspaceFs.js";
-import { canSplitAt, createWorktree, dirtyFiles, discardWorktree, findWorktree, restoreWorktree, isDirty, isInside, mergeWorktree, removeIfDone, repoPrefix, repoRoot, unmergedFiles, worktreeBase, worktreeChanges, type KeepReason, type WorktreeInfo, type WorktreeReason } from "../worktrees/worktrees.js";
+import { inCheckout, type Linked, linkedAt, touchesMain } from "./mainCheckout.js";
+import { newWorktree, worktreeRecord } from "../worktrees/records.js";
+import { slugName } from "../worktrees/place.js";
+import { canSplitAt, dirtyFiles, discardWorktree, findWorktree, restoreWorktree, isDirty, isInside, mergeWorktree, removeIfDone, repoPrefix, repoRoot, unmergedFiles, worktreeBase, worktreeChanges, type KeepReason, type WorktreeInfo, type WorktreeReason } from "../worktrees/worktrees.js";
 import { COMMIT_TIMEOUT_MS } from "../worktrees/commitMessage.js";
 import type { AddedAis } from "../ais/added.js";
 import { AiList, type AiListResult } from "../ais/list.js";
@@ -500,6 +503,11 @@ export interface Session {
   splitInterrupted?: boolean;
   /** The main checkout folder the chat left, and the turn it moved in (from `session.move`). */
   splitFrom?: string;
+  /** What git says of the worktree the chat is in; null in a main checkout. */
+  inWorktree?: Linked | null;
+  askedAt?: string;
+  /** Where its shells may be (`touchesMain`). */
+  shells?: Map<string, string[] | null>;
   splitTurn?: number;
   /** Known: this checkout can split (only a yes is kept: a repo without a commit may get one). */
   canSplit?: boolean;
@@ -887,7 +895,7 @@ export class SessionManager {
     const sharedWithRunning = Boolean(reopen && root && [...this.sessions.values()].some((x) => x.running && x.root && !x.worktree && samePath(x.root, root)));
     if (root && want !== "off" && !reopen) {
       // Always splits now; Auto splits later, when the chat first changes the checkout (T-228, `splitAndContinue`).
-      if (want === "on") worktree = await createWorktree(root, personal.projectName ?? path.basename(root), "forced", this.o.worktreeBase);
+      if (want === "on") worktree = await this.newWorktree(id, root, personal.projectName ?? path.basename(root), "forced");
     }
     const workCwd = worktree && root ? path.join(worktree.path, await repoPrefix(cwd)) : path.resolve(cwd);
     // These files are looked at in the chat's own folder with each message: do not ask twice (T-326).
@@ -954,7 +962,7 @@ export class SessionManager {
       turnError: false,
       phone: new PhoneStream(),
     } as Omit<Session, "handle"> as Session;
-    s.rules = await this.rulesFor(s.project, s.cwd, this.localDir(s));
+    await this.readRules(s);
     if (reopen) {
       // A chat older than `chat.jsonl` gets its start there before its new turns (T-103.10).
       await this.ensureChatStart(id).catch(() => undefined);
@@ -1017,7 +1025,6 @@ export class SessionManager {
     }
     this.keepModes(s);
     this.track(this.o.audit.append({ session: id, kind: "personal", detail: { ...personalSummary(personal) } }));
-    if (worktree && split) this.track(this.o.audit.append({ session: id, kind: "worktree.create", path: worktree.path, detail: { branch: worktree.branch, base: worktree.base, reason: worktree.reason } }));
     return {
       session_id: id,
       folder: s.cwd,
@@ -1765,14 +1772,14 @@ export class SessionManager {
     return { session_id: r.session_id, ...(r.ai_lost ? { ai_lost: r.ai_lost } : {}) };
   }
 
-  /** Base and reason recorded when the worktree at `dir` was made (any chat: a fork shares it). */
-  private async worktreeRecord(dir: string): Promise<{ base?: string; reason?: WorktreeReason } | null> {
-    const recs = await this.o.audit.query(undefined, Number.MAX_SAFE_INTEGER);
-    const rec = [...recs].reverse().find((e) => e.kind === "worktree.create" && typeof e.path === "string" && samePath(e.path, dir));
-    if (!rec) return null;
-    const d = rec.detail ?? {};
-    const reason = d.reason === "forced" || d.reason === "write" || d.reason === "other_running" || d.reason === "dirty" ? d.reason : undefined;
-    return { ...(typeof d.base === "string" ? { base: d.base } : {}), ...(reason ? { reason } : {}) };
+  private worktreeRecord(dir: string): ReturnType<typeof worktreeRecord> {
+    return worktreeRecord(this.o.audit, dir);
+  }
+
+  /** `name`: what the chat is called, for the folder. */
+  private async newWorktree(id: string, root: string, project: string, reason: WorktreeReason, name = ""): Promise<WorktreeInfo> {
+    const folders = [...this.sessions.values(), ...(await this.chatsLogged())].map((c) => c.cwd);
+    return newWorktree(this.o.audit, id, folders, root, project, reason, this.o.worktreeBase, { name: slugName(name) });
   }
 
   /**
@@ -2020,7 +2027,7 @@ export class SessionManager {
       s.userText = text.trim() ? text : promptText(text, images.length, s.userImageFrom);
       s.userImages = images;
       await this.reviewRepo(s, cli, p.repo_config === "ignore");
-      s.rules = await this.rulesFor(s.project, s.cwd, this.localDir(s));
+      await this.readRules(s);
       if (remote && !auto && this.line.outs !== outs) throw phoneOut(); // the last wait is over: every way in comes by here
       // Count before marking this session as running, or it would take its own slot.
       full = !line && !auto && this.activeCount() >= this.maxConcurrent;
@@ -2463,25 +2470,12 @@ export class SessionManager {
   private async splitWanted(s: Session, call: ToolCall, v: Verdict): Promise<boolean> {
     if (s.worktreeMode !== "auto" || s.worktree || s.mode !== "agent" || s.delegateOf || !s.root || call.origin) return false;
     const p = typeof call.args.path === "string" ? call.args.path : undefined;
-    const inRepo = p ? isInside(await realExistingPrefix(s.root), await realExistingPrefix(path.resolve(call.cwd || s.cwd, p))) : true;
+    const inRepo = p ? await inCheckout(s.root, path.resolve(call.cwd || s.cwd, p)) : true;
     if (!splitTrigger(call, v, inRepo)) return false;
     // A call refused outright anyway (permission files, T-218) needs no worktree; in Bypass it would run, so it splits.
     if (levelOf(v) === "hard_block" && this.modeOf(s) !== "bypass") return false;
     if (!s.canSplit) s.canSplit = await canSplitAt(s.cwd);
     return s.canSplit;
-  }
-
-  /** T-228: after a split, a write/edit below the main checkout, or a shell command that names it. */
-  private async touchesMain(s: Session, call: ToolCall): Promise<boolean> {
-    const from = s.splitFrom!;
-    if ((call.kind === "write" || call.kind === "edit") && typeof call.args.path === "string") {
-      return isInside(await realExistingPrefix(from), await realExistingPrefix(path.resolve(call.cwd || s.cwd, call.args.path)));
-    }
-    if (call.kind === "shell" && typeof call.args.command === "string") {
-      const norm = (x: string) => x.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
-      return norm(call.args.command).includes(norm(from));
-    }
-    return false;
   }
 
   /**
@@ -2498,9 +2492,9 @@ export class SessionManager {
     let moved = false;
     try {
       const dirty = await dirtyFiles(root);
-      wt = await createWorktree(root, s.project, "write", this.o.worktreeBase);
+      const st = await this.chatState(s.id);
       // Recorded at once, so tidying finds it even if a later step fails.
-      this.track(this.o.audit.append({ session: s.id, kind: "worktree.create", path: wt.path, detail: { branch: wt.branch, base: wt.base, reason: wt.reason } }));
+      wt = await this.newWorktree(s.id, root, s.project, "write", st?.title || st?.first || s.userText);
       if (!alive()) return void (await removeIfDone(wt).catch(() => undefined));
       const to = path.join(wt.path, await repoPrefix(from));
       const bid = await this.backendIdOf(s);
@@ -2534,7 +2528,7 @@ export class SessionManager {
         await s.handle.close().catch(() => undefined);
         return void (await removeIfDone(wt).catch(() => undefined));
       }
-      s.rules = await this.rulesFor(s.project, s.cwd, this.localDir(s));
+      await this.readRules(s);
       // The turn's undo point, again in the worktree: one taken in the main checkout holds the user's
       // uncommitted files, and must never be restored here.
       s.snapshotTurn = 0;
@@ -3585,7 +3579,7 @@ export class SessionManager {
    * and returned so the UI can say where the work is. Closing a chat never comes here.
    */
   private async tidyWorktree(id: string, cwd: string): Promise<KeptWorktree | null> {
-    const w = await findWorktree(cwd, this.o.worktreeBase ?? worktreeBase());
+    const w = await findWorktree(cwd, (dir) => this.worktreeRecord(dir), this.o.worktreeBase);
     if (!w) return null;
     const keep = async (reason: KeepReason | "failed", message?: string): Promise<KeptWorktree> => {
       await this.o.audit.append({ session: id, kind: "worktree.kept", path: w.path, detail: { branch: w.branch, reason, ...(message ? { message } : {}) } });
@@ -3842,7 +3836,7 @@ export class SessionManager {
     if (noMcp) return deny(noMcp, "policy");
     // `ownFile` is no change to the project, even when the core data sits inside the repo.
     // 2b. T-228: after a split the main checkout is the user's again, in every permission mode (Bypass too).
-    if (s.splitFrom && !call.ownFile && (await this.touchesMain(s, call))) {
+    if (s.splitFrom && !call.ownFile && (await touchesMain({ cwd: s.cwd, splitFrom: s.splitFrom, linked: s.inWorktree, shells: (s.shells ??= new Map()) }, call))) {
       await this.record(s, call, v, level, "deny", "policy", { moved: true });
       return { action: "deny", reason: movedReason(s.splitFrom, s.cwd), quiet: true };
     }
@@ -4112,7 +4106,7 @@ export class SessionManager {
         this.emit(s, { type: "trace", event: "rule_save_failed", detail });
         return checked(answer === "allow_always" ? "allow_once" : "deny");
       }
-      s.rules = await this.rulesFor(s.project, s.cwd, this.localDir(s));
+      await this.readRules(s);
       await this.o.audit.append({ session: s.id, kind: "rule.add", path: file, detail: { behavior, rule: save } });
     }
     return checked(answer === "allow_always" && !always ? "allow_once" : answer);
@@ -5442,8 +5436,15 @@ export class SessionManager {
     return s.remoteTurn && s.permMode === "bypass" ? "auto" : s.permMode;
   }
 
-  private rulesFor(project: string, cwd: string, local: string = cwd): Promise<RuleSet> {
-    return loadRules(this.o.home, project, cwd, this.o.claudeDir ?? defaultClaudeDir(), local);
+  private rulesFor(project: string, cwd: string, local: string = cwd, main?: string): Promise<RuleSet> {
+    return loadRules(this.o.home, project, cwd, this.o.claudeDir ?? defaultClaudeDir(), local, main);
+  }
+
+  /** In a worktree that is not known as ours, what the user forbids in the main checkout holds too (T-435.1). */
+  private async readRules(s: Session): Promise<void> {
+    // Git is asked once for a folder: this runs before every turn.
+    if (s.root && s.askedAt !== s.cwd) [s.inWorktree, s.askedAt] = [await linkedAt(s.cwd), s.cwd];
+    s.rules = await this.rulesFor(s.project, s.cwd, this.localDir(s), s.inWorktree?.there);
   }
 
   /**

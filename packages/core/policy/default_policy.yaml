@@ -168,6 +168,11 @@ codes:
     title: Xoá file
     detail: Xoá file hoặc thư mục; không có checkpoint để khôi phục.
     hint: Deletion is not checkpointed; ask the user.
+  WORKTREE_LOSS:
+    tier: ask
+    title: Có thể xoá thư mục của chat khác
+    detail: Lệnh xoá hoặc chuyển đi một thư mục có chứa .5ilence/worktrees, nơi các chat khác đang làm việc. Việc chưa commit ở đó sẽ mất và không lấy lại được.
+    hint: This would delete the worktrees of other chats in .5ilence/worktrees with their unsaved work. Delete only what you need, by name.
   SECRET_READ:
     tier: ask
     title: Đụng tới bí mật
@@ -801,7 +806,7 @@ upload_flags: ["-d", "--data", "--data-binary", "-f", "--form", "-t", "--upload-
 # Secret path patterns (case-insensitive, matched on path basename or any segment).
 secret_patterns: [".env", ".env.*", "*.pem", "*.key", "*.pfx", "*.p12", "id_rsa", "id_rsa.*", "id_ed25519", "id_ed25519.*", ".ssh", ".aws", ".npmrc", ".pypirc", ".git-credentials", ".netrc", "credentials", "credentials.json", ".credentials.json", "secrets.*"]
 # Codes that always re-ask: "remember" is ignored for a verdict containing any of them.
-never_remember: [PKG_PUBLISH, GH_MERGE, GIT_DESTRUCTIVE, FS_DELETE, FS_OUTSIDE_WS, WRITE_UNCLEAR, SECRET_READ, ENV_READ, UNPARSED, DYNAMIC_EXEC, INLINE_CODE, TAINTED_CONTEXT, UNKNOWN_TOOL, UNREADABLE_CALL, SECRET_ARG]
+never_remember: [PKG_PUBLISH, GH_MERGE, GIT_DESTRUCTIVE, FS_DELETE, WORKTREE_LOSS, FS_OUTSIDE_WS, WRITE_UNCLEAR, SECRET_READ, ENV_READ, UNPARSED, DYNAMIC_EXEC, INLINE_CODE, TAINTED_CONTEXT, UNKNOWN_TOOL, UNREADABLE_CALL, SECRET_ARG]
 # Codes whose approved run feeds arbitrary outside text to the model (sets session taint).
 # Package/git logs are not included: their output is tool chatter, not fetched content.
 # A shell command taints once allowed (T-203), except NET_ACCESS whose every URL is this machine.
@@ -817,7 +822,7 @@ hard_block: [FS_DELETE_SYSTEM, POLICY_TAMPER, SECRET_EXFIL, DISK_DESTROY]
 # Bypass permissions: these still ask, with a countdown that ends in a refusal.
 bypass_countdown: [FS_DELETE_SYSTEM, DISK_DESTROY]
 # Bypass permissions: these still ask (no countdown).
-bypass_ask: [SECRET_EXFIL, UNREADABLE_CALL, SECRET_ARG]
+bypass_ask: [WORKTREE_LOSS, SECRET_EXFIL, UNREADABLE_CALL, SECRET_ARG]
 # Shell codes that only read: the only shell commands Ask mode runs.
 read_only_shell: [READ_CMD, GIT_READ, VERSION]
 # A command that an AI ran without asking (T-367.5): with one of these and the ones above it may have changed nothing, so it is only put
@@ -828,4 +833,4 @@ unasked_unsure: [UNKNOWN_COMMAND, UNPARSED, FS_OUTSIDE_WS, SECRET_READ, ENV_READ
 # Refused: what leaves the job (push, publish, GitHub, MCP), secrets, paths outside the wall, and tools away jobs do not have.
 away_deny: [GIT_NETWORK, GIT_PUSH_DEFAULT, PKG_PUBLISH, GH_READ, GH_WRITE, GH_MERGE, MCP_READ, MCP_CALL, FS_OUTSIDE_WS, SECRET_READ, HTTP_NOT_LOCAL, BROWSER_NOT_LOCAL, BROWSER_DEBUG_PORT, LOCAL_BROWSER, LOCAL_BROWSER_NEW_PORT, LOCAL_APP, LOCAL_APP_NEW, UNREADABLE_CALL, SECRET_ARG]
 # Runs by itself, unknown commands too: whatever it does stays inside the wall.
-away_allow: [READ_WS, READ_CMD, VERSION, GIT_READ, INTERNAL, WRITE_WS, BUILD_TEST, RUN_SCRIPT, LOCAL_HTTP, GIT_LOCAL, UNKNOWN_COMMAND, UNPARSED, INLINE_CODE, DYNAMIC_EXEC, NET_ACCESS, PKG_INSTALL, PKG_EXEC, GIT_COMMIT, GIT_REMOTE, GIT_DESTRUCTIVE, FS_DELETE, WRITE_UNCLEAR, ENV_READ, PROC_KILL, UNKNOWN_TOOL, TAINTED_CONTEXT, NET_DOWNLOAD_EXEC, ENCODED_COMMAND, SYSTEM_CHANGE, GIT_NO_VERIFY]
+away_allow: [READ_WS, READ_CMD, VERSION, GIT_READ, INTERNAL, WRITE_WS, BUILD_TEST, RUN_SCRIPT, LOCAL_HTTP, GIT_LOCAL, UNKNOWN_COMMAND, UNPARSED, INLINE_CODE, DYNAMIC_EXEC, NET_ACCESS, PKG_INSTALL, PKG_EXEC, GIT_COMMIT, GIT_REMOTE, GIT_DESTRUCTIVE, FS_DELETE, WORKTREE_LOSS, WRITE_UNCLEAR, ENV_READ, PROC_KILL, UNKNOWN_TOOL, TAINTED_CONTEXT, NET_DOWNLOAD_EXEC, ENCODED_COMMAND, SYSTEM_CHANGE, GIT_NO_VERIFY]
