@@ -74,7 +74,7 @@ Gợi ý đổi sang Agent ở Ask do renderer tự hiện (`looksLikeEditReques
 - **AI chưa đăng nhập** (T-437.2): dải `SignInBar` trên ô nhập, **Codex is not signed in.** Có tài khoản đã cất dùng được thì có nút **Use <nhãn>** (tối đa 3; chỉ có một thì nó là nút chính), rồi **Sign in**; không có thì **Sign in** là nút chính.
   - Chỉ cảnh báo, không chặn gửi: user có thể vừa đăng nhập ở terminal. Lõi không chắc thì không có dải. Đang có dải này thì dải hết hạn mức ẩn, trừ chat đang chờ hạn mức.
   - **Sign in** bắt đầu đăng nhập đúng AI đó rồi mở Settings → Accounts, nơi duy nhất có các bước; đang có một lần đăng nhập mở sẵn thì chỉ mở Settings. Thêm xong phải bấm **Use**, ở Settings hoặc ở dải.
-  - Hết cảnh báo không cần mở lại app: lõi báo `ai.changed`; đăng nhập ở nơi khác thì hỏi lại khi cửa sổ được chọn lại.
+  - Hết cảnh báo không cần mở lại app: lõi báo `ai.changed`; đăng nhập hay đăng xuất ở nơi khác thì hỏi lại mỗi khi cửa sổ được chọn lại.
 - **AI không nhận ảnh** (`features.images` thiếu): nút + mờ, dán hay kéo ảnh thì báo **… takes no pictures.**; ảnh có sẵn trong ô thì chặn gửi.
 - Tên AI dưới câu trả lời (T-124): chỉ khi chat đã dùng hơn một AI, một dòng chữ nhỏ muted ngay dưới câu trả lời (`msg-ai-by`, `aiLabel.ts`). AI của lượt lấy từ tin user (`ChatLine.user.cli`, Studio ghi lúc gửi). Lượt cũ chưa ghi AI tính là Claude khi xét "chat có nhiều AI" nhưng không hiện tên (lịch sử T-103.5 có thể lẫn lượt Codex không ghi).
 

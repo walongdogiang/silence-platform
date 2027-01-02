@@ -18,7 +18,8 @@ import { turnOff } from "./notices";
 import { dropOld, forgetKey, loadKey, mayConnect, rpcUrl } from "./pairing";
 import { Settings } from "./Settings";
 
-/** How often the phone asks again while an AI is signed out: nothing tells it. */
+/** How often the phone asks for the AIs again, as nothing tells it who signed in or out on the computer (T-437.2); sooner while one is signed out. */
+const AIS_MS = 60_000;
 const SIGNED_OUT_MS = 15_000;
 
 const store = window.localStorage;
@@ -130,8 +131,7 @@ function Connected({ phoneKey, jump, onUnpair }: { phoneKey: string; jump: numbe
     };
     look();
     document.addEventListener("visibilitychange", look);
-    // Signed in on the computer by now (T-437.2)?
-    const timer = anyOut ? setInterval(look, SIGNED_OUT_MS) : undefined;
+    const timer = setInterval(look, anyOut ? SIGNED_OUT_MS : AIS_MS);
     return () => {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", look);

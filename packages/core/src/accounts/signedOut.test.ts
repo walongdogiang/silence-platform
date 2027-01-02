@@ -56,24 +56,23 @@ describe("SignedOut", () => {
     const fresh: boolean[] = [];
     let changed = 0;
     const s = new SignedOut({ clis: ["a"], ask: (_cli, f) => (fresh.push(f), new Promise((r) => answers.push(r))), changed: () => changed++ });
-    expect(s.unsure).toBe(true);
     const all = s.lookAll();
     void s.look("a");
     answers[0]!(true);
     await vi.waitFor(() => expect(answers).toHaveLength(2));
     answers[1]!(false);
     await all;
-    expect([s.has("a"), changed, s.unsure]).toEqual([false, 0, false]);
+    expect([s.has("a"), changed]).toEqual([false, 0]);
 
     const two = s.look("a");
     answers[2]!(true);
     await two;
-    expect([s.has("a"), changed, s.unsure]).toEqual([true, 1, true]);
+    expect([s.has("a"), changed]).toEqual([true, 1]);
     const three = s.look("a");
     answers[3]!(undefined);
     await three;
     expect([s.has("a"), changed]).toEqual([true, 1]);
-    expect(fresh).toEqual([false, true, false, true]);
+    expect(fresh).toEqual([true, true, false, true]);
     await s.look("nobody");
     expect(answers).toHaveLength(4);
   });
@@ -132,6 +131,9 @@ describe("ai.list", () => {
     const list = await phone.call<List>("ai.list");
     expect(list.ais[0]!.signedOut).toBeUndefined();
     expect(JSON.stringify(list)).not.toContain("x.invalid");
+    // Signed out again on the computer: the next time it asks, not the one after.
+    t.ctl.who = { signedOut: true };
+    expect((await phone.call<List>("ai.list")).ais[0]!.signedOut).toBe(true);
   });
 
   it.each([

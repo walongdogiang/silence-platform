@@ -1,7 +1,7 @@
 // Settings → Accounts and the quota bar's account button (T-227.2) end to end: real core, real Windows
 // secure storage, a scripted `codex` first on PATH and an empty CODEX_HOME. The user's own Codex login is
 // never read: both the CLI and its login folder are this test's temp files, with made-up identities.
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { expect, launchStudio, removeTemp, test, type Studio } from "./fixtures";
@@ -269,7 +269,7 @@ test("an AI that is signed out is marked, and its chat leads to the sign-in and 
   );
 });
 
-test("signed in again in a terminal: the warning goes when the user comes back (T-437.2)", async () => {
+test("signed in and out again in a terminal: the warning goes and comes when the user comes back (T-437.2)", async () => {
   test.setTimeout(120_000);
   await withAccounts(
     async ({ win }, _bin, authFile) => {
@@ -279,8 +279,12 @@ test("signed in again in a terminal: the warning goes when the user comes back (
       await win.keyboard.press("Escape");
       await expect(bar).toBeVisible();
       writeFileSync(authFile, login("a"));
-      await win.evaluate(() => window.dispatchEvent(new Event("focus")));
+      const back = () => win.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await back();
       await expect(bar).toHaveCount(0);
+      rmSync(authFile);
+      await back();
+      await expect(bar).toBeVisible();
     },
     false,
     true,

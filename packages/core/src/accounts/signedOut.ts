@@ -13,8 +13,6 @@ export class SignedOut {
   private readonly looking = new Map<string, Promise<void>>();
   /** Asked for once more while a look was under way: its answer may be from before whatever changed. */
   private readonly again = new Set<string>();
-  /** Every AI was asked once. */
-  private asked = false;
 
   constructor(private readonly o: SignedOutHost) {}
 
@@ -22,31 +20,27 @@ export class SignedOut {
     return this.out.has(cli);
   }
 
-  /** Worth waiting for a look: there is no answer yet, or one the user may have put right by now. */
-  get unsure(): boolean {
-    return !this.asked || this.out.size > 0;
-  }
-
-  look(cli: string): Promise<void> {
+  /** `fresh` as in `SignedOutHost.ask`; an AI that is signed out is always asked anew. */
+  look(cli: string, fresh = false): Promise<void> {
     if (!this.o.clis.includes(cli)) return Promise.resolve();
     const now = this.looking.get(cli);
     if (now) {
       this.again.add(cli);
       return now;
     }
-    const run = this.run(cli).finally(() => this.looking.delete(cli));
+    const run = this.run(cli, fresh).finally(() => this.looking.delete(cli));
     this.looking.set(cli, run);
     return run;
   }
 
+  /** Somebody asks who is signed in: what was true some seconds ago will not do. */
   async lookAll(): Promise<void> {
-    await Promise.all(this.o.clis.map((cli) => this.look(cli)));
-    this.asked = true;
+    await Promise.all(this.o.clis.map((cli) => this.look(cli, true)));
   }
 
-  private async run(cli: string): Promise<void> {
+  private async run(cli: string, asked: boolean): Promise<void> {
     let is: boolean | undefined;
-    let fresh = this.out.has(cli);
+    let fresh = asked || this.out.has(cli);
     do {
       this.again.delete(cli);
       is = await this.o.ask(cli, fresh).catch(() => undefined);

@@ -44,6 +44,15 @@ test("an AI that is signed out: the phone says so and where to sign in, and hear
     await page.screenshot({ path: info.outputPath("chat.png") });
     answers["ai.list"] = list({});
     await expect(out).toHaveCount(0, { timeout: 30_000 });
+    // Signed out on the computer while the phone is open.
+    await page.clock.install();
+    await page.getByRole("button", { name: "Back", exact: true }).click();
+    await page.locator(".line .go").first().click();
+    await expect(page.getByPlaceholder("Message")).toBeVisible();
+    await expect(out).toHaveCount(0);
+    answers["ai.list"] = list({ signedOut: true });
+    await page.clock.fastForward(61_000);
+    await expect(out).toBeVisible();
   });
 });
 

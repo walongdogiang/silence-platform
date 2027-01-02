@@ -70,16 +70,15 @@ export function useQuota(o: {
   }, [coreOn]);
   // The bar comes up: the numbers on its buttons should be new. What changes comes as an event.
   const barUp = outAt !== undefined;
-  /** `SignInBar` is up, or some AI has the mark in the picker (T-437.2). */
-  const { ais } = useAis();
+  /** `SignInBar` is up (T-437.2). */
+  useAis();
   const signedOut = coreOn && isSignedOut(activeCli);
-  const anyOut = coreOn && ais.some((a) => a.signedOut);
   useEffect(() => {
-    if (!anyOut) return;
-    // The user may come back from signing in elsewhere.
+    if (!coreOn) return;
+    // The user may come back from signing in or out in a terminal.
     window.addEventListener("focus", askAis);
     return () => window.removeEventListener("focus", askAis);
-  }, [anyOut]);
+  }, [coreOn]);
   useEffect(() => {
     if (barUp) void window.silence?.rpc("ai.limits", { fresh: true }).catch(() => undefined);
   }, [barUp]);

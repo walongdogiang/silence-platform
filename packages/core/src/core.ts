@@ -481,11 +481,10 @@ export function createCoreWithSessions(opts: CoreOptions): Core {
     return list;
   }
   server.register("ai.list", async (_p, ctx) => {
-    const looked = signedOut.unsure;
     const look = signedOut.lookAll();
     if (ctx.origin === "remote") {
       // A phone hears of no change: better a little late than what was so before.
-      if (looked) await Promise.race([look, new Promise((r) => setTimeout(r, PHONE_WAIT_MS).unref())]);
+      await Promise.race([look, new Promise((r) => setTimeout(r, PHONE_WAIT_MS).unref())]);
       const { added: _a, ...list } = await tellAis();
       return list;
     }
