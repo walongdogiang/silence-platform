@@ -12,6 +12,7 @@ code:
   - packages/core/src/accounts/claudeHome.ts
   - packages/core/src/accounts/codexHome.ts
   - packages/core/src/sessions/chatAccounts.ts
+  - packages/core/src/sessions/inUse.ts
   - packages/core/src/backends/agy/account.ts
   - apps/studio/src/main/accountsKey.ts
   - apps/studio/src/main/verifyPage.ts
@@ -66,6 +67,14 @@ Claude và Codex: hai chat chạy cùng lúc bằng hai tài khoản được, v
 - **Không lặng lẽ đổi:** tài khoản của chat bị xoá, hay không đọc được danh sách hoặc file chat, thì báo lỗi; không chạy bằng tài khoản khác. Riêng chat chưa chọn thì về đăng nhập của terminal khi xoá tài khoản đang dùng.
 - **Xoá** bị từ chối khi có chat hay AI phụ đang chạy bằng nó, hoặc chat của nó còn lệnh chạy nền. Từ lúc bắt đầu xoá, không chat nào mở hay chọn được nó. Claude cần khoảng 3,5 giây mới thoát hẳn sau khi đóng (đo 2.1.358, Windows), nên lõi chờ 4 giây rồi mới xoá thư mục; đổi tài khoản thì không chờ.
 - **Đăng nhập lại** cùng tài khoản: chat mở AI ở thư mục mới từ tin kế; thư mục cũ còn chat mở thì để lần khởi động sau dọn.
+
+### Hạn mức và đăng nhập theo tài khoản (T-418.3)
+
+- Số hạn mức, lịch tự chạy tiếp, dấu "cần đăng nhập" và danh sách model tính theo AI + tài khoản (`sessions/inUse.ts`). Một tài khoản hết hay đăng xuất thì chỉ chat và AI phụ chạy bằng nó dừng.
+- Báo cáo của một tiến trình tính cho tài khoản nó được mở, kể cả khi về trễ sau khi chat đã đổi tài khoản; không làm lượt đang chạy thành hết hạn mức.
+- **Chat không tự gửi tin bằng tài khoản khác lúc nó dừng.** Lịch tắt, chờ user bấm, khi: chat đổi tài khoản; Settings đổi tài khoản đang dùng (chỉ chat không có lựa chọn riêng); tài khoản bị xoá; terminal đổi người. Lõi kiểm lại ngay trước khi gửi, và hoãn khi đang đổi tài khoản.
+- **Terminal đổi người:** lõi hỏi terminal là ai sau mỗi lượt chạy bằng terminal và trước khi một lịch của nó tự chạy (Claude, Codex; agy không cho biết). Khác người thì bỏ số và lịch của hàng terminal, mở lại AI ở tin kế. `<coreDataDir>/accounts/terminal.json` nhớ người lần trước bằng mã băm, không email. Lượt (hay AI phụ) bắt đầu trước khi đổi người thì số của nó không tính cho ai và chat đó chờ user bấm (`AccountsInUse.former`): tài khoản đã thêm luôn là một người, terminal chỉ là một chỗ đăng nhập.
+- Lõi chỉ đề xuất tài khoản còn nhiều nhất (`accounts.best`), không tự đổi.
 
 ## agy (T-227.4)
 

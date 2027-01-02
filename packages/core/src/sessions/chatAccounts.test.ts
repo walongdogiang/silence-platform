@@ -1,6 +1,6 @@
 // An account per chat (T-418.2). The AIs are stand-ins and no login is read; the last test opens the real adapters up to the process they would start.
 import { randomBytes } from "node:crypto";
-import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -10,7 +10,7 @@ import { ClaudeSlot, CodexSlot, type CredentialSlot } from "../accounts/slots.js
 import { Vault } from "../accounts/vault.js";
 import { RpcClient } from "../api/jsonrpc.js";
 import { memoryPair } from "../api/transport.js";
-import type { Backend, BackendHooks, StartOptions } from "../backends/types.js";
+import { type Backend, type BackendHooks, LoginNeeded, OutOfQuota, type StartOptions } from "../backends/types.js";
 import { createCoreWithSessions } from "../core.js";
 import { fakeInfo } from "../testing/fakeInfo.js";
 import type { ClientEvent } from "./manager.js";
@@ -37,6 +37,8 @@ interface Started {
   opts: StartOptions;
   hooks: BackendHooks;
   closed: boolean;
+  /** Got a message. */
+  asked?: boolean;
   /** Ends the turn that runs. */
   answer: () => void;
 }
@@ -45,6 +47,10 @@ interface Started {
 class FolderSlot implements CredentialSlot {
   readonly unsupported = null;
   used: Buffer | null = null;
+  /** Who the terminal is; without it nobody can say. */
+  sharedKey?: () => Promise<string | undefined>;
+  /** Neither the terminal nor an account that can be read. */
+  broken = false;
   dropped: string[] = [];
   sharedWho?: () => Promise<{ email?: string; signedOut?: boolean }>;
   constructor(readonly cli: string) {}
@@ -59,9 +65,10 @@ class FolderSlot implements CredentialSlot {
   }
   async write(data: Buffer) {
     this.used = data;
+    this.broken = false;
   }
   async usesShared() {
-    return this.used === null;
+    return this.used === null && !this.broken;
   }
   async useShared() {
     this.used = null;
@@ -71,20 +78,28 @@ class FolderSlot implements CredentialSlot {
   }
 }
 
-function setup(o: { dataDir?: string; vault?: Vault } = {}) {
+/** What `setup` takes from a core that ended. */
+type Again = { dataDir: string; vault: Vault; slots?: Record<"codex" | "claude", FolderSlot> };
+
+function setup(o: Partial<Again> & { now?: number } = {}) {
+  let now = o.now ?? Date.now();
+  let timers: Array<{ at: number; fn: () => void }> = [];
   const starts: Record<"codex" | "claude", Started[]> = { codex: [], claude: [] };
   /** `slow`: turns wait for `answer`; `opening`: starts wait for it. */
-  const ctl: { slow?: boolean; opening?: Promise<void> | undefined } = {};
+  const ctl: { slow?: boolean; opening?: Promise<void> | undefined; fail?: (cli: string) => Error | undefined } = {};
   const ai = (cli: "codex" | "claude"): Backend => ({
     info: fakeInfo(cli),
     start: async (opts, hooks) => {
       await ctl.opening;
+      const bad = ctl.fail?.(cli);
+      if (bad) throw bad;
       const st: Started = { opts, hooks, closed: false, answer: () => {} };
       starts[cli].push(st);
       const session = opts.resume && !opts.resume.fork ? opts.resume.backendSessionId : `${cli}-s${starts[cli].length}`;
       return {
         send: async () => {
           if (st.closed) throw new Error("sent to a closed AI");
+          st.asked = true;
           st.answer = () => {
             hooks.emit({ type: "ready", backendSessionId: session, model: "m", tools: [], backendVersion: "0", auth: { source: "none" } });
             hooks.emit({ type: "message", role: "assistant", content: [{ type: "text", text: "ok" }], messageId: "m" });
@@ -100,11 +115,12 @@ function setup(o: { dataDir?: string; vault?: Vault } = {}) {
   const vault = o.vault ?? new Vault();
   if (!o.vault) vault.setKey(randomBytes(32));
   const dataDir = o.dataDir ?? tmp("ca-data-");
-  const slots = { codex: new FolderSlot("codex"), claude: new FolderSlot("claude") };
+  const slots = o.slots ?? { codex: new FolderSlot("codex"), claude: new FolderSlot("claude") };
   const core = createCoreWithSessions({
     host: "test", dataDir, home: tmp("ca-home-"), vault,
     accounts: { slots, gate: { graceMs: 100, settleMs: 0 }, killTree: async () => {} },
-    sessions: { backends: { codex: ai("codex"), claude: ai("claude") }, listExternal: async () => [], snapshot: async () => null, claudeDir: tmp("ca-claude-") },
+    sessions: { backends: { codex: ai("codex"), claude: ai("claude") }, listExternal: async () => [], snapshot: async () => null, claudeDir: tmp("ca-claude-"),
+      limitClock: { now: () => now, after: (ms, fn) => { const t = { at: now + ms, fn }; timers.push(t); return () => void (timers = timers.filter((x) => x !== t)); } } },
   });
   const connect = (origin?: "remote") => {
     const [a, b] = memoryPair();
@@ -126,7 +142,45 @@ function setup(o: { dataDir?: string; vault?: Vault } = {}) {
   };
   const store = core.accounts["o"].store;
   const save = async (name: string, cli = "codex", folder = `f-${name}`) => (await store.put(cli, { key: `${cli}:${name}`, folder }, Buffer.from(JSON.stringify({ key: `${cli}:${name}`, folder })))).id;
+  /** The clock jumps, and what was due has reached its AI or was turned off. */
+  const go = async (to: number) => {
+    now = to;
+    for (let due; (due = timers.find((x) => x.at <= now)); ) {
+      timers = timers.filter((x) => x !== due);
+      due.fn();
+    }
+    const waits = (core.sessions.limits as unknown as { waits: Map<string, { sending?: true }> }).waits;
+    for (let still = 0; still < 3; ) {
+      await core.sessions.limits.settle();
+      await core.sessions.settle();
+      await new Promise((r) => setTimeout(r, 15));
+      still = [...waits.values()].some((w) => w.sending) ? 0 : still + 1;
+    }
+  };
+  /** The turn of `sid` stops at the limit of its account. */
+  const runOut = async (sid: string, resetsAt: number | undefined, cli: "codex" | "claude" = "codex") => {
+    const [n, slow] = [dones(sid), ctl.slow];
+    ctl.slow = true;
+    await send(sid, cli);
+    const { hooks } = await vi.waitFor(() => {
+      const st = starts[cli].find((x) => x.opts.sessionId === sid && x.asked && !x.closed);
+      expect(st).toBeDefined();
+      st!.asked = false;
+      return st!;
+    });
+    hooks.emit({ type: "ready", backendSessionId: `${cli}-${sid}`, model: "m", tools: [], backendVersion: "0", auth: { source: "none" } });
+    hooks.emit({ type: "quota", status: "exhausted", ...(resetsAt ? { resetsAt } : {}) });
+    hooks.emit({ type: "turn.end", stop: "quota", durationMs: 1 });
+    await vi.waitFor(() => expect(dones(sid)).toBe(n + 1));
+    ctl.slow = slow ?? false;
+    await core.sessions.settle();
+    await core.sessions.limits.settle();
+  };
   return {
+    go, runOut, dones, limits: core.sessions.limits,
+    waitOf: (sid: string) => core.sessions.limits.shown(sid),
+    use: (id: string, cli = "codex") => client.call("accounts.switch", { cli, id }),
+    told: () => client.call<{ limits: Record<string, object>; accounts: Record<string, Record<string, object>>; in_use: Record<string, string> }>("ai.limits"),
     core, client, connect, events, starts, ctl, slots, store, dataDir, vault, save, send, turn,
     open: async (more: object = {}) => (await client.call<{ session_id: string }>("session.create", { workspace: tmp("ca-ws-"), backend: "codex", ...more })).session_id,
     pick: (sid: string, id: string, more: object = {}) => client.call("session.set_account", { session_id: sid, id, ...more }),
@@ -492,4 +546,301 @@ describe.skipIf(process.platform !== "win32")("the folder each AI is started in 
     await vi.waitFor(() => expect(spawned.claude.map((s) => s.dir)).toEqual([c1.dir, c2.dir]));
     await core.sessions.shutdown?.();
   }, 30_000);
+});
+
+describe("a limit belongs to an account (T-418.3)", () => {
+  const HOUR = 3600_000;
+  const T0 = 1_800_000_000_000;
+  /** The same data, after 5ilence was closed. */
+  const again = (t: ReturnType<typeof setup>, now = T0) => setup({ dataDir: t.dataDir, vault: t.vault, slots: t.slots, now });
+
+  it("one account is out: only its chats stop, and each goes on at the time of its own", async () => {
+    const t = setup({ now: T0 });
+    t.limits.start();
+    const [a, b] = [await t.save("a"), await t.save("b")];
+    const [one, two, three] = [await t.open(), await t.open(), await t.open()];
+    await t.pick(one, a);
+    await t.pick(two, b);
+    await t.pick(three, b);
+    await t.runOut(one, T0 + 3 * HOUR);
+    await t.turn(two);
+    expect(t.errors(two)).toEqual([]);
+    const side = t.core.sessions["side"];
+    expect([side.notReady({ cli: "codex", account: a }), side.notReady({ cli: "codex", account: b }), side.notReady("codex")]).toEqual(["quota", undefined, undefined]);
+    await t.runOut(three, T0 + HOUR);
+    expect([t.waitOf(one)?.resets_at, t.waitOf(three)?.resets_at]).toEqual([T0 + 3 * HOUR, T0 + HOUR]);
+    const before = [t.dones(one), t.dones(three)];
+    await t.go(T0 + 2 * HOUR);
+    await vi.waitFor(() => expect([t.dones(one), t.dones(three)]).toEqual([before[0], before[1]! + 1]));
+    await t.go(T0 + 4 * HOUR);
+    await vi.waitFor(() => expect(t.dones(one)).toBe(before[0]! + 1));
+    expect(t.starts.codex.at(-1)!.opts.account).not.toBe("shared");
+  });
+
+  it("a login that is gone on one account does not put the AI out for the others", async () => {
+    const t = setup();
+    const a = await t.save("a");
+    const sid = await t.open();
+    await t.pick(sid, a);
+    t.ctl.fail = () => new LoginNeeded("signed out", "signed out");
+    await t.send(sid);
+    await vi.waitFor(() => expect(t.errors(sid)).toHaveLength(1));
+    const { limits, accounts } = await t.told();
+    expect(limits).toEqual({});
+    expect(accounts.codex).toEqual({ [a]: { not_ready_until: expect.any(Number) } });
+  });
+
+  it("what a closed process still says counts for its account, and not for the turn that runs", async () => {
+    const t = setup({ now: T0 });
+    const [a, b] = [await t.save("a"), await t.save("b")];
+    const sid = await t.open();
+    await t.pick(sid, a);
+    await t.turn(sid);
+    const old = t.starts.codex.at(-1)!;
+    await t.pick(sid, b);
+    old.hooks.emit({ type: "quota", status: "warning", utilization: 0.9, resetsAt: T0 + HOUR });
+    t.ctl.slow = true;
+    await t.send(sid);
+    await vi.waitFor(() => expect(t.starts.codex.at(-1)).not.toBe(old));
+    old.hooks.emit({ type: "quota", status: "exhausted", resetsAt: T0 + HOUR });
+    old.hooks.emit({ type: "error", code: "quota_exhausted", message: "out", retryable: false });
+    old.hooks.emit({ type: "error", code: "auth_required", message: "signed out", retryable: false });
+    await vi.waitFor(() => (t.starts.codex.at(-1)!.answer(), expect(t.dones(sid)).toBe(2)));
+    expect(t.events.filter((e) => e.sid === sid && e.ev.type === "done").at(-1)!.ev).toMatchObject({ stop: "completed" });
+    expect(t.errors(sid)).toEqual([]);
+    expect((await t.told()).accounts.codex).toEqual({ [a]: { use: undefined, out: { at: T0, resets_at: T0 + HOUR }, not_ready_until: expect.any(Number) } });
+  });
+
+  it("another account for a chat that waits, a switch in Settings, a removal: the old plan never sends itself", async () => {
+    const t = setup({ now: T0 });
+    t.limits.start();
+    const [a, b, c] = [await t.save("a"), await t.save("b"), await t.save("c")];
+    await t.use(a);
+    const [own, moved, gone, plain] = [await t.open(), await t.open(), await t.open(), await t.open()];
+    await t.pick(moved, b);
+    await t.pick(gone, c);
+    for (const sid of [own, moved, gone, plain]) await t.runOut(sid, T0 + HOUR);
+    // By name only: the same account, but no switch in Settings is about this chat any more.
+    await t.pick(own, a);
+    await t.pick(moved, a);
+    await t.remove(c);
+    await t.use(b);
+    expect([own, moved, gone, plain].map((x) => t.waitOf(x)?.off)).toEqual([undefined, "account", "account", "account"]);
+    const before = [own, moved, gone, plain].map(t.dones);
+    await t.go(T0 + 2 * HOUR);
+    await vi.waitFor(() => expect([own, moved, gone, plain].map(t.dones)).toEqual([before[0]! + 1, ...before.slice(1)]));
+    expect((await t.told()).accounts.codex![c]).toBeUndefined();
+  });
+
+  it("5ilence died between the change or the removal and the plan: it is not sent", async () => {
+    for (const how of ["changed", "removed"] as const) {
+      const t = setup({ now: T0 });
+      const [a, b] = [await t.save("a"), await t.save("b")];
+      const sid = await t.open();
+      await t.pick(sid, a);
+      await t.runOut(sid, T0 + HOUR);
+      if (how === "changed") await t.core.sessions["o"].chats.append(sid, { type: "account", cli: "codex", id: b, moved: true });
+      else await t.store.remove("codex", a);
+      const next = again(t);
+      next.limits.start();
+      await next.limits.ready;
+      await next.go(T0 + 2 * HOUR);
+      await vi.waitFor(() => expect(next.waitOf(sid)).toMatchObject({ off: "account" }));
+      expect(next.dones(sid)).toBe(0);
+    }
+  });
+
+  it("due while the account is being switched: it waits for the end of that", async () => {
+    const t = setup({ now: T0 });
+    t.limits.start();
+    const sid = await t.open();
+    await t.runOut(sid, T0 + HOUR);
+    const real = t.limits.switching;
+    t.limits.switching = () => true;
+    await t.go(T0 + 2 * HOUR);
+    expect([t.dones(sid), t.waitOf(sid)?.off]).toEqual([1, undefined]);
+    t.limits.switching = real;
+    await t.go(T0 + 2 * HOUR + 60_000);
+    await vi.waitFor(() => expect(t.dones(sid)).toBe(2));
+  });
+
+  it("an account that is out stays out when it is taken, and its number is there again after a switch back", async () => {
+    const t = setup({ now: T0 });
+    const [a, b, c] = [await t.save("a"), await t.save("b"), await t.save("c")];
+    const note = (account: string, utilization: number, out = false) => t.limits.note({ cli: "codex", account }, { type: "quota", status: out ? "exhausted" : "ok", utilization, resetsAt: T0 + HOUR });
+    note(a, 1, true);
+    note(b, 0.7);
+    note(c, 0.2);
+    const seen: unknown[] = [];
+    t.client.onNotification((m, p) => void (m === "ai.limits_changed" && seen.push((p as { in_use: Record<string, string> }).in_use.codex)));
+    await t.told();
+    await t.use(a);
+    expect(await t.told()).toMatchObject({ limits: { codex: { out: { at: T0 } } }, in_use: { codex: a } });
+    expect(seen.at(-1)).toBe(a);
+    expect(await t.client.call("accounts.best", { cli: "codex" })).toMatchObject({ id: c, left: 80 });
+    expect((await t.told()).in_use.codex, "nothing was switched").toBe(a);
+    await t.use(b);
+    expect((await t.told()).limits.codex).toMatchObject({ use: { used: 0.7 } });
+    await expect(t.connect("remote").call("accounts.best", { cli: "codex" })).rejects.toThrow();
+  });
+
+  it("signed in to again, or somebody else in the terminal: no mark and no model list of before is left", async () => {
+    const t = setup({ now: T0 });
+    const b = await t.save("b");
+    const sid = await t.open();
+    await t.pick(sid, b);
+    t.ctl.fail = () => new LoginNeeded("signed out", "signed out");
+    await t.send(sid);
+    await vi.waitFor(() => expect(t.errors(sid)).toHaveLength(1));
+    const side = t.core.sessions["side"];
+    side.notNow({ cli: "codex", account: b }, "login");
+    expect(await t.client.call("accounts.best", { cli: "codex" })).toEqual({});
+    t.core.accounts["o"].host.renewed("codex", b);
+    expect(side.notReady({ cli: "codex", account: b })).toBeUndefined();
+    expect(await t.client.call("accounts.best", { cli: "codex" })).toMatchObject({ id: b });
+
+    const who = { now: "ann" };
+    t.slots.codex.sharedKey = async () => who.now;
+    await t.core.accounts.lookAtTerminal("codex");
+    const forget = vi.spyOn(t.core.sessions["modelLists"], "forget");
+    await t.core.accounts.lookAtTerminal("codex");
+    expect(forget).not.toHaveBeenCalled();
+    who.now = "bob";
+    await t.core.accounts.lookAtTerminal("codex");
+    expect(forget).toHaveBeenCalledWith("codex");
+  });
+
+  it.each(["turn", "side run"] as const)("somebody else signs in in the terminal while a %s goes on: what it says then is about nobody, and nothing is planned", async (what) => {
+    const t = setup({ now: T0 });
+    t.limits.start();
+    const who = { now: "ann" };
+    t.slots.codex.sharedKey = async () => who.now;
+    await t.core.accounts.lookAtTerminal("codex");
+    const sid = await t.open();
+    t.ctl.slow = true;
+    if (what === "turn") await t.send(sid);
+    const s = t.core.sessions["sessions"].get(sid)!;
+    const beside = what === "turn" ? undefined : t.core.sessions["side"].runSide(s, { cli: "codex", id: "x", prompt: "p", systemAppend: "", maxTurns: 1, decide: async () => ({ action: "deny", reason: "" }), taint: () => {} }).catch((e: Error) => e.message);
+    const st = await vi.waitFor(() => {
+      const x = t.starts.codex.find((y) => y.asked);
+      expect(x).toBeDefined();
+      return x!;
+    });
+    who.now = "bob";
+    await t.core.accounts.lookAtTerminal("codex");
+    st.hooks.emit({ type: "quota", status: "exhausted", resetsAt: T0 + HOUR });
+    st.hooks.emit({ type: "turn.end", stop: "quota", durationMs: 1 });
+    if (beside) expect(await beside).toBe("the other AI is out of quota");
+    else await vi.waitFor(() => expect(t.waitOf(sid)).toEqual({ cli: "codex", off: "account" }));
+    expect((await t.told()).accounts).toEqual({});
+    expect(t.core.sessions["side"].notReady("codex"), "the new person has quota").toBeUndefined();
+    await t.go(T0 + 2 * HOUR);
+    expect(t.starts.codex.filter((x) => x.asked)).toHaveLength(1);
+    // The next turn runs on the new login, and is that person's.
+    t.ctl.slow = false;
+    await t.turn(sid);
+    await t.runOut(sid, T0 + 5 * HOUR);
+    expect(t.waitOf(sid)).toMatchObject({ resets_at: T0 + 5 * HOUR, at: expect.any(Number) });
+    expect((await t.told()).accounts.codex).toHaveProperty("shared");
+  });
+
+  it("somebody else signs in in the terminal while the chat is being opened for its planned message: it is not sent", async () => {
+    const t = setup({ now: T0 });
+    const who = { now: "ann", asked: 0 };
+    t.slots.codex.sharedKey = async () => who.now;
+    const sid = await t.open();
+    await t.runOut(sid, T0 + HOUR);
+    await t.core.accounts.lookAtTerminal("codex");
+    await vi.waitFor(() => readFileSync(path.join(t.dataDir, "accounts", "terminal.json"), "utf8"));
+    const next = again(t);
+    // Right after the first look.
+    t.slots.codex.sharedKey = async () => (who.asked++ ? "bob" : "ann");
+    next.limits.start();
+    await next.go(T0 + 2 * HOUR);
+    await vi.waitFor(() => expect(next.waitOf(sid)).toMatchObject({ off: "account" }));
+    expect(who.asked).toBeGreaterThan(1);
+    expect(next.starts.codex.filter((x) => x.asked)).toEqual([]);
+  });
+
+  it("the best account: a terminal nobody runs on is asked who it is now", async () => {
+    const t = setup({ now: T0 });
+    const who = { now: "ann" };
+    t.slots.codex.sharedKey = async () => who.now;
+    await t.core.accounts.lookAtTerminal("codex");
+    t.limits.note("codex", { type: "quota", status: "ok", utilization: 0.1, resetsAt: T0 + HOUR });
+    await t.use(await t.save("a"));
+    expect(await t.client.call("accounts.best", { cli: "codex" })).toEqual({ id: "shared", left: 90 });
+    who.now = "bob";
+    expect(await t.client.call("accounts.best", { cli: "codex" })).toEqual({ id: "shared" });
+  });
+
+  it("another AI that cannot start for its quota: the chat waits for the account of that AI", async () => {
+    const t = setup({ now: T0 });
+    const [a, x] = [await t.save("a", "claude"), await t.save("x")];
+    await t.use(x);
+    const sid = await t.open({ backend: "claude" });
+    await t.pick(sid, a, { cli: "claude" });
+    await t.turn(sid, "claude");
+    t.ctl.fail = (cli) => (cli === "codex" ? new OutOfQuota("out", T0 + HOUR) : undefined);
+    await t.send(sid, "codex");
+    await vi.waitFor(() => expect(t.waitOf(sid)).toMatchObject({ cli: "codex", resets_at: T0 + HOUR }));
+    expect((await t.told()).accounts).toEqual({ codex: { [x]: { out: { at: T0, resets_at: T0 + HOUR } } } });
+    expect(t.limits.waitsFor({ cli: "codex", account: x })).toBe(true);
+  });
+
+  it("numbers and plans of an older version are those of the account in use; of nobody when that cannot be told", async () => {
+    for (const known of [true, false]) {
+      const t = setup({ now: T0 });
+      const [a, b] = [await t.save("a"), await t.save("b")];
+      if (known) await t.use(a);
+      const sid = await t.open();
+      await t.runOut(sid, T0 + HOUR);
+      const file = path.join(t.dataDir, "limit-waits.json");
+      const old = JSON.parse(readFileSync(file, "utf8")) as { waits: Record<string, { account?: string }> };
+      delete old.waits[sid]!.account;
+      writeFileSync(file, JSON.stringify(old));
+      writeFileSync(path.join(t.dataDir, "limits.json"), JSON.stringify({ codex: { out: { at: T0, resets_at: T0 + HOUR } } }));
+      if (!known) t.slots.codex.broken = true;
+      const next = again(t);
+      next.limits.start();
+      await next.limits.ready;
+      expect((await next.told()).limits).toMatchObject({ codex: { out: { at: T0 } } });
+      if (known) {
+        expect((await next.told()).accounts.codex).toHaveProperty(a);
+        await next.go(T0 + 2 * HOUR);
+        await vi.waitFor(() => expect(next.waitOf(sid)).toBeUndefined());
+        continue;
+      }
+      await next.use(b);
+      expect((await next.told()).accounts).toEqual({});
+      expect(next.waitOf(sid)).toMatchObject({ off: "account" });
+    }
+  });
+
+  it("somebody else signs in in the terminal, also while 5ilence is closed: its numbers and plans are dropped", async () => {
+    for (const closed of [false, true]) {
+      const t = setup({ now: T0 });
+      const who = { now: "ann" };
+      t.slots.codex.sharedKey = async () => who.now;
+      const a = await t.save("a");
+      const [pinned, other] = [await t.open(), await t.open()];
+      await t.use(a);
+      await t.pick(pinned, "shared");
+      await t.pick(other, a);
+      await t.runOut(pinned, T0 + HOUR);
+      await t.runOut(other, T0 + HOUR);
+      await t.core.accounts.lookAtTerminal("codex");
+      const kept = await vi.waitFor(() => readFileSync(path.join(t.dataDir, "accounts", "terminal.json"), "utf8"));
+      expect(kept).toContain("hash");
+      expect(kept).not.toContain("ann");
+      expect(t.waitOf(pinned)?.off).toBeUndefined();
+      who.now = "bob";
+      const next = closed ? again(t) : t;
+      next.limits.start();
+      await next.go(T0 + 2 * HOUR);
+      await vi.waitFor(() => expect(next.waitOf(pinned)).toMatchObject({ off: "account" }));
+      await vi.waitFor(() => expect(next.waitOf(other), "the other account is not the terminal's").toBeUndefined());
+      expect((await next.told()).accounts.codex?.shared).toBeUndefined();
+    }
+  });
 });

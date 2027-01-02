@@ -125,7 +125,7 @@ describe("a chat that waits for a limit", () => {
     t.over("account", { cli: "codex" });
     expect(t.limits.off("cancel")).toBe(true);
     expect(t.limits.off("nobody")).toBe(false);
-    t.limits.account("codex");
+    t.limits.account("codex", "b");
     t.limits.picked("picked", "agy", {});
     expect(t.limits.shown("picked")).toEqual({ cli: "claude", resets_at: T0 + HOUR });
     await t.go(T0 + 2 * HOUR);

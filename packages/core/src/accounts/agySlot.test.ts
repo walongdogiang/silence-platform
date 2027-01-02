@@ -105,6 +105,16 @@ describe("agy accounts (T-227.4)", () => {
     expect((await t.list()).accounts).toHaveLength(2);
   });
 
+  it("signed in to again while another account is in use: it is not left out any more (T-418.3)", async () => {
+    const t = setup();
+    const a = await t.add("a");
+    await t.use(await t.add("b"));
+    const { table } = t.core.sessions.limits;
+    table.notReady({ cli: "agy", account: a });
+    expect(await t.add("a")).toBe(a);
+    expect(table.get({ cli: "agy", account: a })).toEqual({});
+  });
+
   it("removing the account in use goes back to the terminal's login and leaves no token", async () => {
     const t = setup();
     const a = await t.add("a");

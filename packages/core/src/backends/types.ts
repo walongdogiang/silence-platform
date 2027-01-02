@@ -463,7 +463,7 @@ export interface Backend {
    * Models of this CLI without a chat session (T-132): Codex `model/list`, agy a throwaway
    * `session/new`. Optional: without it the core asks a live session (`SessionHandle.models`).
    */
-  listModels?(): Promise<BackendModel[]>;
+  listModels?(account?: string): Promise<BackendModel[]>;
   /** What the picker shows until a session told its models (Claude's aliases). */
   readonly fallbackModels?: readonly BackendModel[];
   /** The picker's rows for these models, when they are not simply the CLI's own (Claude keeps ids that Studio saved long ago). */

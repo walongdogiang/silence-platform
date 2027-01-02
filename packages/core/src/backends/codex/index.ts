@@ -118,8 +118,8 @@ export class CodexBackend implements Backend {
   }
 
   /** Models without a chat (T-132): a short app-server, `initialize` → `model/list`. */
-  async listModels(): Promise<BackendModel[]> {
-    const rpc = new RpcPeer((this.opts.spawnFn ?? defaultSpawn)((await this.at()).env), { onRequest: async () => ({}), onNotify: () => {}, onExit: () => {} });
+  async listModels(account?: string): Promise<BackendModel[]> {
+    const rpc = new RpcPeer((this.opts.spawnFn ?? defaultSpawn)((await this.at(account)).env), { onRequest: async () => ({}), onNotify: () => {}, onExit: () => {} });
     try {
       await rpc.request("initialize", { clientInfo: { name: "silence", title: "5ilence", version: "0.1.0" }, capabilities: { experimentalApi: true } });
       rpc.notify("initialized");

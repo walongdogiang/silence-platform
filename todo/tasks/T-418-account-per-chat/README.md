@@ -73,8 +73,8 @@ Hai chat của cùng một AI chạy song song bằng hai tài khoản mà khôn
 
 - [x] T-418.1 Codex: mỗi tài khoản thêm có đăng nhập riêng, không đổi terminal · [chi tiết](T-418.1-codex-homes.md)
 - [x] T-418.2 Lõi: mỗi chat nhớ tài khoản của nó, chat mới lấy tài khoản mặc định · [chi tiết](T-418.2-chat-account.md)
-- [ ] T-418.3 Lõi: hạn mức và trạng thái đăng nhập theo từng tài khoản · [chi tiết](T-418.3-limits-per-account.md)
-- [ ] T-418.4 Studio: chọn tài khoản trong chat, đặt mặc định trong Settings · [chi tiết](T-418.4-studio.md) · blocked-by: T-418.3
+- [x] T-418.3 Lõi: hạn mức và trạng thái đăng nhập theo từng tài khoản · [chi tiết](T-418.3-limits-per-account.md)
+- [ ] T-418.4 Studio: chọn tài khoản trong chat, đặt mặc định trong Settings · [chi tiết](T-418.4-studio.md)
 - [ ] T-418.5 Điện thoại: thấy và đổi tài khoản của chat · [chi tiết](T-418.5-phone.md) · blocked-by: T-418.4
 
 ## Tiêu chí xong

@@ -30,6 +30,8 @@ import { CLOSE_MS, obj, STOPPED_REASON, str, whyFailed, within } from "./common.
 import { askedCut, type AskedCut, transcriptCut } from "./locate.js";
 import { checkImage, clisOf, cutInCli, type CutPoint, cutPoint, lastSession, sessionStart, startsAlike, turnAfter, wasCompacted } from "./rewind.js";
 import { ChatAccounts } from "./chatAccounts.js";
+import { AccountsInUse, type On, type OnOrCli } from "./inUse.js";
+import { ModelLists } from "./modelLists.js";
 import { ChatRewind, type LiveOrClosed } from "./rewindChat.js";
 import type { RewindPreview } from "./rewindCode.js";
 import type { ChildEvent } from "./childLog.js";
@@ -65,7 +67,7 @@ import { secretArgs } from "../risk/secretArgs.js";
 import { loggedSummary, OLD_RECORD_CLI, toolPaths, type ChatBody, type ChatLog, type ChatRecord, type ChatState } from "../store/chatLog.js";
 import { type ChatEnded, outcomeOf } from "../store/chatEnd.js";
 import { type ChatNow, type PhoneEvent, PhoneStream } from "./phone.js";
-import { type CacheMeasure, cacheRecord, type CacheState, latestCache, measureCache, type NoCache, shownCache } from "./cacheMeter.js";
+import { type CacheMeasure, cacheRecord, type CacheState, chosenOf, latestCache, measureCache, type NoCache, shownCache } from "./cacheMeter.js";
 import { estTokens, latestContexts, type Measured, rowsOf } from "./contextMeter.js";
 import { type CutOff, CutOffs } from "./cutOff.js";
 import { activeSummaries, buildDelta, cutOffNote, limitNote, lostWorkNote, summaryInput } from "./delta.js";
@@ -160,7 +162,7 @@ export type ClientEvent =
   /** `replies`: buttons under the answer (T-390). */
   | { type: "done"; stop: string; replies?: Offer }
   /** A CLI's quota report (T-103.7); `resets_at` in ms. Side runs (review, delegate) report theirs too. */
-  | { type: "quota"; cli: string; status: "ok" | "warning" | "exhausted"; resets_at?: number; utilization?: number; window?: string }
+  | { type: "quota"; cli: string; account?: string; status: "ok" | "warning" | "exhausted"; resets_at?: number; utilization?: number; window?: string }
   /** Checks after a turn (roadmap 1.8). `final` = no more fix rounds follow this one. */
   | { type: "verify"; ok: boolean; round: number; final: boolean; source: "user" | "repo"; changed: number; checks: CheckResult[] }
   /**
@@ -195,6 +197,8 @@ export interface SessionManagerOptions {
   backends: Record<string, Backend>;
   /** The AIs the user added (T-367.6): the usable ones are in `backends`. */
   added?: AddedAis;
+  /** AIs with saved accounts: which one each is on is told later (`LimitWaits.named`, T-418.3). */
+  accountsOf?: string[];
   /** The user's shared MCP servers (T-379.3). */
   mcp?: McpServers;
   /** May the phone write in chats now (T-327.6)? Asked again when a message of it that waited goes out. */
@@ -381,6 +385,9 @@ export interface Session {
    * handles, so an older one is reopened (resumed) before it is used again.
    */
   epoch?: string;
+  /** Its AI's process, from before it starts; `account`: what it was opened on (T-418.3, `late`). `since`, `turnSince` (the turn): as in `On`. */
+  proc?: Proc | undefined;
+  turnSince?: number;
   /** Account per CLI, of those the user chose one for (T-418.2); changed by `ChatAccounts` only. */
   accounts: Map<string, string>;
   /**
@@ -601,6 +608,9 @@ type TurnPick = { model?: string; effort?: Effort };
 type NextTurn = { cli: string } & TurnPick;
 type TurnDefaults = { cli?: string; pick?: TurnPick; autoReview?: AutoReviewSetting; reviewers?: Reviewer[] };
 
+/** See `Session.proc`. */
+type Proc = { account?: string; since: number };
+
 const shortLine = (line: string) => (line.length > 40 ? `${line.slice(0, 40).trimEnd()}…` : line);
 
 /** `session.prompt` `model` / `effort`; null when the client sent neither (keep what the session has). */
@@ -697,10 +707,11 @@ export class SessionManager {
   readonly limits: LimitWaits;
   readonly picks: PhonePicks;
   readonly accounts: ChatAccounts;
+  private readonly modelLists: ModelLists;
   get accountTimes() {
     return this.accounts.times;
   }
-  private cacheOf = (records: ChatRecord[], cli: string, s?: Session) => (s?.fresh && s.backend === cli ? {} : shownCache(s?.cache?.cli === cli ? s.cache : latestCache(records, cli), s?.accounts.has(cli) || records.some((r) => r.type === "account" && r.cli === cli) ? undefined : this.accountTimes));
+  private cacheOf = (records: ChatRecord[], cli: string, s?: Session) => (s?.fresh && s.backend === cli ? {} : shownCache(s?.cache?.cli === cli ? s.cache : latestCache(records, cli), this.accountTimes, s?.accounts.get(cli) ?? chosenOf(records, cli)));
   /** Questions to an AI outside a chat (`askOnce`) whose process is not gone yet. */
   private readonly oneCalls = new Set<OneCall>();
   /** Merges under way, by main checkout: the worktree each takes in, and when it is over (T-372.6). */
@@ -736,7 +747,7 @@ export class SessionManager {
     this.roles = new Roles(o.chats.dataDir);
     this.maxConcurrent = clampLimit(o.maxConcurrent ?? 2);
     this.waiting = new Waiting(o.chats.dataDir);
-    this.limits = new LimitWaits({ dataDir: o.chats.dataDir, ...(o.limitClock ? { clock: o.limitClock } : {}), marginMs: o.limitMarginMs, send: (...a) => this.goOn(...a), tell: (id, wait) => this.tellChat(id, { type: "limit_wait", wait }), usage: (cli) => o.backends[cli]?.usage?.() });
+    this.limits = new LimitWaits({ inUse: new AccountsInUse(o.accountsOf), dataDir: o.chats.dataDir, ...(o.limitClock ? { clock: o.limitClock } : {}), marginMs: o.limitMarginMs, send: (...a) => this.goOn(...a), tell: (id, wait) => this.tellChat(id, { type: "limit_wait", wait }), usage: (cli) => o.backends[cli]?.usage?.() });
     this.picks = new PhonePicks({
       dataDir: o.chats.dataDir,
       read: (id) => o.chats.read(id),
@@ -770,7 +781,8 @@ export class SessionManager {
       chatNow: (s, body) => this.chatNow(s, body),
       track: (p) => this.track(p),
     });
-    this.accounts = new ChatAccounts({ chats: o.chats, audit: o.audit, get: (id) => this.get(id), open: () => this.sessions.values(), busy: (s) => this.busy(s), busyWith: (cli, account) => this.side.busyWith(cli, account), pump: () => this.pump(), track: (p) => this.track(p) });
+    this.modelLists = new ModelLists({ inUse: this.limits.inUse, open: () => this.sessions.values(), stale: (s) => this.stale(s), on: (s) => this.accounts.on(s, s.backend) });
+    this.accounts = new ChatAccounts({ inUse: this.limits.inUse, chose: (...a) => this.limits.chose(...a), chats: o.chats, audit: o.audit, get: (id) => this.get(id), open: () => this.sessions.values(), busy: (s) => this.busy(s), busyWith: (cli, account) => this.side.busyWith(cli, account), pump: () => this.pump(), track: (p) => this.track(p) });
     this.side = new SideRuns({
       ais: this.ais,
       roles: this.roles,
@@ -783,10 +795,12 @@ export class SessionManager {
       track: (p) => this.track(p),
       decide: (s, call, cli) => this.decide(s, call, cli),
       unasked: (s, calls, cli, how, off) => this.unasked(s, calls, cli, how, off),
-      outOfQuota: (cli) => this.limits.isOut(cli),
-      quotaUntil: (cli) => this.limits.until(cli),
-      noteQuota: (cli, ev) => this.limits.note(cli, ev),
-      spent: (s, cli, e) => this.spent(s, cli, e),
+      inUse: this.limits.inUse,
+      beside: (s, cli) => this.accounts.beside(s, cli),
+      outOfQuota: (x) => this.limits.isOut(x),
+      quotaUntil: (x) => this.limits.until(x),
+      noteQuota: (x, ev) => this.limits.note(x, ev),
+      spent: (s, x, e) => this.spent(s, x, e),
       startError: (s, cli, e) => this.startError(s, cli, e),
       repoFiles: (cli) => this.repoFiles(cli),
       loadsConfig: (s, cli) => this.loadsConfig(s, cli),
@@ -1130,6 +1144,8 @@ export class SessionManager {
     // `s.model` / `s.effort` always name the current CLI's (T-132: set with the CLI on a switch).
     const cli = s.backend;
     const mcp = this.openMcp(s, cli);
+    const before = s.proc;
+    const proc: Proc = (s.proc = { since: this.limits.inUse.person(cli) });
     /** It did not come in time. */
     let gaveUp = false;
     const stop = new AbortController();
@@ -1162,6 +1178,7 @@ export class SessionManager {
         emit: (ev) => {
           if (gaveUp) return;
           if (ev.type === "tool.end") mcp?.ended(ev.callId);
+          if ((ev.type === "quota" || ev.type === "error") && this.late(s, cli, proc, ev)) return;
           this.onEvent(s, ev);
         },
         unasked: (calls, how, off) => this.unasked(s, calls, cli, how, off),
@@ -1181,10 +1198,13 @@ export class SessionManager {
       }
       s.epoch = epoch;
       s.reopen = false;
+      // Before this no switch could end, and after it one may.
+      proc.account = account ?? this.limits.inUse.of(cli);
       // Changed while the CLI started, when `setMode` had no handle to tell (T-334).
       if (s.mode !== mode) await h.setMode?.(s.mode).catch(() => undefined);
       return h;
     }, (e: unknown) => {
+      if (s.proc === proc) s.proc = before;
       if (mcp) this.closeMcp(s, mcp);
       throw e;
     });
@@ -1193,12 +1213,25 @@ export class SessionManager {
     const late = new Promise<never>((_, no) => {
       timer = setTimeout(() => {
         gaveUp = true;
+        if (s.proc === proc) s.proc = before;
         if (mcp) this.closeMcp(s, mcp);
         no(new AiSilent(this.ais.name(cli), ms));
         stop.abort();
       }, ms);
     });
     return Promise.race([opened, late]).finally(() => clearTimeout(timer));
+  }
+
+  /**
+   * A report of a process that is no longer the chat's, or is on an account the chat left: it counts for that account only,
+   * and says nothing of the turn that runs (T-418.3).
+   */
+  private late(s: Session, cli: string, proc: Proc, ev: Extract<BackendEvent, { type: "quota" | "error" }>): boolean {
+    const on = { cli, account: proc.account ?? this.accounts.on(s, cli).account, since: proc.since };
+    if (s.proc === proc && this.limits.inUse.key(on) === this.limits.inUse.key(this.accounts.on(s, cli))) return false;
+    if (ev.type === "quota") this.limits.note(on, ev);
+    else if (NEEDS_USER.has(ev.code)) this.limits.table.notReady(on);
+    return true;
   }
 
   /** The shared MCP servers for one start of `cli` (T-379.3). None where nobody is there to be asked. */
@@ -1237,17 +1270,17 @@ export class SessionManager {
 
   /** Ends a turn whose AI could not start. */
   private failStart(s: Session, cli: string, e: unknown, error: ErrorInfo | undefined): void {
-    if (e instanceof OutOfQuota) this.spent(s, cli, e);
-    else if (error && !(e instanceof SessionBusy)) this.limits.table.notReady(cli);
+    if (e instanceof OutOfQuota) this.spent(s, this.accounts.on(s, cli), e);
+    else if (error && !(e instanceof SessionBusy)) this.limits.table.notReady(this.accounts.on(s, cli));
     this.emit(s, { type: "error", message: e instanceof Error ? e.message : String(e), ...(error ? { error } : {}) });
     this.finishTurn(s, e instanceof OutOfQuota ? "quota" : "error");
   }
 
-  /** `cli` could not start for its quota (T-347): the same report as one in a turn. */
-  private spent(s: Session, cli: string, { resetsAt }: OutOfQuota): void {
+  /** It could not start for its quota (T-347): the same report as one in a turn. */
+  private spent(s: Session, x: On, { resetsAt }: OutOfQuota): void {
     const ev = { type: "quota" as const, status: "exhausted" as const, ...(resetsAt !== undefined ? { resetsAt } : {}) };
-    this.limits.note(cli, ev);
-    this.emit(s, quotaEvent(cli, ev));
+    this.limits.note(x, ev);
+    this.emit(s, quotaEvent(x, ev));
   }
 
   /** Backend session id of a live chat; read from the event log when no `ready` came this run yet. */
@@ -1274,17 +1307,15 @@ export class SessionManager {
     return point;
   }
 
-  /** The models of each AI (T-034, T-132), kept for this run; a failure of `listModels` is retried after a minute. */
-  private readonly cliModels = new Map<string, { at: number; list: BackendModel[] | null }>();
-
   /**
-   * `models.list {cli}`: the picker's models for one CLI. Asks the backend's `listModels` (T-132), else a live session of that CLI
+   * `models.list {cli, account?}`: the picker's models for one CLI, on the account in use or that one (T-418.3). Asks the backend's `listModels` (T-132), else a live session of that CLI
    * (T-034); nothing yet → its `fallbackModels`, else an empty list (the picker keeps its "Default" row).
    */
   async models(params?: unknown): Promise<{ models: CatalogModel[]; source: "backend" | "fallback" }> {
     const cli = str(obj(params ?? {}).cli) ?? (await this.ais.pick());
     const backend = this.known(cli);
-    const list = await this.cliModelList(cli, backend);
+    const account = str(obj(params ?? {}).account);
+    const list = await this.modelLists.get(account ? { cli, account } : cli, backend);
     const shown = list ?? backend.fallbackModels ?? [];
     return { models: backend.catalog?.(shown) ?? catalog(shown, cli, backend.info.name), source: list ? "backend" : "fallback" };
   }
@@ -1305,42 +1336,6 @@ export class SessionManager {
   private watchedOnly(s: Pick<Session, "unattended">, cli: string): void {
     if (s.unattended && this.ais.can(cli, "readsUnasked")) throw new RpcFailure(ErrorCodes.InvalidRequest, `${this.ais.name(cli)} reads files without asking, so it does not work while nobody is watching`);
     if (s.unattended && this.ais.can(cli, "webUnchecked")) throw new RpcFailure(ErrorCodes.InvalidRequest, `${this.ais.name(cli)} was not seen to ask before it opens web pages, so it does not work while nobody is watching`);
-  }
-
-  private async cliModelList(cli: string, backend: Backend): Promise<BackendModel[] | null> {
-    const known = this.cliModels.get(cli);
-    if (known && (known.list || Date.now() - known.at < 60_000)) return known.list;
-    let list: BackendModel[] | null = null;
-    // Why each source gave nothing (T-141); logged once when none worked, so an empty picker has a cause.
-    let fromBackend = "not supported";
-    const fromSessions: string[] = [];
-    try {
-      const got = await backend.listModels?.();
-      if (got?.length) list = got;
-      else if (got) fromBackend = "returned an empty list";
-    } catch (e) {
-      // CLI missing or not logged in: try a live session, then give up for a minute.
-      fromBackend = `threw: ${whyFailed(e)}`;
-    }
-    for (const s of list ? [] : this.sessions.values()) {
-      // Claude answers only once it was talked to.
-      if (s.backend !== cli || !s.handle.models || !s.backendSessionId || this.stale(s)) continue;
-      let why = "returned an empty list";
-      const got = await s.handle.models().catch((e: unknown) => {
-        why = `threw: ${whyFailed(e)}`;
-        return [] as BackendModel[];
-      });
-      if (got.length) {
-        list = got;
-        break;
-      }
-      fromSessions.push(why);
-    }
-    // The picker has something to show meanwhile: nothing is wrong, and the next session that opens is asked at once.
-    if (!list && backend.fallbackModels) return null;
-    if (!list) console.warn(`[core] models.list ${cli}: no models (listModels: ${fromBackend}; live session: ${fromSessions.join(", ") || "none"})`);
-    this.cliModels.set(cli, { at: Date.now(), list });
-    return list;
   }
 
   /**
@@ -2223,6 +2218,7 @@ export class SessionManager {
   }
 
   private async startTurn(s: Session, text: string, context: string | undefined, images: Array<{ mediaType: string; data: string }>, cli = s.backend, pick: TurnPick | null = null, request?: string, replyTo?: string): Promise<void> {
+    s.turnSince = this.limits.inUse.person(cli);
     s.queued = false;
     // The last turn's end snapshot must not see this turn's edits, and its `turn_end` goes before this
     // turn's `user` record (rewind and fork cut `chat.jsonl` at a `user` record).
@@ -2691,6 +2687,7 @@ export class SessionManager {
 
   outdate(cli: string): void {
     this.accounts.outdate(cli);
+    this.limits.back(cli);
     this.accountSwitched(cli);
   }
 
@@ -2698,11 +2695,10 @@ export class SessionManager {
     return this.accounts.closeCli(cli);
   }
 
-  /** After an account switch: the new account has its own quota and login state. */
-  accountSwitched(cli: string): void {
-    this.limits.back(cli);
-    this.side.ready(cli);
-    this.cliModels.delete(cli);
+  /** After an account switch, once `limits` knows the new one (`LimitWaits.account`), and for one that was signed in to anew. */
+  accountSwitched(x: OnOrCli): void {
+    this.side.ready(x);
+    this.modelLists.forget(typeof x === "string" ? x : x.cli);
   }
 
   async abort(params: unknown): Promise<{ ok: true }> {
@@ -2921,11 +2917,13 @@ export class SessionManager {
     // A merge goes on without it. Who asks by hand may just have signed in, so that is tried.
     const why = s && this.side.notReady(cli);
     if (why) throw new RpcFailure(ErrorCodes.InvalidRequest, notReadyText(this.ais.name(cli), why, this.limits.until(cli), true));
+    const since = this.limits.inUse.person(cli);
+    const on = (): On => ({ cli, account: this.limits.inUse.of(cli), since });
     let noted = false;
     const note = (ev: Extract<BackendEvent, { type: "quota" }>) => {
       if (ev.status === "exhausted") noted = true;
-      if (!o.on) this.limits.note(cli, ev);
-      if (s) this.emit(s, quotaEvent(cli, ev));
+      if (!o.on) this.limits.note(on(), ev);
+      if (s) this.emit(s, quotaEvent(on(), ev));
     };
     const call = oneCall(backend, o, {
       unasked: (cwd, calls, how, off) => this.unaskedAt({ id: s?.id ?? "", cwd, rules: { rules: [], errors: [] }, mode: "manual" }, calls, cli, how, off),
@@ -2939,7 +2937,7 @@ export class SessionManager {
     });
     try {
       const res = await call.answer;
-      if (!o.on) this.side.ready(cli);
+      if (!o.on) this.side.ready(on());
       return res;
     } catch (e) {
       if (e instanceof OutOfQuota) {
@@ -2947,7 +2945,7 @@ export class SessionManager {
         throw new RpcFailure(ErrorCodes.InvalidRequest, notReadyText(this.ais.name(cli), "quota", this.limits.until(cli), true), { code: "quota" });
       }
       const reason: Unready | undefined = e instanceof LoginNeeded ? "login" : e instanceof VerifyNeeded ? "verify" : (e as { code?: unknown }).code === "backend_not_found" ? "not_installed" : undefined;
-      if (reason && !o.on) this.side.notNow(cli, reason);
+      if (reason && !o.on) this.side.notNow(on(), reason);
       throw new RpcFailure(ErrorCodes.Internal, e instanceof LoginNeeded ? e.hint : e instanceof Error ? e.message : String(e), reason && { code: reason });
     }
   }
@@ -4241,13 +4239,14 @@ export class SessionManager {
     s.ended = { at: new Date().toISOString(), outcome: outcomeOf(stop, s.checksFailed) };
     s.sent = false;
     const turnCli = s.turnCli ?? s.backend;
+    const ranOn = this.accounts.on(s, turnCli);
     s.turnCli = undefined;
     if (this.onTurnEnd) queueMicrotask(() => this.onTurnEnd?.(turnCli));
     s.verifyRound = 0;
     s.verifyFiles = [];
     s.userImages = undefined;
     const closed = this.cancelPending(s);
-    this.limits.ended(s.id, { quota: stop === "quota" && !s.aborted && !s.unattended, turn: s.turn, cli: turnCli, ...goesOnWith(s, turnCli), bypass: s.permMode === "bypass", pictures: s.lostImages === true, auto: s.auto === true });
+    this.limits.ended(s.id, { quota: stop === "quota" && !s.aborted && !s.unattended, turn: s.turn, ...ranOn, own: s.accounts.has(turnCli), ...goesOnWith(s, turnCli), bypass: s.permMode === "bypass", pictures: s.lostImages === true, auto: s.auto === true });
     if (steps) this.emit(s, { type: "steps", ...steps, clock: true });
     this.emit(s, { type: "done", stop, ...(offer ? { replies: offer } : {}) });
     this.announceClosed(s, closed);
@@ -4388,7 +4387,7 @@ export class SessionManager {
     for (const r of s.reviewers) {
       const base = { cli: r.cli, model: r.model };
       let st: ReviewerState;
-      const why = this.ais.get(r.cli) ? this.side.notReady(r.cli) : "unavailable";
+      const why = this.ais.get(r.cli) ? this.side.notReady(this.accounts.beside(s, r.cli)) : "unavailable";
       if (why) st = { ...base, phase: "skipped", reason: why };
       else if (!(await this.takeDailyReview())) st = { ...base, phase: "skipped", reason: "daily_limit" };
       else {
@@ -4893,9 +4892,9 @@ export class SessionManager {
         // stays completed even if a report hit 100% meanwhile: it did its work.
         const stop = s.quotaOut && ev.stop === "error" ? "quota" : ev.stop;
         // This CLI just ran a turn: installed and logged in after all (T-173).
-        if (stop === "completed") this.side.ready(s.backend);
+        if (stop === "completed") this.side.ready(this.accounts.on(s, s.backend));
         // And it has quota again, unless it said otherwise during the turn: agy never reports that it is back (T-347).
-        if (stop === "completed" && !s.quotaOut) this.limits.back(s.backend, s.turnAt);
+        if (stop === "completed" && !s.quotaOut) this.limits.back(this.accounts.on(s, s.backend), s.turnAt);
         if (stop === "quota" && !s.turnError) {
           s.turnError = true;
           const message = `${this.ais.name(s.backend)} usage limit reached`;
@@ -4926,15 +4925,15 @@ export class SessionManager {
         s.turnError = true;
         // The user signs in and retries: that turn needs a CLI process that reads the new login (T-253).
         if (NEEDS_USER.has(ev.code)) s.reopen = true;
-        if (NEEDS_USER.has(ev.code)) this.limits.table.notReady(s.backend);
+        if (NEEDS_USER.has(ev.code)) this.limits.table.notReady(this.accounts.on(s, s.backend));
         return { type: "error", message: ev.message, error: { code: ev.code, retryable: ev.retryable && !s.quotaOut, detail: ev.message, ...(NAMED_ERRORS.has(ev.code) ? { cli: s.backend } : {}), ...(ev.account ? { account: ev.account } : {}) } };
       case "ready":
         if (!s.model && ev.model) s.model = ev.model;
         return { type: "trace", event: "ready", detail: { model: ev.model, backend_version: ev.backendVersion, auth: ev.auth.source } };
       case "quota":
         if (ev.status === "exhausted" && s.running) s.quotaOut = true;
-        this.limits.note(s.backend, ev, s.model);
-        return quotaEvent(s.backend, ev);
+        this.limits.note(this.accounts.on(s, s.backend), ev, s.model);
+        return quotaEvent(this.accounts.on(s, s.backend), ev);
       case "retrying":
         return ev;
       case "background": // kept by `noteBackground`
@@ -5278,8 +5277,11 @@ export class SessionManager {
         if (lastModes(await this.o.log.read(id))?.permission === "bypass") return "bypass";
         if (this.activeCount() >= this.maxConcurrent || !still()) return "later";
         s = await this.reopenForPhone(id, { ...(await this.closedChat(id)), next: { cli: w.cli, pick: (w.pick ?? {}) as TurnPick } }, say, undefined);
+        // That took a while: who the terminal is may have changed since it was asked.
+        if (!(await this.limits.stillThere({ cli: w.cli, account: w.account }))) return "account";
       }
       if (s.turn !== w.turn) return "over";
+      if (!this.accounts.still(s, w)) return "account";
       if (s.permMode === "bypass") return "bypass";
       if (!this.mayGo(s) || this.line.size || this.activeCount() >= this.maxConcurrent || !still()) return "later";
       s.draining = true;

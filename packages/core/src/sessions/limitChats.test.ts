@@ -348,11 +348,11 @@ describe("a chat at its limit", () => {
     const id = await t.create();
     await t.say(id, "x");
     await t.say(id, "y", { cli: "codex" });
-    expect(await t.studio.call("ai.limits")).toEqual({ limits: { claude: { out: { at: expect.any(Number), resets_at: world.resets } }, codex: { not_ready_until: expect.any(Number) } } });
-    expect(await t.phone.call("ai.limits"), "the phone may read it (T-415.5)").toEqual(await t.studio.call("ai.limits"));
+    expect(await t.studio.call("ai.limits")).toMatchObject({ limits: { claude: { out: { at: expect.any(Number), resets_at: world.resets } }, codex: { not_ready_until: expect.any(Number) } } });
+    expect(await t.phone.call("ai.limits"), "the phone may read it (T-415.5)").toEqual({ limits: (await t.studio.call("ai.limits")).limits });
     const out = run({ turns: [], resets: 0, failStart: (cli) => (cli === "codex" ? new OutOfQuota("out", world.resets) : undefined) });
     await out.say(await out.create(), "z", { cli: "codex" });
-    expect(await out.studio.call("ai.limits")).toEqual({ limits: { codex: { out: { at: expect.any(Number), resets_at: world.resets } } } });
+    expect(await out.studio.call("ai.limits")).toMatchObject({ limits: { codex: { out: { at: expect.any(Number), resets_at: world.resets } } } });
   });
 
   it("pictures that reached no AI: it waits for the user", async () => {

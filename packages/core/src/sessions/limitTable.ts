@@ -1,10 +1,12 @@
 // How much of its usage limit each AI has left, for Studio and the phone (T-415.2): one table for the whole app, as the limit belongs to
-// the account and not to a chat. Kept on the disk. When a chat goes on by itself is in `limitWaits.ts`, which feeds this.
+// the account and not to a chat; a row for each account (T-418.3). Kept on the disk. When a chat goes on by itself is in `limitWaits.ts`, which feeds this.
 import { readFileSync } from "node:fs";
 import { mkdir, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { BackendEvent, UsageGroup } from "../backends/types.js";
+import { QUOTA_HOLD_MS } from "../review/auto.js";
 import { whyFailed } from "./common.js";
+import { AccountsInUse, type OnOrCli, UNNAMED } from "./inUse.js";
 
 type Quota = Extract<BackendEvent, { type: "quota" }>;
 
@@ -25,47 +27,86 @@ export const FRESH_MS = 5 * 60_000;
 const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 const time = (v: unknown) => (num(v) ? { resets_at: v } : {});
 
+/** By AI, then by account. */
+type Rows = Record<string, Record<string, AiLimit>>;
+
+const read = (r: AiLimit | null | undefined): AiLimit | undefined => {
+  const use = num(r?.use?.at) && num(r.use.used) ? { use: { at: r.use.at, used: r.use.used, ...time(r.use.resets_at) } } : {};
+  const out = num(r?.out?.at) ? { out: { at: r.out.at, ...time(r.out.resets_at) } } : {};
+  return use.use || out.out ? { ...use, ...out } : undefined;
+};
+
+/** A number that does not say when the limit resets is believed this long, as in Studio's `quotaUse.ts`. */
+const USE_MS = 5 * 3600_000;
+
+/** What still holds of an account that was not in use, so that no turn said anything new of it. */
+export function stillHolds({ use, out, not_ready_until }: AiLimit, now: number): AiLimit {
+  return {
+    ...(use && now < (use.resets_at ?? use.at + USE_MS) ? { use } : {}),
+    ...(out && now < (out.resets_at ?? out.at + QUOTA_HOLD_MS) ? { out } : {}),
+    ...(not_ready_until !== undefined && now < not_ready_until ? { not_ready_until } : {}),
+  };
+}
+
 export class LimitTable {
-  private readonly rows = new Map<string, AiLimit>();
+  private readonly rows = new Map<string, Map<string, AiLimit>>();
   private readonly file: string;
   private writing: Promise<void> = Promise.resolve();
   /** Somebody looks at it. */
   changed: () => void = () => {};
 
-  constructor(dataDir: string, private readonly now: () => number) {
+  constructor(dataDir: string, private readonly now: () => number, private readonly inUse = new AccountsInUse()) {
     this.file = path.join(dataDir, "limits.json");
     try {
-      const v = JSON.parse(readFileSync(this.file, "utf8")) as Record<string, AiLimit | null> | null;
-      for (const [cli, r] of Object.entries(v ?? {})) {
-        const use = num(r?.use?.at) && num(r.use.used) ? { use: { at: r.use.at, used: r.use.used, ...time(r.use.resets_at) } } : {};
-        const out = num(r?.out?.at) ? { out: { at: r.out.at, ...time(r.out.resets_at) } } : {};
-        if (use.use || out.out) this.rows.set(cli, { ...use, ...out });
+      const v = JSON.parse(readFileSync(this.file, "utf8")) as { v?: unknown; rows?: Rows } | Record<string, AiLimit | null> | null;
+      // Before T-418.3 there was one row for each AI: that of the account it was on.
+      const rows: Rows = v?.v === 2 ? ((v as { rows?: Rows }).rows ?? {}) : Object.fromEntries(Object.entries((v ?? {}) as Record<string, AiLimit>).map(([cli, r]) => [cli, { [UNNAMED]: r }]));
+      for (const [cli, all] of Object.entries(rows)) {
+        for (const [id, r] of Object.entries(all ?? {})) {
+          const row = read(r);
+          if (row) this.put({ cli, account: id }, row);
+        }
       }
     } catch {
       /* none yet, or broken: the next reports fill it */
     }
   }
 
-  all(): AiLimits {
-    return Object.fromEntries(this.rows);
-  }
-
-  get(cli: string): AiLimit {
-    return this.rows.get(cli) ?? {};
-  }
-
-  private set(cli: string, row: AiLimit): void {
-    const clean = Object.fromEntries(Object.entries(row).filter(([, v]) => v !== undefined)) as AiLimit;
-    if (JSON.stringify(clean) === JSON.stringify(this.get(cli))) return;
-    if (Object.keys(clean).length) this.rows.set(cli, clean);
+  private put(x: OnOrCli, row: AiLimit | undefined): void {
+    const { cli, account } = this.inUse.on(x);
+    const all = this.rows.get(cli) ?? new Map<string, AiLimit>();
+    if (row) all.set(account, row);
+    else all.delete(account);
+    if (all.size) this.rows.set(cli, all);
     else this.rows.delete(cli);
+  }
+
+  /** Of each AI, on the account in use. */
+  all(): AiLimits {
+    return Object.fromEntries([...this.rows.keys()].flatMap((cli) => (this.rows.get(cli)!.has(this.inUse.of(cli)) ? [[cli, this.get(cli)]] : [])));
+  }
+
+  /** Of every account something is known of, and which one each of those AIs is on. */
+  byAccount(): { accounts: Rows; in_use: Record<string, string> } {
+    return { accounts: Object.fromEntries([...this.rows].map(([cli, all]) => [cli, Object.fromEntries(all)])), in_use: Object.fromEntries([...this.rows.keys()].map((cli) => [cli, this.inUse.of(cli)])) };
+  }
+
+  get(x: OnOrCli): AiLimit {
+    const { cli, account } = this.inUse.on(x);
+    return this.rows.get(cli)?.get(account) ?? {};
+  }
+
+  private set(x: OnOrCli, row: AiLimit): void {
+    const clean = Object.fromEntries(Object.entries(row).filter(([, v]) => v !== undefined)) as AiLimit;
+    if (JSON.stringify(clean) === JSON.stringify(this.get(x))) return;
+    this.put(x, Object.keys(clean).length ? clean : undefined);
     this.save();
     this.changed();
   }
 
   private save(): void {
     // What a chat found out a moment ago says nothing after a restart.
-    const text = JSON.stringify(Object.fromEntries([...this.rows].map(([cli, { not_ready_until: _n, ...r }]) => [cli, r])));
+    const text = JSON.stringify({ v: 2, rows: Object.fromEntries([...this.rows].map(([cli, all]) => [cli, Object.fromEntries([...all].map(([id, { not_ready_until: _n, ...r }]) => [id, r]))])) });
     this.writing = this.writing
       .then(async () => {
         await mkdir(path.dirname(this.file), { recursive: true });
@@ -81,36 +122,63 @@ export class LimitTable {
   }
 
   /** A report of the AI. One without a number says that the old number no longer holds, not what the new one is. `since`: when it was first said to be out. */
-  report(cli: string, ev: Quota, since?: number): void {
+  report(x: OnOrCli, ev: Quota, since?: number): void {
+    if (this.inUse.former(x)) return;
     const at = this.now();
-    this.set(cli, {
-      ...this.get(cli),
+    this.set(x, {
+      ...this.get(x),
       use: num(ev.utilization) ? { at, used: Math.min(1, Math.max(0, ev.utilization)), ...time(ev.resetsAt) } : undefined,
       out: ev.status === "exhausted" ? { at: since ?? at, ...time(ev.resetsAt) } : undefined,
     });
   }
 
   /** How much it has used, asked for; undefined: no number holds. */
-  used(cli: string, now: { used: number; resetsAt?: number } | undefined): void {
-    this.set(cli, { ...this.get(cli), use: now && { at: this.now(), used: now.used, ...time(now.resetsAt) } });
+  used(x: OnOrCli, now: { used: number; resetsAt?: number } | undefined): void {
+    this.set(x, { ...this.get(x), use: now && { at: this.now(), used: now.used, ...time(now.resetsAt) } });
   }
 
   /** A turn of it that began at `since` ended well: it has quota, unless it said otherwise during that turn, in whichever chat. */
-  worked(cli: string, since?: number): void {
-    const { use, out } = this.get(cli);
-    const old = (x?: { at: number }) => x !== undefined && (since === undefined || x.at < since);
-    this.set(cli, { ...(use && !(use.used === 1 && old(use)) ? { use } : {}), ...(out && !old(out) ? { out } : {}) });
+  worked(x: OnOrCli, since?: number): void {
+    if (this.inUse.former(x)) return;
+    const { use, out } = this.get(x);
+    const old = (y?: { at: number }) => y !== undefined && (since === undefined || y.at < since);
+    this.set(x, { ...(use && !(use.used === 1 && old(use)) ? { use } : {}), ...(out && !old(out) ? { out } : {}) });
   }
 
-  /** It runs on another account. */
-  forget(cli: string): void {
-    this.set(cli, {});
+  /** Nothing is known of that account any more. */
+  forget(x: OnOrCli): void {
+    this.set(x, {});
+  }
+
+  /** It is in use from now on: what was said of it long ago may be over, and whoever signed in to it again can use it. */
+  taken(x: OnOrCli): void {
+    const { not_ready_until: _n, ...row } = stillHolds(this.get(x), this.now());
+    this.set(x, row);
+  }
+
+  /** The account of what an older version kept is known now. */
+  named(cli: string): void {
+    const all = this.rows.get(cli);
+    const old = all?.get(UNNAMED);
+    if (!old) return;
+    all!.delete(UNNAMED);
+    this.set(cli, { ...old, ...this.get(cli) });
   }
 
   /** A chat could not start on it. */
-  notReady(cli: string): void {
-    this.set(cli, { ...this.get(cli), not_ready_until: this.now() + NOT_READY_MS });
+  notReady(x: OnOrCli): void {
+    if (this.inUse.former(x)) return;
+    this.set(x, { ...this.get(x), not_ready_until: this.now() + NOT_READY_MS });
   }
+}
+
+/** The account with the most left among `ids`: one with a number first, then those nobody knows about. Not one that is out or could not be used just now. */
+export function mostLeft<T extends { id: string }>(list: readonly T[], rows: Record<string, AiLimit>, now: number): (T & { left?: number }) | undefined {
+  const all = list.flatMap((a) => {
+    const { use, out, not_ready_until } = stillHolds(rows[a.id] ?? {}, now);
+    return out || not_ready_until !== undefined || (use && use.used >= 1) ? [] : [{ ...a, ...(use ? { left: Math.round((1 - use.used) * 100) } : {}) }];
+  });
+  return all.sort((a, b) => (b.left ?? -1) - (a.left ?? -1))[0];
 }
 
 const plain = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
