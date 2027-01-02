@@ -3,10 +3,10 @@
 import { readFileSync } from "node:fs";
 import { mkdir, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
-import type { BackendEvent, UsageGroup } from "../backends/types.js";
+import type { BackendEvent, LimitWindow, UsageGroup } from "../backends/types.js";
 import { QUOTA_HOLD_MS } from "../review/auto.js";
 import { whyFailed } from "./common.js";
-import { AccountsInUse, type OnOrCli, UNNAMED } from "./inUse.js";
+import { AccountsInUse, keyOf, type OnOrCli, UNNAMED } from "./inUse.js";
 
 type Quota = Extract<BackendEvent, { type: "quota" }>;
 
@@ -18,6 +18,14 @@ export interface AiLimit {
   not_ready_until?: number;
 }
 export type AiLimits = Record<string, AiLimit>;
+
+/** One of the limits of an account, as last said (T-438). Only told to an AI that asks: when a chat goes on by itself is decided by `AiLimit` alone. */
+export interface WindowSeen {
+  name: string;
+  used: number;
+  at: number;
+  resets_at?: number;
+}
 
 /** As long as side runs leave such an AI out (`sideRuns.ts`). */
 export const NOT_READY_MS = 5 * 60_000;
@@ -37,7 +45,7 @@ const read = (r: AiLimit | null | undefined): AiLimit | undefined => {
 };
 
 /** A number that does not say when the limit resets is believed this long, as in Studio's `quotaUse.ts`. */
-const USE_MS = 5 * 3600_000;
+export const USE_MS = 5 * 3600_000;
 
 /** What still holds of an account that was not in use, so that no turn said anything new of it. */
 export function stillHolds({ use, out, not_ready_until }: AiLimit, now: number): AiLimit {
@@ -50,6 +58,8 @@ export function stillHolds({ use, out, not_ready_until }: AiLimit, now: number):
 
 export class LimitTable {
   private readonly rows = new Map<string, Map<string, AiLimit>>();
+  /** By `AccountsInUse.key`, then by the name of the limit. */
+  private readonly seen = new Map<string, Map<string, WindowSeen>>();
   private readonly file: string;
   private writing: Promise<void> = Promise.resolve();
   /** Somebody looks at it. */
@@ -58,7 +68,7 @@ export class LimitTable {
   constructor(dataDir: string, private readonly now: () => number, private readonly inUse = new AccountsInUse()) {
     this.file = path.join(dataDir, "limits.json");
     try {
-      const v = JSON.parse(readFileSync(this.file, "utf8")) as { v?: unknown; rows?: Rows } | Record<string, AiLimit | null> | null;
+      const v = JSON.parse(readFileSync(this.file, "utf8")) as { v?: unknown; rows?: Rows; windows?: Record<string, unknown> } | Record<string, AiLimit | null> | null;
       // Before T-418.3 there was one row for each AI: that of the account it was on.
       const rows: Rows = v?.v === 2 ? ((v as { rows?: Rows }).rows ?? {}) : Object.fromEntries(Object.entries((v ?? {}) as Record<string, AiLimit>).map(([cli, r]) => [cli, { [UNNAMED]: r }]));
       for (const [cli, all] of Object.entries(rows)) {
@@ -66,6 +76,10 @@ export class LimitTable {
           const row = read(r);
           if (row) this.put({ cli, account: id }, row);
         }
+      }
+      for (const [key, all] of Object.entries((v?.v === 2 && (v as { windows?: Record<string, unknown> }).windows) || {})) {
+        const good = (Array.isArray(all) ? (all as Array<Partial<WindowSeen> | null>) : []).flatMap((w) => (typeof w?.name === "string" && num(w.used) && num(w.at) ? [{ name: w.name, used: w.used, at: w.at, ...time(w.resets_at) }] : []));
+        if (good.length) this.seen.set(key, new Map(good.map((w) => [w.name, w])));
       }
     } catch {
       /* none yet, or broken: the next reports fill it */
@@ -96,6 +110,21 @@ export class LimitTable {
     return this.rows.get(cli)?.get(account) ?? {};
   }
 
+  /** Every limit that was told of it, also those that have reset since. */
+  windows(x: OnOrCli): WindowSeen[] {
+    return [...(this.seen.get(this.inUse.key(x))?.values() ?? [])];
+  }
+
+  /** A report may name only some of the limits: the others stay as they were. */
+  private see(x: OnOrCli, windows: readonly LimitWindow[] | undefined): void {
+    if (!windows?.length) return;
+    const key = this.inUse.key(x);
+    const all = this.seen.get(key) ?? new Map<string, WindowSeen>();
+    for (const w of windows) if (num(w.used)) all.set(w.name, { name: w.name, used: Math.min(1, Math.max(0, w.used)), at: this.now(), ...time(w.resetsAt) });
+    this.seen.set(key, all);
+    this.save();
+  }
+
   private set(x: OnOrCli, row: AiLimit): void {
     const clean = Object.fromEntries(Object.entries(row).filter(([, v]) => v !== undefined)) as AiLimit;
     if (JSON.stringify(clean) === JSON.stringify(this.get(x))) return;
@@ -106,7 +135,7 @@ export class LimitTable {
 
   private save(): void {
     // What a chat found out a moment ago says nothing after a restart.
-    const text = JSON.stringify({ v: 2, rows: Object.fromEntries([...this.rows].map(([cli, all]) => [cli, Object.fromEntries([...all].map(([id, { not_ready_until: _n, ...r }]) => [id, r]))])) });
+    const text = JSON.stringify({ v: 2, rows: Object.fromEntries([...this.rows].map(([cli, all]) => [cli, Object.fromEntries([...all].map(([id, { not_ready_until: _n, ...r }]) => [id, r]))])), ...(this.seen.size ? { windows: Object.fromEntries([...this.seen].map(([key, all]) => [key, [...all.values()]])) } : {}) });
     this.writing = this.writing
       .then(async () => {
         await mkdir(path.dirname(this.file), { recursive: true });
@@ -125,6 +154,7 @@ export class LimitTable {
   report(x: OnOrCli, ev: Quota, since?: number): void {
     if (this.inUse.former(x)) return;
     const at = this.now();
+    this.see(x, ev.windows);
     this.set(x, {
       ...this.get(x),
       use: num(ev.utilization) ? { at, used: Math.min(1, Math.max(0, ev.utilization)), ...time(ev.resetsAt) } : undefined,
@@ -133,7 +163,8 @@ export class LimitTable {
   }
 
   /** How much it has used, asked for; undefined: no number holds. */
-  used(x: OnOrCli, now: { used: number; resetsAt?: number } | undefined): void {
+  used(x: OnOrCli, now: { used: number; resetsAt?: number } | undefined, windows?: readonly LimitWindow[]): void {
+    this.see(x, windows);
     this.set(x, { ...this.get(x), use: now && { at: this.now(), used: now.used, ...time(now.resetsAt) } });
   }
 
@@ -142,11 +173,16 @@ export class LimitTable {
     if (this.inUse.former(x)) return;
     const { use, out } = this.get(x);
     const old = (y?: { at: number }) => y !== undefined && (since === undefined || y.at < since);
+    const key = this.inUse.key(x);
+    const over = [...(this.seen.get(key)?.values() ?? [])].filter((w) => w.used === 1 && old(w));
+    for (const w of over) this.seen.get(key)!.delete(w.name);
+    if (over.length) this.save();
     this.set(x, { ...(use && !(use.used === 1 && old(use)) ? { use } : {}), ...(out && !old(out) ? { out } : {}) });
   }
 
   /** Nothing is known of that account any more. */
   forget(x: OnOrCli): void {
+    if (this.seen.delete(this.inUse.key(x))) this.save();
     this.set(x, {});
   }
 
@@ -158,6 +194,12 @@ export class LimitTable {
 
   /** The account of what an older version kept is known now. */
   named(cli: string): void {
+    const before = this.seen.get(keyOf(cli, UNNAMED));
+    if (before) {
+      this.seen.delete(keyOf(cli, UNNAMED));
+      this.seen.set(this.inUse.key(cli), new Map([...before, ...(this.seen.get(this.inUse.key(cli)) ?? [])]));
+      this.save();
+    }
     const all = this.rows.get(cli);
     const old = all?.get(UNNAMED);
     if (!old) return;
@@ -206,13 +248,19 @@ export interface UsageHost {
 export class UsageReads {
   private readonly last = new Map<string, number>();
   private readonly account = new Map<string, number>();
-  private readonly running = new Map<string, { again?: { model?: string } }>();
+  private readonly running = new Map<string, { again?: { model?: string }; done?: Promise<void> }>();
 
   constructor(private readonly table: LimitTable, private readonly o: UsageHost) {}
 
   /** For somebody who looks at the numbers. */
   look(clis: Iterable<string>): void {
     for (const cli of clis) if (!this.running.has(cli) && this.o.now() - (this.last.get(cli) ?? -Infinity) >= FRESH_MS) this.ask(cli);
+  }
+
+  /** As `look`, and waits for the answers. */
+  async looked(clis: readonly string[]): Promise<void> {
+    this.look(clis);
+    await Promise.all(clis.map((cli) => this.running.get(cli)?.done));
   }
 
   /** It just said that it is out, and not until when. What was asked before that does not know it yet. */
@@ -232,10 +280,10 @@ export class UsageReads {
   private ask(cli: string, out?: { model?: string }): void {
     const reading = this.o.read(cli);
     if (!reading) return;
-    const [account, run] = [this.account.get(cli), {} as { again?: { model?: string } }];
+    const [account, run] = [this.account.get(cli), {} as { again?: { model?: string }; done?: Promise<void> }];
     this.last.set(cli, this.o.now());
     this.running.set(cli, run);
-    void reading
+    run.done = reading
       .then(
         (groups) => {
           if (this.account.get(cli) === account && !run.again) this.apply(cli, groups, out);
@@ -261,6 +309,6 @@ export class UsageReads {
       if (mine?.resetsAt !== undefined && mine.resetsAt > this.o.now()) this.o.out(cli, mine.resetsAt, out.at);
     }
     // Some models have none left and others do: no one number is true of the AI.
-    this.table.used(cli, gone.length && !all ? undefined : most);
+    this.table.used(cli, gone.length && !all ? undefined : most, groups);
   }
 }

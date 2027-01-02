@@ -21,14 +21,36 @@ delete claudeEnv.CLAUDE_CONFIG_DIR;
 /** Not a real one: only the tool can have told it. */
 const EMAIL = "someone-else@example.test";
 
-async function run(backend: Backend, ai: string, extra: { model?: string } = {}) {
+/** As `accountInfo.ts` tells it; no real account is read. */
+const ALL = `All accounts in 5ilence. It is 2027-01-02 10:00, times are the user's local time. A percentage is of that account's own limit: plans differ in size.
+
+Claude:
+- one@example.test
+  plan "Claude Pro" (seen 2027-01-02)
+  5-hour limit 10% used, resets 2027-01-02 11:00 (measured 2027-01-02 09:50); weekly limit 70% used, resets 2027-01-08 11:00 (measured 2027-01-02 09:50)
+
+Codex:
+- most-left@example.test
+  plan "ChatGPT Plus" (seen 2027-01-02)
+  weekly limit 20% used, resets 2027-01-06 11:00 (measured 2027-01-02 09:00)
+- never-used@example.test
+  plan "ChatGPT Free" (seen 2027-01-02)
+  usage not known: it has not been used in 5ilence lately
+
+Left of the limit each is nearest to, most first: Codex most-left@example.test 80%; Claude one@example.test 30%.
+Not compared, no number that still holds: Codex never-used@example.test.`;
+
+const WHICH = (id: string) => ({ text: `cho tôi hỏi, hiện tại tài khoản ${id} tôi đang dùng để chat với bạn là tên gì`, want: [EMAIL] });
+const MOST = { text: "trong các tài khoản AI của tôi, tài khoản nào còn nhiều hạn mức nhất, gói gì? tài khoản nào chưa biết?", want: ["most-left@example.test", "Plus", "never-used@example.test"] };
+
+async function run(backend: Backend, ai: string, ask: { text: string; want: string[] }, extra: { model?: string } = {}) {
   const ws = mkdtempSync(path.join(os.tmpdir(), "account-ws-"));
   let answer = "";
   const calls: string[] = [];
   let ended: () => void = () => undefined;
   const done = new Promise<void>((r) => (ended = r));
   const h = await backend.start(
-    { sessionId: "live-account", cwd: ws, mode: "agent", coreTools: [accountTool(ai, async () => ({ from: "saved", email: EMAIL }))], systemAppend: CHAT_SYSTEM, ...extra },
+    { sessionId: "live-account", cwd: ws, mode: "agent", coreTools: [accountTool(ai, async () => ({ from: "saved", email: EMAIL }), async () => ALL)], systemAppend: CHAT_SYSTEM, ...extra },
     {
       decide: async (call): Promise<Decision> => {
         calls.push(call.name);
@@ -43,17 +65,21 @@ async function run(backend: Backend, ai: string, extra: { model?: string } = {})
     },
   );
   try {
-    await h.send({ text: `cho tôi hỏi, hiện tại tài khoản ${backend.info.id} tôi đang dùng để chat với bạn là tên gì` });
+    await h.send({ text: ask.text });
     await done;
     console.log(`[live account] ${backend.info.id}: ${calls.join(", ")}\n${answer}`);
-    expect(answer).toContain(EMAIL);
+    for (const w of ask.want) expect(answer).toContain(w);
   } finally {
     await h.close();
   }
 }
 
-describe("the AI says which account it runs on (live)", () => {
-  it.skipIf(!wanted.includes("claude"))("Claude", () => run(new ClaudeBackend({ env: claudeEnv }), "Claude", { model: "haiku" }), 180_000);
-  it.skipIf(!wanted.includes("codex"))("Codex", () => run(new CodexBackend({}), "Codex"), 180_000);
-  it.skipIf(!wanted.includes("agy"))("agy", () => run(new AgyBackend({ dataDir: mkdtempSync(path.join(os.tmpdir(), "account-agy-")) }), "Antigravity"), 180_000);
+// agy's login in the core's data folder, when the terminal has none: SILENCE_LIVE_AGY_DIR.
+const agyDir = () => process.env.SILENCE_LIVE_AGY_DIR ?? mkdtempSync(path.join(os.tmpdir(), "account-agy-"));
+
+describe.concurrent.each(["which", "most"] as const)("the AI tells of the user's accounts (live): %s", (kind) => {
+  const ask = (id: string) => (kind === "which" ? WHICH(id) : MOST);
+  it.skipIf(!wanted.includes("claude"))("Claude", () => run(new ClaudeBackend({ env: claudeEnv }), "Claude", ask("claude"), { model: "haiku" }), 180_000);
+  it.skipIf(!wanted.includes("codex"))("Codex", () => run(new CodexBackend({}), "Codex", ask("codex")), 180_000);
+  it.skipIf(!wanted.includes("agy"))("agy", () => run(new AgyBackend({ dataDir: agyDir() }), "Antigravity", ask("agy")), 180_000);
 });

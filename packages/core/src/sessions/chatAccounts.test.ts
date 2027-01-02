@@ -53,6 +53,7 @@ class FolderSlot implements CredentialSlot {
   broken = false;
   dropped: string[] = [];
   sharedWho?: () => Promise<{ email?: string; signedOut?: boolean }>;
+  profile?: NonNullable<CredentialSlot["profile"]>;
   constructor(readonly cli: string) {}
   async newFolder() {
     return { dir: tmp("ca-new-"), drop: async () => {} };
@@ -248,6 +249,23 @@ describe("an account per chat (T-418.2)", () => {
     expect(await asked()).toMatch(/signed out/);
     t.slots.codex.sharedWho = async () => Promise.reject(new Error("no"));
     expect(await asked()).toMatch(/cannot tell/);
+  });
+
+  it("the AI of any chat hears of every account of every AI (T-438)", async () => {
+    const t = setup();
+    const a = await t.save("a");
+    t.slots.codex.sharedWho = async () => ({ email: "terminal@x.test" });
+    t.slots.claude.sharedWho = async () => ({ email: "claude@x.test" });
+    t.slots.claude.profile = async () => ({ email: "claude@x.test", plan: "Claude Pro" });
+    const sid = await t.open();
+    await t.pick(sid, a);
+    await t.turn(sid);
+    t.starts.codex.at(-1)!.hooks.emit({ type: "quota", status: "ok", utilization: 0.4, windows: [{ name: "5h", used: 0.4, resetsAt: Date.now() + 3600_000 }] });
+    const { text } = await t.starts.codex.at(-1)!.opts.coreTools!.find((x) => x.name === "current_account")!.run({});
+    expect(text).toMatch(/claude@x\.test.*\n.*Claude Pro/);
+    expect(text).toMatch(/terminal@x\.test.*in use for chats without/);
+    expect(text).toMatch(/this chat runs on it.*\n.*\n.*5-hour limit 40% used/);
+    expect(text).not.toContain(a);
   });
 
   it("the same account by name: written down, its process goes on", async () => {

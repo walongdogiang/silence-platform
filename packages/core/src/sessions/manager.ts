@@ -222,6 +222,8 @@ export interface SessionManagerOptions {
   codexSkills?: () => string[];
   /** The account a chat of `cli` runs on, `id` = its own choice. */
   accountNow?: (cli: string, id?: string) => Promise<AccountNow | undefined>;
+  /** Every account of every AI, in words for the AI of such a chat. */
+  accountsTold?: (cli: string, id?: string) => Promise<string>;
   /** Lists the backend's own sessions (Claude: SDK `listSessions`). */
   listExternal?: (opts: { dir?: string; limit?: number }) => Promise<ExternalSession[]>;
   /** Approved repo-config hashes (roadmap 1.6). */
@@ -1165,7 +1167,7 @@ export class SessionManager {
         ...(s.effort ? { effort: s.effort } : {}),
         ...(resume ? { resume } : {}),
         ...(this.loadsConfig(s) ? { repoConfigOk: () => this.configApproved(s, s.backend) } : { projectConfig: false }),
-        coreTools: [delegateTool((args) => this.side.delegate(s, args, cli), this.ais, cli, this.roles.auto()), stepsTool((args) => this.updateSteps(s, args)), repliesTool((args) => this.suggestReplies(s, args)), accountTool(this.ais.name(cli), async () => this.o.accountNow?.(cli, s.accounts.get(cli))), ...(this.ais.can(cli, "browserTools") ? this.browserTools(s) : [])].map((t) => this.tainting(s, t)),
+        coreTools: [delegateTool((args) => this.side.delegate(s, args, cli), this.ais, cli, this.roles.auto()), stepsTool((args) => this.updateSteps(s, args)), repliesTool((args) => this.suggestReplies(s, args)), accountTool(this.ais.name(cli), async () => this.o.accountNow?.(cli, s.accounts.get(cli)), async () => this.o.accountsTold?.(cli, s.accounts.get(cli))), ...(this.ais.can(cli, "browserTools") ? this.browserTools(s) : [])].map((t) => this.tainting(s, t)),
         systemAppend: chatSystem(this.roles.auto()),
         ...(personal ? { personal } : {}),
         // The chat's own mode: the user may change it while the CLI starts. Nobody is there to see a search of an unattended chat.

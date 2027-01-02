@@ -3,6 +3,7 @@
 // stopped (`CliGate`), and saves the login in use back first, into the entry of the same identity, so
 // a login is never lost. Nothing here returns or logs a token.
 import type { AccountNow } from "./accountTool.js";
+import type { AccountProfile } from "./profile.js";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile } from "node:fs/promises";
 import path from "node:path";
@@ -320,7 +321,23 @@ export class Accounts {
     return e || who ? { from: "saved", ...(email ? { email } : {}), ...(e ? { label: e.label } : {}) } : undefined;
   }
 
-  async list(): Promise<{ available: boolean; clis: CliAccounts[] }> {
+  /** What is known of the accounts of `cli` besides who they are, by id (T-438). A profile of somebody else is none. */
+  async profiles(c: CliAccounts): Promise<Record<string, AccountProfile>> {
+    const slot = this.o.slots[c.cli];
+    if (!slot?.profile) return {};
+    const entries = c.accounts.length ? await this.o.store.list(c.cli) : [];
+    const ask = [...(c.shared && !c.shared.signedOut ? [{ id: SHARED, folder: null, email: c.shared.email }] : []), ...entries.flatMap((e) => (e.folder ? [{ id: e.id, folder: e.folder, email: e.email }] : []))];
+    const got = await Promise.all(
+      ask.map(async ({ id, folder, email }) => {
+        const p: AccountProfile = await slot.profile!(folder).catch(() => ({}));
+        return [id, p.email && email && p.email.toLowerCase() !== email.toLowerCase() ? {} : p] as const;
+      }),
+    );
+    return Object.fromEntries(got);
+  }
+
+  /** `ask` as in `runsAs`. */
+  async list(ask = true): Promise<{ available: boolean; clis: CliAccounts[] }> {
     const available = this.o.store.vault.ready;
     const clis: CliAccounts[] = [];
     for (const [cli, slot] of Object.entries(this.o.slots)) {
@@ -347,7 +364,7 @@ export class Accounts {
         );
         accounts.push({ id: e.id, label: e.label, ...(e.email ? { email: e.email } : {}), active: e.id === activeId, ...(broken ? { broken } : {}) });
       }
-      const shared = slot.usesShared ? { shared: { active: await slot.usesShared(), ...(await slot.sharedWho?.()) } } : {};
+      const shared = slot.usesShared ? { shared: { active: await slot.usesShared(), ...(ask ? await slot.sharedWho?.() : {}) } } : {};
       clis.push({ ...base, supported: true, accounts, ...shared, ...(data && who && !activeId ? { unsaved: who.email ? { email: who.email } : {} } : {}) });
     }
     return { available, clis };

@@ -9,6 +9,8 @@ code:
   - packages/core/src/accounts/login.ts
   - packages/core/src/accounts/tryAccount.ts
   - packages/core/src/accounts/accountHome.ts
+  - packages/core/src/accounts/accountInfo.ts
+  - packages/core/src/accounts/profile.ts
   - packages/core/src/accounts/claudeHome.ts
   - packages/core/src/accounts/codexHome.ts
   - packages/core/src/sessions/chatAccounts.ts
@@ -75,6 +77,14 @@ Claude và Codex: hai chat chạy cùng lúc bằng hai tài khoản được, v
 - **Chat không tự gửi tin bằng tài khoản khác lúc nó dừng.** Lịch tắt, chờ user bấm, khi: chat đổi tài khoản; Settings đổi tài khoản đang dùng (chỉ chat không có lựa chọn riêng); tài khoản bị xoá; terminal đổi người. Lõi kiểm lại ngay trước khi gửi, và hoãn khi đang đổi tài khoản.
 - **Terminal đổi người:** lõi hỏi terminal là ai sau mỗi lượt chạy bằng terminal và trước khi một lịch của nó tự chạy (Claude, Codex; agy không cho biết). Khác người thì bỏ số và lịch của hàng terminal, mở lại AI ở tin kế. `<coreDataDir>/accounts/terminal.json` nhớ người lần trước bằng mã băm, không email. Lượt (hay AI phụ) bắt đầu trước khi đổi người thì số của nó không tính cho ai và chat đó chờ user bấm (`AccountsInUse.former`): tài khoản đã thêm luôn là một người, terminal chỉ là một chỗ đăng nhập.
 - Lõi chỉ đề xuất tài khoản còn nhiều nhất (`accounts.best`), không tự đổi.
+
+### AI hỏi về tài khoản (T-438)
+
+Công cụ `current_account` kể mọi tài khoản của mọi AI cho AI của bất kỳ chat nào (ai được biết gì: [permissions.md](permissions.md)).
+
+- **Gói, tổ chức, ngày tạo** (`accounts/profile.ts`): Claude từ `oauthAccount` trong `.claude.json` của thư mục tài khoản (terminal: thư mục home, hoặc `CLAUDE_CONFIG_DIR`); Codex từ `id_token` trong `auth.json`. Email trong đó khác email của tài khoản thì bỏ. agy không cho biết gói (1.6.7).
+- **Hạn mức:** từng mức (5 giờ, tuần…) mà AI báo sau mỗi lượt, giữ ở `limits.json` → `windows`. Chỉ để trả lời; lịch tự chạy tiếp không đọc nó. Số đã qua giờ đặt lại thì nói là chưa biết.
+- **Không mở Claude hay Codex để hỏi:** tiến trình đó có thể cản việc đổi, xoá tài khoản hoặc ghi lại đăng nhập vừa xoá, và Claude trả rỗng cho tài khoản đã thêm (đo 2027-01-02). Chỉ agy đang dùng được hỏi lại khi số quá 5 phút, chờ tối đa 5 giây. Tài khoản lâu chưa dùng trong 5ilence vì thế là "chưa biết".
 
 ## agy (T-227.4)
 

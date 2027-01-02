@@ -36,6 +36,26 @@ describe("the table", () => {
     expect(table(t.dir).table.all()).toEqual({ agy: { out: { at: 5 } } });
   });
 
+  it("keeps every limit that was told, apart from what decides when a chat goes on (T-438)", async () => {
+    const t = table();
+    const on = (account: string) => ({ cli: "claude", account });
+    const week = { name: "seven_day", used: 0.9, at: T0, resets_at: T0 + 90 * HOUR };
+    t.table.report(on("a"), { type: "quota", status: "ok", utilization: 0.9, windows: [{ name: "five_hour", used: 1, resetsAt: T0 + HOUR }, { name: "seven_day", used: 0.9, resetsAt: T0 + 90 * HOUR }] });
+    expect(t.table.get(on("a"))).toEqual({ use: { at: T0, used: 0.9 } });
+    expect(JSON.stringify(t.table.byAccount())).not.toContain("five_hour");
+    t.table.worked(on("a"), T0 + 5); // the full one is over, the other is not
+    expect(t.table.windows(on("a"))).toEqual([week]);
+    t.now += 1000;
+    t.table.report(on("a"), { type: "quota", status: "ok", utilization: 0.1, windows: [{ name: "five_hour", used: 0.1 }] });
+    await t.table.settle();
+    const again = table(t.dir).table;
+    expect(again.windows(on("a"))).toEqual([week, { name: "five_hour", used: 0.1, at: T0 + 1000 }]);
+    expect(again.windows(on("b"))).toEqual([]);
+    t.table.forget(on("a"));
+    await t.table.settle();
+    expect(table(t.dir).table.windows(on("a"))).toEqual([]);
+  });
+
   it("two reports at once: the file has the last one", async () => {
     const t = table();
     for (const u of [0.1, 0.2, 0.3]) t.table.report("codex", { type: "quota", status: "ok", utilization: u });
