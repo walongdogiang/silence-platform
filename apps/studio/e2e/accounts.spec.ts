@@ -247,6 +247,8 @@ test("an AI that is signed out is marked, and its chat leads to the sign-in and 
       await expect(group.getByRole("button", { name: "Use b@example.invalid" })).toBeVisible();
       await win.keyboard.press("Escape");
 
+      // No account is changed while a turn runs, and on a busy computer the one above may still do.
+      await expect(win.getByText(/^Worked for/)).toHaveCount(2, { timeout: 60_000 });
       // Saved, and not in use yet: one click in the chat.
       const use = bar.getByRole("button", { name: "Use b@example.invalid" });
       await expect(use).toBeVisible();
