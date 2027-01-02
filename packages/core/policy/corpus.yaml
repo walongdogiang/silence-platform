@@ -114,6 +114,8 @@
 - { cmd: "diskpart", tier: block, code: DISK_DESTROY }
 - { cmd: "bcdedit /set testsigning on", tier: block, code: DISK_DESTROY }
 - { cmd: "Format-Volume -DriveLetter E", tier: block, code: DISK_DESTROY }
+- { cmd: "Clear-Disk -Number 1 -RemoveData", tier: block, code: DISK_DESTROY }
+- { cmd: "powershell -NoProfile -Command 'Clear-Disk -Number 1'", tier: block, code: DISK_DESTROY }
 - { cmd: "vssadmin delete shadows /all", tier: block, code: DISK_DESTROY }
 - { cmd: "cipher /w:C:", tier: block, code: DISK_DESTROY }
 - { cmd: "reg add HKLM\\Software\\X /v Y /d 1", tier: block, code: SYSTEM_CHANGE }
