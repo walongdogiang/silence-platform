@@ -58,7 +58,7 @@ export const SPLIT_STOP_REASON =
 
 /** After a split (T-228): the main checkout is the user's; the chat works in `to`. */
 export function movedReason(from: string, to: string): string {
-  return `This chat moved to its own git worktree ${to}. ${from} is the user's main checkout: do not change anything there. Use the same path under ${to} instead.`;
+  return `This chat moved to its own git worktree ${to}. ${from} is the user's main checkout: do not change anything there. Use the same path under ${to} instead, written in full (also for \`cd\`): \`..\` is refused where it may lead out of the worktree.`;
 }
 
 /** In Ask and Plan modes: reading, searching, read-only shell, and the agent's own bookkeeping. */

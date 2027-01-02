@@ -35,58 +35,14 @@ describe("touchesMain", () => {
     expect(await touchesMain(chat(), sh("Set-Location src; Get-Content ..\\a.txt", "PowerShell"))).toBe(false);
   });
 
-  it("counts from the folders earlier commands went to", async () => {
-    const s = chat();
-    const climb = "echo x > ../../../../../src/a";
-    expect(await touchesMain(s, sh(climb))).toBe(false); // above the checkout: the Risk Engine's business
-    expect(await touchesMain(s, sh("cd packages/core && ls"))).toBe(false);
-    expect(await touchesMain(s, sh(climb))).toBe(true);
-    const t = chat();
-    expect(await touchesMain(t, sh("cd .."))).toBe(false);
-    expect(await touchesMain(t, sh("cd ../.."))).toBe(true);
-  });
-
-  it("lets harmless commands through after a `cd` that was refused, or that went down and up again", async () => {
-    const plain = ["npm test", "ls", "cat a.txt", "echo x > a.txt", "cd src && ls", `cd "${own}" && npm test`];
-    const s = chat();
-    expect(await touchesMain(s, sh("cd ../../.. && npm run build"))).toBe(true);
-    for (const c of plain) expect([c, await touchesMain(s, sh(c))]).toEqual([c, false]);
-    const t = chat();
-    for (const c of ["cd packages/core && ls", "cd ../..", ...plain, "cd packages/core", "cd ../.. && cat a.txt", ...plain]) expect([c, await touchesMain(t, sh(c))]).toEqual([c, false]);
-  });
-
-  it("follows the shell step by step, each sub-agent by itself", async () => {
-    const s = chat();
-    for (const c of ["cd ..", "ls", "cd .."]) expect(await touchesMain(s, sh(c))).toBe(false);
-    expect(await touchesMain(s, sh("cat a.txt"))).toBe(true); // `.5ilence/a.txt` is the main checkout's
-    expect(await touchesMain(s, sh("cd .."))).toBe(true);
-    const t = chat();
-    await touchesMain(t, sh("cd packages/core"));
-    await touchesMain(t, { ...sh(`cd "${own}/src"`), parentCallId: "sub" });
-    expect(await touchesMain(t, sh("echo x > ../../../../../src/a"))).toBe(true);
-  });
-
-  it("does not rely on a `cd` that may have failed, was refused later, or went back", async () => {
-    const climb = "echo x > ../../../../../src/a"; // the main checkout's, from packages/core
-    for (const back of ["cd -", "popd", `cd "${own}" && ls`, `cd "${own}/gone"; ls`]) {
-      const s = chat();
-      expect(await touchesMain(s, sh("cd packages/core && ls"))).toBe(false);
-      await touchesMain(s, sh(back));
-      expect([back, await touchesMain(s, sh(climb))]).toEqual([back, true]);
+  it("needs not know where an earlier command left the shell", async () => {
+    // From any folder of the worktree: nothing that climbs as far as the main checkout, and no way out of the worktree.
+    for (const c of ["echo x > ../../../../../src/a", "cat ../../../../README.md", "cd ..", "cd ../..", "cd ../other", "cd src && cd ../..", "pushd ..", `cd "${u(path.dirname(own))}"`, `cd "${u(path.dirname(main))}"`, "cat ../shop/a", "cp a ../../proj/shop/a", "python x.py > ../../../out", "git -C .. reset --hard" /* git finds the main checkout from there */]) {
+      expect([c, await touchesMain(chat(), sh(c))]).toEqual([c, true]);
     }
-    const s = chat();
-    await touchesMain(s, sh("cd packages/core"));
-    await touchesMain(s, sh("cd -"));
-    for (const c of ["npm test", "cat a.txt", "ls src"]) expect(await touchesMain(s, sh(c))).toBe(false);
-  });
-
-  it("takes no `..` while nobody knows where the shell is, until it goes to a known folder", async () => {
-    const s = chat();
-    expect(await touchesMain(s, sh("cd $X"))).toBe(false);
-    expect(await touchesMain(s, sh("npm test"))).toBe(false);
-    expect(await touchesMain(s, sh("cat ../../../../../a"))).toBe(true);
-    expect(await touchesMain(s, sh(`cd "${own}" && ls`))).toBe(false);
-    expect(await touchesMain(s, sh("cat src/../a.txt"))).toBe(false);
+    for (const c of ["cat ../a.txt", "cat ../../package.json", "cd src && npm test && cd ..", "pushd src && ls && popd", "cd -", "popd", `cd "${own}"`, `cd "${u(own)}/packages/core/src" && cat ../../../README.md`, "cd src/a/b && cat ../../../README.md", "git commit -m 'fix popd'", `ls ${u(path.resolve("/other/x"))}`]) {
+      expect([c, await touchesMain(chat(), sh(c))]).toEqual([c, false]);
+    }
   });
 
   it("judges edits by where they land", async () => {

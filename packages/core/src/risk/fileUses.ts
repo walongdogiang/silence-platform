@@ -41,8 +41,8 @@ export interface MoreUses {
   trees: TreeRead[];
   /** A program that is not in the table below gets an output folder or file that nobody can name: `tsc --outDir $X` (T-233). */
   unclearOut: boolean;
-  /** Filled in when given: every command with the folder it runs in (`null` = not known), and the folder a line ends in (`end`), without words. */
-  runs?: Array<{ cwd: string | null; words: string[]; end?: true }>;
+  /** Filled in when given: every command with the folder it runs in (`null` = not known), where it writes its output (`> x`), and the folder a line ends in, without words. */
+  runs?: Array<{ cwd: string | null; words: string[] }>;
 }
 
 /**
@@ -951,6 +951,7 @@ function readText(st: State, text: string, place: Place, ids: Map<string, string
   const redirects = (at: number) => {
     for (; redirect < parsed.redirects.length && parsed.redirectAt[redirect]! <= at; redirect++) {
       const t = parsed.redirects[redirect]!;
+      st.more?.runs?.push({ cwd: st.cwd, words: [t] });
       for (const r of new Set([t, parsed.unescaped.get(t) ?? t])) use(st, "w", r);
     }
   };
@@ -1065,7 +1066,7 @@ function readText(st: State, text: string, place: Place, ids: Map<string, string
   }
   parens(parsed.segments.length);
   redirects(parsed.segments.length);
-  st.more?.runs?.push({ cwd: st.cwd, words: [], end: true });
+  st.more?.runs?.push({ cwd: st.cwd, words: [] });
   return visited;
 }
 
