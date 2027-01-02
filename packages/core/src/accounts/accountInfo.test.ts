@@ -80,6 +80,15 @@ describe("the answer", () => {
     expect(await t.tell("codex")).not.toContain("this chat runs on it");
   });
 
+  it("one account signed in to in the terminal and in 5ilence has one limit, and is compared once", async () => {
+    const t = setup([{ cli: "claude", shared: { active: true, email: "one@x.test", same: "one" }, accounts: [acc("one")] }]);
+    t.table.report({ cli: "claude", account: "shared" }, { type: "quota", status: "ok", utilization: 0.3, windows: [{ name: "five_hour", used: 0.3, resetsAt: NOW + HOUR }] });
+    const text = await t.tell();
+    expect(text.match(/5-hour limit 30% used/g)).toHaveLength(2);
+    expect(text).toContain("the same account as one saved in 5ilence");
+    expect(text).toMatch(/most first: \S+ one@x\.test, named "L-one" 70%\.$/);
+  });
+
   it("a locked store, an AI of the user's own, another system: not told as if there were no account", async () => {
     expect(await setup([{ cli: "claude" }], { available: false }).tell()).toContain("cannot be read now");
     const t = setup([{ cli: "codex", supported: false }], { ais: ["codex", "mine"] });

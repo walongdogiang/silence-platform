@@ -51,7 +51,7 @@ function rowsOf(c: CliAccounts, here: string | undefined, verify: boolean): Row[
   const tags = (id: string, active: boolean) => [...(here === id || (here === undefined && active) ? ["this chat runs on it"] : []), ...(active ? ["in use for chats without an account of their own"] : [])];
   const wait = (active: boolean) => (active && verify ? { bad: "the provider wants it verified first (Settings → Accounts)" } : {});
   return [
-    ...(c.shared ? [{ id: SHARED, who: c.shared.email ? email(c.shared.email) : "email not known", tags: ["the terminal's own login", ...tags(SHARED, c.shared.active)], ...(c.shared.signedOut ? { bad: "signed out" } : wait(c.shared.active)) }] : []),
+    ...(c.shared ? [{ id: SHARED, who: c.shared.email ? email(c.shared.email) : "email not known", tags: ["the terminal's own login", ...(c.shared.same ? ["the same account as one saved in 5ilence, with one limit for both"] : []), ...tags(SHARED, c.shared.active)], ...(c.shared.signedOut ? { bad: "signed out" } : wait(c.shared.active)) }] : []),
     ...c.accounts.map((a) => ({
       id: a.id,
       who: [a.email && email(a.email), a.label !== a.email && `named ${quoted(a.label)}`].filter(Boolean).join(", "),
@@ -97,9 +97,15 @@ export async function tellAccounts(o: InfoSources, chat: { cli: string; id?: str
     if (!rows.length) lines.push("- no account");
     const profiles = await o.accounts.profiles(c).catch((): Record<string, AccountProfile> => ({}));
     const limits = o.limits.table.byAccount().accounts[cli] ?? {};
+    const seenOf = (id: string) => o.limits.table.windows({ cli, account: id });
+    const last = (id: string) => Math.max(0, limits[id]?.use?.at ?? 0, limits[id]?.out?.at ?? 0, ...seenOf(id).map((w) => w.at));
+    // One account signed in to twice has one limit: what was said last, on either login, is of both.
+    const same = c.shared?.same;
+    const twice = same === undefined ? undefined : last(SHARED) > last(same) ? SHARED : same;
     for (const r of rows) {
-      const raw = limits[r.id] ?? {};
-      const seen = o.limits.table.windows({ cli, account: r.id });
+      const from = twice !== undefined && (r.id === SHARED || r.id === same) ? twice : r.id;
+      const raw = limits[from] ?? {};
+      const seen = seenOf(from);
       // A later report that named no limit.
       const windows = raw.use && seen.every((w) => w.at < raw.use!.at) ? [...seen, { name: "nearest one", ...raw.use }] : seen;
       const { out } = stillHolds(raw, now);
@@ -107,7 +113,7 @@ export async function tellAccounts(o: InfoSources, chat: { cli: string; id?: str
       const limit = [...(out ? [`OUT of its limit${out.resets_at ? ` until ${at(out.resets_at)}` : ", not known until when"} (said ${at(out.at)})`] : []), ...windows.map((w) => limitText(w, now))];
       lines.push(`- ${r.who}${r.tags.length ? ` (${r.tags.join("; ")})` : ""}${r.bad ? `: ${r.bad}` : ""}`, `  ${planText(profiles[r.id] ?? {}, cli !== "agy")}`, `  ${limit.length ? limit.join("; ") : "usage not known: it has not been used in 5ilence lately"}`);
       const who = `${ai} ${r.who}`;
-      if (r.bad || out) continue;
+      if (r.bad || out || (same !== undefined && r.id === SHARED)) continue;
       if (good.length) left.push({ who, left: 100 - percent(Math.max(...good.map((w) => w.used))) });
       else unknown.push(who);
     }

@@ -29,7 +29,7 @@ const timer = setInterval(() => {
 }, 50);
 `;
 
-async function withAccounts(run: (studio: Studio, bin: string, authFile: string) => Promise<void>): Promise<void> {
+async function withAccounts(run: (studio: Studio, bin: string, authFile: string) => Promise<void>, lockedKey = false): Promise<void> {
   const root = mkdtempSync(path.join(os.tmpdir(), "silence-e2e-codex-"));
   const bin = path.join(root, "bin");
   const home = path.join(root, "codex-home");
@@ -42,7 +42,13 @@ async function withAccounts(run: (studio: Studio, bin: string, authFile: string)
   writeFileSync(path.join(bin, "codex.cmd"), `@"${process.execPath}" "%~dp0codex.js" %*\r\n`);
   // Windows names it "Path": reuse the name that is there, two spellings would leave it to chance.
   const pathKey = Object.keys(process.env).find((k) => k.toUpperCase() === "PATH") ?? "PATH";
-  const studio = await launchStudio({ fakeAi: true, env: { CODEX_HOME: home, [pathKey]: `${bin};${process.env[pathKey] ?? ""}` } });
+  // A key that Windows cannot open, as after a reset profile.
+  const data = path.join(root, "core-data");
+  if (lockedKey) {
+    mkdirSync(path.join(data, "accounts"), { recursive: true });
+    writeFileSync(path.join(data, "accounts", "key.bin"), "sealed for somebody else");
+  }
+  const studio = await launchStudio({ fakeAi: true, env: { ...(lockedKey ? { SILENCE_CORE_DATA: data } : {}), CODEX_HOME: home, [pathKey]: `${bin};${process.env[pathKey] ?? ""}` } });
   try {
     await run(studio, bin, authFile);
   } finally {
@@ -163,6 +169,37 @@ test("add an account, switch in Settings, switch back from the quota bar", async
     await expect(dialog.getByRole("region", { name: "Codex", exact: true }).getByText("In use")).toHaveCount(1);
     expect(who(authFile)).toBe("acc-a");
   });
+});
+
+test("a locked store starts over with a new key; then the terminal's own account can be added (T-437.1)", async () => {
+  test.setTimeout(120_000);
+  await withAccounts(async ({ win }, bin, authFile) => {
+    writeFileSync(path.join(bin, "b.json"), login("a"));
+    const store = path.join(path.dirname(bin), "core-data", "accounts");
+    await win.getByRole("button", { name: "Settings", exact: true }).click();
+    const dialog = win.getByRole("dialog", { name: "Settings" });
+    await dialog.getByRole("button", { name: "Accounts" }).click();
+    await shot(win, "accounts-locked");
+    await dialog.getByRole("button", { name: "Start over" }).click();
+    await expect(dialog.getByText("Make a new key?")).toBeVisible();
+    await shot(win, "accounts-locked-asking");
+    expect(readFileSync(path.join(store, "key.bin"), "utf8")).toBe("sealed for somebody else");
+    await dialog.getByRole("button", { name: "Start over" }).click();
+
+    await dialog.getByRole("button", { name: "Add a Codex account" }).click();
+    await expect(dialog.getByText(URL_TEXT)).toBeVisible();
+    writeFileSync(path.join(bin, "go"), "");
+    const codex = dialog.getByRole("region", { name: "Codex", exact: true });
+    await expect(codex.getByText("a@example.invalid is saved.")).toBeVisible();
+    await expect(codex.getByText("Signed in in the terminal")).toBeVisible();
+    await shot(win, "accounts-same");
+    await codex.getByRole("button", { name: "Use a@example.invalid", exact: true }).click();
+    await expect(codex.getByRole("button", { name: "Use a@example.invalid (Signed in in the terminal)" })).toBeVisible();
+    expect(readFileSync(authFile, "utf8")).toBe(login("a"));
+    const old = readdirSync(store).filter((n) => n.endsWith(".old"));
+    expect(old).toHaveLength(1);
+    expect(readFileSync(path.join(store, old[0]!), "utf8")).toBe("sealed for somebody else");
+  }, true);
 });
 
 test("every AI is on one page with its accounts, and a result shows under its own AI (T-378)", async () => {

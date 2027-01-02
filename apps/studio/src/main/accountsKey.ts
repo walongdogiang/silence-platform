@@ -32,6 +32,24 @@ export async function accountsKey(coreDataDir: string, safe: SafeStorageLike): P
       return null;
     }
   }
+  return makeKey(file, safe);
+}
+
+/**
+ * Start over with a new key, when the user said so (Settings → Accounts, T-437.1): without one no account can be added. The old file is
+ * put aside, never deleted, and a key that can be opened after all is used again. What was sealed with the old one (the saved accounts,
+ * the shared MCP servers) has to be given again.
+ */
+export async function resetKey(coreDataDir: string, safe: SafeStorageLike): Promise<string> {
+  const now = await accountsKey(coreDataDir, safe);
+  if (now) return now;
+  if (!safe.isEncryptionAvailable()) throw new Error("Windows secure storage is not available, so Studio cannot make a new key");
+  const file = keyFile(coreDataDir);
+  await rename(file, `${file}.${Date.now()}.old`);
+  return makeKey(file, safe);
+}
+
+async function makeKey(file: string, safe: SafeStorageLike): Promise<string> {
   const hex = randomBytes(32).toString("hex");
   await mkdir(dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;

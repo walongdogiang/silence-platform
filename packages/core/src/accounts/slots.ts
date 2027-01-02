@@ -30,6 +30,8 @@ export interface LoginFolder {
   env?: Record<string, string | undefined>;
 }
 
+export type SharedWho = { email?: string; signedOut?: boolean; key?: string };
+
 export interface CredentialSlot {
   readonly cli: string;
   /** null = this CLI's login can be swapped; else why not (shown in Settings). */
@@ -70,8 +72,8 @@ export interface CredentialSlot {
    * `usesShared` says it does now, `useShared` goes back to it.
    */
   usesShared?(): Promise<boolean>;
-  /** Who that shared login is; `signedOut` when there is none, nothing known → `{}`. */
-  sharedWho?(): Promise<{ email?: string; signedOut?: boolean }>;
+  /** Who that shared login is; `signedOut` when there is none, nothing known → `{}`. `key`: its `Identity.key`, not for a client. */
+  sharedWho?(): Promise<SharedWho>;
   useShared?(): Promise<void>;
   /** The plan and the like (T-438), of the account in `folder`, null = the shared login. Nothing known → `{}`. Never an id or a token. */
   profile?(folder: string | null): Promise<AccountProfile>;
@@ -209,16 +211,16 @@ export class AgySlot implements CredentialSlot {
     );
   }
 
-  private shared: { at: number; who: Promise<{ email?: string; signedOut?: boolean }> } | undefined;
+  private shared: { at: number; who: Promise<SharedWho> } | undefined;
 
   /** Asks agy itself (about a second), at most every `SHARED_WHO_MS`: the terminal may change it any time. */
-  sharedWho(): Promise<{ email?: string; signedOut?: boolean }> {
+  sharedWho(): Promise<SharedWho> {
     if (!this.shared || Date.now() - this.shared.at > SHARED_WHO_MS) {
       const { [AGY_FILE_LOGIN]: _off, ...env } = this.env;
       const who = this.status(env).then(
         (text) => {
           const email = agyEmail(text);
-          return email ? { email } : /not signed in/i.test(text) ? { signedOut: true } : {};
+          return email ? { email, key: `agy:${email}` } : /not signed in/i.test(text) ? { signedOut: true } : {};
         },
         () => ({}),
       );
@@ -364,10 +366,9 @@ export class ClaudeSlot implements CredentialSlot {
   }
 
   async adopt(dir: string): Promise<Buffer> {
-    const [s, main] = await Promise.all([this.status(claudeEnv(this.env, { CLAUDE_CONFIG_DIR: dir })), this.status(claudeEnv(this.env))]);
-    if (!s.loggedIn || !str(s.email)) throw new LoginRefused("failed", "Claude Code does not report a signed-in account");
-    if (s.authMethod !== "claude.ai") throw new LoginRefused("failed", "this is not a Claude subscription sign-in");
-    if (main.loggedIn && claudeKey(main) === claudeKey(s)) throw new LoginRefused("same_account", "this account is the terminal's own");
+    const s = await this.status(claudeEnv(this.env, { CLAUDE_CONFIG_DIR: dir }));
+    if (!s.loggedIn || !str(s.email)) throw new LoginRefused("Claude Code does not report a signed-in account");
+    if (s.authMethod !== "claude.ai") throw new LoginRefused("this is not a Claude subscription sign-in");
     return pack({ key: claudeKey(s), email: s.email!, folder: path.basename(dir) });
   }
 
@@ -394,11 +395,11 @@ export class ClaudeSlot implements CredentialSlot {
     return (await stat(this.activeFile).catch(() => null)) === null;
   }
 
-  private shared: { at: number; who: Promise<{ email?: string; signedOut?: boolean }> } | undefined;
+  private shared: { at: number; who: Promise<SharedWho> } | undefined;
 
-  sharedWho(): Promise<{ email?: string; signedOut?: boolean }> {
+  sharedWho(): Promise<SharedWho> {
     if (!this.shared || Date.now() - this.shared.at > SHARED_WHO_MS)
-      this.shared = { at: Date.now(), who: this.status(claudeEnv(this.env)).then((s) => (s.loggedIn && str(s.email) ? { email: s.email! } : s.loggedIn === false ? { signedOut: true } : {}), () => ({})) };
+      this.shared = { at: Date.now(), who: this.status(claudeEnv(this.env)).then((s) => (s.loggedIn && str(s.email) ? { email: s.email!, key: claudeKey(s) } : s.loggedIn === false ? { signedOut: true } : {}), () => ({})) };
     return this.shared.who;
   }
 
@@ -483,8 +484,7 @@ export class CodexSlot implements CredentialSlot {
 
   async adopt(dir: string, data: Buffer): Promise<Buffer> {
     const who = codexWho(data);
-    if (!who) throw new LoginRefused("failed", "Codex does not say which account signed in");
-    if ((await this.sharedKey()) === who.key) throw new LoginRefused("same_account", "this account is the terminal's own");
+    if (!who) throw new LoginRefused("Codex does not say which account signed in");
     return pack({ ...who, folder: path.basename(dir) });
   }
 
@@ -517,10 +517,10 @@ export class CodexSlot implements CredentialSlot {
     return readFile(path.join(this.homes.main, "auth.json")).catch((e: NodeJS.ErrnoException) => (e.code === "ENOENT" ? null : undefined));
   }
 
-  async sharedWho(): Promise<{ email?: string; signedOut?: boolean }> {
+  async sharedWho(): Promise<SharedWho> {
     const data = await this.terminal();
-    const email = data ? codexWho(data)?.email : undefined;
-    return data === null ? { signedOut: true } : email ? { email } : {};
+    const who = data ? codexWho(data) : null;
+    return data === null ? { signedOut: true } : who ? { key: who.key, ...(who.email ? { email: who.email } : {}) } : {};
   }
 
   async profile(folder: string | null): Promise<AccountProfile> {

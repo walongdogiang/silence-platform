@@ -1,9 +1,9 @@
 import { mkdtempSync } from "node:fs";
-import { readFile, writeFile, mkdir } from "node:fs/promises";
+import { readdir, readFile, writeFile, mkdir } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { accountsKey, keyFile, type SafeStorageLike } from "./accountsKey";
+import { accountsKey, keyFile, resetKey, type SafeStorageLike } from "./accountsKey";
 
 const fakeSafe = (available = true): SafeStorageLike => ({
   isEncryptionAvailable: () => available,
@@ -35,6 +35,38 @@ describe("accountsKey (T-227)", () => {
     await mkdir(path.dirname(keyFile(dir)), { recursive: true });
     await writeFile(keyFile(dir), "other-user");
     expect(await accountsKey(dir, fakeSafe())).toBeNull();
+    expect((await readFile(keyFile(dir))).toString()).toBe("other-user");
+  });
+});
+
+describe("resetKey (T-437.1)", () => {
+  const at = async (sealed: string) => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "akey-"));
+    await mkdir(path.dirname(keyFile(dir)), { recursive: true });
+    await writeFile(keyFile(dir), sealed);
+    return dir;
+  };
+
+  it("a key that cannot be opened is put aside, and a new one made", async () => {
+    const dir = await at("other-user");
+    const key = await resetKey(dir, fakeSafe());
+    expect(key).toMatch(/^[0-9a-f]{64}$/);
+    expect(await accountsKey(dir, fakeSafe())).toBe(key);
+    const old = (await readdir(path.dirname(keyFile(dir)))).filter((n) => /^key\.bin\.\d+\.old$/.test(n));
+    expect(old).toHaveLength(1);
+    expect((await readFile(path.join(path.dirname(keyFile(dir)), old[0]!))).toString()).toBe("other-user");
+  });
+
+  it("a key that opens after all is never replaced", async () => {
+    const dir = await at("x");
+    const key = await resetKey(dir, fakeSafe());
+    expect(await resetKey(dir, fakeSafe())).toBe(key);
+    expect(await readdir(path.dirname(keyFile(dir)))).toHaveLength(2);
+  });
+
+  it("without secure storage nothing is touched", async () => {
+    const dir = await at("other-user");
+    await expect(resetKey(dir, fakeSafe(false))).rejects.toThrow(/secure storage/);
     expect((await readFile(keyFile(dir))).toString()).toBe("other-user");
   });
 });

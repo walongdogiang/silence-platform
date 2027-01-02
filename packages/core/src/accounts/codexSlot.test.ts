@@ -191,11 +191,21 @@ describe.skipIf(process.platform !== "win32")("Codex accounts (T-418.1)", () => 
     expect(readdirSync(t.at(old!)).sort()).toEqual([".5ilence.json", "archived_sessions", "generated_images", "sessions"]);
   });
 
-  it("a sign-in that fails, or is the terminal's own account, leaves no folder", async () => {
+  it("a sign-in that fails leaves no folder", async () => {
     const t = setup();
     expect(await t.add("b", 1)).toMatchObject({ status: "failed", reason: "failed" });
-    expect(await t.add("a")).toMatchObject({ status: "failed", reason: "same_account" });
     expect(t.folders()).toEqual([]);
+  });
+
+  it("the account of the terminal can be added too; using and removing it leaves the terminal's login as it is (T-437.1)", async () => {
+    const t = setup();
+    const { account } = await t.add("a");
+    expect(await t.list()).toMatchObject({ accounts: [{ email: "a@x.invalid", active: false }], shared: { active: true, same: account!.id } });
+    expect(await t.core.accounts.others("codex")).toEqual([]);
+    await t.use(account!.id);
+    expect((await t.slot.account())!.home).toBe(t.at(t.folders()[0]!));
+    await t.client.call("accounts.remove", { cli: "codex", id: account!.id });
+    expect(existsSync(path.join(t.at(t.folders()[0]!), "auth.json"))).toBe(false);
     expect(readFileSync(path.join(t.main, "auth.json"), "utf8")).toBe(auth("a"));
   });
 
@@ -211,12 +221,14 @@ describe.skipIf(process.platform !== "win32")("Codex accounts (T-418.1)", () => 
     await t.use(id);
   });
 
-  it("an older copy of the terminal's own account goes at the next start; the others stay", async () => {
+  it("older copies stay at the next start, the terminal's own account among them: signing in again makes them good (T-437.1)", async () => {
     const t = setup();
     for (const who of ["a", "b"]) await t.store.put("codex", { key: `codex:acc-${who}:${who}@x.invalid`, email: `${who}@x.invalid` }, Buffer.from(auth(who)));
     await t.core.accounts.sweep();
-    expect((await t.list()).accounts.map((a) => a.email)).toEqual(["b@x.invalid"]);
-    expect(readdirSync(path.join(t.dataDir, "accounts", "codex"))).toHaveLength(1);
+    expect((await t.list()).accounts.map((a) => a.email)).toEqual(["a@x.invalid", "b@x.invalid"]);
+    expect((await t.add("a")).status).toBe("done");
+    expect((await t.list()).accounts).toMatchObject([{ email: "a@x.invalid" }, { email: "b@x.invalid", broken: true }]);
+    expect((await t.list()).accounts[0]).not.toHaveProperty("broken");
     expect(readFileSync(path.join(t.main, "auth.json"), "utf8")).toBe(auth("a"));
   });
 
@@ -281,11 +293,13 @@ describe.skipIf(process.platform !== "win32")("Codex accounts (T-418.1)", () => 
     await t.use(account!.id);
     expect((await t.list()).accounts).toMatchObject([{ active: true }]);
     expect((await t.store.get("codex", account!.id)).secret.toString()).not.toContain(SECRET);
-    // The same key again is the same account; the terminal's own is not added.
+    // The same key again is the same account, and the terminal's own can be added.
     expect((await t.add("b")).account!.id).toBe(account!.id);
     writeFileSync(path.join(t.main, "auth.json"), JSON.stringify({ auth_mode: "apikey", OPENAI_API_KEY: "the terminal's" }));
     t.signsInWith(JSON.stringify({ auth_mode: "apikey", OPENAI_API_KEY: "the terminal's" }));
-    expect(await t.add("b")).toMatchObject({ status: "failed", reason: "same_account" });
+    const own = await t.add("b");
+    expect(own.account!.id).not.toBe(account!.id);
+    expect(await t.list()).toMatchObject({ shared: { same: own.account!.id } });
   });
 
   it("the keyring in the user's settings keeps nobody on an account", async () => {

@@ -82,16 +82,11 @@ export function lastWords(output: string): string | undefined {
 }
 
 /** `verify`: the provider wants the account verified first; `link` = the page for it. It is the account's own: never logged or sent on. */
-export type LoginOutcome = { ok: true; data: Buffer } | { ok: false; reason: "verify"; link?: string } | { ok: false; reason: "cancelled" | "timeout" | "failed" | "not_found" | "same_account"; detail?: string };
+export type LoginOutcome = { ok: true; data: Buffer } | { ok: false; reason: "verify"; link?: string } | { ok: false; reason: "cancelled" | "timeout" | "failed" | "not_found"; detail?: string };
 
 /** `adopt` turned down a login that went through. */
 export class LoginRefused extends Error {
-  constructor(
-    readonly reason: "failed" | "same_account",
-    message: string,
-  ) {
-    super(message);
-  }
+  readonly reason = "failed";
 }
 
 export interface LoginRun {
