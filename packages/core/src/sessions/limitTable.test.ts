@@ -39,7 +39,6 @@ describe("the table", () => {
   it("keeps every limit that was told, apart from what decides when a chat goes on (T-438)", async () => {
     const t = table();
     const on = (account: string) => ({ cli: "claude", account });
-    const week = { name: "seven_day", used: 0.9, at: T0, resets_at: T0 + 90 * HOUR };
     t.table.report(on("a"), { type: "quota", status: "ok", utilization: 0.9, windows: [{ name: "five_hour", used: 1, resetsAt: T0 + HOUR }, { name: "seven_day", used: 0.9, resetsAt: T0 + 90 * HOUR }] });
     expect(t.table.get(on("a"))).toEqual({ use: { at: T0, used: 0.9 } });
     expect(JSON.stringify(t.table.byAccount())).not.toContain("five_hour");
@@ -49,11 +48,11 @@ describe("the table", () => {
     t.table.report(on("a"), { type: "quota", status: "ok", utilization: 0.1, windows: [{ name: "five_hour", used: 0.1 }] });
     await t.table.settle();
     const again = table(t.dir).table;
-    expect(again.windows(on("a"))).toEqual([{ name: "five_hour", used: 0.1, at: T0 + 1000 }, week]);
+    expect(again.windows(on("a"))).toEqual([{ name: "five_hour", used: 0.1, at: T0 + 1000 }]);
     expect(again.windows(on("b"))).toEqual([]);
-    t.now += 24 * HOUR; // another plan: the week is not named any more
+    t.table.report(on("a"), { type: "quota", status: "ok", utilization: 0.2 });
+    expect(t.table.windows(on("a")), "a report that names none").toEqual([]);
     t.table.report(on("a"), { type: "quota", status: "ok", utilization: 0.1, windows: [{ name: "30d", used: 0.1 }] });
-    expect(t.table.windows(on("a")).map((w) => w.name)).toEqual(["30d"]);
     t.table.forget(on("a"));
     await t.table.settle();
     expect(table(t.dir).table.windows(on("a"))).toEqual([]);

@@ -27,9 +27,6 @@ export interface WindowSeen {
   resets_at?: number;
 }
 
-/** A limit that newer reports did not name for this long is taken as gone. */
-const UNNAMED_MS = 24 * 3600_000;
-
 /** As long as side runs leave such an AI out (`sideRuns.ts`). */
 export const NOT_READY_MS = 5 * 60_000;
 /** An AI that is asked how much it has left is not asked again for this long. */
@@ -113,18 +110,17 @@ export class LimitTable {
     return this.rows.get(cli)?.get(account) ?? {};
   }
 
-  /** Every limit that was told of it, also those that have reset since. */
+  /** Every limit its last report named, also those that have reset since. */
   windows(x: OnOrCli): WindowSeen[] {
     return [...(this.seen.get(this.inUse.key(x))?.values() ?? [])];
   }
 
-  /** A report may name only some of the limits: the others stay, unless it is long since they were named (another plan has other limits). */
+  /** The limits of the last report, as it named them; one that named none leaves none. */
   private see(x: OnOrCli, windows: readonly LimitWindow[] | undefined, at: number): void {
-    if (!windows?.length) return;
     const key = this.inUse.key(x);
-    const all = new Map([...(this.seen.get(key) ?? [])].filter(([, w]) => at - w.at < UNNAMED_MS));
-    for (const w of windows) if (num(w.used)) all.set(w.name, { name: w.name, used: Math.min(1, Math.max(0, w.used)), at, ...time(w.resetsAt) });
-    this.seen.set(key, all);
+    const all = (windows ?? []).filter((w) => num(w.used)).map((w): [string, WindowSeen] => [w.name, { name: w.name, used: Math.min(1, Math.max(0, w.used)), at, ...time(w.resetsAt) }]);
+    if (all.length) this.seen.set(key, new Map(all));
+    else if (!this.seen.delete(key)) return;
     this.save();
   }
 

@@ -94,5 +94,9 @@ updated: 2027-01-02
 
 ### 2027-01-02 · build, verify · Opus
 - Quyết định: từng cửa sổ giữ ở phần `windows` riêng của `limits.json`, không nằm trong `AiLimit`, nên luật chờ và `ai.limits` không đổi.
-- Quyết định: câu trả lời xếp sẵn "còn lại" theo cửa sổ chặt nhất, để AI không tự tính.
 - AI thật chạy với tài khoản bịa; chưa chạy trọn đường với tài khoản thật trong Studio.
+
+### 2027-01-02 · soát PR · Opus
+- Hai vòng soát còn lỗi nặng, đều ở phần lõi suy luận thay AI: gộp số của hai lần đăng nhập, đoán mức nào còn đúng, xếp hạng sẵn.
+- 👤 **Chọn:** "Bỏ phần suy luận rồi merge". Nay lõi chỉ đưa báo cáo gần nhất của từng hàng kèm lúc đo, AI tự so sánh. Thay phần Thiết kế nói về giữ cửa sổ cũ theo tên và "còn nhiều nhất".
+- Khi làm T-437.3 (bỏ hàng terminal): sửa cả `accounts/accountInfo.ts`.

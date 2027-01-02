@@ -47,17 +47,18 @@ function setup(clis: Array<Partial<CliAccounts> & { cli: string }>, o: { availab
 const acc = (id: string, active = false, more = {}) => ({ id, label: `L-${id}`, email: `${id}@x.test`, active, ...more });
 
 describe("the answer", () => {
-  it("compares the accounts by the limit each is nearest to, and names those nobody knows about", async () => {
+  it("tells every limit of every account, and which have no number", async () => {
     const t = setup([{ cli: "claude", accounts: [acc("one", true), acc("two"), acc("three")] }, { cli: "codex", accounts: [acc("four", true)] }]);
     t.table.report({ cli: "claude", account: "one" }, { type: "quota", status: "ok", utilization: 0.7, windows: [{ name: "five_hour", used: 0.1, resetsAt: NOW + HOUR }, { name: "seven_day", used: 0.7, resetsAt: NOW + 90 * HOUR }] });
     t.table.report({ cli: "claude", account: "two" }, { type: "quota", status: "ok", utilization: 0.2, resetsAt: NOW + HOUR });
     const text = await t.tell();
     expect(text).toContain("5-hour limit 10% used, resets 2027-01-02 11:00 (measured 2027-01-02 10:00); weekly limit 70% used");
-    expect(text).toMatch(/most first: \S+ two@x\.test, named "L-two" 80%; \S+ one@x\.test, named "L-one" 30%\./);
-    expect(text).toMatch(/Not compared.*three@x\.test.*four@x\.test/);
+    expect(text).toMatch(/two@x\.test.*\n.*\n  the limit it is nearest to 20% used, resets/);
+    expect(text).toMatch(/three@x\.test.*\n.*\n  usage not known/);
+    expect(text).toMatch(/four@x\.test.*\n.*\n  usage not known/);
   });
 
-  it("an old number is not told as if it still held, and one that is out is not compared", async () => {
+  it("an old number is not told as if it still held; one that is out is told so", async () => {
     const t = setup([{ cli: "claude", accounts: [acc("one", true), acc("two")] }]);
     t.table.report({ cli: "claude", account: "one" }, { type: "quota", status: "ok", utilization: 0.95, windows: [{ name: "five_hour", used: 0.95, resetsAt: NOW + HOUR }] });
     t.table.report({ cli: "claude", account: "two" }, { type: "quota", status: "exhausted", resetsAt: NOW + 9 * HOUR });
@@ -66,8 +67,6 @@ describe("the answer", () => {
     expect(text).toContain("5-hour limit has reset since (2027-01-02 11:00), not known how much is used now");
     expect(text).not.toContain("95%");
     expect(text).toContain("OUT of its limit until 2027-01-02 19:00");
-    expect(text).not.toContain("most first");
-    expect(text).toMatch(/Not compared.*one@x\.test/);
   });
 
   it("says what is wrong with an account, and which one a chat runs on", async () => {
@@ -80,26 +79,20 @@ describe("the answer", () => {
     expect(await t.tell("codex")).not.toContain("this chat runs on it");
   });
 
-  it("one account signed in to in the terminal and in 5ilence has one limit, and is compared once", async () => {
-    const t = setup([{ cli: "claude", shared: { active: true, email: "one@x.test", same: "one" }, accounts: [acc("one")] }]);
+  it("one account signed in to in the terminal and in 5ilence: each login tells its own numbers, and that the limit is one", async () => {
+    const t = setup([{ cli: "claude", shared: { active: true, email: "one@x.test", same: "one" }, accounts: [acc("one", false, { broken: true })] }]);
     t.table.report({ cli: "claude", account: "shared" }, { type: "quota", status: "ok", utilization: 0.3, windows: [{ name: "five_hour", used: 0.3, resetsAt: NOW + HOUR }] });
     const text = await t.tell();
-    expect(text.match(/5-hour limit 30% used/g)).toHaveLength(2);
-    expect(text).toContain("the same account as one saved in 5ilence");
-    expect(text).toMatch(/most first: \S+ one@x\.test, named "L-one" 70%\.$/);
-    // The other login tells of one limit only: what the first one said of the week still counts.
-    t.table.report({ cli: "claude", account: "shared" }, { type: "quota", status: "ok", utilization: 0.9, windows: [{ name: "seven_day", used: 0.9, resetsAt: NOW + 90 * HOUR }] });
-    t.clock.now += 1000;
-    t.table.report({ cli: "claude", account: "one" }, { type: "quota", status: "ok", utilization: 0.1, windows: [{ name: "five_hour", used: 0.1, resetsAt: NOW + HOUR }] });
-    expect(await t.tell()).toMatch(/5-hour limit 10% used[^]*weekly limit 90% used[^]*named "L-one" 10%\.$/);
+    expect(text).toMatch(/- one@x\.test \(the terminal's own login; the same account as one saved in 5ilence.*\n.*\n  5-hour limit 30% used/);
+    expect(text).toMatch(/named "L-one": has to be added again.*\n.*\n  usage not known/);
   });
 
-  it("agy's terminal login, not in use: its numbers may be of somebody else, so they are not told", async () => {
-    const t = setup([{ cli: "agy", shared: { active: false, email: "b@x.test" }, accounts: [acc("one", true)] }]);
+  it("agy's terminal login: its numbers may be of somebody else, so they are not told", async () => {
+    const t = setup([{ cli: "agy", shared: { active: true, email: "b@x.test" }, accounts: [acc("one")] }]);
     t.table.used({ cli: "agy", account: "shared" }, { used: 0.4, resetsAt: NOW + 9 * HOUR }, [{ name: "Gemini Models", used: 0.4, resetsAt: NOW + 9 * HOUR }]);
     const text = await t.tell("agy");
     expect(text).not.toContain("40%");
-    expect(text).toMatch(/Not compared.*b@x\.test/);
+    expect(text).toMatch(/b@x\.test.*\n.*\n  usage not known: 5ilence cannot tell whose/);
   });
 
   it("a locked store, an AI of the user's own, another system: not told as if there were no account", async () => {

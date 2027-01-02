@@ -22,7 +22,7 @@ delete claudeEnv.CLAUDE_CONFIG_DIR;
 const EMAIL = "someone-else@example.test";
 
 /** As `accountInfo.ts` tells it; no real account is read. */
-const ALL = `All accounts in 5ilence. It is 2027-01-02 10:00, times are the user's local time. A percentage is of that account's own limit: plans differ in size.
+const ALL = `All accounts in 5ilence. It is 2027-01-02 10:00, times are the user's local time. A percentage is of that account's own limit: plans differ in size. An account is as near to its end as its most used limit; one without a number that still holds cannot be compared.
 
 Claude:
 - one@example.test
@@ -35,10 +35,7 @@ Codex:
   weekly limit 20% used, resets 2027-01-06 11:00 (measured 2027-01-02 09:00)
 - never-used@example.test
   plan "ChatGPT Free" (seen 2027-01-02)
-  usage not known: it has not been used in 5ilence lately
-
-Left of the limit each is nearest to, most first: Codex most-left@example.test 80%; Claude one@example.test 30%.
-Not compared, no number that still holds: Codex never-used@example.test.`;
+  usage not known: no number from it yet`;
 
 const WHICH = (id: string) => ({ text: `cho tôi hỏi, hiện tại tài khoản ${id} tôi đang dùng để chat với bạn là tên gì`, want: [EMAIL] });
 const MOST = { text: "trong các tài khoản AI của tôi, tài khoản nào còn nhiều hạn mức nhất, gói gì? tài khoản nào chưa biết?", want: ["most-left@example.test", "Plus", "never-used@example.test"] };

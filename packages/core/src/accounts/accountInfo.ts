@@ -30,7 +30,7 @@ const at = (ms: number) => {
 };
 const percent = (used: number) => Math.round(used * 100);
 
-const NAMES: Record<string, string> = { five_hour: "5-hour limit", seven_day: "weekly limit", "5h": "5-hour limit", "7d": "weekly limit", "30d": "30-day limit" };
+const NAMES: Record<string, string> = { five_hour: "5-hour limit", seven_day: "weekly limit", "5h": "5-hour limit", "7d": "weekly limit", "30d": "30-day limit", nearest: "the limit it is nearest to" };
 const nameOf = (w: WindowSeen) => NAMES[w.name] ?? `limit ${quoted(w.name.replaceAll("_", " "))}`;
 const holds = (w: WindowSeen, now: number) => now < (w.resets_at ?? w.at + USE_MS);
 
@@ -51,7 +51,7 @@ function rowsOf(c: CliAccounts, here: string | undefined, verify: boolean): Row[
   const tags = (id: string, active: boolean) => [...(here === id || (here === undefined && active) ? ["this chat runs on it"] : []), ...(active ? ["in use for chats without an account of their own"] : [])];
   const wait = (active: boolean) => (active && verify ? { bad: "the provider wants it verified first (Settings → Accounts)" } : {});
   return [
-    ...(c.shared ? [{ id: SHARED, who: c.shared.email ? email(c.shared.email) : "email not known", tags: ["the terminal's own login", ...(c.shared.same ? ["the same account as one saved in 5ilence, with one limit for both"] : []), ...tags(SHARED, c.shared.active)], ...(c.shared.signedOut ? { bad: "signed out" } : wait(c.shared.active)) }] : []),
+    ...(c.shared ? [{ id: SHARED, who: c.shared.email ? email(c.shared.email) : "email not known", tags: ["the terminal's own login", ...(c.shared.same ? ["the same account as one saved in 5ilence, with one limit for both: the number measured last counts"] : []), ...tags(SHARED, c.shared.active)], ...(c.shared.signedOut ? { bad: "signed out" } : wait(c.shared.active)) }] : []),
     ...c.accounts.map((a) => ({
       id: a.id,
       who: [a.email && email(a.email), a.label !== a.email && `named ${quoted(a.label)}`].filter(Boolean).join(", "),
@@ -74,9 +74,7 @@ export async function tellAccounts(o: InfoSources, chat: { cli: string; id?: str
   await Promise.all([o.limits.looked(clis, LOOK_MS), ...(o.ask ? clis.map((cli) => o.accounts.lookAtTerminal(cli, true).catch(() => undefined)) : [])]);
   const { available, clis: known } = await o.accounts.list(o.ask);
   const now = o.limits.now();
-  const lines = [`All accounts in 5ilence. It is ${at(now)}, times are the user's local time. A percentage is of that account's own limit: plans differ in size.`];
-  const left: Array<{ who: string; left: number }> = [];
-  const unknown: string[] = [];
+  const lines = [`All accounts in 5ilence. It is ${at(now)}, times are the user's local time. A percentage is of that account's own limit: plans differ in size. An account is as near to its end as its most used limit; one without a number that still holds cannot be compared.`];
   for (const cli of clis) {
     const ai = o.backends[cli]!.info.name;
     const c = known.find((x) => x.cli === cli);
@@ -97,29 +95,17 @@ export async function tellAccounts(o: InfoSources, chat: { cli: string; id?: str
     if (!rows.length) lines.push("- no account");
     const profiles = await o.accounts.profiles(c).catch((): Record<string, AccountProfile> => ({}));
     const limits = o.limits.table.byAccount().accounts[cli] ?? {};
-    const same = c.shared?.same;
     for (const r of rows) {
-      // One account signed in to twice has one limit: of each number the newest, on either login. Nobody can say whether agy's terminal is
-      // still the same person, so its numbers are told only while it is in use, and asked anew.
-      const ids = same !== undefined && (r.id === SHARED || r.id === same) ? [SHARED, same] : [r.id];
-      const from = ids.filter((id) => !(cli === "agy" && id === SHARED && !c.shared?.active));
-      const raws = from.map((id) => limits[id] ?? {}).sort((a, b) => Math.max(a.use?.at ?? 0, a.out?.at ?? 0) - Math.max(b.use?.at ?? 0, b.out?.at ?? 0));
-      const raw = raws.at(-1) ?? {};
-      const seen = [...new Map(from.flatMap((id) => o.limits.table.windows({ cli, account: id })).sort((a, b) => a.at - b.at).map((w) => [w.name, w])).values()];
-      // A later report that named no limit.
-      const windows = raw.use && seen.every((w) => w.at < raw.use!.at) ? [...seen, { name: "nearest one", ...raw.use }] : seen;
+      // Nobody can say whether agy's terminal is still the same person, so whose its numbers are is not known.
+      const whose = !(cli === "agy" && r.id === SHARED);
+      const raw = (whose && limits[r.id]) || {};
+      const named = whose ? o.limits.table.windows({ cli, account: r.id }) : [];
+      const windows = named.length || !raw.use ? named : [{ name: "nearest", ...raw.use }];
       const { out } = stillHolds(raw, now);
-      const good = windows.filter((w) => holds(w, now));
       const limit = [...(out ? [`OUT of its limit${out.resets_at ? ` until ${at(out.resets_at)}` : ", not known until when"} (said ${at(out.at)})`] : []), ...windows.map((w) => limitText(w, now))];
-      lines.push(`- ${r.who}${r.tags.length ? ` (${r.tags.join("; ")})` : ""}${r.bad ? `: ${r.bad}` : ""}`, `  ${planText(profiles[r.id] ?? {}, cli !== "agy")}`, `  ${limit.length ? limit.join("; ") : "usage not known: it has not been used in 5ilence lately"}`);
-      const who = `${ai} ${r.who}`;
-      if (r.bad || out || (same !== undefined && r.id === SHARED)) continue;
-      if (good.length) left.push({ who, left: 100 - percent(Math.max(...good.map((w) => w.used))) });
-      else unknown.push(who);
+      const none = whose ? "usage not known: no number from it yet" : "usage not known: 5ilence cannot tell whose the numbers of this login are";
+      lines.push(`- ${r.who}${r.tags.length ? ` (${r.tags.join("; ")})` : ""}${r.bad ? `: ${r.bad}` : ""}`, `  ${planText(profiles[r.id] ?? {}, cli !== "agy")}`, `  ${limit.length ? limit.join("; ") : none}`);
     }
   }
-  left.sort((a, b) => b.left - a.left);
-  if (left.length) lines.push("", `Left of the limit each is nearest to, most first: ${left.map((x) => `${x.who} ${x.left}%`).join("; ")}.`);
-  if (unknown.length) lines.push(`${left.length ? "" : "\n"}Not compared, no number that still holds: ${unknown.join("; ")}.`);
   return lines.join("\n");
 }

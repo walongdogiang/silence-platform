@@ -88,9 +88,9 @@ Thêm được đúng tài khoản terminal đang dùng (Claude, Codex, agy): đ
 Công cụ `current_account` kể mọi tài khoản của mọi AI cho AI của bất kỳ chat nào (ai được biết gì: [permissions.md](permissions.md)).
 
 - **Gói, tổ chức, ngày tạo** (`accounts/profile.ts`): Claude từ `oauthAccount` trong `.claude.json` của thư mục tài khoản (terminal: thư mục home, hoặc `CLAUDE_CONFIG_DIR`); Codex từ `id_token` trong `auth.json`. Email trong đó khác email của tài khoản thì bỏ. agy không cho biết gói (1.6.7).
-- **Hạn mức:** từng mức (5 giờ, tuần…) mà AI báo sau mỗi lượt, giữ ở `limits.json` → `windows`. Chỉ để trả lời; lịch tự chạy tiếp không đọc nó. Số đã qua giờ đặt lại thì nói là chưa biết.
+- **Hạn mức:** đúng các mức (5 giờ, tuần…) trong báo cáo gần nhất của AI, kèm lúc đo, giữ ở `limits.json` → `windows`. Chỉ để trả lời; lịch tự chạy tiếp không đọc nó. Số đã qua giờ đặt lại thì nói là chưa biết.
 - **Không mở Claude hay Codex để hỏi:** tiến trình đó có thể cản việc đổi, xoá tài khoản hoặc ghi lại đăng nhập vừa xoá, và Claude trả rỗng cho tài khoản đã thêm (đo 2027-01-02). Chỉ agy đang dùng được hỏi lại khi số quá 5 phút, chờ tối đa 5 giây. Tài khoản lâu chưa dùng trong 5ilence vì thế là "chưa biết".
-- **Cùng một tài khoản ở terminal và 5ilence:** hai hàng dùng chung số mới nhất và chỉ được so một lần.
+- **Lõi không gộp, không xếp hạng** (user chọn 2027-01-02): AI tự so sánh. Cùng một tài khoản ở terminal và 5ilence vẫn là hai hàng, mỗi hàng số của nó, có ghi là chung một hạn mức. Đăng nhập agy của terminal không có số, vì không biết số đó của ai.
 
 ## agy (T-227.4)
 
