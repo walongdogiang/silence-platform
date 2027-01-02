@@ -66,6 +66,20 @@ describe("touchesMain", () => {
     expect(await touchesMain(t, sh("echo x > ../../../../../src/a"))).toBe(true);
   });
 
+  it("does not rely on a `cd` that may have failed, was refused later, or went back", async () => {
+    const climb = "echo x > ../../../../../src/a"; // the main checkout's, from packages/core
+    for (const back of ["cd -", "popd", `cd "${own}" && ls`, `cd "${own}/gone"; ls`]) {
+      const s = chat();
+      expect(await touchesMain(s, sh("cd packages/core && ls"))).toBe(false);
+      await touchesMain(s, sh(back));
+      expect([back, await touchesMain(s, sh(climb))]).toEqual([back, true]);
+    }
+    const s = chat();
+    await touchesMain(s, sh("cd packages/core"));
+    await touchesMain(s, sh("cd -"));
+    for (const c of ["npm test", "cat a.txt", "ls src"]) expect(await touchesMain(s, sh(c))).toBe(false);
+  });
+
   it("takes no `..` while nobody knows where the shell is, until it goes to a known folder", async () => {
     const s = chat();
     expect(await touchesMain(s, sh("cd $X"))).toBe(false);

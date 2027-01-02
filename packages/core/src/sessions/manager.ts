@@ -37,7 +37,7 @@ import type { RewindPreview } from "./rewindCode.js";
 import type { ChildEvent } from "./childLog.js";
 import { CHILD_MAX_TURNS, notReadyText, quotaEvent, SIDE_QUOTA, SIDE_TIMEOUT, SideFailure, SideRuns, type ChildAi, type ChildEnd, type SideRun, type Unready } from "./sideRuns.js";
 import { realExistingPrefix } from "../fs/workspaceFs.js";
-import { inCheckout, type Linked, linkedAt, touchesMain } from "./mainCheckout.js";
+import { inCheckout, type Linked, linkedAt, type ShellPlace, touchesMain } from "./mainCheckout.js";
 import { newWorktree, worktreeRecord } from "../worktrees/records.js";
 import { slugName } from "../worktrees/place.js";
 import { canSplitAt, dirtyFiles, discardWorktree, findWorktree, restoreWorktree, isDirty, isInside, mergeWorktree, removeIfDone, repoPrefix, repoRoot, unmergedFiles, worktreeBase, worktreeChanges, type KeepReason, type WorktreeInfo, type WorktreeReason } from "../worktrees/worktrees.js";
@@ -507,7 +507,7 @@ export interface Session {
   inWorktree?: Linked | null;
   askedAt?: string;
   /** Where its shells may be (`touchesMain`). */
-  shells?: Map<string, string[] | null>;
+  shells?: Map<string, ShellPlace>;
   splitTurn?: number;
   /** Known: this checkout can split (only a yes is kept: a repo without a commit may get one). */
   canSplit?: boolean;

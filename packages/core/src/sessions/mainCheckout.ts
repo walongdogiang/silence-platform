@@ -41,9 +41,16 @@ export interface Moved {
   linked?: Linked | null | undefined;
   /**
    * Where the shell of each AI in the chat may be (by `parentCallId`, "" for the chat's own): the shell of Claude stays where the
-   * last command went, and nobody tells the core. `null`: not known. Missing: the chat's folder.
+   * last command went, and nobody tells the core. Missing: the chat's folder.
    */
-  shells?: Map<string, string[] | null>;
+  shells?: Map<string, ShellPlace>;
+}
+
+export interface ShellPlace {
+  /** `null`: not known. */
+  at: string[] | null;
+  /** Folders of the worktree it went to before. It may still be in one: a `cd` can fail, or be refused after this was asked. */
+  seen: string[];
 }
 
 /** With more places than this it is not known where the shell is. */
@@ -83,16 +90,17 @@ export async function touchesMain(s: Moved, call: ToolCall): Promise<boolean> {
   const shells = (s.shells ??= new Map());
   const who = call.parentCallId ?? "";
   const start = call.cwd || s.cwd;
-  const had = shells.get(who);
+  const { at: had, seen } = shells.get(who) ?? { at: undefined, seen: [] };
   // `cd <own worktree>` says where it is again.
   const at = had === null && /(?:^|[\s;&|(])(?:cd|chdir|pushd|sl|set-location|push-location)\s+(?:-\w+\s+)?["']?<own>/.test(text) ? [start] : had;
   if (at === null && climbs(command.replace(/["'`()\s=]/g, "/"))) return true;
   const shell = shellOf(call);
   const places = at ?? [start];
   const ends = new Set<string>();
-  let lost = at === null;
+  // `cd -` and `popd` go where an earlier call was.
+  let lost = at === null || /(?:^|[\s;&|(])(?:(?:cd|chdir|sl|set-location)\s+[-+](?=$|[\s;&|)])|popd|pop-location)/.test(text);
   // The shells of other CLIs start in the chat's folder each time, so that counts as well.
-  for (const base of new Set([...places, start])) {
+  for (const base of new Set([...places, ...seen, start])) {
     const real = places.includes(base);
     /** Of a place where the shell only might be, `.5ilence` itself says nothing: `cd ../..` from two folders down ends at the top. */
     const reaches = (p: string) => isInside(main, p) && !isInside(path.join(main, WORKTREES_DIR), p) && !isInside(own, p) && !(real ? samePlace(p, aside) : isInside(aside, p));
@@ -114,7 +122,8 @@ export async function touchesMain(s: Moved, call: ToolCall): Promise<boolean> {
     // It is refused, so the shell stays where it was.
     if (paths.some((p) => p === null || reaches(p))) return true;
   }
-  shells.set(who, lost || ends.size > MAX_PLACES ? null : [...ends]);
+  const inside = [...new Set([...seen, ...places, ...ends])].filter((p) => isInside(own, p) && !samePlace(p, start));
+  shells.set(who, { at: lost || ends.size > MAX_PLACES ? null : [...ends], seen: inside.slice(-MAX_PLACES) });
   return false;
 }
 
