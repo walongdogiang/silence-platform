@@ -28,6 +28,7 @@ describe("the login of the terminal", () => {
     expect(await codex().slot.sharedWho()).toEqual({ signedOut: true });
     expect(await codex({ CODEX_API_KEY: "k" }).slot.sharedWho()).toEqual({});
     expect(await codex({ CODEX_ACCESS_TOKEN: "k" }).slot.sharedWho()).toEqual({});
+    expect(await codex({ OPENAI_API_KEY: "k" }).slot.sharedWho()).toEqual({});
     const t = codex();
     writeFileSync(path.join(t.main, "config.toml"), 'model = "m"\nmodel_provider = "mine"\n');
     expect(await t.slot.sharedWho()).toEqual({});

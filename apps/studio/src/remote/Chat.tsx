@@ -1,6 +1,7 @@
 // One chat on the phone (T-015.2, drawn anew in T-327.2): what was said, what the AI does now, what it waits for, and a box to write.
 import { ArrowUp, ChevronRight, Square } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ofSettings } from "../renderer/errorCopy";
 import { aiCan, aiName, isSignedOut, useAis, whyNotSend } from "../renderer/ais";
 import { cacheNotice, useCacheNow } from "../renderer/cacheNotice";
 import { fmtTok } from "../renderer/contextUsage";
@@ -235,7 +236,7 @@ export function Chat({ client, conn, chat, unsent, mayWrite, mayApprove }: { cli
             <div key={i} className="err">
               {turnError(b)}
               {b.info?.code === "verify_required" && <p className="muted">{t(b.info.account?.saved ? "chat.verify.saved" : "chat.verify")}</p>}
-              {b.info?.code === "auth_required" && <p className="muted">{t("chat.signIn")}</p>}
+              {b.info?.code === "auth_required" && ofSettings(b.info) && <p className="muted">{t("chat.signIn")}</p>}
             </div>
           ),
         )}

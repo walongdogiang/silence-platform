@@ -526,7 +526,7 @@ export class CodexSlot implements CredentialSlot {
 
   /** Codex can answer without `auth.json`: on a key of the environment, or with a provider of the user's own. */
   private async otherWay(): Promise<boolean> {
-    if (this.env.CODEX_API_KEY || this.env.CODEX_ACCESS_TOKEN) return true;
+    if (this.env.CODEX_API_KEY || this.env.CODEX_ACCESS_TOKEN || this.env.OPENAI_API_KEY) return true;
     const config = await readFile(path.join(this.homes.main, "config.toml"), "utf8").catch(() => "");
     return /^\s*model_provider\s*=\s*["'](?!openai["'])/m.test(config);
   }

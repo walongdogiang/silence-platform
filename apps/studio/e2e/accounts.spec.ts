@@ -48,7 +48,7 @@ async function withAccounts(run: (studio: Studio, bin: string, authFile: string)
     mkdirSync(path.join(data, "accounts"), { recursive: true });
     writeFileSync(path.join(data, "accounts", "key.bin"), "sealed for somebody else");
   }
-  const studio = await launchStudio({ fakeAi: true, env: { ...(lockedKey ? { SILENCE_CORE_DATA: data } : {}), CODEX_HOME: home, ...(signedOut ? { SILENCE_E2E_LOOKS: "codex", CODEX_API_KEY: "", CODEX_ACCESS_TOKEN: "" } : {}), [pathKey]: `${bin};${process.env[pathKey] ?? ""}` } });
+  const studio = await launchStudio({ fakeAi: true, env: { ...(lockedKey ? { SILENCE_CORE_DATA: data } : {}), CODEX_HOME: home, ...(signedOut ? { SILENCE_E2E_LOOKS: "codex", CODEX_API_KEY: "", CODEX_ACCESS_TOKEN: "", OPENAI_API_KEY: "" } : {}), [pathKey]: `${bin};${process.env[pathKey] ?? ""}` } });
   try {
     await run(studio, bin, authFile);
   } finally {

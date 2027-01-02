@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { errorCopy, errorDetail, errorReason, resetTime } from "./errorCopy";
+import { errorCopy, errorDetail, errorReason, ofSettings, resetTime } from "./errorCopy";
 import { translator } from "./i18n";
 import type { ErrorInfo } from "./types";
 
@@ -70,6 +70,9 @@ describe("errorCopy", () => {
     const c = errorCopy({ code: "auth_required", retryable: false, detail: 'Claude is using credential source "apiKeyHelper", not the subscription login', cli: "claude" }, enT);
     expect(c.title).toBe("Claude is not using your subscription");
     expect(c.body).toContain("apiKeyHelper");
+    // What the phone and the card ask before they send the user to Settings (T-437.2).
+    const inSettings = (cli: string, detail: string) => ofSettings({ code: "auth_required", retryable: false, detail, cli });
+    expect([inSettings("claude", "x"), inSettings("claude", 'credential source "apiKeyHelper"'), inSettings("mine", "x")]).toEqual([true, false, false]);
     expect(c.canRetry).toBe(true);
     expect(errorCopy({ code: "auth_required", retryable: false, detail: 'Claude is using credential source "", not the subscription login', cli: "claude" }, enT).body).toContain("another source");
   });
