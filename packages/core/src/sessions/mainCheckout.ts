@@ -1,6 +1,5 @@
 // A chat that moved into its own worktree keeps off the main checkout (T-228). Since the worktree lies inside that checkout
 // (T-435.1), `../../..` leads there too, and the worktree's own path starts with the checkout's: both are told apart here.
-import { existsSync } from "node:fs";
 import path from "node:path";
 import type { ToolCall } from "../backends/types.js";
 import { realExistingPrefix } from "../fs/workspaceFs.js";
@@ -90,7 +89,12 @@ export async function touchesMain(s: Moved, call: ToolCall): Promise<boolean> {
   try {
     const shell = shellOf(call);
     const uses = fileUses(command, start, start, (c) => shellView(c).lines, shell === "direct" ? undefined : shell, more);
-    for (const u of uses) if (u.sure && u.path !== null) ends.push(u.path);
+    for (const u of uses) {
+      if (!u.sure || u.path === null) continue;
+      // What lies in `.5ilence` itself is the main checkout's: to be read from there by a slip, not to be written.
+      if (u.kind === "write" && isInside(main, u.path) && !isInside(path.join(main, WORKTREES_DIR), u.path) && !isInside(own, u.path)) return true;
+      ends.push(u.path);
+    }
   } catch {
     // Nested too deep to read.
     return climbs(command);
@@ -100,13 +104,14 @@ export async function touchesMain(s: Moved, call: ToolCall): Promise<boolean> {
     const words = typed.map((w) => (w.startsWith(TOP_VAR) ? own + w.slice(TOP_VAR.length) : w));
     const { to, stays } = goesTo(words);
     for (const w of to) {
+      if (MADE_UP.test(w)) continue;
       const p = resolvePath(w, cwd ?? start, true);
       if (UNKNOWN.test(w.replace(PWD, ".")) || (!isAbsolute(w) && levelsUp(w) > 0) || (p !== null && stays && beside(p))) return true;
-      // `app/[slug]` is a folder of that name, or a wildcard.
-      if (/[[{]/.test(w) && (p === null || !existsSync(p))) return true;
+      // `[.][.]`, `{..,a}`: may stand for `..`. Else `app/[slug]` is a folder of that name, or leads to one beside it.
+      if (/\[[^\]]*\.|\{[^}]*\.\./.test(w)) return true;
       if (p !== null) folders.push(p);
     }
-    if (cwd !== null) folders.push(cwd);
+    if (cwd !== null && !MADE_UP.test(cwd)) folders.push(cwd);
     for (const w of words) {
       const t = w.replace(/\b(?!file:)[a-z][a-z\d+.-]+:\/\/[^\s"'`]+/gi, "").replace(PWD, ".");
       if (!/(?:^|[\\/"'`(){},=>\s])\.[.*?[]/.test(t)) continue;
@@ -134,6 +139,8 @@ export async function touchesMain(s: Moved, call: ToolCall): Promise<boolean> {
 }
 
 const MAX_LOOKS = 500;
+/** A command is read in several ways, in case a shell reads it so. One that takes the next command for a part of the folder is none. */
+const MADE_UP = /["|\n]|[;&]\s/;
 
 /** Levels from the top of a worktree up to the main checkout. */
 const CLIMB = WORKTREES_DIR.split("/").length + 1;

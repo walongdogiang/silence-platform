@@ -56,6 +56,8 @@ describe("touchesMain", () => {
       "cd $PWD && ls", "echo $HOME", "grep cd $file", "git commit -m 'cd .. and popd'", "git diff HEAD~3..HEAD", "node -e \"require('../a'); require('../b'); require('../c')\"", "for f in *; do echo $f; done", `ls ${u(path.resolve("/other/x"))}`,
     ];
     for (const c of fine) expect([c, await touchesMain(chat(), sh(c))]).toEqual([c, false]);
+    // What lies in `.5ilence` itself is the main checkout's: not to be written from the top of the worktree.
+    for (const c of ["echo x > ../../notes.md", "rm ../../notes.md", "mv a.txt ../../", "cd src/[.][.]/..", "cd {..,a}"]) expect([c, await touchesMain(chat(), sh(c))]).toEqual([c, true]);
     for (const c of ["node -e \"const { x } = require('../a'); const { y } = require('../b'); const { z } = require('../c')\"", 'node -e "const o = { ...a, ...b, ...c }"']) expect([c, await touchesMain(chat(), sh(c))]).toEqual([c, false]);
     const ps = (c: string) => touchesMain(chat(), sh(c, "PowerShell"));
     expect(await ps("Set-Location -Path:$env:X; Set-Content a.txt x")).toBe(true);
@@ -69,7 +71,7 @@ describe("touchesMain", () => {
     for (const top of [path.dirname(process.cwd()), path.join(path.parse(process.cwd()).root, "shop"), process.cwd()]) {
       const wt = path.join(top, ".5ilence", "worktrees", "fix");
       const s = { cwd: wt, splitFrom: top, linked: { top: wt, main: top, there: top } };
-      for (const [c, tool] of [[`Set-Location ${wt}; npm test`, "PowerShell"], [`cd ${wt}\\src; ls`, "PowerShell"], [`cmd /c "cd /d ${wt} && npm test"`, "Bash"], [`git -C ${wt} status`, "PowerShell"], [`cd '${wt}' && ls`, "Bash"]] as const) {
+      for (const [c, tool] of [[`Set-Location ${wt}; npm test`, "PowerShell"], [`cd ${wt}\\src; ls`, "PowerShell"], [`cmd /c "cd /d ${wt} && npm test"`, "Bash"], [`git -C ${wt} status`, "PowerShell"], [`Set-Location "${wt}\\"; npm test`, "PowerShell"], [`cd "${wt}\\" && npm test`, "PowerShell"], ["Set-Location -LiteralPath app\\[slug]; Get-ChildItem", "PowerShell"], [`cd '${wt}' && ls`, "Bash"]] as const) {
         expect([c, await touchesMain(s, { ...sh(c, tool), cwd: wt })]).toEqual([c, false]);
       }
       expect(await touchesMain(s, { ...sh(`Set-Location ${top}; ls`, "PowerShell"), cwd: wt })).toBe(true);
