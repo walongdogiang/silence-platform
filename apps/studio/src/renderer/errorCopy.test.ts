@@ -53,13 +53,14 @@ describe("errorCopy", () => {
     }
   });
 
-  it("auth_required: signed out, each AI's own command, Retry although the core says not retryable (T-253)", () => {
-    const commands: Record<string, string[]> = { claude: ["`claude`", "`/login`"], codex: ["`codex login`"], agy: ["`agy login`"] };
+  it("auth_required: signed out, where to sign in, Retry although the core says not retryable (T-253)", () => {
     for (const [cli, name] of AIS) {
       const c = errorCopy({ code: "auth_required", retryable: false, detail: `${name} login required`, cli }, enT);
       expect(c).toMatchObject({ title: `${name} is not signed in`, canRetry: true });
-      for (const cmd of commands[cli]!) expect(c.hint).toContain(cmd);
+      expect(c.hint).toContain("Settings → Accounts");
     }
+    // An AI the user added keeps its own login.
+    expect(errorCopy({ code: "auth_required", retryable: false, detail: "x", cli: "mine" }, enT).hint).toContain("in a terminal");
     // A chat saved before the core sent the AI's name.
     expect(errorCopy({ code: "auth_required", retryable: false, detail: "x" }, enT)).toMatchObject({ title: "This AI is not signed in", canRetry: true });
   });

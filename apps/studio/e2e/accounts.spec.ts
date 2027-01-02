@@ -1,7 +1,7 @@
 // Settings → Accounts and the quota bar's account button (T-227.2) end to end: real core, real Windows
 // secure storage, a scripted `codex` first on PATH and an empty CODEX_HOME. The user's own Codex login is
 // never read: both the CLI and its login folder are this test's temp files, with made-up identities.
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { expect, launchStudio, removeTemp, test, type Studio } from "./fixtures";
@@ -29,14 +29,14 @@ const timer = setInterval(() => {
 }, 50);
 `;
 
-async function withAccounts(run: (studio: Studio, bin: string, authFile: string) => Promise<void>, lockedKey = false): Promise<void> {
+async function withAccounts(run: (studio: Studio, bin: string, authFile: string) => Promise<void>, lockedKey = false, signedOut = false): Promise<void> {
   const root = mkdtempSync(path.join(os.tmpdir(), "silence-e2e-codex-"));
   const bin = path.join(root, "bin");
   const home = path.join(root, "codex-home");
   mkdirSync(bin);
   mkdirSync(home);
   const authFile = path.join(home, "auth.json");
-  writeFileSync(authFile, login("a"));
+  if (!signedOut) writeFileSync(authFile, login("a"));
   writeFileSync(path.join(bin, "b.json"), login("b"));
   writeFileSync(path.join(bin, "codex.js"), FAKE_CODEX);
   writeFileSync(path.join(bin, "codex.cmd"), `@"${process.execPath}" "%~dp0codex.js" %*\r\n`);
@@ -48,7 +48,7 @@ async function withAccounts(run: (studio: Studio, bin: string, authFile: string)
     mkdirSync(path.join(data, "accounts"), { recursive: true });
     writeFileSync(path.join(data, "accounts", "key.bin"), "sealed for somebody else");
   }
-  const studio = await launchStudio({ fakeAi: true, env: { ...(lockedKey ? { SILENCE_CORE_DATA: data } : {}), CODEX_HOME: home, [pathKey]: `${bin};${process.env[pathKey] ?? ""}` } });
+  const studio = await launchStudio({ fakeAi: true, env: { ...(lockedKey ? { SILENCE_CORE_DATA: data } : {}), CODEX_HOME: home, ...(signedOut ? { SILENCE_E2E_LOOKS: "codex", CODEX_API_KEY: "", CODEX_ACCESS_TOKEN: "" } : {}), [pathKey]: `${bin};${process.env[pathKey] ?? ""}` } });
   try {
     await run(studio, bin, authFile);
   } finally {
@@ -200,6 +200,89 @@ test("a locked store starts over with a new key; then the terminal's own account
     expect(old).toHaveLength(1);
     expect(readFileSync(path.join(store, old[0]!), "utf8")).toBe("sealed for somebody else");
   }, true);
+});
+
+test("an AI that is signed out is marked, and its chat leads to the sign-in and to Use (T-437.2)", async ({}, info) => {
+  test.setTimeout(120_000);
+  await withAccounts(
+    async (studio, bin, authFile) => {
+      const { win } = studio;
+      const shots = async (name: string) => {
+        for (const theme of ["dark", "light"]) {
+          await win.evaluate((v) => (document.documentElement.dataset.theme = v), theme);
+          await win.screenshot({ path: info.outputPath(`${name}-${theme}.png`), animations: "disabled" });
+        }
+      };
+      const bar = win.locator(".quota-bar").filter({ hasText: "Codex is not signed in" });
+      const codex = win.getByRole("menuitemradio", { name: "Codex", exact: true });
+      const mark = codex.locator(".model-cli-verify");
+      await studio.send("hello");
+      await expect(win.getByText("Fake reply: hello", { exact: true })).toBeVisible();
+      await expect(bar).toHaveCount(0);
+      await win.locator(".model-trigger").click();
+      await expect(mark).toBeVisible();
+      await mark.hover();
+      await expect(win.getByText("Codex cannot answer before you sign in.")).toBeVisible();
+      await shots("1-picker");
+      await codex.click();
+      await win.keyboard.press("Escape");
+      await expect(bar).toBeVisible();
+      await shots("2-bar");
+
+      // It only warns: a message still goes out.
+      await studio.send("anyway");
+      await expect(win.getByRole("main").getByText("anyway", { exact: true }).first()).toBeVisible();
+
+      await bar.getByRole("button", { name: "Sign in" }).click();
+      const dialog = win.getByRole("dialog", { name: "Settings" });
+      const group = dialog.getByRole("region", { name: "Codex", exact: true });
+      await expect(group.getByText(URL_TEXT)).toBeVisible();
+      await shots("3-settings");
+      // Asked twice: the one that is open already, and no complaint.
+      await win.keyboard.press("Escape");
+      await bar.getByRole("button", { name: "Sign in" }).click();
+      await expect(group.getByText(URL_TEXT)).toBeVisible();
+      await expect(group.getByRole("alert")).toHaveCount(0);
+      writeFileSync(path.join(bin, "go"), "");
+      await expect(group.getByRole("button", { name: "Use b@example.invalid" })).toBeVisible();
+      await win.keyboard.press("Escape");
+
+      // Saved, and not in use yet: one click in the chat.
+      const use = bar.getByRole("button", { name: "Use b@example.invalid" });
+      await expect(use).toBeVisible();
+      await shots("4-saved");
+      await win.evaluate(() => (document.documentElement.style.zoom = "1.6"));
+      await shots("5-narrow");
+      await win.evaluate(() => (document.documentElement.style.zoom = ""));
+      await use.click();
+      await expect(bar).toHaveCount(0);
+      await expect(win.getByRole("textbox", { name: /for skills, @ for context/ })).toBeFocused();
+      await win.locator(".model-trigger").click();
+      await expect(codex).toBeVisible();
+      await expect(mark).toHaveCount(0);
+      expect(existsSync(authFile), "the login of the terminal is left alone").toBe(false);
+    },
+    false,
+    true,
+  );
+});
+
+test("signed in again in a terminal: the warning goes when the user comes back (T-437.2)", async () => {
+  test.setTimeout(120_000);
+  await withAccounts(
+    async ({ win }, _bin, authFile) => {
+      const bar = win.locator(".quota-bar").filter({ hasText: "Codex is not signed in" });
+      await win.locator(".model-trigger").click();
+      await win.getByRole("menuitemradio", { name: "Codex", exact: true }).click();
+      await win.keyboard.press("Escape");
+      await expect(bar).toBeVisible();
+      writeFileSync(authFile, login("a"));
+      await win.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await expect(bar).toHaveCount(0);
+    },
+    false,
+    true,
+  );
 });
 
 test("every AI is on one page with its accounts, and a result shows under its own AI (T-378)", async () => {

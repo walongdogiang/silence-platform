@@ -22,6 +22,8 @@ const verifyCard = (runs: CommandRuns, account: object = { email: "a@x.invalid" 
       <ErrorCard chat="s" message="x" info={{ code: "verify_required", retryable: false, detail: "", cli: "agy", account, ...info }} onRetry={noop} />
     </CommandContext.Provider>,
   );
+/** What the main button says. */
+const main = (html: string) => /perm-allow[^>]*>(?:<svg.*?<\/svg>)? ?([^<]+)/.exec(html)?.[1];
 const idle = () => new CommandRuns(async () => ({}));
 
 const cards: { name: string; html: string; main: number; ghost: number }[] = [
@@ -49,7 +51,6 @@ describe("card buttons", () => {
   }
 
   it("Verify comes first; once agy was opened Check does, and Retry once agy answered (T-417)", async () => {
-    const main = (html: string) => /perm-allow[^>]*>(?:<svg.*?<\/svg>)? ?([^<]+)/.exec(html)?.[1];
     expect(main(verifyCard(idle()))).toBe("Verify");
     expect(verifyCard(idle())).toContain("a@x.invalid");
     const saved = verifyCard(idle(), { email: "a@x.invalid", saved: true });
@@ -116,12 +117,16 @@ describe("card buttons", () => {
     expect(asked).toEqual([["accounts.verify_check", { cli: "agy" }]]);
   });
 
-  it("agy signed out has the same way out, unless its account is one of Settings; other AIs do not (T-417)", () => {
-    const out = (more: object = {}) => verifyCard(idle(), {}, { code: "auth_required", detail: "agy login required", ...more });
-    expect(out()).toContain("</svg> Open agy</button>");
-    expect(out()).toContain("If Google wants the account verified");
-    expect(out({ detail: "add it again in Settings → Accounts" })).not.toContain("Open agy");
-    expect(out({ cli: "codex" })).not.toContain("Open agy");
+  it("signed out: Sign in first, then Retry; not for a key in place of the login, nor an AI without accounts (T-437.2)", () => {
+    const out = (more: object = {}) => verifyCard(idle(), {}, { code: "auth_required", detail: "login required", ...more });
+    for (const cli of ["claude", "codex", "agy"]) {
+      expect(main(out({ cli })), cli).toBe("Sign in");
+      expect(out({ cli })).toContain("Choose Use on the one you want");
+      expect(out({ cli })).toContain("Retry");
+    }
+    expect(main(out({ detail: "add it again in Settings → Accounts" }))).toBe("Sign in");
+    expect(out({ cli: "claude", detail: 'Claude is using credential source "apiKeyHelper", not the subscription login' })).not.toContain("Sign in</button>");
+    expect(out({ cli: "mine" })).not.toContain("Sign in</button>");
   });
 
   it("Right / Wrong carry a text label next to the icon", () => {

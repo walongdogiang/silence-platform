@@ -1,4 +1,4 @@
-import { AlertCircle, CheckCircle2, RotateCcw, ShieldCheck, Terminal } from "lucide-react";
+import { AlertCircle, CheckCircle2, LogIn, RotateCcw, ShieldCheck, Terminal } from "lucide-react";
 import { useContext, useSyncExternalStore } from "react";
 import { errorCopy, errorDetail, ofSettings, ofTerminal } from "../errorCopy";
 import { useT } from "../i18n";
@@ -19,10 +19,9 @@ export function ErrorCard(props: {
   const t = useT();
   const actions = useContext(CommandContext);
   const { info, chat } = props;
-  // While Google waits, agy says elsewhere only that nobody is signed in: the same way out.
+  const verify = info?.cli && ofTerminal(info) && chat && actions ? { chat, cli: info.cli, account: info.account ?? {}, actions } : null;
+  // The steps are in Settings (T-421). While Google waits for an account to be verified, agy may say only that nobody is signed in: they go through that too.
   const login = info?.code === "auth_required";
-  const verify = info?.cli && ofTerminal(info) && chat && actions ? { chat, cli: info.cli, login, account: info.account ?? {}, actions } : null;
-  // Of an account added in Settings: the steps are there (T-421).
   const signIn = info?.cli && ofSettings(info) && chat && actions ? { cli: info.cli, email: info.account?.email, open: actions.onSignIn } : null;
   const c = errorCopy(props.info, t, props.message);
   return (
@@ -33,13 +32,13 @@ export function ErrorCard(props: {
       </div>
       <p className="msg-error-body">{c.body}</p>
       {props.note ? <p className="msg-error-body">{props.note}</p> : null}
-      <p className="msg-error-hint">{coded(verify ? t(login ? "err.VERIFY.hint.login" : "err.VERIFY.hint.button") : signIn ? t("err.VERIFY.hint.signIn", { account: signIn.email ?? t("err.VERIFY.account") }) : c.hint)}</p>
+      <p className="msg-error-hint">{coded(verify ? t("err.VERIFY.hint.button") : signIn ? t(login ? "err.AUTH.hint.button" : "err.VERIFY.hint.signIn", { account: signIn.email ?? t("err.VERIFY.account") }) : c.hint)}</p>
       {verify ? (
         <Verify {...verify} retryDisabled={props.retryDisabled} onRetry={props.onRetry} />
       ) : signIn ? (
         <div className="row">
           <button type="button" className="perm-btn perm-allow sm" onClick={() => signIn.open(signIn.cli, signIn.email)}>
-            <ShieldCheck size={12} /> {t("err.VERIFY.button")}
+            {login ? <LogIn size={12} /> : <ShieldCheck size={12} />} {t(login ? "signIn.button" : "err.VERIFY.button")}
           </button>
           {props.onRetry ? <Retry main={false} disabled={props.retryDisabled} onRetry={props.onRetry} /> : null}
         </div>
@@ -71,7 +70,7 @@ function Retry(props: { main: boolean; disabled?: boolean; onRetry: () => void }
 /**
  * Verify opens `agy` in the terminal. Once that closes, or on Check, the AI is asked: only its answer makes this green, and Retry the next step.
  */
-function Verify(props: { chat: string; cli: string; login: boolean; account: NonNullable<ErrorInfo["account"]>; actions: CommandActions; retryDisabled?: boolean; onRetry?: () => void }) {
+function Verify(props: { chat: string; cli: string; account: NonNullable<ErrorInfo["account"]>; actions: CommandActions; retryDisabled?: boolean; onRetry?: () => void }) {
   const t = useT();
   const { runs, onShow } = props.actions;
   const card = () => runs.card(verifyCard(props.chat));
@@ -90,14 +89,14 @@ function Verify(props: { chat: string; cli: string; login: boolean; account: Non
     <>
       {note ? <p className="msg-error-body" role="status">{note}</p> : null}
       {check?.kind === "ok" ? (
-        <p className="msg-error-ok" role="status"><CheckCircle2 size={13} /> {t(props.login ? "err.VERIFY.ok.login" : "err.VERIFY.ok")}</p>
+        <p className="msg-error-ok" role="status"><CheckCircle2 size={13} /> {t("err.VERIFY.ok")}</p>
       ) : check ? (
         <p className="msg-error-body" role="status">{coded(check.kind === "checking" ? t("err.VERIFY.checking") : t(`err.VERIFY.bad.${check.why}`, { detail: check.detail ?? "" }))}</p>
       ) : null}
       <div className="row">
         {ok ? null : (
           <button type="button" className={`perm-btn ${open || checking ? "perm-ghost" : "perm-allow"} sm`} disabled={s.kind === "starting" || (checking && !open)} onClick={() => void go()}>
-            {open ? <Terminal size={12} /> : <ShieldCheck size={12} />} {t(open ? "err.VERIFY.show" : props.login ? "err.VERIFY.open" : "err.VERIFY.button")}
+            {open ? <Terminal size={12} /> : <ShieldCheck size={12} />} {t(open ? "err.VERIFY.show" : "err.VERIFY.button")}
           </button>
         )}
         {!ok && (check || s.kind === "run") ? (

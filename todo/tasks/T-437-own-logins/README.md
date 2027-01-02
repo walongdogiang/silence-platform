@@ -63,7 +63,7 @@ Terminal và 5ilence mỗi bên giữ tài khoản của mình; đăng nhập, �
 ## Việc con
 
 - [x] T-437.1 Lúc nào cũng thêm được tài khoản, kể cả đúng tài khoản terminal đang dùng; thử thật hai nơi cùng lúc · [chi tiết](T-437.1-same-account.md)
-- [ ] T-437.2 AI chưa đăng nhập: ô chọn AI và chat báo rõ, có nút đăng nhập (gộp T-424) · [chi tiết](T-437.2-sign-in-prompt.md)
+- [x] T-437.2 AI chưa đăng nhập: ô chọn AI và chat báo rõ, có nút đăng nhập (gộp T-424) · [chi tiết](T-437.2-sign-in-prompt.md)
 - [ ] T-437.3 Bỏ hẳn đăng nhập của terminal: lõi, Settings, dải hết hạn mức, điện thoại · [chi tiết](T-437.3-leave-terminal.md) · blocked-by: T-437.1, T-437.2
 - [ ] T-437.4 Dọn phần theo dõi terminal đổi người và xác minh tài khoản qua terminal · [chi tiết](T-437.4-drop-terminal-watch.md) · blocked-by: T-437.3
 

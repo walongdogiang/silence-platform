@@ -22,7 +22,7 @@ describe("the AIs a chat can go on with (T-415.2)", () => {
   });
 
   it("leaves out what cannot answer, and an AI that failed to start only for a while", () => {
-    const ais = [ai("gone", { installed: false }), ai("unsure", { needsVerify: true }), ai("failed"), ai("fine")];
+    const ais = [ai("gone", { installed: false }), ai("unsure", { needsVerify: true }), ai("out", { signedOut: true }), ai("failed"), ai("fine")];
     const limits = { failed: { not_ready_until: NOW + 5 } };
     expect(switchOrder(ais, "me", limits, NOW).map((x) => x.id)).toEqual(["fine"]);
     expect(switchOrder(ais, "me", limits, NOW + 5).map((x) => x.id)).toEqual(["failed", "fine"]);

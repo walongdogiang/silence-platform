@@ -236,7 +236,7 @@ export type CliId = string;
 /** The AIs with saved accounts and away jobs (copy of `@silence/protocol` `BuiltInCli`). */
 export type BuiltInCli = "claude" | "codex" | "agy";
 /** Copies of `AiInfo` and `AiFeatures` (0.1.55, T-367.2): answer of `ai.list`, event `ai.changed`. Read them through `ais.ts`. */
-export type AiInfo = { id: CliId; name: string; installed: boolean; features: AiFeatures; needsVerify?: true };
+export type AiInfo = { id: CliId; name: string; installed: boolean; features: AiFeatures; needsVerify?: true; signedOut?: true };
 export type AiFeatures = { images?: true; model?: true };
 /** Copies of `AddedAi`, `AiCheck`, `AiChecking` and `AiErrorCode` (0.1.62, T-367.8): Settings → AIs. What each field means is said there. */
 export type AddedAi = { id: CliId; name: string; command: string; args: string[]; usable: boolean; checking?: true; again?: string; mode?: string; check?: AiCheck };

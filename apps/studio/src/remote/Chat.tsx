@@ -1,7 +1,7 @@
 // One chat on the phone (T-015.2, drawn anew in T-327.2): what was said, what the AI does now, what it waits for, and a box to write.
 import { ArrowUp, ChevronRight, Square } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { aiCan, aiName, useAis, whyNotSend } from "../renderer/ais";
+import { aiCan, aiName, isSignedOut, useAis, whyNotSend } from "../renderer/ais";
 import { cacheNotice, useCacheNow } from "../renderer/cacheNotice";
 import { fmtTok } from "../renderer/contextUsage";
 import { Add, Thumbs } from "./Add";
@@ -235,6 +235,7 @@ export function Chat({ client, conn, chat, unsent, mayWrite, mayApprove }: { cli
             <div key={i} className="err">
               {turnError(b)}
               {b.info?.code === "verify_required" && <p className="muted">{t(b.info.account?.saved ? "chat.verify.saved" : "chat.verify")}</p>}
+              {b.info?.code === "auth_required" && <p className="muted">{t("chat.signIn")}</p>}
             </div>
           ),
         )}
@@ -318,6 +319,7 @@ export function Chat({ client, conn, chat, unsent, mayWrite, mayApprove }: { cli
         {!mayWrite && !shut && <p className="next-turn">{t("chat.off")}</p>}
         {view.opensAs && !gone && mayWrite && !shut && <p className="next-turn">{t("chat.opensAs", { mode: modeName(view.opensAs) })}</p>}
         {gone && mayWrite && !shut && <p className="next-turn">{t("chat.aiGone", { ai: aiName(ai) })}</p>}
+        {ai && !gone && isSignedOut(ai) && mayWrite && !shut && <p className="next-turn">{t("chat.signedOut", { ai: aiName(ai) })}</p>}
         {why === "images" && mayWrite && !shut && <p className="err">{noImages}</p>}
         {reread && view.next && !gone && !view.running && mayWrite && !shut && <p className="next-turn">{t(`cache.${reread.why}`, { ai: aiName(view.next.cli), n: fmtTok(reread.tokens) })}</p>}
         {view.next && !gone && !view.running && mayWrite && !shut && <p className="next-turn">{t("chat.next", { what: nextLabel(view.next) })}</p>}

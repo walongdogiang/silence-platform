@@ -16,12 +16,12 @@ export function readLimits(limits: AiLimits): { quota: QuotaMap; use: UseMap } {
 /** `left`: whole percent, missing = not known. `out`: nothing left, and until when if it said so. */
 export type SwitchTo = { id: CliId; name: string; left?: number; out?: { resetsAt?: number } };
 
-/** Most left first, then those nobody knows about, then those that are out, the next to reset first. Without those that cannot answer: not installed, to be verified, or a chat just failed to start on it. */
+/** Most left first, then those nobody knows about, then those that are out, the next to reset first. Without those that cannot answer: not installed, to be verified, signed out, or a chat just failed to start on it. */
 export function switchOrder(ais: readonly AiInfo[], from: CliId, limits: AiLimits, now: number): SwitchTo[] {
   const { quota, use } = readLimits(limits);
   const rank = (x: SwitchTo) => (x.out ? 2 : x.left === undefined ? 1 : 0);
   return ais
-    .filter((a) => a.id !== from && a.installed && !a.needsVerify && (limits[a.id]?.not_ready_until ?? 0) <= now)
+    .filter((a) => a.id !== from && a.installed && !a.needsVerify && !a.signedOut && (limits[a.id]?.not_ready_until ?? 0) <= now)
     .map(({ id, name }): SwitchTo => {
       const r = ringOf(use, id, outNow(quota, id, now), now);
       if (r.tone === "full") return { id, name, out: r.resetsAt !== undefined ? { resetsAt: r.resetsAt } : {} };

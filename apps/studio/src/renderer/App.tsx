@@ -52,6 +52,7 @@ import { RepoTrustHost } from "./components/RepoTrustCard";
 import { Composer } from "./components/Composer";
 import { onAiEvent } from "./addedAis";
 import { GoneAiBar } from "./components/GoneAiBar";
+import { SignInBar } from "./components/SignInBar";
 import { BusyVeil } from "./components/BusyVeil";
 import { GoneFolderBar } from "./components/GoneFolderBar";
 import { CacheBar } from "./components/CacheBar";
@@ -61,7 +62,7 @@ import { CoreBanner, type CoreDown } from "./components/CoreBanner";
 import { CutOffBar } from "./components/CutOffBar";
 import { withMissing } from "./cutOff";
 import { outNow } from "./quotaState";
-import { useQuota } from "./useQuota";
+import { askAis, useQuota } from "./useQuota";
 import { folderGone } from "./folderGone";
 import { terminalTheme } from "./terminalTheme";
 import { ProjectMenu } from "./components/ProjectMenu";
@@ -3395,7 +3396,7 @@ export function App() {
       model={model}
       models={pickerModels}
       modelsLoading={Boolean(modelsLoading[activeCli])}
-      onModelMenu={retryModelsIfEmpty}
+      onModelMenu={() => (askAis(), retryModelsIfEmpty())}
       aiModels={modelsByCli}
       aiModelsLoading={modelsLoading}
       onAiModels={loadModels}
@@ -3540,6 +3541,7 @@ export function App() {
           <>
             {folderIsGone ? <GoneFolderBar path={goneFolder} onCheck={() => setFolderTick((n) => n + 1)} /> : null}
             {coreOn && goneAi ? <GoneAiBar cli={activeCli} onSwitch={setThreadCli} onSettings={() => openSettings("ais", activeCli)} onFocusLost={focusComposer} /> : null}
+            {limits.signedOut ? <SignInBar cli={activeCli} {...limits.bar} onSignIn={() => commandActions?.onSignIn(activeCli)} onFocusLost={focusComposer} /> : null}
             {coreOn && !goneAi && !busyHere && cuts[sessionId] && !waiting[sessionId]?.some((m) => !m.held) ? <CutOffBar cli={cuts[sessionId]!.cli} onContinue={() => void send(t("cut.say"), undefined, [])} /> : null}
             {coreOn && sessionId && !goneAi ? (
               <QuotaBar

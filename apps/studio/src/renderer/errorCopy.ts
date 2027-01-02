@@ -1,4 +1,4 @@
-import { aiName } from "./ais";
+import { aiName, BUILT_IN_AIS } from "./ais";
 import type { T } from "./i18n";
 import type { ErrorInfo } from "./types";
 
@@ -44,18 +44,21 @@ function quotaCopy(info: ErrorInfo, t: T, message: string): ErrorCopy {
   };
 }
 
-/** Command that signs in to a CLI, inside its hint; another AI gets a hint without one. */
-const SIGN_IN_HINT = { claude: "err.AUTH.hint.claude", codex: "err.AUTH.hint.codex", agy: "err.AUTH.hint.agy" } as const;
+/** An AI whose accounts Settings keeps: signing in begins there (T-437.2). Another one has only its own way. */
+const hasAccounts = (cli: string | undefined) => BUILT_IN_AIS.some((id) => id === cli);
+
+/** Claude took a key instead of the login: another sign-in would not change that. */
+const SOURCE = /credential source "([^"]*)"/;
 
 /**
- * `auth_required`: signed out, or two cases where the terminal command alone is not the answer. The adapters
+ * `auth_required`: signed out, or two cases that need other words. The adapters
  * say which one only in their message: Claude's "credential source" (`claude/index.ts::onInit`) and agy's
  * account picked in Settings (`agy/account.ts::agyLoginHint`).
  */
 function authCopy(info: ErrorInfo, t: T): ErrorCopy {
   const cli = info.cli ? aiName(info.cli) : t("err.thisAi");
   // Retry although the core says `retryable: false`: the user signs in, then goes on from here (T-253).
-  const source = info.detail.match(/credential source "([^"]*)"/);
+  const source = info.detail.match(SOURCE);
   if (source) {
     return {
       title: t("err.AUTH_SOURCE.title", { cli }),
@@ -66,8 +69,7 @@ function authCopy(info: ErrorInfo, t: T): ErrorCopy {
   }
   const title = t("err.AUTH.title", { cli });
   if (OF_SETTINGS.test(info.detail)) return { title, body: t("err.AUTH_ACCOUNT.body", { cli }), hint: t("err.AUTH_ACCOUNT.hint"), canRetry: true };
-  const hint = SIGN_IN_HINT[info.cli as keyof typeof SIGN_IN_HINT] ?? "err.AUTH.hint.other";
-  return { title, body: t("err.AUTH.body", { cli }), hint: t(hint), canRetry: true };
+  return { title, body: t("err.AUTH.body", { cli }), hint: t(hasAccounts(info.cli) ? "err.AUTH.hint" : "err.AUTH.hint.other"), canRetry: true };
 }
 
 const OF_SETTINGS = /Settings → Accounts/;
@@ -78,11 +80,12 @@ const VERIFY_IN_TERMINAL: readonly string[] = ["agy"];
 /** An error about the account that the AI uses in a terminal, which the user can put right there (T-417). */
 export function ofTerminal(info: ErrorInfo): boolean {
   if (!info.cli || !VERIFY_IN_TERMINAL.includes(info.cli)) return false;
-  return (info.code === "verify_required" && !info.account?.saved) || (info.code === "auth_required" && !OF_SETTINGS.test(info.detail));
+  return info.code === "verify_required" && !info.account?.saved;
 }
 
-/** The same of an account added in Settings: signing in to it again leads there (T-421). */
+/** Signing in puts it right, which Settings does: to an account added there once more (T-421), or to any (T-437.2). */
 export function ofSettings(info: ErrorInfo): boolean {
+  if (info.code === "auth_required") return hasAccounts(info.cli) && !SOURCE.test(info.detail);
   return info.code === "verify_required" && info.account?.saved === true && VERIFY_IN_TERMINAL.includes(info.cli ?? "");
 }
 

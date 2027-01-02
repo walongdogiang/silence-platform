@@ -75,6 +75,8 @@ Test Claude thật chọn Haiku và đọc sự kiện `ready` (qua `window.sile
 
 `SILENCE_E2E_AGY=<file>` (chỉ cho test): thêm một Antigravity giả, đòi xác minh tài khoản tới khi file đó có (T-417, `e2e/verify-account.spec.ts`). `agy login` cũng là giả, bị đòi như vậy; file chứa một email thì đó là tài khoản user chọn trong trình duyệt (T-421, `e2e/verify-sign-in.spec.ts`).
 
+`SILENCE_E2E_LOOKS=codex` (chỉ cho test): lõi AI giả hỏi AI đó đã đăng nhập chưa (T-437.2, `e2e/accounts.spec.ts`, với `CODEX_HOME` tạm). Không đặt thì không hỏi AI nào, để test không đọc đăng nhập thật.
+
 `SILENCE_E2E_CORE_DELAY_MS=<ms>` (chỉ cho test): main đợi chừng đó rồi mới khởi động lõi, như máy chậm. `e2e/core-late.spec.ts` dùng nó để giữ lỗi T-153 (menu model trống khi lõi lên sau giao diện) không quay lại; `launchStudio({ env })` nhận thêm biến môi trường. Biến này chỉ làm chậm lần khởi động đầu, không làm chậm lần tự khởi động lại.
 
 Giết lõi giữa chừng (T-155, `e2e/core-exit.spec.ts`): `app.evaluate` tìm tiến trình `Utility` tên `5ilence core` trong `app.getAppMetrics()` rồi `process.kill(pid)`; không cần biến môi trường riêng.

@@ -5,7 +5,7 @@ import { expect, test } from "./fixtures";
 // gets an answer when the core starts a new one.
 const PNG_1X1 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==";
 
-test("signed out: the card names the command, Retry goes on after the sign-in and sends the image again", async ({ studio }) => {
+test("signed out: the card offers Sign in, Retry goes on after the sign-in and sends the image again", async ({ studio }) => {
   const { win } = studio;
   await win.locator('input[type="file"]').first().setInputFiles({ name: "a.png", mimeType: "image/png", buffer: Buffer.from(PNG_1X1, "base64") });
   await expect(win.getByRole("button", { name: /Remove image/i })).toBeVisible();
@@ -13,7 +13,7 @@ test("signed out: the card names the command, Retry goes on after the sign-in an
 
   const card = win.getByRole("alert").filter({ hasText: "Claude is not signed in" });
   await expect(card).toBeVisible();
-  await expect(card.locator("code")).toHaveText(["claude", "/login"]);
+  await expect(card.getByRole("button", { name: "Sign in" })).toBeVisible();
   await expect(card.locator("details")).not.toHaveAttribute("open");
   // The message is back in the box, image included, as after any error.
   await expect(win.getByRole("button", { name: /Remove image/i })).toBeVisible();

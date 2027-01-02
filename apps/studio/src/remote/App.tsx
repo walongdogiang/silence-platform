@@ -1,6 +1,6 @@
 import { ChevronLeft } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { setAis } from "../renderer/ais";
+import { setAis, useAis } from "../renderer/ais";
 import { TextContext } from "../renderer/i18n";
 import { Chat } from "./Chat";
 import { type ChatItem, chatName } from "./chatState";
@@ -17,6 +17,9 @@ import { useNotices } from "./NoticesCard";
 import { turnOff } from "./notices";
 import { dropOld, forgetKey, loadKey, mayConnect, rpcUrl } from "./pairing";
 import { Settings } from "./Settings";
+
+/** How often the phone asks again while an AI is signed out: nothing tells it. */
+const SIGNED_OUT_MS = 15_000;
 
 const store = window.localStorage;
 
@@ -118,6 +121,7 @@ function Connected({ phoneKey, jump, onUnpair }: { phoneKey: string; jump: numbe
     };
   }, [client, conn, open]);
 
+  const anyOut = useAis().ais.some((a) => a.signedOut);
   // The AIs there are, for their names and what they take (T-367.3). The core does not tell a phone when they change.
   useEffect(() => {
     if (conn !== "open") return;
@@ -126,8 +130,13 @@ function Connected({ phoneKey, jump, onUnpair }: { phoneKey: string; jump: numbe
     };
     look();
     document.addEventListener("visibilitychange", look);
-    return () => document.removeEventListener("visibilitychange", look);
-  }, [client, conn, open]);
+    // Signed in on the computer by now (T-437.2)?
+    const timer = anyOut ? setInterval(look, SIGNED_OUT_MS) : undefined;
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", look);
+    };
+  }, [client, conn, open, anyOut]);
 
   // A notice about a chat leads to the home screen, where the card is; opened from it, the app begins there.
   useEffect(() => {

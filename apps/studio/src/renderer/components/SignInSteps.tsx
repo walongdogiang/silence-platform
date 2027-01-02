@@ -65,7 +65,7 @@ export function SignInSteps(props: { login: AccountsLogin; ai: string; busy?: bo
 export type SignInBlocked = { cli: string; email?: string; other?: string; error: string };
 
 /**
- * Verify on the card of a chat: begins the sign-in to that account and only then shows Settings → Accounts, the one place that has the
+ * Verify on the card of a chat, or Sign in (T-437.2, without `email`): begins the sign-in to that account and only then shows Settings → Accounts, the one place that has the
  * steps. When another one is open already, Settings says that it is not this one.
  */
 export async function signInInSettings(cli: string, email: string | undefined, show: (blocked?: SignInBlocked) => void): Promise<void> {
@@ -74,8 +74,8 @@ export async function signInInSettings(cli: string, email: string | undefined, s
   } catch (e) {
     const list = (await window.silence.rpc("accounts.list").catch(() => undefined)) as AccountsListResult | undefined;
     const open = list?.clis.find((c) => c.cli === cli)?.login;
-    // Asked twice, or left half-way: it is the one to that account.
-    if (open && email && open.expect?.toLowerCase() === email.toLowerCase()) return show();
+    // Asked twice, or left half-way: it is the one to that account, or any will do.
+    if (open && (!email || open.expect?.toLowerCase() === email.toLowerCase())) return show();
     return show({ cli, ...(email ? { email } : {}), ...(open ? { other: open.login_id } : {}), error: e instanceof Error ? e.message : String(e) });
   }
   show();

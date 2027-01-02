@@ -25,6 +25,28 @@ const tall = async (page: Page, css: string) => {
 };
 const sheet = (page: Page) => page.getByRole("dialog");
 
+test("an AI that is signed out: the phone says so and where to sign in, and hears by itself when it is over (T-437.2)", async ({}, info) => {
+  test.setTimeout(180_000);
+  await withPhoneStudio(PORT, async (studio) => {
+    await openNewChat(studio.win);
+    await rpc(studio.win, "phone.set", { allow: studio.repo });
+    const list = (more: object) => ({ ais: [{ id: "claude", name: "Claude", installed: true, features: { images: true, model: true }, ...more }], default: "claude" });
+    const { page, answers } = await openPhone(studio, PORT, { answers: { "ai.list": list({ signedOut: true }) } });
+    const out = page.getByText("Claude is not signed in. Sign in on your computer: Settings → Accounts.");
+    await page.locator("footer textarea").focus();
+    await expect(out).toBeVisible();
+    await page.screenshot({ path: info.outputPath("new-chat.png") });
+    await page.locator(".line .go").first().click();
+    await expect(out).toBeVisible();
+    await page.getByPlaceholder("Message").fill("signed-out");
+    await page.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(page.getByText("Do this on your computer: open Settings → Accounts there and sign in.")).toBeVisible(TURN);
+    await page.screenshot({ path: info.outputPath("chat.png") });
+    answers["ai.list"] = list({});
+    await expect(out).toHaveCount(0, { timeout: 30_000 });
+  });
+});
+
 test("messages while a turn runs wait in the core, go out once and in order, and stay when the user stops (T-327.6)", async ({}, info) => {
   test.setTimeout(400_000);
   await withPhoneStudio(PORT, async (studio) => {
