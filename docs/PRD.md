@@ -53,3 +53,5 @@ Kiến trúc: Studio (Electron) + lõi TypeScript (Node, tiến trình riêng). 
 ## Nguyên tắc
 
 UI không gọi model. Mọi lệnh sửa file và chạy lệnh của AI đi qua cổng quyền của lõi khi CLI cho phép, luôn hiện trong chat và ghi audit. Người dùng quyết chế độ quyền. Thay đổi lớn ghi ADR.
+
+**AI hỏi, app giữ an toàn** (user chốt 2027-01-02): việc cần hiểu ngữ cảnh thì AI hỏi user và đề xuất, app chỉ thực hiện; việc về an toàn, mất dữ liệu, hoặc lúc AI không chạy được thì app quyết.

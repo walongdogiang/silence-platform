@@ -16,7 +16,7 @@ Số `x.y` trong tên việc là mốc trong [lộ trình chuyển sang harness]
 
 Mỗi chat làm một việc; Now không giới hạn số việc. Việc nào đang ở chat nào: `node scripts/todo-claims.mjs list`.
 
-Mã tiếp theo: T-439
+Mã tiếp theo: T-442
 
 ## Now
 
@@ -41,6 +41,9 @@ Mã tiếp theo: T-439
 
 
 
+- T-439 Codex, agy và AI thêm qua ACP hỏi user bằng thẻ câu hỏi giữa lượt như Claude: nay chỉ Claude có (`AskUserQuestion` trong `backends/claude/toolMap.ts`), AI khác phải kết thúc lượt rồi hỏi bằng chữ. Hướng: công cụ của lõi dùng lại `SessionManager.askQuestion`. Làm trước T-440, T-441. User chọn 2027-01-02, rà ở chat thiết kế T-435
+- T-440 Gộp worktree bị từ chối vì lý do khác xung đột (thư mục chính ở nhánh khác, commit hỏng…), hoặc xoá chat mà worktree còn việc dở: thêm nút nhờ AI xử lý; nay chỉ hiện chữ bảo user tự làm (`components/Worktree.tsx`, `KeptWorktreeToast.tsx`). User chọn 2027-01-02, rà ở chat thiết kế T-435
+- T-441 AI đề xuất review khi thấy thay đổi rủi ro dù nhỏ; giữ ngưỡng 3 file / 100 dòng của review tự động (`review/auto.ts::shouldReview`), sửa lời dặn `delegateHint` nay chỉ cho review khi user nhờ. User chọn 2027-01-02, rà ở chat thiết kế T-435
 - T-426 AI có thể thiếu lời nhắc kiểm tra lệnh dở sau khi hết hạn mức: bấm Try again, bấm Stop lúc tin chưa kịp gửi, rồi gửi tin khác thì tin đó đi đường gửi nhanh, không kèm `limitNote`. Nguyên nhân: `startTurn` xoá `s.quotaOut` trước khi tin được gửi (`packages/core/src/sessions/manager.ts`, `quick`). Hiếm; AI soát PR 701 nêu, chưa tái hiện. Phát sinh T-415.1, user chọn 2027-01-01 · model: opus
 - T-427 Tin từ điện thoại đang chờ lúc chat hết hạn mức vẫn phải bấm **Send now**, kể cả sau khi chat đã tự chạy tiếp (`holdWaiting` ở `packages/core/src/sessions/manager.ts`). Cần quyết định sản phẩm: có tự gửi sau khi chat chạy tiếp xong không. Phát sinh T-415.1, user chọn 2027-01-01 · model: opus
 - T-424 AI chưa có tài khoản thì ô chọn AI cảnh báo, chọn vào thì có nút đăng nhập (hoặc dùng tài khoản đã lưu) · model: opus · [chi tiết](tasks/T-424-ai-signed-out-warning.md)
