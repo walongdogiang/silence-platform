@@ -311,7 +311,7 @@ async function askBoth(dir, prompt) {
   // Chỉ có công cụ đọc và --safe-mode: không nạp hook, quyền hay CLAUDE.md của repo.
   const claude = ["-p", "--model", "opus", "--effort", "medium", "--safe-mode", "--no-session-persistence", "--permission-mode", "dontAsk", "--tools", "Read,Grep,Glob", "--allowedTools", "Read,Grep,Glob", "--output-format", "stream-json", "--verbose", "--json-schema", JSON.stringify(SCHEMA)];
   // Không có `windows.sandbox` thì mọi lệnh đọc bị từ chối (--ignore-user-config bỏ luôn dòng đó trong cấu hình của máy).
-  const codex = ["exec", "-s", "read-only", "--ephemeral", "--ignore-user-config", "-c", 'approval_policy="never"', "-c", 'windows.sandbox="unelevated"', "-c", "model_reasoning_effort=high", "--output-schema", schemaFile, "--json", "-"];
+  const codex = ["exec", "-s", "read-only", "--ephemeral", "--ignore-user-config", "-c", 'approval_policy="never"', "-c", 'windows.sandbox="unelevated"', "-c", "model_reasoning_effort=medium", "--output-schema", schemaFile, "--json", "-"];
   const [a, b] = await Promise.all([runAi("claude", claude, dir, prompt), runAi(findCodex(), codex, dir, prompt)]);
   // In ngay, không ghi vào sổ: in lại sau khi user đã đổi tài khoản là nhắc sai.
   const remind = usageReminder(await readCodexUsage(findCodex()));
