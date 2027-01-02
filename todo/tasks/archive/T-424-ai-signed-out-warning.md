@@ -2,7 +2,7 @@
 id: T-424
 title: AI chưa có tài khoản thì ô chọn AI cảnh báo, chọn vào thì có nút đăng nhập
 type: feature
-status: todo
+status: dropped
 phase:
 area: [core, studio]
 size: M
@@ -13,7 +13,7 @@ effort-build:
 depends: []
 branch:
 created: 2027-01-01
-updated: 2027-01-01
+updated: 2027-01-02
 ---
 
 ## Ý bạn
@@ -49,3 +49,8 @@ Biết ngay trong ô chọn AI rằng một AI chưa dùng được vì chưa đ
 
 - [ ] Chưa đăng nhập thì có chặn gửi (như AI đã gỡ, `GoneAiBar`) hay chỉ cảnh báo?
 - [ ] App điện thoại có hiện cảnh báo không?
+
+## Nhật ký
+
+### 2027-01-02 · Opus
+- Gộp vào [T-437.2](../T-437-own-logins/T-437.2-sign-in-prompt.md): cùng màn hình, và phải có trước khi 5ilence thôi dùng đăng nhập của terminal.
