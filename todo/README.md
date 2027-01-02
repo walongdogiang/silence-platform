@@ -28,7 +28,7 @@ Mã tiếp theo: T-442
 
 <!-- Có thứ tự, 3–7 việc. Việc tiếp theo = việc đầu tiên không bị blocked-by. -->
 
-- T-437 5ilence có đăng nhập riêng cho mọi AI, không chạy bằng đăng nhập của terminal nữa; đổi bên này không đổi bên kia, thêm được tài khoản trùng với terminal · [chi tiết](tasks/T-437-own-logins.md)
+- T-437 5ilence có đăng nhập riêng cho mọi AI, không chạy bằng đăng nhập của terminal nữa; đổi bên này không đổi bên kia, thêm được tài khoản trùng với terminal · [chi tiết](tasks/T-437-own-logins/README.md)
 - T-418 Mỗi chat dùng tài khoản riêng, chat mới lấy tài khoản mặc định đặt trong Settings; Codex tách khỏi đăng nhập của terminal · blocked-by: T-437 · [chi tiết](tasks/T-418-account-per-chat/README.md)
 - T-419 AI dự phòng tự làm tiếp khi AI của chat hết hạn mức: chọn AI, model, effort, tài khoản trong Settings, mặc định tắt · blocked-by: T-418 · [chi tiết](tasks/T-419-auto-backup-ai.md)
 - T-136 Giao AI khác viết code: xin user một lần trước khi bắt đầu, **luôn** sửa trong thư mục riêng, xem thay đổi trước khi gộp; chạy nền, xong thì đưa kết quả vào lượt đang chạy hoặc tự mở lượt mới (học từ ShanFlow; user chọn đưa lên từ Ideas 2026-12-31; khi thiết kế phải sửa ADR 0007 Decision 4: AI chính tự viết code) · model: opus · [thiết kế sẵn](tasks/archive/T-103-multi-ai/T-103.6-delegate-edit.md)
@@ -46,7 +46,6 @@ Mã tiếp theo: T-442
 - T-441 AI đề xuất review khi thấy thay đổi rủi ro dù nhỏ; giữ ngưỡng 3 file / 100 dòng của review tự động (`review/auto.ts::shouldReview`), sửa lời dặn `delegateHint` nay chỉ cho review khi user nhờ. User chọn 2027-01-02, rà ở chat thiết kế T-435
 - T-426 AI có thể thiếu lời nhắc kiểm tra lệnh dở sau khi hết hạn mức: bấm Try again, bấm Stop lúc tin chưa kịp gửi, rồi gửi tin khác thì tin đó đi đường gửi nhanh, không kèm `limitNote`. Nguyên nhân: `startTurn` xoá `s.quotaOut` trước khi tin được gửi (`packages/core/src/sessions/manager.ts`, `quick`). Hiếm; AI soát PR 701 nêu, chưa tái hiện. Phát sinh T-415.1, user chọn 2027-01-01 · model: opus
 - T-427 Tin từ điện thoại đang chờ lúc chat hết hạn mức vẫn phải bấm **Send now**, kể cả sau khi chat đã tự chạy tiếp (`holdWaiting` ở `packages/core/src/sessions/manager.ts`). Cần quyết định sản phẩm: có tự gửi sau khi chat chạy tiếp xong không. Phát sinh T-415.1, user chọn 2027-01-01 · model: opus
-- T-424 AI chưa có tài khoản thì ô chọn AI cảnh báo, chọn vào thì có nút đăng nhập (hoặc dùng tài khoản đã lưu) · model: opus · [chi tiết](tasks/T-424-ai-signed-out-warning.md)
 - T-423 [kit] Bài e2e "Background tasks" (`chat-overview.spec.ts:112`) đỏ thất thường trên CI: mục không mất sau `background([])` (PR #695, ở máy 3/3 đạt)
 - T-208 `gh issue view`, `gh pr view`, `gh api` đưa chữ người lạ viết (issue, PR, bình luận) vào model mà không taint chat (tầng `logged`, tự chạy). Cần quyết định sản phẩm: taint hết thì gần như mọi chat có PR bị hỏi lại; cân nhắc chỉ taint issue/bình luận của người ngoài repo. Phát sinh T-203 · model: opus
 - T-428 Chat agy hết hạn mức mà lần hỏi giờ mở lại bị hỏng thì đứng chờ tới khi user mở Studio: lõi tự hỏi lại sau vài phút khi còn chat chờ ở `unknown` (`packages/core/src/sessions/limitTable.ts` → `UsageReads`, `limitWaits.ts`). Kiểm trước là `agy usage` đọc được với tài khoản thật. Phát sinh T-415.2, user chọn 2027-01-01 · model: opus
