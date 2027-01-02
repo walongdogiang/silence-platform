@@ -101,8 +101,8 @@ export async function touchesMain(s: Moved, call: ToolCall): Promise<boolean> {
   }
   const shell = shellOf(call);
   const runs = more.runs!.map(({ cwd, words }) => {
-    // `$(git rev-parse --show-toplevel)` is the top of the worktree, wherever in it the shell is.
-    const known = words.map((w) => (w.startsWith(TOP_VAR) ? own + w.slice(TOP_VAR.length) : w));
+    // `$(git rev-parse --show-toplevel)` is the top of the worktree, wherever in it the shell is; `$PWD/x` is `./x`.
+    const known = words.map((w) => (w.startsWith(TOP_VAR) ? own + w.slice(TOP_VAR.length) : w).replace(PWD, "."));
     return { cwd, words: known, ...goesTo(known) };
   });
   // Which shell runs it is not always said. On Windows it may be PowerShell, unless a blank in the checkout's path makes that matter.
@@ -117,14 +117,14 @@ export async function touchesMain(s: Moved, call: ToolCall): Promise<boolean> {
         if (p !== null) skip.add(p);
         continue;
       }
-      if (UNKNOWN.test(w.replace(PWD, ".")) || (!isAbsolute(w) && levelsUp(w) > 0) || (p !== null && stays && beside(p))) return true;
+      if (UNKNOWN.test(w) || (!isAbsolute(w) && levelsUp(w) > 0) || (p !== null && stays && beside(p))) return true;
       // `[.][.]`, `{..,a}`: may stand for `..`. Else `app/[slug]` is a folder of that name, or leads to one beside it.
       if (/\[[^\]]*\.|\{[^}]*\.\./.test(w)) return true;
       if (p !== null) folders.push(p);
     }
     if (cwd !== null && !skip.has(cwd)) folders.push(cwd);
     for (const w of words) {
-      const t = w.replace(/\b(?!file:)[a-z][a-z\d+.-]+:\/\/[^\s"'`]+/gi, "").replace(PWD, ".");
+      const t = w.replace(/\b(?!file:)[a-z][a-z\d+.-]+:\/\/[^\s"'`]+/gi, "");
       if (!/(?:^|[\\/"'`(){},=>\s])\.[.*?[]/.test(t)) continue;
       // `$(git rev-parse --git-common-dir)/..`, `$X/../a`: where that is, nobody can tell.
       if (t.split(/[\s"'`(),;|&<>=]+/).some((p) => climbs(p) && VARIABLE.test(p)) || /[)`][\\/](?:[^\s"'`]*[\\/])?\.\.(?![^\\/\s"'`)])/.test(t)) return true;
@@ -162,7 +162,8 @@ function madeUp(command: string, backslash: boolean, targets: string[]): (w: str
   const text = bare(command.replace(backslash ? /\\(?=["'\s;&|])/g : /\\["']/g, "\0"));
   const known = (w: string) => !w.includes('"') && text.includes(bare(w));
   const real = [...new Set(targets.filter(known).map(spelled))];
-  return (w) => !known(w) && real.some((q) => q !== "" && spelled(w).startsWith(q) && /^[^/]/.test(spelled(w).slice(q.length)));
+  // One that goes up is looked at in any case.
+  return (w) => !known(w) && !climbs(w) && real.some((q) => q !== "" && spelled(w).startsWith(q) && /^[^/]/.test(spelled(w).slice(q.length)));
 }
 
 /** Levels from the top of a worktree up to the main checkout. */

@@ -102,10 +102,14 @@ describe("touchesMain", () => {
     for (const top of ["D:\\shop", "D:\\R & D\\shop", "D:\\My Projects\\shop"]) {
       const up = u(path.win32.dirname(top));
       for (const tool of ["Bash", "PowerShell", "command", "other"]) {
-        const off = [`git -C "${TOP}/.." reset --hard`, `cd "${TOP}/../.."`, `cd "${u(top)}/.5ilence/worktrees/fix"; cd "${TOP}/.."`, `d="${up}"; cd "$d"; ls`, `$d = "${up}"; cd $d`, "cd \\", "Set-Location \\; ls", "cd /", `cd "\\${up.slice(3)}"`,
+        const off = [
+          ...["$PWD/..", "$(pwd)/..", "${PWD}/../..", "$PWD/./..", "./..", "src/../..", "x/.././..", `${TOP}/src/../..`].flatMap((f) => [`cd client; npm ci; cd "${f}"; git reset --hard`, `cd client; git -C "${f}" reset --hard`, `cd client; env -C "${f}" git reset --hard`]),
+          ...["d", "D:", `${up.slice(0, 5)}`, "D:/My", "src"].map((f) => `cd "${f}"; git -C "${TOP}/.." reset --hard`), `d=..; cd "$d"`, `d=".."; git -C "$d" reset --hard`, "cd $OLDPWD", "cd ~+/..", "cd `pwd`/..",
+          ...(tool === "PowerShell" ? ["cd (Split-Path $PWD)", "cd (Split-Path (Get-Location))", "cd $PWD.Path/..", "cd (Get-Location).Path/..", "cd ((pwd).Path + '/..')", "Set-Location (Join-Path $PWD '..')", "Set-Location -Path (Resolve-Path ..)", "[Environment]::CurrentDirectory; cd \"$($PWD)/..\""] : []),
+          `git -C "${TOP}/.." reset --hard`, `cd "${TOP}/../.."`, `cd "${u(top)}/.5ilence/worktrees/fix"; cd "${TOP}/.."`, `d="${up}"; cd "$d"; ls`, `$d = "${up}"; cd $d`, "cd \\", "Set-Location \\; ls", "cd /", `cd "\\${up.slice(3)}"`,
           `cd "FileSystem::${up}"`, `cd "\\\\?\\${up.replaceAll("/", "\\")}"`, `cd "\\\\localhost\\d$"`, `cd "/mnt/d${up.slice(2)}"`, `cd "/d${up.slice(2)}"`, `env -C "/mnt/d${up.slice(2)}" git reset --hard`, "env -C / rm -rf shop", `cd "${up.replace(/\/$/, "")}/"`];
         for (const c of off) if (!(await at(top, c, tool))) wrong.push(`let through: ${tool} ${c}`);
-        const fine = [`cd "${TOP}" && ls`, `cd "${TOP}/src"; ls`, `git -C "${TOP}" status`];
+        const fine = [`cd "${TOP}" && ls`, `cd "${TOP}/src"; ls`, `git -C "${TOP}" status`, "cd $PWD/src; ls", 'git -C "$PWD" status', "cd src/../docs; ls"];
         for (const c of fine) if (await at(top, c, tool)) wrong.push(`refused: ${tool} ${c}`);
       }
     }
