@@ -1019,7 +1019,6 @@ function readText(st: State, text: string, place: Place, ids: Map<string, string
     for (const t of seg.tokens) for (const m of t.matchAll(/\$__\d+_/g)) if (ids.has(m[0])) runs(ids.get(m[0])!);
     const cwd: string | null = st.cwd;
     st.more?.runs?.push({ cwd, words: seg.tokens });
-    if (spelled.some((t, i) => t !== seg.tokens[i])) st.more?.runs?.push({ cwd, words: spelled });
     let next: Place | undefined;
     const lists: string[] = [];
     for (const tokens of spelled.some((t, i) => t !== seg.tokens[i]) ? [seg.tokens, spelled] : [seg.tokens]) {

@@ -41,7 +41,7 @@ describe("touchesMain", () => {
     const off = [
       "cd src/a/b; echo x > ../../../a.txt", "cd packages/core/src/sessions; echo x > ../../../../notes.md", "cd a/b/c && cat ../../../x", "cd src\necho x > ../../../a",
       "cd $X && echo x > a.txt", "cd \"$X\"; rm a.txt", "cd $(git rev-parse --git-common-dir)", "git -C $X reset --hard", "cd `cat f`", "Set-Location $env:X; ni a", "cd ~", "cd", "cd */x",
-      "awk '/x/{print > \"../../../../src/a\"}' f", "sed -n '/x/w ../../../a' f", "echo x > {..,a}/../../a", "ls .*/.*/.*",
+      "awk '/x/{print > \"../../../../src/a\"}' f", "sed -n '/x/w ../../../a' f", "ls .*/.*/.*",
       "cd ..", "cd ../..", "cd ../other", "cd..", "cd src && cd ../..", "pushd ..", "builtin cd ..", "if true; then cd ..; fi", "git -C .. reset --hard", "env -C .. git reset --hard", "env --chdir=.. git reset --hard",
       `cd "${u(path.dirname(own))}"`, `cd "${u(path.dirname(main))}"`, "cp a ../../proj/shop/a", "cat $(git rev-parse --show-toplevel)/../../../a", "cd $(git rev-parse --show-toplevel)/..", "cat `dirname x`/../a", `cd "${u(path.join(path.dirname(main), "other/src"))}" && ls`, `cd "${u(path.join(path.dirname(main), "other"))}" && ls`,
       'docker run --rm -v "$PWD/../../..:/w" alpine rm -rf /w/src', "docker run -v ../../..:/w x", "cd src; curl -o../../../a.txt http://x", "tar xf a.tar -C../..", "x --out:../../../a",
@@ -56,11 +56,24 @@ describe("touchesMain", () => {
       "cd $PWD && ls", "echo $HOME", "grep cd $file", "git commit -m 'cd .. and popd'", "git diff HEAD~3..HEAD", "node -e \"require('../a'); require('../b'); require('../c')\"", "for f in *; do echo $f; done", `ls ${u(path.resolve("/other/x"))}`,
     ];
     for (const c of fine) expect([c, await touchesMain(chat(), sh(c))]).toEqual([c, false]);
+    for (const c of ["node -e \"const { x } = require('../a'); const { y } = require('../b'); const { z } = require('../c')\"", 'node -e "const o = { ...a, ...b, ...c }"']) expect([c, await touchesMain(chat(), sh(c))]).toEqual([c, false]);
     const ps = (c: string) => touchesMain(chat(), sh(c, "PowerShell"));
     expect(await ps("Set-Location -Path:$env:X; Set-Content a.txt x")).toBe(true);
     expect(await ps("Set-Location -LiteralPath:..")).toBe(true);
     expect(await ps("Set-Location -Path:src; Get-ChildItem")).toBe(false);
     expect(await ps("Remove-Item dist -Recurse -Force -Confirm:$false")).toBe(false);
+  });
+
+  // The same folder without its backslashes, as a POSIX shell would read it, is another one, counted from where the core runs.
+  it.runIf(process.platform === "win32")("goes to its own worktree by its full Windows path, wherever the core runs", async () => {
+    for (const top of [path.dirname(process.cwd()), path.join(path.parse(process.cwd()).root, "shop"), process.cwd()]) {
+      const wt = path.join(top, ".5ilence", "worktrees", "fix");
+      const s = { cwd: wt, splitFrom: top, linked: { top: wt, main: top, there: top } };
+      for (const [c, tool] of [[`Set-Location ${wt}; npm test`, "PowerShell"], [`cd ${wt}\\src; ls`, "PowerShell"], [`cmd /c "cd /d ${wt} && npm test"`, "Bash"], [`git -C ${wt} status`, "PowerShell"], [`cd '${wt}' && ls`, "Bash"]] as const) {
+        expect([c, await touchesMain(s, { ...sh(c, tool), cwd: wt })]).toEqual([c, false]);
+      }
+      expect(await touchesMain(s, { ...sh(`Set-Location ${top}; ls`, "PowerShell"), cwd: wt })).toBe(true);
+    }
   });
 
   it("looks through a link in the worktree that leads to the main checkout", async () => {

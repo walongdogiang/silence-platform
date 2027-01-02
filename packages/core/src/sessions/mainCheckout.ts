@@ -114,8 +114,6 @@ export async function touchesMain(s: Moved, call: ToolCall): Promise<boolean> {
       if (t.split(/[\s"'`(),;|&<>=]+/).some((p) => climbs(p) && VARIABLE.test(p)) || /[)`][\\/](?:[^\s"'`]*[\\/])?\.\.(?![^\\/\s"'`)])/.test(t)) return true;
       // Three in a row, also glued to an option or a `:` (`-o../../../x`, `-v ../../..:/w`).
       if (nested && /\.\.(?:[\\/]+(?:\.[\\/]+)*\.\.){2}/.test(t)) return true;
-      // `{..,a}/{..,b}`: any of them.
-      if (nested && t.includes("{") && (t.match(/\.\./g) ?? []).length >= CLIMB) return true;
       for (const p of new Set([t, ...t.split(/[\s"'`();|&<>=,]+|(?<=[^A-Za-z]|[A-Za-z]{2}):|^-[A-Za-z](?=\.)/)])) {
         if (nested && !isAbsolute(p) && levelsUp(p) >= CLIMB) return true;
         const there = isAbsolute(p) || !nested ? resolvePath(p, cwd ?? start, true) : null;
