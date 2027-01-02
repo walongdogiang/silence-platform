@@ -171,8 +171,8 @@ const CLIMB = WORKTREES_DIR.split("/").length + 1;
 const isAbsolute = (w: string) => /^["']?(?:[\\/]|[A-Za-z]:)/.test(w);
 const PWD = new RegExp(PWD_VAR.source.replace("^", ""), "gi");
 const VARIABLE = /\$[\w({]|%\w+%|^~/;
-/** Nobody can tell which folder that is. */
-const UNKNOWN = /[$`*?]|%\w+%|^~/;
+/** Nobody can tell which folder that is. `D:` and `D:x` start where drive D was last. */
+const UNKNOWN = /[$`*?]|%\w+%|^~|^[A-Za-z]:(?![\\/])/;
 
 /** How far `p` goes up, by its text alone. A wildcard such as `.*` stands for `..` in some shells. */
 function levelsUp(p: string): number {
@@ -197,6 +197,8 @@ function goesTo(words: string[]): { to: string[]; /** The shell may be there for
   const name = words[first] ?? "";
   // PowerShell and cmd.exe also take `cd..`.
   if (/^(?:cd|chdir)[.\\/]/i.test(name)) return { to: [name.replace(/^[a-z]+/i, "")], stays: true };
+  // Windows changes the drive with its name alone.
+  if (/^[A-Za-z]:$/.test(name)) return { to: [name], stays: true };
   // `cd` alone goes home.
   const nav = name !== "" && (NAV.includes(canonical(name)) || /^chdir$/i.test(name));
   const to = nav ? words.slice(first + 1).map((w) => w.replace(/^-\w+:(?=.)/, "")).filter((w) => !/^[-+]/.test(w)) : [];

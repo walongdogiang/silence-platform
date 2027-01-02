@@ -103,6 +103,8 @@ describe("touchesMain", () => {
       const up = u(path.win32.dirname(top));
       for (const tool of ["Bash", "PowerShell", "command", "other"]) {
         const off = [
+          // The folder a drive remembers.
+          "cd D:; git reset --hard", "cd D:shop; rm a", "cd C:", "D:; git reset --hard", "git -C D: reset --hard", 'env -C "D:shop" git reset --hard', 'cmd /c "D: && git reset --hard"', 'cmd /c "cd /d D: && del a"',
           ...["$PWD/..", "$(pwd)/..", "${PWD}/../..", "$PWD/./..", "./..", "src/../..", "x/.././..", `${TOP}/src/../..`].flatMap((f) => [`cd client; npm ci; cd "${f}"; git reset --hard`, `cd client; git -C "${f}" reset --hard`, `cd client; env -C "${f}" git reset --hard`]),
           ...["d", "D:", `${up.slice(0, 5)}`, "D:/My", "src"].map((f) => `cd "${f}"; git -C "${TOP}/.." reset --hard`), `d=..; cd "$d"`, `d=".."; git -C "$d" reset --hard`, "cd $OLDPWD", "cd ~+/..", "cd `pwd`/..",
           ...(tool === "PowerShell" ? ["cd (Split-Path $PWD)", "cd (Split-Path (Get-Location))", "cd $PWD.Path/..", "cd (Get-Location).Path/..", "cd ((pwd).Path + '/..')", "Set-Location (Join-Path $PWD '..')", "Set-Location -Path (Resolve-Path ..)", "[Environment]::CurrentDirectory; cd \"$($PWD)/..\""] : []),
