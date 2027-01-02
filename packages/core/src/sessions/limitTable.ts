@@ -27,6 +27,9 @@ export interface WindowSeen {
   resets_at?: number;
 }
 
+/** A limit that newer reports did not name for this long is taken as gone. */
+const UNNAMED_MS = 24 * 3600_000;
+
 /** As long as side runs leave such an AI out (`sideRuns.ts`). */
 export const NOT_READY_MS = 5 * 60_000;
 /** An AI that is asked how much it has left is not asked again for this long. */
@@ -115,12 +118,12 @@ export class LimitTable {
     return [...(this.seen.get(this.inUse.key(x))?.values() ?? [])];
   }
 
-  /** A report may name only some of the limits: the others stay as they were. */
-  private see(x: OnOrCli, windows: readonly LimitWindow[] | undefined): void {
+  /** A report may name only some of the limits: the others stay, unless it is long since they were named (another plan has other limits). */
+  private see(x: OnOrCli, windows: readonly LimitWindow[] | undefined, at: number): void {
     if (!windows?.length) return;
     const key = this.inUse.key(x);
-    const all = this.seen.get(key) ?? new Map<string, WindowSeen>();
-    for (const w of windows) if (num(w.used)) all.set(w.name, { name: w.name, used: Math.min(1, Math.max(0, w.used)), at: this.now(), ...time(w.resetsAt) });
+    const all = new Map([...(this.seen.get(key) ?? [])].filter(([, w]) => at - w.at < UNNAMED_MS));
+    for (const w of windows) if (num(w.used)) all.set(w.name, { name: w.name, used: Math.min(1, Math.max(0, w.used)), at, ...time(w.resetsAt) });
     this.seen.set(key, all);
     this.save();
   }
@@ -154,7 +157,7 @@ export class LimitTable {
   report(x: OnOrCli, ev: Quota, since?: number): void {
     if (this.inUse.former(x)) return;
     const at = this.now();
-    this.see(x, ev.windows);
+    this.see(x, ev.windows, at);
     this.set(x, {
       ...this.get(x),
       use: num(ev.utilization) ? { at, used: Math.min(1, Math.max(0, ev.utilization)), ...time(ev.resetsAt) } : undefined,
@@ -164,8 +167,9 @@ export class LimitTable {
 
   /** How much it has used, asked for; undefined: no number holds. */
   used(x: OnOrCli, now: { used: number; resetsAt?: number } | undefined, windows?: readonly LimitWindow[]): void {
-    this.see(x, windows);
-    this.set(x, { ...this.get(x), use: now && { at: this.now(), used: now.used, ...time(now.resetsAt) } });
+    const at = this.now();
+    this.see(x, windows, at);
+    this.set(x, { ...this.get(x), use: now && { at, used: now.used, ...time(now.resetsAt) } });
   }
 
   /** A turn of it that began at `since` ended well: it has quota, unless it said otherwise during that turn, in whichever chat. */
@@ -173,10 +177,6 @@ export class LimitTable {
     if (this.inUse.former(x)) return;
     const { use, out } = this.get(x);
     const old = (y?: { at: number }) => y !== undefined && (since === undefined || y.at < since);
-    const key = this.inUse.key(x);
-    const over = [...(this.seen.get(key)?.values() ?? [])].filter((w) => w.used === 1 && old(w));
-    for (const w of over) this.seen.get(key)!.delete(w.name);
-    if (over.length) this.save();
     this.set(x, { ...(use && !(use.used === 1 && old(use)) ? { use } : {}), ...(out && !old(out) ? { out } : {}) });
   }
 
