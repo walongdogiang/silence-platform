@@ -1,5 +1,6 @@
 // A chat that moved into its own worktree keeps off the main checkout (T-228). Since the worktree lies inside that checkout
 // (T-435.1), `../../..` leads there too, and the worktree's own path starts with the checkout's: both are told apart here.
+import os from "node:os";
 import path from "node:path";
 import type { ToolCall } from "../backends/types.js";
 import { realExistingPrefix } from "../fs/workspaceFs.js";
@@ -101,10 +102,12 @@ export async function touchesMain(s: Moved, call: ToolCall): Promise<boolean> {
     return climbs(command);
   }
   const shell = shellOf(call);
+  /** To Git Bash `/tmp` is the user's temp folder, not one on the drive. */
+  const temp = (w: string) => (shell === "posix" && process.platform === "win32" && /^\/tmp(?:\/|$)/.test(w) && !climbs(w) ? os.tmpdir() + w.slice(4) : w);
   const runs = more.runs!.map(({ cwd, words }) => {
     // `$(git rev-parse --show-toplevel)` is the top of the worktree, wherever in it the shell is; `$PWD/x` is `./x`.
     const known = words.map((w) => (w.startsWith(TOP_VAR) ? own + w.slice(TOP_VAR.length) : w).replace(PWD, "."));
-    return { cwd: cwd === null ? null : full(cwd, start), words: known, ...goesTo(known) };
+    return { cwd: cwd === null ? null : full(temp(cwd), start), words: known, ...goesTo(known) };
   });
   // Which shell runs it is not always said. On Windows it may be PowerShell, unless a blank in the checkout's path makes that matter.
   const backslash = shell !== "posix" && (shell === "powershell" || !/[\s;&|]/.test(main));
@@ -113,12 +116,12 @@ export async function touchesMain(s: Moved, call: ToolCall): Promise<boolean> {
   for (const { cwd, words, to, stays } of runs) {
     for (const w of to) {
       // WSL and Cygwin name drive D `/mnt/d`, `/cygdrive/d`.
-      const p = placed(w.replace(/^\/(?:mnt|cygdrive)(?=\/[A-Za-z](?:\/|$))/, ""), cwd ?? start);
+      const p = placed(temp(w).replace(/^\/(?:mnt|cygdrive)(?=\/[A-Za-z](?:\/|$))/, ""), cwd ?? start);
       if (none(w)) {
         if (p !== null) skip.add(p);
         continue;
       }
-      if (UNKNOWN.test(w) || (!isAbsolute(w) && levelsUp(w) > 0) || (p !== null && stays && beside(p))) return true;
+      if (p === null || UNKNOWN.test(w) || (!isAbsolute(w) && levelsUp(w) > 0) || (stays && beside(p))) return true;
       // `[.][.]`, `{..,a}`: may stand for `..`. Else `app/[slug]` is a folder of that name, or leads to one beside it.
       if (/\[[^\]]*\.|\{[^}]*\.\./.test(w)) return true;
       if (p !== null) folders.push(p);

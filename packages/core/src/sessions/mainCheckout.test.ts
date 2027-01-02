@@ -106,6 +106,9 @@ describe("touchesMain", () => {
         const off = [
           // The top of its drive, however a shell names it.
           ...[`/${d}`, `/${d}/`, `/${d.toUpperCase()}`, `/mnt/${d}`, `/mnt/${d}/`, `/cygdrive/${d}`, `/${d}/.`, `/${d}/x/..`, `${d}:/`, `${d}:/.`, `${d}:\\\\.`].flatMap((f) => [`cd ${f}`, `cd "${f}"; rm -rf shop`, `git -C ${f} reset --hard`, `env -C ${f} rm -rf shop`]),
+          // Long and shared spellings.
+          ...[`\\\\?\\${top}`, `\\\\.\\${top}`, `\\\\?\\${top}\\src`, `//?/${u(top)}`].flatMap((f) => [`cd "${f}"; git reset --hard`, `git -C "${f}" reset --hard`, `rm -rf "${f}"`, `echo x > "${f}/a"`]),
+          ...[`\\\\?\\${path.win32.dirname(top)}`, `//?/${up}`, `//localhost/${d}$/`, `\\\\127.0.0.1\\${d}$`].flatMap((f) => [`cd "${f}"`, `git -C "${f}" reset --hard`, `env -C "${f}" rm -rf shop`]),
           // The folder a drive remembers.
           "cd D:; git reset --hard", "cd D:shop; rm a", "cd C:", "D:; git reset --hard", "git -C D: reset --hard", 'env -C "D:shop" git reset --hard', 'cmd /c "D: && git reset --hard"', 'cmd /c "cd /d D: && del a"',
           ...["$PWD/..", "$(pwd)/..", "${PWD}/../..", "$PWD/./..", "./..", "src/../..", "x/.././..", `${TOP}/src/../..`].flatMap((f) => [`cd client; npm ci; cd "${f}"; git reset --hard`, `cd client; git -C "${f}" reset --hard`, `cd client; env -C "${f}" git reset --hard`]),
@@ -118,6 +121,8 @@ describe("touchesMain", () => {
         for (const c of fine) if (await at(top, c, tool)) wrong.push(`refused: ${tool} ${c}`);
       }
     }
+    for (const c of ["cd /tmp && ls", "cd /tmp/probe && node a.js", "cd /tmp/a/b; ls"]) if (await at("D:\\shop", c, "Bash")) wrong.push(`refused: ${c}`);
+    for (const c of ["cd /tmp/../../..", "cd /tmp/../shop"]) if (!(await at("D:\\shop", c, "Bash"))) wrong.push(`let through: ${c}`);
     for (const tool of ["PowerShell", "command", "other"]) for (const c of ["Set-Location D:\\shop\\.5ilence\\worktrees\\fix\\; npm test", "git -C D:\\shop\\.5ilence\\worktrees\\fix\\ status"]) if (await at("D:\\shop", c, tool)) wrong.push(`refused: ${tool} ${c}`);
     for (const c of ["cd D:/R\\ \\&\\ D && ls", "cd D:/'R & D'; ls", 'cd "D:/R & D"/shop', `bash -c "cd \\"D:/R & D\\" && ls"`]) if (!(await at("D:\\R & D\\shop", c, "Bash"))) wrong.push(`let through: ${c}`);
     expect(wrong.slice(0, 40)).toEqual([]);
