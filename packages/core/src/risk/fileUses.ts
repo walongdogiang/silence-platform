@@ -41,6 +41,8 @@ export interface MoreUses {
   trees: TreeRead[];
   /** A program that is not in the table below gets an output folder or file that nobody can name: `tsc --outDir $X` (T-233). */
   unclearOut: boolean;
+  /** Filled in when given: every command with the folder it runs in (`null` = not known), and the folder the line ends in, without words. */
+  runs?: Array<{ cwd: string | null; words: string[] }>;
 }
 
 /**
@@ -680,6 +682,7 @@ function git(st: State, toks: string[]): void {
   // `git -C dir show …`
   const globals = toks.slice(1, toks.length - g.length + 1);
   for (const [i, t] of globals.entries()) if (t === "-C" && globals[i + 1] !== undefined) st.cwd = absolute(st, globals[i + 1]!, st.cwd);
+  if (st.cwd !== cwd) st.more?.runs?.push({ cwd: st.cwd, words: [] });
   // Its files are then somewhere else, and counted from there.
   if (globals.some((t) => /^--work-tree(?:=|$)/.test(t))) {
     st.cwd = null;
@@ -1014,6 +1017,7 @@ function readText(st: State, text: string, place: Place, ids: Map<string, string
     const spelled = seg.tokens.map((t) => parsed.unescaped.get(t) ?? t);
     for (const t of seg.tokens) for (const m of t.matchAll(/\$__\d+_/g)) if (ids.has(m[0])) runs(ids.get(m[0])!);
     const cwd: string | null = st.cwd;
+    st.more?.runs?.push({ cwd, words: seg.tokens });
     let next: Place | undefined;
     const lists: string[] = [];
     for (const tokens of spelled.some((t, i) => t !== seg.tokens[i]) ? [seg.tokens, spelled] : [seg.tokens]) {
@@ -1061,6 +1065,7 @@ function readText(st: State, text: string, place: Place, ids: Map<string, string
   }
   parens(parsed.segments.length);
   redirects(parsed.segments.length);
+  st.more?.runs?.push({ cwd: st.cwd, words: [] });
   return visited;
 }
 

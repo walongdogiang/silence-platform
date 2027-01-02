@@ -2,7 +2,7 @@
 id: T-435
 title: Worktree theo quy định của dự án, mặc định ở thư mục chính như Claude desktop; đặt ở .5ilence/worktrees và có tên dễ hiểu
 type: feature
-status: in-progress
+status: todo
 area: [core, studio]
 size: L
 model:
@@ -112,7 +112,7 @@ Liên quan: T-434 (Claude gọi thẳng CLI) có thể đổi cách đưa công 
 
 ## Việc con
 
-- [ ] T-435.1 Worktree nằm trong `.5ilence/worktrees`, tên dễ hiểu, quyền giữ nguyên · [chi tiết](T-435.1-place-and-name.md)
+- [x] T-435.1 Worktree nằm trong `.5ilence/worktrees`, tên dễ hiểu, quyền giữ nguyên · [chi tiết](T-435.1-place-and-name.md)
 - [ ] T-435.2 AI tự chuyển chat sang worktree theo quy định dự án, nhận cả worktree do script tạo · [chi tiết](T-435.2-move-tool.md) · blocked-by: T-435.1
 - [ ] T-435.3 Mặc định theo dự án, báo khi hai chat chung thư mục, Hoàn tác không cuốn file chat khác · [chi tiết](T-435.3-default.md) · blocked-by: T-435.2
 - [ ] T-435.4 Sửa tên trước khi tạo ở mức Always · [chi tiết](T-435.4-name-field.md) · blocked-by: T-435.3

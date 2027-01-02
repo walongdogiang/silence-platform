@@ -23,7 +23,7 @@ export function runnable(command: string): boolean {
 }
 
 /** Besides the codes of tier `block`: work, files or a release that do not come back. */
-const DANGEROUS = new Set(["FS_DELETE", "GIT_DESTRUCTIVE", "PKG_PUBLISH", "GH_MERGE"]);
+const DANGEROUS = new Set(["FS_DELETE", "GIT_DESTRUCTIVE", "WORKTREE_LOSS", "PKG_PUBLISH", "GH_MERGE"]);
 
 /** The rest of one command, up to the next one on the line. */
 const REST = String.raw`\b[^;&|]*?\s["']?`;

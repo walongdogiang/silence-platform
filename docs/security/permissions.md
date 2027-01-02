@@ -54,7 +54,7 @@ Chế độ quyết định theo mức (`modeAction`):
 | `auto` (mặc định) | chạy | chạy | chạy | hỏi | hỏi | từ chối |
 | `manual` | chạy | hỏi | hỏi | hỏi | hỏi | từ chối |
 | `accept_edits` | chạy | chạy | hỏi | hỏi | hỏi | từ chối |
-| `bypass` | chạy | chạy | chạy | chạy | chạy | `FS_DELETE_SYSTEM`, `DISK_DESTROY`: hỏi, đếm ngược 30 giây rồi tự từ chối; `SECRET_EXFIL`, `UNREADABLE_CALL`, `SECRET_ARG`: hỏi; `POLICY_TAMPER`: chạy |
+| `bypass` | chạy | chạy | chạy | chạy | chạy | `FS_DELETE_SYSTEM`, `DISK_DESTROY`: hỏi, đếm ngược 30 giây rồi tự từ chối; `SECRET_EXFIL`, `UNREADABLE_CALL`, `SECRET_ARG`, `WORKTREE_LOSS`: hỏi; `POLICY_TAMPER`: chạy |
 
 - **Bypass** chỉ bật bằng công tắc trong Settings, có cảnh báo lần đầu và nhãn đỏ thường trực cạnh ô chat; cấu hình repo không bật được. Luật deny và work mode Ask/Plan vẫn thắng Bypass. Lượt do client từ xa (điện thoại) gửi không bao giờ chạy Bypass: chat đang Bypass từ chối prompt từ xa, chat bị bật Bypass giữa lượt từ xa thì lượt đó quyết định như Auto (`modeOf`, [protocol.md](../adapters/protocol.md) → Kênh WebSocket). User tắt được hẳn việc nhắn vào chat từ điện thoại (Settings → Phone → **Messages to chats**, T-280.7), vì chat không có sandbox.
 - **Tạo và mở lại chat từ điện thoại** (T-327.5, user chọn 2026-12-26; `SessionManager.newFromPhone`, `promptFromPhone`): chat làm trên file thật, không sandbox, nên cần cả hai: dự án nằm trong danh sách user cho phép và **Messages to chats** bật. Lõi xét lại ở mỗi lần gọi.
@@ -151,6 +151,9 @@ Cả ba adapter khai `Capabilities.decide = "callback"`: CLI hỏi lõi **trư�
 4. Plan + Claude ghi file plan của nó → cho phép (mục **Work mode Ask và Plan**).
 5. Ask/Plan mà lệnh không phải đọc → từ chối. AI con do lõi mở (`delegate`, review) đưa kế hoạch (`submit_plan`) → từ chối: thẻ kế hoạch là của chat, bấm duyệt là AI của chat làm theo (T-416).
 6. Chat đã tách sang worktree (T-228) mà lệnh ghi/sửa vào checkout chính, hoặc lệnh shell có đường dẫn checkout chính → từ chối, không thẻ (`quiet`, lý do `movedReason`), ở mọi chế độ kể cả Bypass (lịch sử phiên còn đầy đường dẫn cũ).
+   - Worktree nằm trong checkout chính (T-435.1, `sessions/mainCheckout.ts`), nên worktree của chính chat thì được, còn đường dẫn tương đối dẫn ra checkout chính (`cd ../../..`, `git -C`, `..` trong code) cũng bị từ chối. Có `..` mà không giải được (`$X/../a`) thì từ chối.
+   - Shell của Claude ở lại thư mục của lệnh trước mà lõi không được báo: lõi nhớ các thư mục chat từng tới và xét lệnh từ từng thư mục đó. Có thể từ chối nhầm một đường dẫn tương đối.
+   - **Còn hở:** script chạy trong worktree tự ghi ra checkout chính thì không thấy, như trước T-435.1.
 7. Chat Agent, công tắc Worktree = Auto, chưa ở worktree nào, repo git có commit, không phải AI con, mà lệnh sẽ đổi checkout (write/edit có đường dẫn thật trong repo; shell có mã ngoài `read_only_shell` và `GH_READ`) → **dừng mềm**: từ chối kèm `SPLIT_STOP_REASON` và `quiet` (agy không tự gửi "làm tiếp khi thiếu lệnh đó"), không thẻ, audit `split: true`; lần thứ 6 trong lượt thì kèm ngắt CLI. MCP, `fetch`, công cụ của lõi, kind `other`, ghi ra ngoài repo không dừng mềm. Hết lượt (hoàn tất, hoặc chính lõi ngắt) lõi tách worktree, mở lại phiên CLI ở đó và làm tiếp trong cùng lượt (`SessionManager.splitAndContinue`, `docs/adapters/protocol.md` → worktree); Dừng, lỗi, hết quota thì không tách. Đứng trước chặn cứng và Bypass vì worktree là chuyện cách ly, không phải quyền.
 8. Chặn cứng (ngoài Bypass) hoặc ngoại lệ của Bypass → theo bảng chế độ.
 9. Luật ask khớp, hoặc luật deny có đường dẫn mà lệnh shell không nói rõ file nào (T-295) → hỏi; thẻ nói vì luật nào và không có "Luôn cho phép" (T-297, mục **Thẻ hỏi**). Luật allow khớp → cho phép, trừ lệnh đỏ và lệnh có mã `never_remember` (T-161); lệnh cài gói nằm bên trong phải được luật viết rõ (T-316).
@@ -378,6 +381,8 @@ Cú pháp Claude Code: `Bash(npm test:*)` (tiền tố), `Bash(git status)` (đ�
   - `verify.yaml` của chính user (`~/.silence/projects/<repo>/`) chạy không qua cổng này.
 - Luật được đọc lại mỗi lượt.
 - **Chat ở worktree** (T-228.2): `claude-local` đọc ở checkout chính (cùng thư mục con), "Luôn cho phép" / "Luôn từ chối" ghi vào đó, và lời duyệt lệnh `verify.yaml` khoá theo checkout chính (`SessionManager.localDir`). File này bị gitignore nên worktree không có; đọc ở worktree thì luật deny của user mất (nới quyền) và luật mới mất khi gộp/bỏ worktree. `.claude/settings.json` (repo) vẫn đọc ở worktree: đó là bản của nhánh đang làm.
+  - Worktree mà lõi không nhận là của 5ilence (user tự tạo, hoặc AI đã đổi nhánh): luật và lời duyệt đọc ở chính nó, cộng thêm luật deny và ask của checkout chính (T-435.1).
+- **Worktree của chat khác** trong `.5ilence/worktrees` là ngoài dự án (`FS_OUTSIDE_WS`; xoá cả cây: `FS_DELETE_SYSTEM`), kể cả qua ký tự đại diện hay liên kết. Lệnh xoá thư mục chứa chúng: `WORKTREE_LOSS` ([risk-catalog.md](risk-catalog.md)).
 
 ## Thẻ hỏi
 

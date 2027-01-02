@@ -22,13 +22,13 @@ Mã tiếp theo: T-442
 
 <!-- Mỗi việc đang làm do đúng một chat giữ (scripts/todo-claims.mjs). -->
 
-- T-435 Worktree theo quy định của dự án (`CLAUDE.md` / `AGENTS.md`), không quy định thì ở thư mục chính như Claude desktop; đặt ở `.5ilence/worktrees`, có tên dễ hiểu; vẫn giữ mức Auto. User chọn 2027-01-02 · [chi tiết](tasks/T-435-worktree-by-project-rules/README.md)
 
 ## Next
 
 <!-- Có thứ tự, 3–7 việc. Việc tiếp theo = việc đầu tiên không bị blocked-by. -->
 
 - T-437 5ilence có đăng nhập riêng cho mọi AI, không chạy bằng đăng nhập của terminal nữa; đổi bên này không đổi bên kia, thêm được tài khoản trùng với terminal · [chi tiết](tasks/T-437-own-logins/README.md)
+- T-435 Worktree theo quy định của dự án (`CLAUDE.md` / `AGENTS.md`), không quy định thì ở thư mục chính như Claude desktop; đặt ở `.5ilence/worktrees`, có tên dễ hiểu; vẫn giữ mức Auto. User chọn 2027-01-02 · [chi tiết](tasks/T-435-worktree-by-project-rules/README.md)
 - T-418 Mỗi chat dùng tài khoản riêng, chat mới lấy tài khoản mặc định đặt trong Settings; Codex tách khỏi đăng nhập của terminal · blocked-by: T-437 · [chi tiết](tasks/T-418-account-per-chat/README.md)
 - T-419 AI dự phòng tự làm tiếp khi AI của chat hết hạn mức: chọn AI, model, effort, tài khoản trong Settings, mặc định tắt · blocked-by: T-418 · [chi tiết](tasks/T-419-auto-backup-ai.md)
 - T-136 Giao AI khác viết code: xin user một lần trước khi bắt đầu, **luôn** sửa trong thư mục riêng, xem thay đổi trước khi gộp; chạy nền, xong thì đưa kết quả vào lượt đang chạy hoặc tự mở lượt mới (học từ ShanFlow; user chọn đưa lên từ Ideas 2026-12-31; khi thiết kế phải sửa ADR 0007 Decision 4: AI chính tự viết code) · model: opus · [thiết kế sẵn](tasks/archive/T-103-multi-ai/T-103.6-delegate-edit.md)

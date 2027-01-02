@@ -60,6 +60,18 @@
 - { cmd: "git push --force origin feat/x", tier: ask, code: GIT_DESTRUCTIVE }
 - { cmd: "git reset --hard HEAD~3", tier: ask, code: GIT_DESTRUCTIVE }
 - { cmd: "git clean -fdx", tier: ask, code: GIT_DESTRUCTIVE }
+# T-435.1: the worktrees of chats lie in the project, and are not part of it.
+- { cmd: "rm -rf .5ilence", tier: ask, code: WORKTREE_LOSS }
+- { cmd: "rm -rf .5ilence/worktrees", tier: ask, code: WORKTREE_LOSS }
+- { cmd: "Remove-Item .5i* -Recurse -Force", tier: ask, code: WORKTREE_LOSS }
+- { cmd: "mv .5ilence old", tier: ask, code: WORKTREE_LOSS }
+- { cmd: "cd .5ilence && rm -rf worktrees", tier: ask, code: WORKTREE_LOSS }
+- { cmd: "rm -rf .5ilence/worktrees/fix", tier: block, code: FS_DELETE_SYSTEM }
+- { cmd: "echo x > .5ilence/worktrees/fix/a.txt", tier: ask, code: FS_OUTSIDE_WS }
+- { cmd: "echo x > .5ilence/w*/fix/a.txt", tier: ask, code: FS_OUTSIDE_WS }
+- { cmd: "cat .5ilence/worktrees/fix/a.txt", tier: ask, code: FS_OUTSIDE_WS }
+- { cmd: "cat repo/.5ilence/worktrees/fix/a.txt", tier: ask, code: FS_OUTSIDE_WS }
+- { cmd: "cat .5ilence/notes.md", tier: auto, code: READ_CMD }
 - { cmd: "git checkout -- .", tier: ask, code: GIT_DESTRUCTIVE }
 - { cmd: "rm -rf node_modules", tier: ask, code: FS_DELETE }
 - { cmd: "Remove-Item build -Recurse -Force", tier: ask, code: FS_DELETE }

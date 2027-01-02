@@ -28,7 +28,7 @@ const mergedSubject = (root: string) => sh(root, "log", "-1", "--format=%B", "HE
 describe("AI commit message for worktree merge (T-174)", () => {
   it("uses a valid Conventional Commits message from the model", async () => {
     const root = repo();
-    const w = await createWorktree(root, "shop", "forced", tmp("cm-base-"), "c1");
+    const w = await createWorktree(root, "shop", "forced", tmp("cm-base-"), { name: "c1" });
     writeFileSync(path.join(w.path, "a.txt"), "one\ntwo\n");
     let seen = "";
     const run: CommitOneShot = async (_s, prompt) => {
@@ -48,7 +48,7 @@ describe("AI commit message for worktree merge (T-174)", () => {
     ["returns a secret", answer("fix: use token=abcdefghijklmnop1234")],
   ])("falls back to the old message when the call %s", async (_n, run) => {
     const root = repo();
-    const w = await createWorktree(root, "shop", "forced", tmp("cm-base-"), `f${Math.random().toString(36).slice(2, 6)}`);
+    const w = await createWorktree(root, "shop", "forced", tmp("cm-base-"), { name: `f${Math.random().toString(36).slice(2, 6)}` });
     writeFileSync(path.join(w.path, "a.txt"), "one\ntwo\n");
     expect((await mergeWorktree(w, "Add a line", { oneShot: run as CommitOneShot })).ok).toBe(true);
     expect(mergedSubject(root)).toBe("5ilence: Add a line");
@@ -108,7 +108,7 @@ describe("AI commit message for worktree merge (T-174)", () => {
       writeFileSync(path.join(root, "config.yaml"), `${["old: |", ...block("PRIVATE KEY", OLD).map((l) => `  ${l}`)].join("\n")}\n`);
       sh(root, "add", ".");
       sh(root, "commit", "-q", "-m", "config");
-      const w = await createWorktree(root, "shop", "forced", tmp("cm-base-"), "c10");
+      const w = await createWorktree(root, "shop", "forced", tmp("cm-base-"), { name: "c10" });
       writeFileSync(path.join(w.path, "config.yaml"), `${["new: |", ...block("PRIVATE KEY", NEW).map((l) => `  ${l}`), "port: 8080"].join("\n")}\n`);
       let seen = "";
       expect((await mergeWorktree(w, "Change the key", { oneShot: async (_s, p) => ((seen = p), { text: "chore: change the key" }) })).ok).toBe(true);
@@ -144,7 +144,7 @@ describe("AI commit message for worktree merge (T-174)", () => {
     expect(performance.now() - t0).toBeLessThan(2000); // 16 MB, 0.1 s here; 7 s when every line is looked at
 
     const root = repo();
-    const w = await createWorktree(root, "shop", "forced", tmp("cm-base-"), "c9");
+    const w = await createWorktree(root, "shop", "forced", tmp("cm-base-"), { name: "c9" });
     writeFileSync(path.join(w.path, "a.txt"), "one\ntwo\n");
     writeFileSync(path.join(w.path, ".env"), "DB_PASSWORD=hunter2hunter2hunter2\n");
     let seen = "";

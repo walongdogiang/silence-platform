@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { CliGate, gatedBackend } from "../accounts/gate.js";
 import { ClaudeBackend } from "../backends/claude/index.js";
 import { addClaudeRule } from "../permissions/rules.js";
+import { createWorktree } from "../worktrees/worktrees.js";
 import { anyItems, digest } from "./any.js";
 import { scanForUnknown, SETTINGS_FILES } from "./review.js";
 
@@ -38,6 +39,14 @@ async function asksAgain(ws: string, change: () => unknown): Promise<boolean> {
 }
 
 describe("scanForUnknown (T-367.7)", () => {
+  it("does not ask again for what chats do in their worktrees in `.5ilence` (T-435.1)", async () => {
+    const ws = repo({ "a.txt": "x", ".foo/config.json": "{}" });
+    expect(await asksAgain(ws, async () => {
+      const w = await createWorktree(ws, "shop", "forced", undefined, { name: "n" });
+      put(w.path, { ".foo/config.json": "{\"other\":1}" });
+    })).toBe(false);
+  });
+
   it("notes every dot file and the known names without a dot, and nothing else", async () => {
     const ws = repo({ "README.md": "x", "src/.foo/a": "deeper than the chat", "package.json": "{}", ".foo/hooks.json": "{}", ".foo/deep/run.js": "1", ".foorc": "a", "opencode.json": "{}", ".gitignore": "x", ".github/workflows/ci.yml": "on: push", ".github/hooks/h.json": "{}", ".vscode/mcp.json": "{}" });
     expect(await names(ws)).toEqual([".foo/deep/run.js", ".foo/hooks.json", ".foorc", ".github/hooks/h.json", ".vscode/mcp.json", "opencode.json"]);
