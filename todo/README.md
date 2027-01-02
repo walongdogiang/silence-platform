@@ -22,7 +22,7 @@ Mã tiếp theo: T-442
 
 <!-- Mỗi việc đang làm do đúng một chat giữ (scripts/todo-claims.mjs). -->
 
-
+- T-435 Worktree theo quy định của dự án (`CLAUDE.md` / `AGENTS.md`), không quy định thì ở thư mục chính như Claude desktop; đặt ở `.5ilence/worktrees`, có tên dễ hiểu; vẫn giữ mức Auto. User chọn 2027-01-02 · [chi tiết](tasks/T-435-worktree-by-project-rules/README.md)
 
 ## Next
 
@@ -70,7 +70,6 @@ Mã tiếp theo: T-442
 - T-365 Khi đóng gói Studio phải kèm `silence-sandbox.exe` trong `resources`, nếu không máy mới không có nút cài sandbox: lõi tìm nó ở `process.resourcesPath` (`packages/core/src/jobs/sandbox.ts` → `findInstaller`), chưa thấy cấu hình đóng gói nào chép nó vào. Làm cùng lúc dựng bản đóng gói. Phát sinh T-286, user chọn 2026-12-27 · model: sonnet
 - T-438 AI ở chat nào cũng trả lời được thông tin mọi tài khoản AI trong 5ilence: email, gói, hạn mức, giờ đặt lại; mã tài khoản chỉ AI của chính nó xem, token thì không AI nào. User chọn 2027-01-02 · blocked-by: T-418.3 · model: opus · [chi tiết](tasks/T-438-account-info-for-ai.md)
 - T-434 Claude chạy bằng cách gọi thẳng CLI trên máy như Codex và agy, thay Agent SDK; thử trước xem CLI có cho 5ilence xét quyền mọi lệnh không, không được thì dừng. User chọn 2027-01-02 · model: opus · [chi tiết](tasks/T-434-claude-direct-cli.md)
-- T-435 Worktree theo quy định của dự án (`CLAUDE.md` / `AGENTS.md`), không quy định thì ở thư mục chính như Claude desktop; đặt ở `.5ilence/worktrees`, có tên dễ hiểu; vẫn giữ mức Auto. User chọn 2027-01-02 · [chi tiết](tasks/T-435-worktree-by-project-rules/README.md)
 - T-436 Xem có nên có thư mục `.5ilence` trong mỗi dự án, giữ skill, quy định và lệnh kiểm tra dùng chung cho mọi AI; chỉ kết luận, chưa code · blocked-by: T-435 · [chi tiết](tasks/T-436-project-folder-5ilence.md)
 - T-412 Bản cài đặt Windows: cài 5ilence như app bình thường, không cần mã nguồn hay `pnpm`; làm cùng T-365. User chọn 2026-12-31 · model: opus · [chi tiết](tasks/T-412-windows-installer.md)
 - T-188 [điện thoại, tạm ngưng] Đọc file từ điện thoại (`fs.*` từ xa, T-014 khoá): mở lại chỉ khi `workspace` bằng `cwd` của chat đang chạy và đường dẫn không khớp `isSecret`; làm khi app điện thoại có màn hình cần xem file (tách từ T-015, 2026-12-12)

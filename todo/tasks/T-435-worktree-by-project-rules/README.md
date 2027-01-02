@@ -2,7 +2,7 @@
 id: T-435
 title: Worktree theo quy định của dự án, mặc định ở thư mục chính như Claude desktop; đặt ở .5ilence/worktrees và có tên dễ hiểu
 type: feature
-status: todo
+status: in-progress
 area: [core, studio]
 size: L
 model:
