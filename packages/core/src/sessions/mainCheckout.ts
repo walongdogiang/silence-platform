@@ -91,9 +91,10 @@ export async function touchesMain(s: Moved, call: ToolCall): Promise<boolean> {
     const uses = fileUses(command, start, start, (c) => shellView(c).lines, sent === "direct" ? undefined : sent, more);
     for (const u of uses) {
       if (!u.sure || u.path === null) continue;
+      const at = full(u.path, start);
       // What lies in `.5ilence` itself is the main checkout's: to be read from there by a slip, not to be written.
-      if (u.kind === "write" && isInside(main, u.path) && !isInside(path.join(main, WORKTREES_DIR), u.path) && !isInside(own, u.path)) return true;
-      ends.push(u.path);
+      if (u.kind === "write" && isInside(main, at) && !isInside(path.join(main, WORKTREES_DIR), at) && !isInside(own, at)) return true;
+      ends.push(at);
     }
   } catch {
     // Nested too deep to read.
@@ -103,7 +104,7 @@ export async function touchesMain(s: Moved, call: ToolCall): Promise<boolean> {
   const runs = more.runs!.map(({ cwd, words }) => {
     // `$(git rev-parse --show-toplevel)` is the top of the worktree, wherever in it the shell is; `$PWD/x` is `./x`.
     const known = words.map((w) => (w.startsWith(TOP_VAR) ? own + w.slice(TOP_VAR.length) : w).replace(PWD, "."));
-    return { cwd, words: known, ...goesTo(known) };
+    return { cwd: cwd === null ? null : full(cwd, start), words: known, ...goesTo(known) };
   });
   // Which shell runs it is not always said. On Windows it may be PowerShell, unless a blank in the checkout's path makes that matter.
   const backslash = shell !== "posix" && (shell === "powershell" || !/[\s;&|]/.test(main));
@@ -112,7 +113,7 @@ export async function touchesMain(s: Moved, call: ToolCall): Promise<boolean> {
   for (const { cwd, words, to, stays } of runs) {
     for (const w of to) {
       // WSL and Cygwin name drive D `/mnt/d`, `/cygdrive/d`.
-      const p = resolvePath(w.replace(/^\/(?:mnt|cygdrive)(?=\/[A-Za-z](?:\/|$))/, ""), cwd ?? start, true);
+      const p = placed(w.replace(/^\/(?:mnt|cygdrive)(?=\/[A-Za-z](?:\/|$))/, ""), cwd ?? start);
       if (none(w)) {
         if (p !== null) skip.add(p);
         continue;
@@ -132,7 +133,7 @@ export async function touchesMain(s: Moved, call: ToolCall): Promise<boolean> {
       if (nested && /\.\.(?:[\\/]+(?:\.[\\/]+)*\.\.){2}/.test(t)) return true;
       for (const p of new Set([t, ...t.split(/[\s"'`();|&<>=,]+|(?<=[^A-Za-z]|[A-Za-z]{2}):|^-[A-Za-z](?=\.)/)])) {
         if (nested && !isAbsolute(p) && levelsUp(p) >= CLIMB) return true;
-        const there = isAbsolute(p) || !nested ? resolvePath(p, cwd ?? start, true) : null;
+        const there = isAbsolute(p) || !nested ? placed(p, cwd ?? start) : null;
         if (there !== null && climbs(p) && reaches(there)) return true;
       }
     }
@@ -164,6 +165,21 @@ function madeUp(command: string, backslash: boolean, targets: string[]): (w: str
   const real = [...new Set(targets.filter(known).map(spelled))];
   // One that goes up is looked at in any case.
   return (w) => !known(w) && !climbs(w) && real.some((q) => q !== "" && spelled(w).startsWith(q) && /^[^/]/.test(spelled(w).slice(q.length)));
+}
+
+/**
+ * `p` with its drive and its top. To Node `c:`, as `/c` comes out, is the folder that the core itself has on drive C, and `/x` is on the
+ * drive of the core: what is meant is the top of C, and the drive of the chat's folder, `from`.
+ */
+function full(p: string, from: string): string {
+  if (/^[A-Za-z]:$/.test(p)) return `${p}/`;
+  const drive = process.platform === "win32" ? /^[A-Za-z]:/.exec(from)?.[0] : undefined;
+  return drive && /^[\\/](?![\\/])/.test(p) ? drive + p : p;
+}
+/** `resolvePath`, for a place on the disk. */
+function placed(p: string, from: string): string | null {
+  const at = resolvePath(p, from, true);
+  return at === null ? null : full(at, from);
 }
 
 /** Levels from the top of a worktree up to the main checkout. */
