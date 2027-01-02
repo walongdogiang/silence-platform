@@ -184,7 +184,7 @@ const KEYWORDS = new Set(["then", "do", "else", "elif", "elseif", "if", "while",
 const UNKNOWN = "$__";
 
 /** Stands for the chat's folder. */
-const TOP_VAR = "$__top";
+export const TOP_VAR = "$__top";
 
 /** The home folder at the start of a path. */
 const HOME = /^(?:~|\$home|\$\{home\}|\$(?:env:)?userprofile|\$env:home|\$\{(?:env:)?userprofile\}|\$\{env:home\}|%userprofile%)(?=$|[\\/])/i;

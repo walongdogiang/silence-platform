@@ -43,14 +43,16 @@ describe("touchesMain", () => {
       "cd $X && echo x > a.txt", "cd \"$X\"; rm a.txt", "cd $(git rev-parse --git-common-dir)", "git -C $X reset --hard", "cd `cat f`", "Set-Location $env:X; ni a", "cd ~", "cd", "cd */x",
       "awk '/x/{print > \"../../../../src/a\"}' f", "sed -n '/x/w ../../../a' f", "echo x > {..,a}/../../a", "ls .*/.*/.*",
       "cd ..", "cd ../..", "cd ../other", "cd..", "cd src && cd ../..", "pushd ..", "builtin cd ..", "if true; then cd ..; fi", "git -C .. reset --hard", "env -C .. git reset --hard", "env --chdir=.. git reset --hard",
-      `cd "${u(path.dirname(own))}"`, `cd "${u(path.dirname(main))}"`, "cp a ../../proj/shop/a", `cd "${u(path.join(path.dirname(main), "other"))}" && ls`,
+      `cd "${u(path.dirname(own))}"`, `cd "${u(path.dirname(main))}"`, "cp a ../../proj/shop/a", "cat $(git rev-parse --show-toplevel)/../../../a", "cd $(git rev-parse --show-toplevel)/..", "cat `dirname x`/../a", `cd "${u(path.join(path.dirname(main), "other/src"))}" && ls`, `cd "${u(path.join(path.dirname(main), "other"))}" && ls`,
       'docker run --rm -v "$PWD/../../..:/w" alpine rm -rf /w/src', "docker run -v ../../..:/w x", "cd src; curl -o../../../a.txt http://x", "tar xf a.tar -C../..", "x --out:../../../a",
       `env -C ${u(own)}/.. git reset --hard`, `env --chdir=${u(own)}/../.. git reset --hard`, `git -C ${u(own)}/.. reset --hard`, "sudo -D .. git reset --hard",
       "python x.py > ../../../out", "echo x > ../../../../../src/a", "echo x > $PWD/../../../a",
     ];
     for (const c of off) expect([c, await touchesMain(chat(), sh(c))]).toEqual([c, true]);
     const fine = [
-      "cat ../a.txt", "cat ../../package.json", "cd src && npm test", "cat ../shop/package.json", "node -e \"require('../shop/x')\"", `cd "${u(path.resolve("/other/x"))}" && ls`, `cmd /c "cd /d ${own} && npm test"`, "pushd src && ls && popd", "cd -", "popd", "cd packages/core; cat ../../README.md", `cd "${own}"`, `cd "${u(own)}/packages/core/src" && cat ../../README.md`,
+      "cat ../a.txt", "cat ../../package.json", "cd src && npm test", "cat ../shop/package.json",
+      'cd "$(git rev-parse --show-toplevel)" && npm test', "git -C $(git rev-parse --show-toplevel) status", "cat $(git rev-parse --show-toplevel)/a.txt", "git commit -m 'docs: fix the link to `../README.md`'", "node -e 'const a = require(\"../a\"); console.log(`${a}`)'", "git commit -m \"$(cat <<'EOF'\ndocs: link `../README.md` and $x\nEOF\n)\"",
+      `cd "${u(path.join(path.dirname(main), "AppData/Local/Temp/scratch"))}" && node probe.js`, "node -e \"require('../shop/x')\"", `cd "${u(path.resolve("/other/x"))}" && ls`, `cmd /c "cd /d ${own} && npm test"`, "pushd src && ls && popd", "cd -", "popd", "cd packages/core; cat ../../README.md", `cd "${own}"`, `cd "${u(own)}/packages/core/src" && cat ../../README.md`,
       "cd $PWD && ls", "echo $HOME", "grep cd $file", "git commit -m 'cd .. and popd'", "git diff HEAD~3..HEAD", "node -e \"require('../a'); require('../b'); require('../c')\"", "for f in *; do echo $f; done", `ls ${u(path.resolve("/other/x"))}`,
     ];
     for (const c of fine) expect([c, await touchesMain(chat(), sh(c))]).toEqual([c, false]);

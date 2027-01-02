@@ -6,7 +6,7 @@ import type { ToolCall } from "../backends/types.js";
 import { realExistingPrefix } from "../fs/workspaceFs.js";
 import { shellOf } from "../permissions/rules.js";
 import { canonical, NAV, PWD_VAR, resolvePath } from "../risk/classify.js";
-import { fileUses, type MoreUses } from "../risk/fileUses.js";
+import { fileUses, type MoreUses, TOP_VAR } from "../risk/fileUses.js";
 import { shellView } from "../risk/shellView.js";
 import { isInside } from "../worktrees/git.js";
 import { mainCheckout, WORKTREES_DIR } from "../worktrees/place.js";
@@ -80,7 +80,8 @@ export async function touchesMain(s: Moved, call: ToolCall): Promise<boolean> {
   const reaches = (p: string) => isInside(main, p) && !isInside(path.join(main, path.dirname(WORKTREES_DIR)), p) && !isInside(own, p);
   /** No place to work in: around the main checkout or beside it a plain name leads there, and between it and the worktree git works on it. */
   const off = (p: string) => reaches(p) || isInside(p, main) || (isInside(main, p) && !isInside(own, p));
-  const beside = (p: string) => isInside(path.dirname(main), p) && !isInside(own, p);
+  /** From there `../shop` or `../../shop` leads to it; further down it takes `CLIMB` levels. */
+  const beside = (p: string) => isInside(path.dirname(main), p) && !isInside(own, p) && path.relative(path.dirname(main), p).split(path.sep).length < CLIMB;
   const more: MoreUses = { trees: [], unclearOut: false, runs: [] };
   /** Where it surely works: looked at on the disk too, a link in the worktree may lead to the main checkout. */
   const ends: string[] = [];
@@ -94,7 +95,9 @@ export async function touchesMain(s: Moved, call: ToolCall): Promise<boolean> {
     // Nested too deep to read.
     return climbs(command);
   }
-  for (const { cwd, words } of more.runs!) {
+  for (const { cwd, words: typed } of more.runs!) {
+    // `$(git rev-parse --show-toplevel)` is the top of the worktree, wherever in it the shell is.
+    const words = typed.map((w) => (w.startsWith(TOP_VAR) ? own + w.slice(TOP_VAR.length) : w));
     const { to, stays } = goesTo(words);
     for (const w of to) {
       const p = resolvePath(w, cwd ?? start, true);
@@ -108,7 +111,7 @@ export async function touchesMain(s: Moved, call: ToolCall): Promise<boolean> {
       const t = w.replace(/\b(?!file:)[a-z][a-z\d+.-]+:\/\/[^\s"'`]+/gi, "").replace(PWD, ".");
       if (!/(?:^|[\\/"'`(){},=>\s])\.[.*?[]/.test(t)) continue;
       // `$(git rev-parse --git-common-dir)/..`, `$X/../a`: where that is, nobody can tell.
-      if (climbs(t.replace(/["'`(){},]/g, "/")) && VARIABLE.test(t)) return true;
+      if (t.split(/[\s"'`(),;|&<>=]+/).some((p) => climbs(p) && VARIABLE.test(p)) || /[)`][\\/](?:[^\s"'`]*[\\/])?\.\.(?![^\\/\s"'`)])/.test(t)) return true;
       // Three in a row, also glued to an option or a `:` (`-o../../../x`, `-v ../../..:/w`).
       if (nested && /\.\.(?:[\\/]+(?:\.[\\/]+)*\.\.){2}/.test(t)) return true;
       // `{..,a}/{..,b}`: any of them.
@@ -138,7 +141,7 @@ const MAX_LOOKS = 500;
 const CLIMB = WORKTREES_DIR.split("/").length + 1;
 const isAbsolute = (w: string) => /^["']?(?:[\\/]|[A-Za-z]:)/.test(w);
 const PWD = new RegExp(PWD_VAR.source.replace("^", ""), "gi");
-const VARIABLE = /\$[\w({]|`|%\w+%|^~/;
+const VARIABLE = /\$[\w({]|%\w+%|^~/;
 /** Nobody can tell which folder that is. */
 const UNKNOWN = /[$`*?]|%\w+%|^~/;
 
