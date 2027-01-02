@@ -28,7 +28,8 @@ Mã tiếp theo: T-439
 
 <!-- Có thứ tự, 3–7 việc. Việc tiếp theo = việc đầu tiên không bị blocked-by. -->
 
-- T-418 Mỗi chat dùng tài khoản riêng, chat mới lấy tài khoản mặc định đặt trong Settings; Codex tách khỏi đăng nhập của terminal · [chi tiết](tasks/T-418-account-per-chat/README.md)
+- T-437 5ilence có đăng nhập riêng cho mọi AI, không chạy bằng đăng nhập của terminal nữa; đổi bên này không đổi bên kia, thêm được tài khoản trùng với terminal · [chi tiết](tasks/T-437-own-logins.md)
+- T-418 Mỗi chat dùng tài khoản riêng, chat mới lấy tài khoản mặc định đặt trong Settings; Codex tách khỏi đăng nhập của terminal · blocked-by: T-437 · [chi tiết](tasks/T-418-account-per-chat/README.md)
 - T-419 AI dự phòng tự làm tiếp khi AI của chat hết hạn mức: chọn AI, model, effort, tài khoản trong Settings, mặc định tắt · blocked-by: T-418 · [chi tiết](tasks/T-419-auto-backup-ai.md)
 - T-136 Giao AI khác viết code: xin user một lần trước khi bắt đầu, **luôn** sửa trong thư mục riêng, xem thay đổi trước khi gộp; chạy nền, xong thì đưa kết quả vào lượt đang chạy hoặc tự mở lượt mới (học từ ShanFlow; user chọn đưa lên từ Ideas 2026-12-31; khi thiết kế phải sửa ADR 0007 Decision 4: AI chính tự viết code) · model: opus · [thiết kế sẵn](tasks/archive/T-103-multi-ai/T-103.6-delegate-edit.md)
 
@@ -96,7 +97,6 @@ Mã tiếp theo: T-439
 - T-409 Cài lại sandbox khi thùng rác có cây thư mục AI tạo: đường dẫn dài quá 32.767 ký tự thì `install` báo lỗi mãi, thư mục rất rộng thì xoá chậm (`native/sandbox/src/win/tree.rs` → `erase`, `all_of`). Hiếm gặp. Phát sinh T-280.15, user chọn 2026-12-30 · model: opus
 - T-410 [kit] Test lõi để lại thư mục `core-repo-*`, `fake-repo-*` trong thư mục dữ liệu thật `%LOCALAPPDATA%\silence\worktrees` (115 cái, 2026-12-30): cho test ghi vào thư mục tạm, rồi dọn số đã có sau khi user đồng ý. Phát sinh T-280.15, user chọn 2026-12-30 · model: sonnet
 - T-411 Dọn file `%LOCALAPPDATA%\silence\spike-sbx.pwd` còn sót từ phép thử sandbox 2026-11-15 (theo tên có thể là mật khẩu, chưa mở xem): kiểm còn tài khoản hay code nào dùng không, rồi hỏi user trước khi xoá. Phát sinh T-280.15, user chọn 2026-12-30 · model: sonnet
-- T-437 5ilence có đăng nhập riêng cho mọi AI, không chạy bằng đăng nhập của terminal nữa; đổi bên này không đổi bên kia, thêm được tài khoản trùng với terminal · blocked-by: T-418.4 · [chi tiết](tasks/T-437-own-logins.md)
 
 ## Ideas
 

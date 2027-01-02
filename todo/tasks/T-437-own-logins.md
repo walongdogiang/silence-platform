@@ -8,7 +8,7 @@ area: [core, studio]
 size: L
 model:
 effort:
-depends: [T-418.4]
+depends: [T-418.3]
 branch:
 created: 2027-01-02
 updated: 2027-01-02
@@ -19,8 +19,10 @@ updated: 2027-01-02
 - 👤 **Muốn:** "tài khoản trong terminal và 5ilence không ảnh hưởng và đồng bộ nhau, terminal tài khoản A, 5ilence tài khoản B không sao, và 2 cái thay đổi cũng không đổi cái kia"; trong 5ilence vẫn mở được terminal.
 - 👤 **Hỏi:** "tại sao 5ilence từ hối trùng terminal, bỏ luật này không"
 - 🤖 **Trả lời:** luật đó để khỏi có hai hàng cho cùng một tài khoản khi hàng terminal còn; bỏ hàng terminal thì bỏ luật. Hiện Claude và Codex trên máy user đang chạy bằng đăng nhập của terminal, agy thì không.
-- 👤 **Chọn:** thêm việc này, tách khỏi PR của T-418.3.
-- Nguồn: phiên `85939749` · 2027-01-02
+- 👤 **Muốn (2026-12-31):** "ở cmd tôi đang nhập claude bằng tài khoản A, thì trong 5ilence tôi muốn sử dụng claude, tôi phải đang nhập tài khoản A,B,C,... chứ 5ilence không mặc định lấy tài khoản có sẵn của cli". Lúc đó agent hứa ghi việc cho cả ba AI, nhưng T-418 chỉ nhận phần Codex.
+- 👤 **Chọn:** "chưa có tài khoản nào thì user phải đăng nhập mới được dùng, chứ không tự động dung terminal của máy xài".
+- 👤 **Chọn:** tách khỏi PR của T-418.3; làm trước T-418.4, để nút chọn tài khoản không có hàng terminal.
+- Nguồn: phiên `c67b4705` · 2026-12-31, phiên `85939749` · 2027-01-02
 
 ## Mục tiêu
 
@@ -46,4 +48,3 @@ Terminal và 5ilence mỗi bên giữ tài khoản của mình; đăng nhập, �
 ## Câu hỏi mở
 
 - [ ] Một tài khoản đăng nhập ở hai nơi (terminal và 5ilence) có chạy song song lâu dài được không, hay một bên bị đăng xuất: chưa thử với Claude và Codex thật. Thử trước khi chốt thiết kế.
-- [ ] Người đang dùng đăng nhập của terminal mà chưa đăng nhập lại: cho chạy tạm bằng terminal trong một thời gian, hay dừng ngay và bắt đăng nhập?
