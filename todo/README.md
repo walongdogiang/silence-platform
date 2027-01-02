@@ -28,6 +28,7 @@ Mã tiếp theo: T-444
 <!-- Có thứ tự, 3–7 việc. Việc tiếp theo = việc đầu tiên không bị blocked-by. -->
 
 - T-437 5ilence có đăng nhập riêng cho mọi AI, không chạy bằng đăng nhập của terminal nữa; đổi bên này không đổi bên kia, thêm được tài khoản trùng với terminal · [chi tiết](tasks/T-437-own-logins/README.md)
+- T-443 Ghi góp ý về 5ilence ngay trong app khi thấy tính năng chưa ổn; kho thông tin về 5ilence để AI đọc và trả lời "chạy sao, có chưa" · [chi tiết](tasks/T-443-feedback-notes-and-product-help.md)
 - T-435 Worktree theo quy định của dự án (`CLAUDE.md` / `AGENTS.md`), không quy định thì ở thư mục chính như Claude desktop; đặt ở `.5ilence/worktrees`, có tên dễ hiểu; vẫn giữ mức Auto. User chọn 2027-01-02 · [chi tiết](tasks/T-435-worktree-by-project-rules/README.md)
 - T-418 Mỗi chat dùng tài khoản riêng, chat mới lấy tài khoản mặc định đặt trong Settings; Codex tách khỏi đăng nhập của terminal · blocked-by: T-437 · [chi tiết](tasks/T-418-account-per-chat/README.md)
 - T-419 AI dự phòng tự làm tiếp khi AI của chat hết hạn mức: chọn AI, model, effort, tài khoản trong Settings, mặc định tắt · blocked-by: T-418 · [chi tiết](tasks/T-419-auto-backup-ai.md)
@@ -41,7 +42,6 @@ Mã tiếp theo: T-444
 
 
 
-- T-443 Ghi góp ý về 5ilence ngay trong app khi thấy tính năng chưa ổn; kho thông tin về 5ilence để AI đọc và trả lời "chạy sao, có chưa" · [chi tiết](tasks/T-443-feedback-notes-and-product-help.md)
 - T-439 Codex, agy và AI thêm qua ACP hỏi user bằng thẻ câu hỏi giữa lượt như Claude: nay chỉ Claude có (`AskUserQuestion` trong `backends/claude/toolMap.ts`), AI khác phải kết thúc lượt rồi hỏi bằng chữ. Hướng: công cụ của lõi dùng lại `SessionManager.askQuestion`. Làm trước T-440, T-441. User chọn 2027-01-02, rà ở chat thiết kế T-435
 - T-440 Gộp worktree bị từ chối vì lý do khác xung đột (thư mục chính ở nhánh khác, commit hỏng…), hoặc xoá chat mà worktree còn việc dở: thêm nút nhờ AI xử lý; nay chỉ hiện chữ bảo user tự làm (`components/Worktree.tsx`, `KeptWorktreeToast.tsx`). User chọn 2027-01-02, rà ở chat thiết kế T-435
 - T-441 AI đề xuất review khi thấy thay đổi rủi ro dù nhỏ; giữ ngưỡng 3 file / 100 dòng của review tự động (`review/auto.ts::shouldReview`), sửa lời dặn `delegateHint` nay chỉ cho review khi user nhờ. User chọn 2027-01-02, rà ở chat thiết kế T-435
